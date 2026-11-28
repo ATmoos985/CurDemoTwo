@@ -35,12 +35,25 @@ function formatDetailJson(raw: string | null): string {
   }
 }
 
+function readInitialActorQuery(): string {
+  if (typeof window === 'undefined') return '';
+  const hash = window.location.hash || '';
+  const qIdx = hash.indexOf('?');
+  if (qIdx >= 0) {
+    const sp = new URLSearchParams(hash.slice(qIdx + 1));
+    const fromHash = sp.get('actor');
+    if (fromHash && fromHash.trim()) return fromHash.trim();
+  }
+  const spSearch = new URLSearchParams(window.location.search || '');
+  return (spSearch.get('actor') || '').trim();
+}
+
 export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth, embedded = false }) => {
   const allowed = canAccessAdminSecurity(auth);
 
   const [targetId, setTargetId] = useState('');
   const [targetType, setTargetType] = useState('');
-  const [actor, setActor] = useState('');
+  const [actor, setActor] = useState(() => readInitialActorQuery());
   const [actorType, setActorType] = useState('');
   const [action, setAction] = useState('');
   const [outcome, setOutcome] = useState('');
@@ -90,6 +103,26 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth, embedded = f
       void loadPage(0);
     }
   }, [allowed]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const nextActor = readInitialActorQuery();
+      if (nextActor !== actor) {
+        setActor(nextActor);
+        if (allowed) {
+          void queryAuditLogs({ actor: nextActor, page: 0, size })
+            .then((res) => {
+              setData(res);
+              setPage(0);
+              setErrorMsg('');
+            })
+            .catch((err: any) => setErrorMsg(err?.message || '查询操作审计流水失败'));
+        }
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [actor, allowed, size]);
 
   if (!allowed) {
     return (

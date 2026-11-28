@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
+import { toast } from '../lib/core/util.js';
 import {
   AuthSession,
   loginWithCredentials,
   roleDisplayName
 } from '../utils/authClient';
+import {
+  ROLE_RESPONSIBILITIES,
+  UserRoleCode,
+  normalizeUserRole
+} from '../utils/rbacPermissions';
 import { sanitizeRedirectHash } from '../utils/routeUtils';
 import { ROLE_OPTIONS } from '../utils/securityApi';
 
@@ -14,6 +20,14 @@ export interface LoginPageProps {
   onAuthenticated: (session: AuthSession) => void;
 }
 
+const DEMO_USERNAME_BY_ROLE: Record<UserRoleCode, string> = {
+  ADMIN: 'admin',
+  PLANNER: 'planner',
+  OPERATOR: 'operator',
+  INSPECTOR: 'inspector',
+  WAREHOUSE: 'warehouse'
+};
+
 export const LoginPage: React.FC<LoginPageProps> = ({
   auth,
   sessionNotice,
@@ -22,10 +36,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [selectedRoleHint, setSelectedRoleHint] = useState<UserRoleCode | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const targetHash = sanitizeRedirectHash(redirectHash);
+
+  const handleSelectRoleCard = (roleRaw: string) => {
+    const role = normalizeUserRole(roleRaw);
+    if (!role) return;
+    setSelectedRoleHint(role);
+    setUsername(DEMO_USERNAME_BY_ROLE[role]);
+    setErrorMsg('');
+  };
+
+  const handleCopyAuthCmd = async () => {
+    const cmd = 'powershell -ExecutionPolicy Bypass -File scripts/start-enterprise-auth.ps1';
+    try {
+      await navigator.clipboard.writeText(cmd);
+      toast('已复制企业认证启动命令');
+    } catch {
+      toast('自动复制失败，请手动复制');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,16 +111,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
           <p className="sec-login-lead">
             企业认证模式下，所有排料确认、车间报工、质检放行与库存单据均绑定操作员身份与操作审计流水。
-            AI Agent 使用独立受限凭证运行，严禁越权执行确认落库与出库扣减。
+            点击下方角色卡片可快捷填入演示账号名并查看岗位职责边界：
           </p>
 
           <ul className="sec-role-list">
-            {ROLE_OPTIONS.map((item) => (
-              <li key={item.value} className="sec-role-item">
-                <strong className="num">{item.value}</strong>
-                <span>{item.summary}</span>
-              </li>
-            ))}
+            {ROLE_OPTIONS.map((item) => {
+              const roleCode = normalizeUserRole(item.value);
+              const isSelected = Boolean(roleCode && selectedRoleHint === roleCode);
+              const demoName = roleCode ? DEMO_USERNAME_BY_ROLE[roleCode] : item.value.toLowerCase();
+              return (
+                <li key={item.value}>
+                  <button
+                    type="button"
+                    className="sec-role-item"
+                    data-testid={`login-role-card-${item.value}`}
+                    onClick={() => handleSelectRoleCard(item.value)}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      borderColor: isSelected ? 'var(--cp-accent)' : undefined,
+                      background: isSelected ? 'var(--cp-accent-soft)' : undefined
+                    }}
+                    title={`点击填入演示账号名 ${demoName}`}
+                  >
+                    <strong className="num">
+                      {item.value}
+                      <span className="muted" style={{ display: 'block', fontSize: 10.5, fontWeight: 400 }}>
+                        @{demoName}
+                      </span>
+                    </strong>
+                    <span>{roleCode ? ROLE_RESPONSIBILITIES[roleCode] : item.summary}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </aside>
 
@@ -95,22 +153,45 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <div className="sec-login-head">
             <h2 id="login-page-title">企业认证登录</h2>
             <span className="tag kind">
-              {auth.enabled ? 'RBAC 受控模式' : '本机免登模式'}
+              {auth.enabled ? 'RBAC 受控模式' : '免登沙盒模式'}
             </span>
           </div>
 
           {!auth.enabled ? (
-            <div className="sec-feedback is-ok" role="status">
-              <strong>当前节点未启用强制认证（cutdemo.auth.enabled=false）</strong>
-              <span>当前处于本地免登沙盒模式，无需输入密码即可直接进入排产与库存工作台。</span>
-              <div className="sec-feedback-actions">
-                <button
-                  type="button"
-                  className="btn pri sm"
-                  onClick={() => window.location.replace(targetHash)}
-                >
-                  进入工作台
-                </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="sec-feedback is-ok" role="status">
+                <strong>当前节点处于免登沙盒模式（cutdemo.auth.enabled=false）</strong>
+                <span>
+                  无需输入密码即可直接以本机管理员身份进入排产与库存工作台。
+                </span>
+                <div className="sec-feedback-actions">
+                  <button
+                    type="button"
+                    className="btn pri sm"
+                    onClick={() => window.location.replace(targetHash)}
+                  >
+                    进入工作台
+                  </button>
+                  <a className="btn sm" href="#/ai-hub">
+                    AI 协同中心
+                  </a>
+                </div>
+              </div>
+
+              <div className="box" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ fontSize: 12.5 }}>如何开启企业 5 角色认证速查</strong>
+                  <button type="button" className="btn sm" onClick={() => void handleCopyAuthCmd()}>
+                    复制脚本命令
+                  </button>
+                </div>
+                <pre className="sec-audit-detail-pre" style={{ maxHeight: 140 }}>
+{`# 一键以企业 RBAC 模式启动（预置 5 角色演示账号）
+powershell -ExecutionPolicy Bypass -File scripts/start-enterprise-auth.ps1
+
+# 或手动设置环境变量：
+CUTDEMO_AUTH_ENABLED=true CUTDEMO_AUTH_SECRET=<随机密钥>`}
+                </pre>
               </div>
             </div>
           ) : auth.authenticated ? (
@@ -145,6 +226,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </div>
               )}
 
+              {selectedRoleHint && (
+                <div className="sec-feedback" role="status">
+                  <strong>
+                    已选中角色：{roleDisplayName(selectedRoleHint)}（{selectedRoleHint}）
+                  </strong>
+                  <span>{ROLE_RESPONSIBILITIES[selectedRoleHint]}</span>
+                </div>
+              )}
+
               <div className="sec-field-group">
                 <label htmlFor="login-username">操作员账号</label>
                 <input
@@ -155,7 +245,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   autoComplete="username"
                   required
                   autoFocus
-                  placeholder="请输入工号/用户名，如 admin / planner / operator"
+                  placeholder="请输入工号/用户名，或点击左侧角色卡片填入"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                 />

@@ -1,7 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ModalDialog } from '../../components/ModalDialog';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
 import { toast } from '../../lib/core/util.js';
+import {
+  MCP_CLIENTS,
+  MCP_HOST_PRESETS,
+  McpClientKind,
+  generateMcpClientConfig
+} from '../../utils/mcpCatalog';
 import {
   AGENT_SCOPE_OPTIONS,
   AgentCredentialView,
@@ -13,6 +19,7 @@ import {
 
 export interface AgentCredentialsPanelProps {
   onCountChange?: (count: number) => void;
+  onDataChange?: (agents: AgentCredentialView[]) => void;
 }
 
 function formatTs(ts: number | null | undefined): string {
@@ -30,7 +37,10 @@ function resolveAgentStatus(agent: AgentCredentialView): { label: string; tone: 
   return { label: '有效', tone: 'ok' };
 }
 
-export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({ onCountChange }) => {
+export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({
+  onCountChange,
+  onDataChange
+}) => {
   const [agents, setAgents] = useState<AgentCredentialView[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -47,6 +57,8 @@ export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({ on
   ]);
   const [issuedResult, setIssuedResult] = useState<IssueAgentResult | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [mcpClient, setMcpClient] = useState<McpClientKind>('codex');
+  const [copiedMcpConfig, setCopiedMcpConfig] = useState(false);
 
   const [revokeTarget, setRevokeTarget] = useState<AgentCredentialView | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
@@ -60,12 +72,13 @@ export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({ on
       const items = await listAgents();
       setAgents(items);
       onCountChange?.(items.length);
+      onDataChange?.(items);
     } catch (err: any) {
       setErrorMsg(err?.message || '加载 AI Agent 凭证失败');
     } finally {
       setLoading(false);
     }
-  }, [onCountChange]);
+  }, [onCountChange, onDataChange]);
 
   useEffect(() => {
     void reload();
@@ -122,6 +135,38 @@ export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({ on
     } catch {
       setCopiedToken(false);
       toast('自动复制失败，请手动选中下方明文令牌复制');
+    }
+  };
+
+  const generatedMcpConfig = useMemo(() => {
+    if (!issuedResult?.token) return null;
+    const scopes = issuedResult.agent.scopes || [];
+    return generateMcpClientConfig({
+      client: mcpClient,
+      apiUrl: 'http://127.0.0.1:8080',
+      repoPath: 'F:/Github/CurDemoTwo',
+      flags: {
+        ...MCP_HOST_PRESETS[2].flags,
+        compute: scopes.includes('PLAN_COMPUTE'),
+        businessRead: scopes.includes('DEMAND_READ') || scopes.includes('INVENTORY_READ'),
+        allowDraftScheme: scopes.includes('DRAFT_WRITE'),
+        allowDemandWrite: scopes.includes('DEMAND_WRITE')
+      },
+      authEnabled: true,
+      agentToken: issuedResult.token,
+      revealToken: true
+    });
+  }, [issuedResult, mcpClient]);
+
+  const handleCopyMcpConfig = async () => {
+    if (!generatedMcpConfig) return;
+    try {
+      await navigator.clipboard.writeText(generatedMcpConfig.configText);
+      setCopiedMcpConfig(true);
+      toast(`已复制 ${mcpClient.toUpperCase()} MCP 配置（已注入令牌）`);
+    } catch {
+      setCopiedMcpConfig(false);
+      toast('自动复制失败，请手动选中下方配置块复制');
     }
   };
 
@@ -190,6 +235,48 @@ export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({ on
           <span style={{ fontSize: 11.5 }}>
             安全提示：服务端不保存明文令牌，关闭此提示后将无法再次查看完整令牌；请立即注入 MCP `CUTTING_AGENT_TOKEN` 或请求头 `X-Cutting-Agent-Token`。
           </span>
+
+          {generatedMcpConfig && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <strong style={{ fontSize: 12 }}>一键生成 MCP 客户端配置：</strong>
+                  <select
+                    aria-label="选择 MCP 客户端格式"
+                    className="field"
+                    style={{ width: 160 }}
+                    value={mcpClient}
+                    onChange={(e) => {
+                      setMcpClient(e.target.value as McpClientKind);
+                      setCopiedMcpConfig(false);
+                    }}
+                  >
+                    {MCP_CLIENTS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label} ({c.format})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn pri sm"
+                    data-testid="agent-copy-mcp-config-btn"
+                    onClick={() => void handleCopyMcpConfig()}
+                  >
+                    {copiedMcpConfig ? '已复制 MCP 配置' : `一键复制 ${generatedMcpConfig.format} 配置`}
+                  </button>
+                  <a href="#/ai-hub" className="btn sm">
+                    前往 AI 协同中心 →
+                  </a>
+                </div>
+              </div>
+              <pre className="sec-audit-detail-pre" style={{ maxHeight: 160 }}>
+                {generatedMcpConfig.configText}
+              </pre>
+            </div>
+          )}
         </div>
       )}
 

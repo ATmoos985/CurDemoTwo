@@ -29,6 +29,26 @@ export const SettingsIntegrationTab: React.FC<SettingsIntegrationTabProps> = ({
       <div className="sc-panel-inner">
         <div className="mp-cfg-stream">
           <SettingsGroupCard
+            title="AI 协作与 MCP 接入中心"
+            titleId="cfg-group-ai-hub"
+            badge={<span className="sc-state-chip ok">25 工具 · 零直扣库存</span>}
+            action={
+              <a href="#/ai-hub" className="btn pri sm">
+                打开 AI 协同中心 →
+              </a>
+            }
+          >
+            <SettingsRow
+              label="外部智能体一键接入"
+              description="支持 Codex CLI、Claude Desktop、Cursor、Pi 与 Streamable HTTP；自动注入 CUTTING_AGENT_TOKEN 并提供 25 工具全景地图"
+            >
+              <a href="#/ai-hub" className="btn sm">
+                生成配置与查看目录
+              </a>
+            </SettingsRow>
+          </SettingsGroupCard>
+
+          <SettingsGroupCard
             title="CAM 导出与随工单打印"
             titleId="cfg-group-export"
             badge={

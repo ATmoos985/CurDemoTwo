@@ -1,14 +1,34 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '../lib/core/util.js';
+import { useStudioSettingsStore } from '../store/selectors';
 import {
   StudioAccentColor,
   StudioThemeMode,
   applyAccentToDocument,
   applyThemeToDocument
 } from '../store/studioSettings';
-import { useStudioSettingsStore } from '../store/selectors';
+import type { SettingsTabId } from '../store/studioSettings';
 import { AuthSession, clearAuthToken, roleDisplayName } from '../utils/authClient';
-import { canAccessAdminSecurity, changeOwnPassword } from '../utils/securityApi';
+import {
+  canIssueAllAgents,
+  canManageMyAgents,
+  canPerformAction,
+  getRoleCapabilityMatrix
+} from '../utils/rbacPermissions';
+import {
+  AGENT_SCOPE_OPTIONS,
+  AgentCredentialView,
+  IssueAgentResult,
+  canAccessAdminSecurity,
+  changeOwnPassword,
+  issueAgent,
+  issueMyAgent,
+  listAgents,
+  listMyAgents,
+  revokeAgent,
+  revokeMyAgent
+} from '../utils/securityApi';
+import { CodeBadge } from './ui/MagpiePrimitives';
 import {
   AccentColorPicker,
   BinarySegmented,
@@ -16,7 +36,6 @@ import {
   SettingsGroupCard,
   SettingsRow
 } from './ui/SettingsPrimitives';
-import type { SettingsTabId } from '../store/studioSettings';
 
 export interface AccountProfilePanelProps {
   auth: AuthSession;
@@ -26,24 +45,16 @@ export interface AccountProfilePanelProps {
   layout?: 'grid' | 'stack';
 }
 
-function getRolePermissions(role: string | undefined, isAgent: boolean): string[] {
-  if (isAgent) {
-    return ['自动化排料调度', '按授权作用域调用'];
-  }
-  switch (String(role || 'ADMIN').toUpperCase()) {
-    case 'ADMIN':
-      return ['订单管理', '排料工作台', '方案与工单', '材料库存', '系统与审计'];
-    case 'PLANNER':
-      return ['订单管理', '排料工作台', '方案与工单', '材料台账浏览'];
-    case 'OPERATOR':
-      return ['领料执行', '完工报工', '工单打印'];
-    case 'INSPECTOR':
-      return ['质检复检', '判废转料头', '实耗核销'];
-    case 'WAREHOUSE':
-      return ['母卷与余料库存', '出入库台账', '条码打印'];
-    default:
-      return ['工作台基础操作'];
-  }
+function formatExpiryCountdown(expiresAt?: string): string {
+  if (!expiresAt) return '企业会话长期有效';
+  const target = Date.parse(expiresAt);
+  if (!Number.isFinite(target)) return expiresAt;
+  const diffMin = Math.round((target - Date.now()) / 60000);
+  const formatted = new Date(target).toLocaleString('zh-CN', { hour12: false });
+  if (diffMin <= 0) return `${formatted}（已到期）`;
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  return `${formatted}（剩余 ${h > 0 ? `${h} 小时 ` : ''}${m} 分钟）`;
 }
 
 export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
@@ -60,25 +71,78 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null);
 
+  // 个人 AI Agent 凭据状态
+  const [myAgents, setMyAgents] = useState<AgentCredentialView[]>([]);
+  const [agentsLoading, setAgentsLoading] = useState(false);
+  const [agentsNotice, setAgentsNotice] = useState('');
+  const [agentName, setAgentName] = useState('个人排产助手');
+  const [agentScopes, setAgentScopes] = useState<string[]>([
+    'DEMAND_READ',
+    'INVENTORY_READ',
+    'PLAN_COMPUTE',
+    'DRAFT_WRITE'
+  ]);
+  const [issuingAgent, setIssuingAgent] = useState(false);
+  const [issuedResult, setIssuedResult] = useState<IssueAgentResult | null>(null);
+
   const isAgent = String(auth.actorType || 'USER').toUpperCase() === 'AGENT';
   const canChangePassword = auth.enabled && auth.authenticated && !isAgent;
   const adminVisible = canAccessAdminSecurity(auth);
+  const canManagePersonalAgents = canManageMyAgents(auth);
+  const canFallbackAdminAgents = canIssueAllAgents(auth);
   const roleText = roleDisplayName(auth.role);
   const displayName = !auth.enabled
-    ? '本地免登用户'
+    ? '本地免登沙盒'
     : auth.displayName || auth.username || '操作员';
-  const avatarChar = (auth.displayName || auth.username || 'L').slice(0, 1).toUpperCase();
+  const avatarChar = !auth.enabled ? 'S' : (auth.displayName || auth.username || 'L').slice(0, 1).toUpperCase();
   const roleTone = isAgent ? 'agent' : String(auth.role || 'ADMIN').toLowerCase();
-  const rolePermissions = useMemo(
-    () => getRolePermissions(auth.role, isAgent),
-    [auth.role, isAgent]
-  );
+
+  const capabilityRows = useMemo(() => {
+    const matrix = getRoleCapabilityMatrix();
+    return matrix.map((row) => {
+      const allowed = canPerformAction(auth, row.domain);
+      let badgeLabel = allowed ? '允许' : '无权 (403)';
+      let badgeTone: 'ok' | 'warn' | 'err' = allowed ? 'ok' : 'err';
+      if (isAgent && row.domain === 'READ_ONLY' && allowed) {
+        badgeLabel = '按 Scopes 只读';
+        badgeTone = 'warn';
+      }
+      return { ...row, allowed, badgeLabel, badgeTone };
+    });
+  }, [auth, isAgent]);
 
   const formattedExpiry = auth.enabled
-    ? auth.expiresAt
-      ? new Date(auth.expiresAt).toLocaleString('zh-CN', { hour12: false })
-      : '企业会话长期有效'
-    : '本地免登运行中';
+    ? formatExpiryCountdown(auth.expiresAt)
+    : '本地免登运行中（无服务端过期限制）';
+
+  const loadMyAgents = useCallback(async () => {
+    if (!canManagePersonalAgents) return;
+    setAgentsLoading(true);
+    setAgentsNotice('');
+    try {
+      const items = await listMyAgents();
+      setMyAgents(items);
+    } catch (err: any) {
+      if ((err?.status === 404 || err?.status === 405) && canFallbackAdminAgents) {
+        try {
+          const all = await listAgents();
+          setMyAgents(all);
+        } catch (fallbackErr: any) {
+          setAgentsNotice(fallbackErr?.message || '读取 Agent 凭据失败');
+        }
+      } else {
+        setAgentsNotice(err?.message || '读取个人 Agent 凭据失败');
+      }
+    } finally {
+      setAgentsLoading(false);
+    }
+  }, [canManagePersonalAgents, canFallbackAdminAgents]);
+
+  useEffect(() => {
+    if (canManagePersonalAgents) {
+      void loadMyAgents();
+    }
+  }, [canManagePersonalAgents, loadMyAgents]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,13 +196,72 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
     }
   };
 
+  const handleIssueMyAgent = async () => {
+    if (issuingAgent || !canManagePersonalAgents) return;
+    if (agentScopes.length === 0) {
+      setAgentsNotice('请至少勾选一项 Agent 作用域');
+      return;
+    }
+    setIssuingAgent(true);
+    setAgentsNotice('');
+    try {
+      const payload = {
+        name: agentName.trim() || '个人排产助手',
+        scopes: agentScopes,
+        description: `个人中心自助签发 (${auth.username})`,
+        ttlHours: 720
+      };
+      let res: IssueAgentResult;
+      try {
+        res = await issueMyAgent(payload);
+      } catch (err: any) {
+        if ((err?.status === 404 || err?.status === 405) && canFallbackAdminAgents) {
+          res = await issueAgent(payload);
+        } else {
+          throw err;
+        }
+      }
+      setIssuedResult(res);
+      toast(`已签发个人 Agent 凭据 ${res.agent.agentId}`);
+      await loadMyAgents();
+    } catch (err: any) {
+      setAgentsNotice(err?.message || '签发个人 Agent 凭据失败');
+    } finally {
+      setIssuingAgent(false);
+    }
+  };
+
+  const handleRevokePersonalAgent = async (agentId: string) => {
+    try {
+      try {
+        await revokeMyAgent(agentId, '个人中心自助吊销');
+      } catch (err: any) {
+        if ((err?.status === 404 || err?.status === 405) && canFallbackAdminAgents) {
+          await revokeAgent(agentId, '管理员于个人中心吊销');
+        } else {
+          throw err;
+        }
+      }
+      toast(`已吊销凭据 ${agentId}`);
+      await loadMyAgents();
+    } catch (err: any) {
+      setAgentsNotice(err?.message || '吊销凭据失败');
+    }
+  };
+
+  const copyToken = async (token: string) => {
+    try {
+      await navigator.clipboard.writeText(token);
+      toast('已复制 Agent 令牌');
+    } catch {
+      toast('自动复制失败，请手动选中复制');
+    }
+  };
+
   return (
     <div className="mp-cfg-stream">
-      {/* 卡片 1：个人资料 */}
-      <SettingsGroupCard
-        id="profile-section-info"
-        ariaLabelledBy="profile-info-title"
-      >
+      {/* 卡片 1：个人资料与 6 维权限清单矩阵 */}
+      <SettingsGroupCard id="profile-section-info" ariaLabelledBy="profile-info-title">
         <div className="mp-profile-hero-row">
           <div className="mp-profile-hero-left">
             <span className={`mp-account-avatar lg tone-${roleTone}`} aria-hidden="true">
@@ -150,12 +273,12 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
                 <span className="tag ok">{roleText}</span>
               </div>
               <div className="mp-profile-hero-sub num">
-                @{auth.username || 'LOCAL'} · {auth.enabled ? '企业认证会话' : '单机免登模式'}
+                @{auth.username || 'LOCAL'} · {auth.enabled ? '企业 RBAC 会话' : '单机免登沙盒'}
               </div>
             </div>
           </div>
-          <span className={`tag ${auth.authenticated || !auth.enabled ? 'ok' : 'warn'}`}>
-            {!auth.enabled ? '在线 · 免登' : auth.authenticated ? '已认证在线' : '未认证'}
+          <span className={`tag ${auth.authenticated ? 'ok' : 'warn'}`}>
+            {!auth.enabled ? '免登沙盒' : auth.authenticated ? '已认证在线' : '未认证'}
           </span>
         </div>
 
@@ -163,7 +286,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
           <span className="mp-cfg-readonly-val num">{auth.username || 'LOCAL'}</span>
         </SettingsRow>
 
-        <SettingsRow label="所属角色与身份">
+        <SettingsRow label="所属角色与主体">
           <span className="mp-cfg-readonly-val">
             {roleText}{' '}
             <span className="muted num" style={{ fontSize: 12 }}>
@@ -172,23 +295,44 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
           </span>
         </SettingsRow>
 
-        <SettingsRow label="我的工作权限" description="当前账号在工作台可操作的业务模块">
-          <div className="mp-perm-tags">
-            {rolePermissions.map((perm) => (
-              <span key={perm} className="mp-perm-tag">
-                {perm}
-              </span>
-            ))}
-          </div>
-        </SettingsRow>
-
         <SettingsRow label="会话有效期">
           <span className="mp-cfg-readonly-val num">{formattedExpiry}</span>
         </SettingsRow>
 
+        <div style={{ padding: '10px 14px', borderTop: '1px solid var(--cp-divider)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <strong style={{ fontSize: 12.5 }}>6 维我的权限清单矩阵</strong>
+            <span className="muted" style={{ fontSize: 11 }}>
+              与服务端 AuthSecurityFilter 鉴权规则 1:1 同步
+            </span>
+          </div>
+          <div className="sec-table-wrap">
+            <table className="t" data-testid="profile-rbac-matrix">
+              <thead>
+                <tr>
+                  <th>业务能力域</th>
+                  <th>允许操作范围</th>
+                  <th>当前授权</th>
+                </tr>
+              </thead>
+              <tbody>
+                {capabilityRows.map((row) => (
+                  <tr key={row.domain}>
+                    <td style={{ fontWeight: 600 }}>{row.label}</td>
+                    <td className="wrap muted" style={{ fontSize: 11.5 }}>{row.summary}</td>
+                    <td>
+                      <span className={`tag ${row.badgeTone}`}>{row.badgeLabel}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         {(auth.agentId || (auth.scopes && auth.scopes.length > 0)) && (
           <details className="mp-cfg-fold">
-            <summary>查看自动化凭证与作用域详情</summary>
+            <summary>查看当前自动化凭证作用域详情</summary>
             <div className="mp-cfg-fold-body">
               {auth.agentId && (
                 <p>
@@ -205,7 +349,160 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         )}
       </SettingsGroupCard>
 
-      {/* 卡片 2：个人偏好（即改即生效） */}
+      {/* 卡片 2：个人 AI Agent 凭据一站式管理 */}
+      <SettingsGroupCard
+        id="profile-section-agents"
+        title="个人 AI Agent 凭据"
+        titleId="profile-agents-title"
+        action={
+          <a href="#/ai-hub" className="btn pri sm">
+            前往 AI 协同中心 →
+          </a>
+        }
+      >
+        {!canManagePersonalAgents ? (
+          <SettingsRow
+            label="AI 助手令牌签发受限"
+            description="仅系统管理员（ADMIN）或排产计划员（PLANNER）可管理个人 AI Agent 凭据"
+          >
+            <span className="mp-cfg-notice-inline">只读角色</span>
+          </SettingsRow>
+        ) : (
+          <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                type="text"
+                className="field"
+                style={{ width: 170 }}
+                value={agentName}
+                onChange={(e) => setAgentName(e.target.value)}
+                placeholder="个人排产助手"
+              />
+              <button
+                type="button"
+                className="btn pri sm"
+                disabled={issuingAgent}
+                onClick={() => void handleIssueMyAgent()}
+              >
+                {issuingAgent ? '签发中…' : '+ 签发个人 Agent 令牌'}
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={agentsLoading}
+                onClick={() => void loadMyAgents()}
+              >
+                刷新列表
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {AGENT_SCOPE_OPTIONS.map((opt) => (
+                <label
+                  key={opt.value}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11,
+                    padding: '3px 7px',
+                    borderRadius: 6,
+                    border: '1px solid var(--cp-border)',
+                    background: 'var(--cp-surface-subtle)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={agentScopes.includes(opt.value)}
+                    onChange={() =>
+                      setAgentScopes((prev) =>
+                        prev.includes(opt.value)
+                          ? prev.filter((x) => x !== opt.value)
+                          : [...prev, opt.value]
+                      )
+                    }
+                  />
+                  <span className="num">{opt.value}</span>
+                </label>
+              ))}
+            </div>
+
+            {issuedResult && (
+              <div className="sec-token-reveal" role="status">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong>已签发：{issuedResult.agent.agentId}</strong>
+                  <button
+                    type="button"
+                    className="btn pri sm"
+                    onClick={() => void copyToken(issuedResult.token)}
+                  >
+                    复制令牌
+                  </button>
+                </div>
+                <div className="sec-token-code">{issuedResult.token}</div>
+              </div>
+            )}
+
+            {agentsNotice && (
+              <div className="sec-feedback is-warn" role="status">
+                <span>{agentsNotice}</span>
+              </div>
+            )}
+
+            {agentsLoading ? (
+              <div className="loading">正在读取我的 Agent 凭据…</div>
+            ) : myAgents.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12 }}>
+                暂无名下活跃凭据，点击上方按钮即可签发并注入 AI 客户端配置。
+              </div>
+            ) : (
+              <div className="sec-table-wrap">
+                <table className="t">
+                  <thead>
+                    <tr>
+                      <th>Agent ID</th>
+                      <th>名称</th>
+                      <th>作用域</th>
+                      <th>状态</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {myAgents.map((a) => {
+                      const revoked = Boolean(a.revokedAt) || !a.enabled;
+                      return (
+                        <tr key={a.agentId}>
+                          <td><CodeBadge>{a.agentId}</CodeBadge></td>
+                          <td>{a.name}</td>
+                          <td className="wrap num" style={{ fontSize: 11 }}>{a.scopes.join(', ')}</td>
+                          <td>
+                            <span className={`tag ${revoked ? 'err' : 'ok'}`}>
+                              {revoked ? '已吊销' : '有效'}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              disabled={revoked}
+                              onClick={() => void handleRevokePersonalAgent(a.agentId)}
+                            >
+                              {revoked ? '已吊销' : '吊销'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </SettingsGroupCard>
+
+      {/* 卡片 3：个人偏好 */}
       <SettingsGroupCard
         id="profile-section-prefs"
         title="个人偏好"
@@ -276,23 +573,19 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         </SettingsRow>
       </SettingsGroupCard>
 
-      {/* 卡片 3：账号与安全 */}
-      <SettingsGroupCard
-        id="profile-section-security"
-        title="账号与安全"
-        titleId="profile-pwd-title"
-      >
+      {/* 卡片 4：账号与安全 */}
+      <SettingsGroupCard id="profile-section-security" title="账号与安全" titleId="profile-pwd-title">
         {!auth.enabled ? (
           <SettingsRow
-            label="登录密码管理"
-            description="当前处于本地免登模式，无需设置或修改登录密码"
+            label="开启企业认证与 5 角色隔离"
+            description="使用 scripts/start-enterprise-auth.ps1 或设置 CUTDEMO_AUTH_ENABLED=true 启动后，可启用个人改密与多角色鉴权"
           >
-            <span className="mp-cfg-notice-inline">免登运行中</span>
+            <span className="mp-cfg-notice-inline">免登沙盒运行中</span>
           </SettingsRow>
         ) : isAgent ? (
           <SettingsRow
             label="自动化主体凭证"
-            description="AI Agent 凭证由系统管理员在「用户与 Agent 管理」页面统一签发或吊销"
+            description="AI Agent 凭证由系统管理员或授权计划员管理"
           >
             <span className="mp-cfg-notice-inline">受限自动化主体</span>
           </SettingsRow>
@@ -363,10 +656,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         )}
 
         {onRefreshAuth && (
-          <SettingsRow
-            label="同步会话与权限"
-            description="向服务端重新确认当前角色与授权状态"
-          >
+          <SettingsRow label="同步会话与权限" description="向服务端重新确认当前角色与授权状态">
             <button
               type="button"
               className="btn sm"
@@ -384,11 +674,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               label="用户与 AI Agent 管理"
               description="管理操作员账号、角色分配与自动化调用凭证"
             >
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => onOpenSettingsTab('users')}
-              >
+              <button type="button" className="btn sm" onClick={() => onOpenSettingsTab('users')}>
                 前往管理 →
               </button>
             </SettingsRow>
@@ -396,11 +682,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               label="全站操作审计"
               description="按操作人、时间范围与单据检索操作流水"
             >
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => onOpenSettingsTab('audit')}
-              >
+              <button type="button" className="btn sm" onClick={() => onOpenSettingsTab('audit')}>
                 查看审计 →
               </button>
             </SettingsRow>
@@ -408,10 +690,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
         )}
 
         {auth.enabled && auth.authenticated && (
-          <SettingsRow
-            label="退出当前登录"
-            description="立即退出登录并使当前访问令牌失效"
-          >
+          <SettingsRow label="退出当前登录" description="立即退出登录并使当前访问令牌失效">
             <button
               type="button"
               className="btn sm mp-btn-danger"

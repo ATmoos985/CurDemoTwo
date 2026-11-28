@@ -263,6 +263,43 @@ export async function revokeAgent(
   );
 }
 
+/** 查询当前登录操作员（ADMIN / PLANNER）名下的个人 AI Agent 凭据 */
+export async function listMyAgents(fetchImpl: FetchFn = globalThis.fetch): Promise<AgentCredentialView[]> {
+  const data = await requestSecurityJson<{ items?: AgentCredentialView[] }>('/api/v2/auth/my-agents', {}, fetchImpl);
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+/** 由当前登录操作员（ADMIN / PLANNER）签发绑定本人身份的个人受限 AI Agent 凭据 */
+export async function issueMyAgent(
+  input: { name: string; scopes: string[]; description?: string; ttlHours?: number },
+  fetchImpl: FetchFn = globalThis.fetch
+): Promise<IssueAgentResult> {
+  return requestSecurityJson<IssueAgentResult>(
+    '/api/v2/auth/my-agents',
+    {
+      method: 'POST',
+      body: JSON.stringify(input)
+    },
+    fetchImpl
+  );
+}
+
+/** 吊销归属本人的个人 AI Agent 凭据 */
+export async function revokeMyAgent(
+  agentId: string,
+  reason?: string,
+  fetchImpl: FetchFn = globalThis.fetch
+): Promise<AgentCredentialView> {
+  return requestSecurityJson<AgentCredentialView>(
+    `/api/v2/auth/my-agents/${encodeURIComponent(agentId)}/revoke`,
+    {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {})
+    },
+    fetchImpl
+  );
+}
+
 export function buildAuditLogsUrl(params: AuditQueryParams = {}): string {
   const sp = new URLSearchParams();
   if (params.actor?.trim()) sp.set('actor', params.actor.trim());

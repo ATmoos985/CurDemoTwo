@@ -15,17 +15,28 @@ export interface AccountMenuDrawerProps {
   onOpenSettings: (tab?: SettingsTabId) => void;
 }
 
-type ProfileSectionId = 'info' | 'prefs' | 'security';
+type ProfileSectionId = 'info' | 'agents' | 'prefs' | 'security';
 
 const PROFILE_SECTIONS: { id: ProfileSectionId; domId: string; label: string; icon: React.ReactNode }[] = [
   {
     id: 'info',
     domId: 'profile-section-info',
-    label: '个人资料',
+    label: '个人资料与权限',
     icon: (
       <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <circle cx="8" cy="5.5" r="2.5" />
         <path d="M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4" />
+      </svg>
+    )
+  },
+  {
+    id: 'agents',
+    domId: 'profile-section-agents',
+    label: 'AI 助手凭据',
+    icon: (
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="2.5" y="3.2" width="11" height="9.6" rx="2" />
+        <path d="M5.5 7.2h5M5.5 9.8h3.2" />
       </svg>
     )
   },
@@ -84,10 +95,12 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
   onOpenSettings
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [activeSection, setActiveSection] = useState<ProfileSectionId>('info');
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const guideDialogRef = useRef<HTMLDialogElement | null>(null);
   const onCloseRef = useRef(onCloseDrawer);
   onCloseRef.current = onCloseDrawer;
 
@@ -95,12 +108,13 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
   const adminVisible = canAccessAdminSecurity(auth);
   const roleTone = resolveRoleTone(auth);
   const displayName = !auth.enabled
-    ? '本地免登'
+    ? '免登沙盒'
     : auth.authenticated
     ? auth.displayName || auth.username || '操作员'
     : '未登录';
-  const avatarChar = (auth.displayName || auth.username || 'L').slice(0, 1).toUpperCase();
+  const avatarChar = !auth.enabled ? 'S' : (auth.displayName || auth.username || 'L').slice(0, 1).toUpperCase();
   const roleText = roleDisplayName(auth.role);
+  const pillText = !auth.enabled ? `免登沙盒 · ${roleText}` : roleText;
   const formattedExpiry = auth.expiresAt
     ? new Date(auth.expiresAt).toLocaleString('zh-CN', { hour12: false })
     : '长期有效';
@@ -137,6 +151,27 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
       dialog.close();
     }
   }, [drawerOpen]);
+
+  useEffect(() => {
+    const dialog = guideDialogRef.current;
+    if (!dialog) return;
+    if (guideOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [guideOpen]);
+
+  useEffect(() => {
+    const dialog = guideDialogRef.current;
+    if (!dialog) return;
+    const onClose = () => {
+      dialog.returnValue = '';
+      setGuideOpen(false);
+    };
+    dialog.addEventListener('close', onClose);
+    return () => dialog.removeEventListener('close', onClose);
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -197,13 +232,31 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
     }
   };
 
+  const handleSwitchAccount = async () => {
+    setMenuOpen(false);
+    const currentHash = window.location.hash && window.location.hash !== '#/login'
+      ? window.location.hash
+      : '#/workbench';
+    await onLogout();
+    window.location.hash = `#/login?redirect=${encodeURIComponent(currentHash)}`;
+  };
+
   const handleJumpSection = (sec: (typeof PROFILE_SECTIONS)[number]) => {
     setActiveSection(sec.id);
     document.getElementById(sec.domId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const copyCommand = async (cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      toast('已复制启动命令');
+    } catch {
+      toast('自动复制失败，请手动复制');
+    }
+  };
+
   const activeSectionLabel =
-    PROFILE_SECTIONS.find((s) => s.id === activeSection)?.label || '个人资料';
+    PROFILE_SECTIONS.find((s) => s.id === activeSection)?.label || '个人资料与权限';
 
   return (
     <>
@@ -228,7 +281,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
           </span>
 
           <span className="mp-account-name">{displayName}</span>
-          <span className="mp-account-role-pill">{roleText}</span>
+          <span className="mp-account-role-pill">{pillText}</span>
 
           <svg
             className="mp-account-caret"
@@ -255,8 +308,8 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
               <div className="mp-account-popover-meta">
                 <div className="mp-account-popover-title">
                   <strong>{displayName}</strong>
-                  <span className={`tag ${auth.authenticated || !auth.enabled ? 'ok' : 'warn'}`}>
-                    {!auth.enabled ? '免登本地' : auth.authenticated ? '在线' : '未认证'}
+                  <span className={`tag ${auth.authenticated ? 'ok' : !auth.enabled ? 'warn' : 'warn'}`}>
+                    {!auth.enabled ? '免登沙盒' : auth.authenticated ? '在线' : '未认证'}
                   </span>
                 </div>
                 <div className="mp-account-popover-sub num">
@@ -284,9 +337,23 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                   <circle cx="8" cy="5.5" r="2.5" />
                   <path d="M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4" />
                 </svg>
-                <span>个人中心</span>
+                <span>个人中心与权限矩阵</span>
                 <span className="mp-menu-hint">▸</span>
               </button>
+
+              <a
+                href="#/ai-hub"
+                role="menuitem"
+                className="mp-menu-item"
+                onClick={() => setMenuOpen(false)}
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2.5" y="3" width="11" height="10" rx="2" />
+                  <path d="M5.5 6.8h5M5.5 9.5h3.2" />
+                </svg>
+                <span>AI 协作与 MCP 接入中心</span>
+                <span className="mp-menu-hint">25</span>
+              </a>
 
               <button
                 type="button"
@@ -357,6 +424,18 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                 <button
                   type="button"
                   role="menuitem"
+                  className="mp-menu-item"
+                  data-testid="account-switch-btn"
+                  onClick={() => void handleSwitchAccount()}
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 5.5h8.8M9.5 3.2 12 5.5 9.5 7.8M13 10.5H4.2M6.5 8.2 4 10.5l2.5 2.3" />
+                  </svg>
+                  <span>切换操作员账号</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
                   className="mp-menu-item is-danger"
                   data-testid="account-logout-btn"
                   onClick={() => {
@@ -371,13 +450,27 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="mp-account-popover-note">本地免登运行中</div>
+              <div className="mp-account-popover-foot">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mp-menu-item"
+                  data-testid="sandbox-auth-guide-btn"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setGuideOpen(true);
+                  }}
+                >
+                  <span>免登沙盒 · 开启企业 5 角色认证指引</span>
+                  <span className="mp-menu-hint">▸</span>
+                </button>
+              </div>
             )}
           </div>
         )}
       </div>
 
-      {/* 居中原生 <dialog> 个人中心弹窗（与设置中心统一交互与视觉） */}
+      {/* 居中原生 <dialog> 个人中心弹窗 */}
       <dialog
         ref={dialogRef}
         id="account-profile-dialog"
@@ -450,6 +543,83 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                 }}
               />
             )}
+          </div>
+        </div>
+      </dialog>
+
+      {/* 开启企业 5 角色认证模式指引弹窗 */}
+      <dialog
+        ref={guideDialogRef}
+        closedby="any"
+        aria-labelledby="enterprise-auth-guide-title"
+        className="native-modal-dialog"
+        style={{ ['--modal-max-w' as string]: '580px' } as React.CSSProperties}
+      >
+        <div className="native-modal-head">
+          <h2 id="enterprise-auth-guide-title">如何开启企业 5 角色 RBAC 认证模式</h2>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => setGuideOpen(false)}
+          >
+            关闭
+          </button>
+        </div>
+        <div className="native-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="sec-feedback is-warn">
+            <strong>当前服务运行在免登沙盒（cutdemo.auth.enabled=false）</strong>
+            <span>
+              免登模式下前端自动以 LOCAL（ADMIN）放行，适合单机快速体验。开启企业认证后将按 5 大岗位角色隔离写操作并留存全站审计日志。
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <strong style={{ fontSize: 12.5 }}>方式 1：使用仓内一键启动脚本（PowerShell）</strong>
+            <div className="aihub-check-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 6, background: 'var(--cp-surface-subtle)', border: '1px solid var(--cp-divider)' }}>
+              <code className="num" style={{ fontSize: 11.5 }}>
+                powershell -ExecutionPolicy Bypass -File scripts/start-enterprise-auth.ps1
+              </code>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => void copyCommand('powershell -ExecutionPolicy Bypass -File scripts/start-enterprise-auth.ps1')}
+              >
+                复制
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <strong style={{ fontSize: 12.5 }}>方式 2：环境变量手动启动</strong>
+            <pre className="sec-audit-detail-pre">
+{`CUTDEMO_AUTH_ENABLED=true
+CUTDEMO_AUTH_SECRET=<不少于32位的随机签名密钥>
+java -jar target/cutdemotwo-*.jar`}
+            </pre>
+          </div>
+
+          <div style={{ fontSize: 12, color: 'var(--cp-ink-2)', lineHeight: 1.6 }}>
+            <strong>预置 5 角色演示账号（AuthService 首次空库自动播种）：</strong>
+            <div className="num" style={{ marginTop: 4 }}>
+              admin / planner / operator / inspector / warehouse（可在登录页点击角色卡快捷填入账号）
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <a
+              href="#/users"
+              className="btn sm"
+              onClick={() => setGuideOpen(false)}
+            >
+              预配置用户与 Agent →
+            </a>
+            <button
+              type="button"
+              className="btn pri sm"
+              onClick={() => setGuideOpen(false)}
+            >
+              知道了
+            </button>
           </div>
         </div>
       </dialog>

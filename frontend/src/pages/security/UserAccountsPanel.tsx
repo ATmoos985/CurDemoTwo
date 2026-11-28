@@ -15,6 +15,7 @@ import {
 
 export interface UserAccountsPanelProps {
   onCountChange?: (count: number) => void;
+  onDataChange?: (users: UserAccountView[]) => void;
 }
 
 function formatTs(ts: number | null | undefined): string {
@@ -22,7 +23,10 @@ function formatTs(ts: number | null | undefined): string {
   return new Date(ts).toLocaleString('zh-CN', { hour12: false });
 }
 
-export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({ onCountChange }) => {
+export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
+  onCountChange,
+  onDataChange
+}) => {
   const [users, setUsers] = useState<UserAccountView[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -49,12 +53,13 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({ onCountCha
       const items = await listUsers();
       setUsers(items);
       onCountChange?.(items.length);
+      onDataChange?.(items);
     } catch (err: any) {
       setErrorMsg(err?.message || '加载用户台账失败');
     } finally {
       setLoading(false);
     }
-  }, [onCountChange]);
+  }, [onCountChange, onDataChange]);
 
   useEffect(() => {
     void reload();
@@ -240,6 +245,13 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({ onCountCha
                       >
                         {u.enabled ? '禁用' : '启用'}
                       </button>
+                      <a
+                        className="btn sm"
+                        href={`#/audit-logs?actor=${encodeURIComponent(u.username)}`}
+                        title={`查看 ${u.username} 的操作审计流水`}
+                      >
+                        审计流水
+                      </a>
                     </div>
                   </td>
                 </tr>
