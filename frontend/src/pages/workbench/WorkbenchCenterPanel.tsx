@@ -373,30 +373,6 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
         )}
 
         <div className="canvas-wrap" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
-          {leftCollapsed && onExpandLeftPane && (
-            <button
-              type="button"
-              className="wb-edge-recall-btn is-left"
-              onClick={onExpandLeftPane}
-              aria-label="展开需求栏"
-              title="展开需求栏 (Alt+[)"
-            >
-              <ExpandLeftIcon />
-              <span>需求</span>
-            </button>
-          )}
-          {rightCollapsed && onExpandRightPane && (
-            <button
-              type="button"
-              className="wb-edge-recall-btn is-right"
-              onClick={onExpandRightPane}
-              aria-label="展开方案栏"
-              title="展开方案栏 (Alt+])"
-            >
-              <span>方案</span>
-              <ExpandRightIcon />
-            </button>
-          )}
           <WorkbenchBoardCanvas
             rollTitle={effectiveRollTitle}
             rollWidthMm={effectiveRollWidthMm}
@@ -447,6 +423,31 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
               if (next != null && !showPath) setShowPath(true);
             }}
           />
+        )}
+
+        {leftCollapsed && onExpandLeftPane && (
+          <button
+            type="button"
+            className="wb-edge-handle is-left"
+            data-tip="展开需求 (Alt+[)"
+            aria-label="展开需求栏"
+            title="展开需求栏 (Alt+[)"
+            onClick={onExpandLeftPane}
+          >
+            <ExpandLeftIcon />
+          </button>
+        )}
+        {rightCollapsed && onExpandRightPane && (
+          <button
+            type="button"
+            className="wb-edge-handle is-right"
+            data-tip="展开方案 (Alt+])"
+            aria-label="展开方案栏"
+            title="展开方案栏 (Alt+])"
+            onClick={onExpandRightPane}
+          >
+            <ExpandRightIcon />
+          </button>
         )}
 
         {/* 右键上下文快捷操作菜单 */}
@@ -561,24 +562,24 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
       {leftCollapsed && onExpandLeftPane && (
         <button
           type="button"
-          className="wb-edge-recall-btn is-left is-1d"
-          onClick={onExpandLeftPane}
+          className="wb-edge-handle is-left"
+          data-tip="展开需求 (Alt+[)"
           aria-label="展开需求栏"
           title="展开需求栏 (Alt+[)"
+          onClick={onExpandLeftPane}
         >
           <ExpandLeftIcon />
-          <span>需求</span>
         </button>
       )}
       {rightCollapsed && onExpandRightPane && (
         <button
           type="button"
-          className="wb-edge-recall-btn is-right is-1d"
-          onClick={onExpandRightPane}
+          className="wb-edge-handle is-right"
+          data-tip="展开方案 (Alt+])"
           aria-label="展开方案栏"
           title="展开方案栏 (Alt+])"
+          onClick={onExpandRightPane}
         >
-          <span>方案</span>
           <ExpandRightIcon />
         </button>
       )}
