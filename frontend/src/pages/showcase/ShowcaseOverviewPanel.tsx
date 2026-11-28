@@ -77,22 +77,22 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
   const mainTabOptions: SegmentedOption<ShowcaseMainTab>[] = [
     {
       value: 'lab',
-      label: '算法工作台',
+      label: '按算法能力',
       count: SHOWCASE_CASES.length,
       accent: 'indigo'
     },
     {
       value: 'scenario',
-      label: '场景空间',
+      label: '按行业场景',
       count: SCENARIO_DOMAINS.length
     },
     {
       value: 'garment',
-      label: '多门幅工艺对比'
+      label: '多门幅对比'
     }
   ];
 
-  const capFilterOptions: SegmentedOption<CapabilityCategory>[] = useMemo(
+  const capFilterOptions: { value: CapabilityCategory; label: string; count: number }[] = useMemo(
     () => [
       { value: 'all', label: '全部算例', count: SHOWCASE_CASES.length },
       {
@@ -124,7 +124,7 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
     []
   );
 
-  const scenarioFilterOptions: SegmentedOption<string>[] = useMemo(
+  const scenarioFilterOptions: { value: string; label: string; count: number }[] = useMemo(
     () => [
       { value: 'all', label: '全部场景', count: SHOWCASE_CASES.length },
       ...SCENARIO_DOMAINS.map((d) => ({
@@ -136,15 +136,6 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
     []
   );
 
-  const viewStyleOptions: SegmentedOption<'list' | 'card'>[] = [
-    { value: 'list', label: '列式清单' },
-    { value: 'card', label: '简约卡片' }
-  ];
-
-  const isSingleGroupFocused =
-    (mainTab === 'lab' && capFilter !== 'all') ||
-    (mainTab === 'scenario' && scenarioFilter !== 'all');
-
   const renderCaseItem = (c: any) => {
     const meta = getCaseMeta(c);
     const sum = caseInputSummaries[c.id];
@@ -155,23 +146,20 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
       return (
         <a
           key={c.id}
-          className="demo-card mp-case-list-row"
+          className="mp-sc-list-row"
           data-case={c.id}
           href={`#/showcase/${encodeURIComponent(c.id)}`}
           hidden={isHidden}
         >
           <CaseThumbSvg kind={meta.thumb} />
-          <div className="mp-clr-main">
-            <div className="mp-clr-title-line">
-              <b>{c.name}</b>
-              <span className="mp-cc3-feature">{meta.featureTag}</span>
-            </div>
+          <div className="mp-sc-list-main">
+            <b>{c.name}</b>
             <p>{c.note}</p>
           </div>
-          <div className="mp-clr-meta num">
-            <span className="mp-clr-spec">
-              {sum?.specText} · {sum?.pieceSummary}
-            </span>
+          <span className="mp-cc3-feature">{meta.featureTag}</span>
+          <span className="mp-sc-list-spec num">{sum?.specText}</span>
+          <div className="mp-sc-list-tail num">
+            <span className="mp-sc-list-pieces">{sum?.pieceSummary}</span>
             {ver ? (
               <span className={`mp-lab-ver-badge num ${ver.pass ? 'ok' : 'warn'}`}>
                 {ver.badgeText}
@@ -189,29 +177,45 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
     return (
       <a
         key={c.id}
-        className="card demo-card mp-case-card-v4"
+        className="mp-sc-gallery-card"
         data-case={c.id}
         href={`#/showcase/${encodeURIComponent(c.id)}`}
         hidden={isHidden}
       >
-        <CaseThumbSvg kind={meta.thumb} />
-        <div className="mp-cc4-body">
-          <div className="mp-cc4-head">
-            <b>{c.name}</b>
-            <span className="mp-cc3-feature">{meta.featureTag}</span>
+        <div className="mp-sc-card-preview">
+          <CaseThumbSvg kind={meta.thumb} variant="gallery" />
+          <div className="mp-sc-card-badges">
             {ver && (
               <span className={`mp-lab-ver-badge num ${ver.pass ? 'ok' : 'warn'}`}>
                 {ver.badgeText}
               </span>
             )}
+            <span className="mp-cc3-feature">{meta.featureTag}</span>
           </div>
-          <p>{c.note}</p>
-          <span className="mp-cc4-spec num">
-            {sum?.specText} · {sum?.pieceSummary}
-          </span>
+        </div>
+
+        <div className="mp-sc-card-body">
+          <div className="mp-sc-card-title-row">
+            <b>{c.name}</b>
+            <span className="mp-clr-arrow" aria-hidden="true">
+              →
+            </span>
+          </div>
+          <p className="mp-sc-card-note">{c.note}</p>
+        </div>
+
+        <div className="mp-sc-card-foot num">
+          <span>{sum?.specText}</span>
+          <span>{sum?.pieceSummary}</span>
         </div>
       </a>
     );
+  };
+
+  const resetFilters = () => {
+    onChangeSearchQuery('');
+    onChangeCapFilter('all');
+    onChangeScenarioFilter('all');
   };
 
   return (
@@ -220,7 +224,7 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
         <div className="mp-sc-brand-title">
           <h1>能力展示</h1>
           <span className="mp-sc-sub num">
-            {SHOWCASE_CASES.length} 个标准算例 · 试算不扣库存
+            {SHOWCASE_CASES.length} 算例 · 零扣库存
           </span>
         </div>
 
@@ -228,7 +232,7 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
           options={mainTabOptions}
           value={mainTab}
           onChange={onChangeMainTab}
-          ariaLabel="切换算法工作台、场景空间与多门幅工艺对比"
+          ariaLabel="切换算法能力、行业场景与多门幅对比"
         />
 
         <span className="sp" />
@@ -281,7 +285,7 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
                 type="button"
                 className="mp-ghost-btn"
                 onClick={() => onBatchVerify(smokeCases)}
-                title="自动依次检验 10 个核心基准算例并回填实测利用率"
+                title="自动依次检验核心基准算例并回填实测利用率"
               >
                 一键快检 ({smokeCases.length})
               </button>
@@ -297,108 +301,149 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
       ) : (
         <div className="mp-page-shell mp-sc-overview-shell">
           <div className="mp-sc-filter-bar" id="case-tabs">
-            {mainTab === 'lab' ? (
-              <SegmentedControl
-                options={capFilterOptions}
-                value={capFilter}
-                onChange={onChangeCapFilter}
-                ariaLabel="按算法能力筛选"
-              />
-            ) : (
-              <SegmentedControl
-                options={scenarioFilterOptions}
-                value={scenarioFilter}
-                onChange={onChangeScenarioFilter}
-                ariaLabel="按行业场景筛选"
-              />
-            )}
+            <div
+              className="mp-sc-pill-bar"
+              role="tablist"
+              aria-label={mainTab === 'lab' ? '按算法能力筛选' : '按行业场景筛选'}
+            >
+              {(mainTab === 'lab' ? capFilterOptions : scenarioFilterOptions).map((opt) => {
+                const selected =
+                  mainTab === 'lab'
+                    ? capFilter === opt.value
+                    : scenarioFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    className={`mp-sc-pill ${selected ? 'is-active' : ''}`}
+                    onClick={() =>
+                      mainTab === 'lab'
+                        ? onChangeCapFilter(opt.value as CapabilityCategory)
+                        : onChangeScenarioFilter(opt.value)
+                    }
+                  >
+                    <span>{opt.label}</span>
+                    <span className="mp-sc-pill-cnt num">{opt.count}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <div className="mp-sc-filter-right">
               <span className="mp-toolbar-count num">
-                显示 {visibleCases.length} / {SHOWCASE_CASES.length}
+                {visibleCases.length} / {SHOWCASE_CASES.length}
               </span>
-              <SegmentedControl
-                options={viewStyleOptions}
-                value={viewStyle}
-                onChange={onChangeViewStyle}
-                ariaLabel="切换列式或卡片视图"
-                size="sm"
-              />
+              <div className="mp-sc-view-toggle" role="group" aria-label="切换画廊或清单视图">
+                <button
+                  type="button"
+                  className={viewStyle === 'card' ? 'is-active' : ''}
+                  aria-pressed={viewStyle === 'card'}
+                  title="CAD 蓝图画廊"
+                  onClick={() => onChangeViewStyle('card')}
+                >
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1" />
+                    <rect x="9" y="2.2" width="4.8" height="4.8" rx="1" />
+                    <rect x="2.2" y="9" width="4.8" height="4.8" rx="1" />
+                    <rect x="9" y="9" width="4.8" height="4.8" rx="1" />
+                  </svg>
+                  <span>画廊</span>
+                </button>
+                <button
+                  type="button"
+                  className={viewStyle === 'list' ? 'is-active' : ''}
+                  aria-pressed={viewStyle === 'list'}
+                  title="全宽对比清单"
+                  onClick={() => onChangeViewStyle('list')}
+                >
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+                  </svg>
+                  <span>清单</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div
-            id="case-catalogue"
-            className={`mp-sc-board-v4 ${
-              viewStyle === 'list' ? 'is-list-board' : 'is-card-board'
-            } ${isSingleGroupFocused ? 'is-single-group' : ''}`}
-          >
-            {mainTab === 'lab'
-              ? CAP_GROUPS.map((cg, gIdx) => {
-                  const groupCases = SHOWCASE_CASES.filter(
-                    (c: any) => getCaseMeta(c).capGroup === cg
-                  );
-                  const visibleInGroup = groupCases.filter((c: any) =>
-                    matchesShowcaseCase(c, filterOpts)
-                  ).length;
-                  const [title, tagsText] = CAP_GROUP_TITLES[cg];
-                  return (
-                    <section
-                      key={cg}
-                      data-case-group={cg}
-                      hidden={visibleInGroup === 0}
-                      className="mp-scene-panel"
+          <div id="case-catalogue" className="mp-sc-sections-stack">
+            {visibleCases.length === 0 ? (
+              <div className="mp-sc-empty">
+                <strong>未找到匹配的算例</strong>
+                <p>当前筛选条件或关键词没有命中算例，可清空后查看全部 {SHOWCASE_CASES.length} 项。</p>
+                <button type="button" className="btn sm" onClick={resetFilters}>
+                  重置筛选条件
+                </button>
+              </div>
+            ) : mainTab === 'lab' ? (
+              CAP_GROUPS.map((cg, gIdx) => {
+                const groupCases = SHOWCASE_CASES.filter(
+                  (c: any) => getCaseMeta(c).capGroup === cg
+                );
+                const visibleInGroup = groupCases.filter((c: any) =>
+                  matchesShowcaseCase(c, filterOpts)
+                ).length;
+                const [title, tagsText] = CAP_GROUP_TITLES[cg];
+                return (
+                  <section
+                    key={cg}
+                    data-case-group={cg}
+                    hidden={visibleInGroup === 0}
+                    className="mp-sc-section"
+                  >
+                    <header className="mp-sc-section-head">
+                      <span className="mp-scene-index num">0{gIdx + 1}</span>
+                      <div className="mp-scene-title-wrap">
+                        <h3>{title}</h3>
+                        <span className="mp-scene-sub">{tagsText}</span>
+                      </div>
+                      <span className="mp-scene-count num">{visibleInGroup} 项</span>
+                    </header>
+                    <div
+                      className={
+                        viewStyle === 'card' ? 'mp-sc-gallery-grid' : 'mp-sc-list-table'
+                      }
                     >
-                      <div className="mp-scene-panel-head">
-                        <span className="mp-scene-index num">0{gIdx + 1}</span>
-                        <div className="mp-scene-title-wrap">
-                          <h3>{title}</h3>
-                          <span className="mp-scene-sub">{tagsText}</span>
-                        </div>
-                        <span className="mp-scene-count num">{visibleInGroup} 项</span>
+                      {groupCases.map((c: any) => renderCaseItem(c))}
+                    </div>
+                  </section>
+                );
+              })
+            ) : (
+              SCENARIO_DOMAINS.map((dom, gIdx) => {
+                const domCases = SHOWCASE_CASES.filter((c: any) =>
+                  dom.groups.includes(c.group)
+                );
+                const visibleInDom = domCases.filter((c: any) =>
+                  matchesShowcaseCase(c, filterOpts)
+                ).length;
+                return (
+                  <section
+                    key={dom.id}
+                    data-case-group={dom.id}
+                    hidden={visibleInDom === 0}
+                    className="mp-sc-section"
+                  >
+                    <header className="mp-sc-section-head">
+                      <span className="mp-scene-index num">0{gIdx + 1}</span>
+                      <div className="mp-scene-title-wrap">
+                        <h3>{dom.title}</h3>
+                        <span className="mp-scene-sub">{dom.tags.join(' · ')}</span>
                       </div>
-                      <div
-                        className={
-                          viewStyle === 'list' ? 'mp-scene-row-list' : 'mp-case-grid-v4'
-                        }
-                      >
-                        {groupCases.map((c: any) => renderCaseItem(c))}
-                      </div>
-                    </section>
-                  );
-                })
-              : SCENARIO_DOMAINS.map((dom, gIdx) => {
-                  const domCases = SHOWCASE_CASES.filter((c: any) =>
-                    dom.groups.includes(c.group)
-                  );
-                  const visibleInDom = domCases.filter((c: any) =>
-                    matchesShowcaseCase(c, filterOpts)
-                  ).length;
-                  return (
-                    <section
-                      key={dom.id}
-                      data-case-group={dom.id}
-                      hidden={visibleInDom === 0}
-                      className="mp-scene-panel"
+                      <span className="mp-scene-count num">{visibleInDom} 项</span>
+                    </header>
+                    <div
+                      className={
+                        viewStyle === 'card' ? 'mp-sc-gallery-grid' : 'mp-sc-list-table'
+                      }
                     >
-                      <div className="mp-scene-panel-head">
-                        <span className="mp-scene-index num">0{gIdx + 1}</span>
-                        <div className="mp-scene-title-wrap">
-                          <h3>{dom.title}</h3>
-                          <span className="mp-scene-sub">{dom.tags.join(' · ')}</span>
-                        </div>
-                        <span className="mp-scene-count num">{visibleInDom} 项</span>
-                      </div>
-                      <div
-                        className={
-                          viewStyle === 'list' ? 'mp-scene-row-list' : 'mp-case-grid-v4'
-                        }
-                      >
-                        {domCases.map((c: any) => renderCaseItem(c))}
-                      </div>
-                    </section>
-                  );
-                })}
+                      {domCases.map((c: any) => renderCaseItem(c))}
+                    </div>
+                  </section>
+                );
+              })
+            )}
           </div>
         </div>
       )}

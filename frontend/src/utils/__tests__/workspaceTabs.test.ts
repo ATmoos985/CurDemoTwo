@@ -103,7 +103,7 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     expect(closedInactive.nextHref).toBeNull();
   });
 
-  it('异常或已迁出的安全页签在加载时被自动清理', () => {
+  it('异常或已迁出的安全页签无论管理员或非管理员在加载时都会被自动清理', () => {
     const legacyTabs = [
       { id: 'workbench', label: '搭切工作台', href: '#/workbench', pinned: true },
       { id: 'users', label: '用户与 Agent', href: '#/users' },
@@ -113,11 +113,14 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     saveWorkspaceTabs(legacyTabs);
     expect(sessionStorage.getItem(WORKSPACE_TABS_STORAGE_KEY)).toBeTruthy();
 
-    const pruned = pruneUnauthorizedTabs(legacyTabs, false);
-    expect(pruned.map((t) => t.id)).toEqual(['workbench', 'inventory']);
+    const prunedPlanner = pruneUnauthorizedTabs(legacyTabs, false);
+    expect(prunedPlanner.map((t) => t.id)).toEqual(['workbench', 'inventory']);
 
-    const restoredAsPlanner = loadInitialWorkspaceTabs(parseHashRoute('#/workbench'), false, '#/workbench');
-    expect(restoredAsPlanner.map((t) => t.id)).toEqual(['workbench', 'inventory']);
+    const prunedAdmin = pruneUnauthorizedTabs(legacyTabs, true);
+    expect(prunedAdmin.map((t) => t.id)).toEqual(['workbench', 'inventory']);
+
+    const restoredAsAdmin = loadInitialWorkspaceTabs(parseHashRoute('#/workbench'), true, '#/workbench');
+    expect(restoredAsAdmin.map((t) => t.id)).toEqual(['workbench', 'inventory']);
   });
 
   it('支持关闭其他与关闭全部可关闭页签', () => {

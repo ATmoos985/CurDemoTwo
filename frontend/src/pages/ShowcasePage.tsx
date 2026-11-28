@@ -68,7 +68,7 @@ export const ShowcasePage: React.FC<{ params?: string[]; groupQuery?: string }> 
   );
   const [scenarioFilter, setScenarioFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [viewStyle, setViewStyle] = useState<'list' | 'card'>('list');
+  const [viewStyle, setViewStyle] = useState<'list' | 'card'>('card');
 
   // Stage 2 Detail side-panel tab: 'data' (数据与结果, default) | 'about' (示例说明)
   const [detailTab, setDetailTab] = useState<DetailSideTab>('data');

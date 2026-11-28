@@ -123,6 +123,7 @@ export function pruneUnauthorizedTabs(
   isAdminVisible: boolean
 ): WorkspaceTabItem[] {
   const filtered = tabs.filter((tab) => {
+    if (NON_TAB_PAGES.has(tab.id)) return false;
     const meta = TAB_PAGE_META[tab.id];
     if (!meta) return false;
     if (meta.adminOnly && !isAdminVisible) return false;

@@ -1,8 +1,138 @@
 import React from 'react';
 import type { ThumbKind } from './showcaseCaseMeta';
 
+export interface CaseThumbSvgProps {
+  kind: ThumbKind;
+  variant?: 'gallery' | 'compact';
+}
+
+const GalleryThumbSvg: React.FC<{ kind: ThumbKind }> = ({ kind }) => {
+  switch (kind) {
+    case 'crosscut':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="19" y="14" width="178" height="17" rx="2.5" fill="rgba(99,102,241,0.18)" stroke="#6366f1" strokeWidth="1.2" />
+          <rect x="19" y="34" width="178" height="17" rx="2.5" fill="rgba(59,130,246,0.18)" stroke="#3b82f6" strokeWidth="1.2" />
+          <rect x="19" y="54" width="178" height="18" rx="2.5" fill="rgba(16,185,129,0.16)" stroke="#10b981" strokeWidth="1.2" />
+          <line x1="10" y1="32.5" x2="206" y2="32.5" stroke="#4f46e5" strokeWidth="1.2" strokeDasharray="4 2.5" />
+          <line x1="10" y1="52.5" x2="206" y2="52.5" stroke="#4f46e5" strokeWidth="1.2" strokeDasharray="4 2.5" />
+        </svg>
+      );
+    case 'defect':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="19" y="14" width="178" height="14" rx="2" fill="rgba(245,158,11,0.18)" stroke="#d97706" strokeWidth="1.2" />
+          <rect x="21" y="33" width="32" height="22" rx="2.5" fill="rgba(225,29,72,0.12)" stroke="#e11d48" strokeWidth="1.2" strokeDasharray="3 2" />
+          <circle cx="37" cy="44" r="4" fill="#e11d48" />
+          <rect x="58" y="32" width="139" height="40" rx="2.5" fill="rgba(16,185,129,0.18)" stroke="#10b981" strokeWidth="1.2" />
+          <rect x="19" y="59" width="35" height="13" rx="2" fill="rgba(139,92,246,0.18)" stroke="#8b5cf6" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'remnant':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="24" y="9" width="168" height="68" rx="4" fill="rgba(245,158,11,0.07)" stroke="rgba(217,119,6,0.5)" strokeWidth="1.2" strokeDasharray="4 2.5" />
+          <rect x="29" y="14" width="84" height="39" rx="2.5" fill="rgba(59,130,246,0.18)" stroke="#3b82f6" strokeWidth="1.2" />
+          <rect x="117" y="14" width="70" height="18" rx="2" fill="rgba(16,185,129,0.18)" stroke="#10b981" strokeWidth="1.2" />
+          <rect x="117" y="35" width="70" height="18" rx="2" fill="rgba(99,102,241,0.18)" stroke="#6366f1" strokeWidth="1.2" />
+          <rect x="29" y="57" width="158" height="15" rx="2" fill="rgba(245,158,11,0.2)" stroke="#d97706" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'contour':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <polygon points="21,14 78,14 78,34 45,34 45,72 21,72" fill="rgba(99,102,241,0.2)" stroke="#6366f1" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="50,39 102,39 92,72 50,72" fill="rgba(16,185,129,0.2)" stroke="#10b981" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="83,14 148,14 148,72 110,72 110,36 83,36" fill="rgba(245,158,11,0.2)" stroke="#d97706" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="154,14 196,14 196,52 164,72 154,72" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.2" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'marker':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <polygon points="20,14 66,14 73,41 20,41" fill="rgba(99,102,241,0.2)" stroke="#6366f1" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="20,45 73,45 66,72 20,72" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="78,14 128,18 128,42 78,42" fill="rgba(16,185,129,0.2)" stroke="#10b981" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="78,46 126,46 132,72 78,72" fill="rgba(245,158,11,0.2)" stroke="#d97706" strokeWidth="1.2" strokeLinejoin="round" />
+          <rect x="134" y="14" width="24" height="58" rx="2.5" fill="rgba(139,92,246,0.18)" stroke="#8b5cf6" strokeWidth="1.2" />
+          <line x1="165" y1="6" x2="165" y2="80" stroke="#10b981" strokeWidth="1.6" strokeDasharray="3.5 2" />
+          <path d="m178 43-10 0m4-4-4 4 4 4" fill="none" stroke="#10b981" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'slitting':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="20" y="13" width="46" height="60" rx="2" fill="rgba(99,102,241,0.2)" stroke="#6366f1" strokeWidth="1.2" />
+          <rect x="70" y="13" width="52" height="60" rx="2" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.2" />
+          <rect x="126" y="13" width="38" height="60" rx="2" fill="rgba(16,185,129,0.2)" stroke="#10b981" strokeWidth="1.2" />
+          <rect x="168" y="13" width="20" height="60" rx="2" fill="rgba(245,158,11,0.22)" stroke="#d97706" strokeWidth="1.2" />
+          <rect x="191" y="13" width="6" height="60" rx="1" fill="rgba(225,29,72,0.14)" stroke="#e11d48" strokeWidth="1" strokeDasharray="2 1.5" />
+        </svg>
+      );
+    case 'grain-lock':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="20" y="14" width="84" height="26" rx="2.5" fill="rgba(245,158,11,0.2)" stroke="#d97706" strokeWidth="1.2" />
+          <rect x="110" y="14" width="86" height="26" rx="2.5" fill="rgba(245,158,11,0.2)" stroke="#d97706" strokeWidth="1.2" />
+          <path d="M34 27h56m-7-4 7 4-7 4M124 27h56m-7-4 7 4-7 4" fill="none" stroke="#b45309" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="20" y="45" width="118" height="27" rx="2.5" fill="rgba(99,102,241,0.18)" stroke="#6366f1" strokeWidth="1.2" />
+          <path d="M40 58.5h78m-7-4 7 4-7 4" fill="none" stroke="#4f46e5" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'grain-free':
+    case 'rotate-ok':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="20" y="14" width="54" height="58" rx="2.5" fill="rgba(16,185,129,0.2)" stroke="#10b981" strokeWidth="1.2" />
+          <rect x="80" y="14" width="56" height="27" rx="2.5" fill="rgba(99,102,241,0.2)" stroke="#6366f1" strokeWidth="1.2" />
+          <rect x="80" y="45" width="56" height="27" rx="2.5" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.2" />
+          <rect x="142" y="14" width="54" height="58" rx="2.5" fill="rgba(16,185,129,0.16)" stroke="#10b981" strokeWidth="1.2" />
+          <path d="M161 36a9 9 0 1 1-4 10m0-5v5h5" fill="none" stroke="#059669" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'block':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="18" y="9" width="128" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="30" y="21" width="166" height="44" rx="3" fill="rgba(225,29,72,0.12)" stroke="#e11d48" strokeWidth="1.4" strokeDasharray="4.5 2.5" />
+          <path d="M168 35l14 16m0-16-14 16" fill="none" stroke="#e11d48" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'gap':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="22" y="15" width="72" height="56" rx="3" fill="rgba(99,102,241,0.2)" stroke="#6366f1" strokeWidth="1.2" />
+          <rect x="122" y="15" width="72" height="56" rx="3" fill="rgba(16,185,129,0.2)" stroke="#10b981" strokeWidth="1.2" />
+          <line x1="108" y1="13" x2="108" y2="73" stroke="#d97706" strokeWidth="1.3" strokeDasharray="3 2" />
+          <path d="M97 43h22m-18-3-4 3 4 3m14-6 4 3-4 3" fill="none" stroke="#d97706" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="20" y="14" width="96" height="34" rx="2.5" fill="rgba(99,102,241,0.2)" stroke="#6366f1" strokeWidth="1.2" />
+          <rect x="120" y="14" width="76" height="34" rx="2.5" fill="rgba(16,185,129,0.2)" stroke="#10b981" strokeWidth="1.2" />
+          <rect x="20" y="52" width="176" height="20" rx="2.5" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.2" />
+        </svg>
+      );
+  }
+};
+
 /** Minimalist SVG geometry thumbnail that visually explains each case's cutting pattern at a glance. */
-export const CaseThumbSvg: React.FC<{ kind: ThumbKind }> = ({ kind }) => {
+export const CaseThumbSvg: React.FC<CaseThumbSvgProps> = ({ kind, variant = 'compact' }) => {
+  if (variant === 'gallery') {
+    return <GalleryThumbSvg kind={kind} />;
+  }
+
   switch (kind) {
     case 'crosscut':
       return (
