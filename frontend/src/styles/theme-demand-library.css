@@ -25,7 +25,8 @@
 .dl-title-block {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .dl-title-block h1 {
@@ -37,6 +38,11 @@
 }
 
 .dl-summary {
+  font-size: 12px;
+  color: var(--cp-ink-3);
+}
+
+.dl-sub-desc {
   font-size: 12px;
   color: var(--cp-ink-3);
 }

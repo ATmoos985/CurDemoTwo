@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { expandClusterToDemands, useTemplateLibraryStore } from '../store/selectors';
 import type { ClusterTemplatePiece, DemandCluster } from '../store/studioTypes';
-import { ModalDialog } from '../components/ModalDialog';
 import {
   DxfImportWizardModal,
   DxfParseOptionsState,
@@ -11,6 +10,10 @@ import { SegmentedControl, CodeBadge, SegmentedOption } from '../components/ui/M
 import { NumberInput } from '../components/ui/NumberInput';
 import { AuthSession } from '../utils/authClient';
 import { requestJSON, toast } from '../lib/core/util.js';
+import { canWriteDemandPlan } from './demand/demandCreateTypes';
+import { DemandPermissionBanner } from './demand/DemandPermissionBanner';
+import { ClusterCreateModal } from './demand/ClusterCreateModal';
+import '../styles/theme-demand-create.css';
 
 const CATEGORY_LABELS: Record<DemandCluster['category'], { label: string; tagClass: string }> = {
   DXF_GARMENT: { label: '服装/异形纸样', tagClass: 'run' },
@@ -73,7 +76,7 @@ function PieceMiniSvg({ piece, sizeKey }: { piece: ClusterTemplatePiece; sizeKey
   );
 }
 
-export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _auth }) => {
+export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth }) => {
   const {
     clusters,
     clusterSelections,
@@ -85,6 +88,7 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
     loadSelectedClustersInto2D,
     loadClusterInto1D
   } = useTemplateLibraryStore();
+  const canWrite = canWriteDemandPlan(auth);
 
   const [filterCat, setFilterCat] = useState<string>('ALL');
   const [search, setSearch] = useState('');
@@ -92,19 +96,6 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showDxfModal, setShowDxfModal] = useState(false);
   const [pushingToPool, setPushingToPool] = useState(false);
-
-  const [newName, setNewName] = useState('');
-  const [newCategory, setNewCategory] = useState<DemandCluster['category']>('CURTAIN_2D');
-  const [newMaterialModel, setNewMaterialModel] = useState('TC涤棉-B2026');
-  const [newWidth, setNewWidth] = useState(2000);
-  const [newLength, setNewLength] = useState(2400);
-  const [newSizesText, setNewSizesText] = useState('S, M, L');
-  const [newPieces, setNewPieces] = useState<
-    { name: string; w: number; h: number; qty: number; grainRule: 'STRICT_0' | 'HALF_TURN_180' | 'FREE_90' }[]
-  >([
-    { name: '主部件 A', w: 600, h: 900, qty: 2, grainRule: 'STRICT_0' },
-    { name: '辅件 B', w: 320, h: 480, qty: 2, grainRule: 'FREE_90' }
-  ]);
 
   useEffect(() => {
     syncTemplatesFromServer();
@@ -131,6 +122,10 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
     fileName: string,
     options: DxfParseOptionsState
   ) => {
+    if (!canWrite) {
+      toast('当前角色无权导入保存纸样模板，需要 ADMIN 或 PLANNER 权限', true);
+      return;
+    }
     const baseCode = fileName.replace(/\.dxf$/i, '').toUpperCase();
     const id = 'DXF_CUSTOM_' + baseCode + '_' + Date.now().toString(36).slice(-4);
     const pieceMap = new Map<string, ClusterTemplatePiece>();
@@ -201,61 +196,22 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
     toast(`已解析并持久化需求模板：${created.name}（${created.pieces.length} 种部件）`);
   };
 
-  const handleCreateCustomCluster = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim() || !newPieces.length) return;
-    const isSlit = newCategory === 'SLITTING_1D';
-    const sizes = isSlit
-      ? ['标准批次']
-      : newSizesText
-          .split(/[,，\s]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-    const sizeList = sizes.length ? sizes : ['标准规格'];
-    const defaultCounts: Record<string, number> = {};
-    sizeList.forEach((sz, idx) => {
-      defaultCounts[sz] = idx === 0 ? 1 : 0;
-    });
-
-    const cluster: DemandCluster = {
-      id: 'TPL_' + Date.now().toString(36).toUpperCase(),
-      name: newName.trim(),
-      code: 'TPL-' + Date.now().toString(36).slice(-4).toUpperCase(),
-      category: newCategory,
-      dimension: isSlit ? '1D' : '2D',
-      subDimension: isSlit ? 'SLITTING_1D' : newCategory === 'DXF_GARMENT' ? 'CONTOUR_2D' : 'RECT_2D',
-      description: `包含 ${newPieces.map((p) => p.name).join('、')}，用于快速展开拼凑排程需求`,
-      defaultWidthMm: Number(newWidth) || 1650,
-      defaultLengthMm: Number(newLength) || 2000,
-      materialModel: newMaterialModel.trim() || 'CUSTOM-' + newName.trim().slice(0, 8),
-      availableSizes: sizeList,
-      defaultSizeCounts: defaultCounts,
-      custom: true,
-      pieces: newPieces.map((p) => {
-        const sizeMap: Record<string, { w: number; h: number }> = {};
-        sizeList.forEach((sz, idx) => {
-          const scale = isSlit ? 1 : 1 + idx * 0.06;
-          sizeMap[sz] = {
-            w: Math.round(p.w * scale),
-            h: isSlit ? Number(newLength) || p.h : Math.round(p.h * scale)
-          };
-        });
-        return {
-          name: p.name,
-          quantityPerUnit: Math.max(1, Number(p.qty) || 1),
-          grainRule: isSlit ? 'STRICT_0' : p.grainRule,
-          sizes: sizeMap
-        };
-      })
-    };
+  const handleCreateCustomCluster = (cluster: DemandCluster) => {
+    if (!canWrite) {
+      toast('当前角色无权新建模板，需要 ADMIN 或 PLANNER 权限', true);
+      return;
+    }
     addCustomCluster(cluster);
     setCheckedIds((prev) => [cluster.id, ...prev]);
     setShowCreateModal(false);
-    setNewName('');
     toast(`已保存需求模板「${cluster.name}」`);
   };
 
   const handleExpandToDemandPool = async (targetClusters: DemandCluster[]) => {
+    if (!canWrite) {
+      toast('当前角色无权生成待排订单，需要 ADMIN 或 PLANNER 权限', true);
+      return;
+    }
     if (!targetClusters.length || pushingToPool) return;
     setPushingToPool(true);
     try {
@@ -324,8 +280,8 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
         demands: demandLines
       });
 
-      toast(`已生成排程需求族「${famName}」（共 ${demandLines.length} 项规格），可随时拼单排程`);
-      location.hash = '#/demands';
+      toast(`已生成待排订单「${famName}」（共 ${demandLines.length} 项规格），正在前往需求库查看`);
+      location.hash = '#/demand-library';
     } catch (err: any) {
       toast('加入待排需求池失败：' + err.message, true);
     } finally {
@@ -371,8 +327,21 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
             <span className="mp-page-summary num">
               {clusters.length} 个模板 · 已勾选 {selectedTemplates.length} 项用于拼单
             </span>
+            <span className="dc-cluster-sub">
+              适合高频复用款式与固定 BOM 配方：选配码套数后可一键生成待排订单进入需求库
+            </span>
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <a className="mp-ghost-btn" href="#/demand-library">
+              待排需求库 →
+            </a>
+            <a className="mp-ghost-btn" href="#/demands">
+              自由新建/导单
+            </a>
           </div>
         </div>
+
+        <DemandPermissionBanner auth={auth} actionSummary="将模板生成待排订单或增删纸样模板" />
 
         <div className="mp-filter-toolbar">
           <div className="mp-search-wrap">
@@ -414,30 +383,39 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
               type="button"
               className="mp-ghost-btn"
               data-testid="cluster-open-dxf-import-btn"
+              disabled={!canWrite}
+              title={!canWrite ? '当前角色仅只读，需 ADMIN 或 PLANNER 权限' : undefined}
               onClick={() => setShowDxfModal(true)}
             >
               导入 CAD DXF 模板
             </button>
             <button
               type="button"
-              className="mp-ghost-btn"
-              disabled={!selectedTemplates.length || pushingToPool}
+              className="btn soft-accent"
+              disabled={!canWrite || !selectedTemplates.length || pushingToPool}
+              title={!canWrite ? '当前角色仅只读，需 ADMIN 或 PLANNER 权限' : undefined}
               onClick={() => handleExpandToDemandPool(selectedTemplates)}
             >
-              展开加入需求池 ({selectedTemplates.length})
+              生成待排订单 ({selectedTemplates.length})
             </button>
             <button
               type="button"
-              className="btn soft-accent"
+              className="btn"
               disabled={!selectedTemplates.length}
               onClick={() => {
                 loadSelectedClustersInto2D(checkedIds, false);
                 location.hash = '#/workbench';
               }}
             >
-              拼凑直达搭切工作台 ({selectedTemplates.length}) →
+              拼凑试排 →
             </button>
-            <button type="button" className="btn pri" onClick={() => setShowCreateModal(true)}>
+            <button
+              type="button"
+              className="btn pri"
+              disabled={!canWrite}
+              title={!canWrite ? '当前角色仅只读，需 ADMIN 或 PLANNER 权限' : undefined}
+              onClick={() => setShowCreateModal(true)}
+            >
               ＋ 新建需求模板
             </button>
           </div>
@@ -475,6 +453,7 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
               <button
                 type="button"
                 className="btn soft-accent"
+                disabled={!canWrite}
                 onClick={() => setShowCreateModal(true)}
               >
                 ＋ 新建需求模板
@@ -516,7 +495,8 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
                           type="button"
                           className="mp-ghost-btn mp-ghost-sm mp-btn-danger-ghost"
                           style={{ height: 22, padding: '0 6px', fontSize: 11.5 }}
-                          title="删除自定义需求模板"
+                          disabled={!canWrite}
+                          title={!canWrite ? '当前角色仅只读，需 ADMIN 或 PLANNER 权限' : '删除自定义需求模板'}
                           onClick={() => deleteCustomCluster(cluster.id)}
                         >
                           删除
@@ -578,7 +558,16 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
                   <footer className="mp-tpl-card-actions">
                     <button
                       type="button"
-                      className="btn sm soft-accent"
+                      className="btn sm pri"
+                      disabled={!canWrite || pushingToPool}
+                      title={!canWrite ? '当前角色仅只读，需 ADMIN 或 PLANNER 权限' : '按所选套数生成待排订单并前往需求库'}
+                      onClick={() => handleExpandToDemandPool([cluster])}
+                    >
+                      生成待排订单
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
                       onClick={() => {
                         if (cluster.dimension === '1D') {
                           loadClusterInto1D(cluster.id, false);
@@ -588,15 +577,7 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
                         location.hash = '#/workbench';
                       }}
                     >
-                      送入搭切工作台 →
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      disabled={pushingToPool}
-                      onClick={() => handleExpandToDemandPool([cluster])}
-                    >
-                      展开入需求池
+                      直接试排 →
                     </button>
                     <button
                       type="button"
@@ -620,221 +601,11 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth: _aut
         )}
       </div>
 
-      <ModalDialog
+      <ClusterCreateModal
         open={showCreateModal}
-        title="新建可复用需求模板（支持二维套系与一维分条）"
         onClose={() => setShowCreateModal(false)}
-        maxWidth={720}
-      >
-        <form onSubmit={handleCreateCustomCluster}>
-          <div className="form" style={{ gridTemplateColumns: '115px 1fr', padding: '4px 0 12px' }}>
-            <label htmlFor="new-cluster-name">模板名称</label>
-            <input
-              id="new-cluster-name"
-              className="field"
-              required
-              autoFocus
-              placeholder="如：2026秋季工装夹克 / 酒店遮光窗帘套系 / 1200mm保护膜分条组"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-            />
-            <label htmlFor="new-cluster-cat">需求维度与类型</label>
-            <select
-              id="new-cluster-cat"
-              className="field"
-              value={newCategory}
-              onChange={(e) => {
-                const val = e.target.value as DemandCluster['category'];
-                setNewCategory(val);
-                if (val === 'SLITTING_1D') {
-                  setNewWidth(4600);
-                  setNewLength(2000);
-                  setNewMaterialModel('光学膜-4600');
-                } else if (val === 'BOARD_2D') {
-                  setNewWidth(1220);
-                  setNewLength(2440);
-                  setNewMaterialModel('定制板材-1220');
-                }
-              }}
-            >
-              <option value="CURTAIN_2D">二维矩形套系（窗帘 / 家纺 / 工业卷材）</option>
-              <option value="BOARD_2D">二维板材直刀开料（家具 / 柜体 / 玻璃）</option>
-              <option value="SLITTING_1D">一维定长分条（薄膜 / 金属卷 / 涂层面料）</option>
-            </select>
-            <label htmlFor="new-cluster-mat">默认物料品号</label>
-            <input
-              id="new-cluster-mat"
-              className="field"
-              value={newMaterialModel}
-              onChange={(e) => setNewMaterialModel(e.target.value)}
-              placeholder="用于自动匹配同材质需求族与在库母卷"
-            />
-            <label htmlFor="new-cluster-w">推荐母卷门幅 mm</label>
-            <NumberInput
-              id="new-cluster-w"
-              min={100}
-              className="field num"
-              value={newWidth}
-              onValueChange={setNewWidth}
-            />
-            <label htmlFor="new-cluster-l">
-              {newCategory === 'SLITTING_1D' ? '标准定长卷长 mm' : '预设画布版长 mm'}
-            </label>
-            <NumberInput
-              id="new-cluster-l"
-              min={100}
-              className="field num"
-              value={newLength}
-              onValueChange={setNewLength}
-            />
-            {newCategory !== 'SLITTING_1D' && (
-              <>
-                <label htmlFor="new-cluster-sizes">尺码/规格档位</label>
-                <input
-                  id="new-cluster-sizes"
-                  className="field"
-                  value={newSizesText}
-                  onChange={(e) => setNewSizesText(e.target.value)}
-                  placeholder="逗号分隔，如 S, M, L 或 标准高, 挑空高"
-                />
-              </>
-            )}
-          </div>
-
-          <div className="sec" style={{ margin: '0 -16px' }}>
-            组成部件 / 分条明细
-          </div>
-          <div className="mp-table-scroll" style={{ marginTop: 8 }}>
-            <table className="t">
-              <thead>
-                <tr>
-                  <th>部件 / 条宽名称</th>
-                  <th className="r">{newCategory === 'SLITTING_1D' ? '条宽 mm' : '基准宽 mm'}</th>
-                  {newCategory !== 'SLITTING_1D' && <th className="r">基准长 mm</th>}
-                  <th className="r">{newCategory === 'SLITTING_1D' ? '每批卷数' : '每套数量'}</th>
-                  {newCategory !== 'SLITTING_1D' && <th>丝缕/旋转方向</th>}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {newPieces.map((p, idx) => (
-                  <tr key={idx}>
-                    <td>
-                      <input
-                        className="field"
-                        value={p.name}
-                        onChange={(e) =>
-                          setNewPieces((arr) =>
-                            arr.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
-                          )
-                        }
-                      />
-                    </td>
-                    <td className="r">
-                      <NumberInput
-                        min={1}
-                        className="field num"
-                        style={{ width: 82 }}
-                        value={p.w}
-                        onValueChange={(v) =>
-                          setNewPieces((arr) =>
-                            arr.map((item, i) => (i === idx ? { ...item, w: v } : item))
-                          )
-                        }
-                      />
-                    </td>
-                    {newCategory !== 'SLITTING_1D' && (
-                      <td className="r">
-                        <NumberInput
-                          min={1}
-                          className="field num"
-                          style={{ width: 82 }}
-                          value={p.h}
-                          onValueChange={(v) =>
-                            setNewPieces((arr) =>
-                              arr.map((item, i) => (i === idx ? { ...item, h: v } : item))
-                            )
-                          }
-                        />
-                      </td>
-                    )}
-                    <td className="r">
-                      <NumberInput
-                        min={1}
-                        integer
-                        className="field num"
-                        style={{ width: 64 }}
-                        value={p.qty}
-                        onValueChange={(v) =>
-                          setNewPieces((arr) =>
-                            arr.map((item, i) => (i === idx ? { ...item, qty: v } : item))
-                          )
-                        }
-                      />
-                    </td>
-                    {newCategory !== 'SLITTING_1D' && (
-                      <td>
-                        <select
-                          className="field"
-                          style={{ height: 26, fontSize: 12 }}
-                          value={p.grainRule}
-                          onChange={(e) =>
-                            setNewPieces((arr) =>
-                              arr.map((item, i) =>
-                                i === idx ? { ...item, grainRule: e.target.value as any } : item
-                              )
-                            )
-                          }
-                        >
-                          <option value="STRICT_0">严格 0° 经向</option>
-                          <option value="FREE_90">允许 90° 旋转</option>
-                        </select>
-                      </td>
-                    )}
-                    <td>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => setNewPieces((arr) => arr.filter((_, i) => i !== idx))}
-                      >
-                        移除
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-            <button
-              type="button"
-              className="btn sm"
-              onClick={() =>
-                setNewPieces((arr) => [
-                  ...arr,
-                  {
-                    name: `规格 ${arr.length + 1}`,
-                    w: 450,
-                    h: 650,
-                    qty: 2,
-                    grainRule: 'STRICT_0'
-                  }
-                ])
-              }
-            >
-              ＋ 添加部件
-            </button>
-            <span className="sp" />
-            <button type="button" className="btn" onClick={() => setShowCreateModal(false)}>
-              取消
-            </button>
-            <button type="submit" className="btn pri">
-              保存需求模板
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        onCreate={handleCreateCustomCluster}
+      />
 
       <DxfImportWizardModal
         open={showDxfModal}

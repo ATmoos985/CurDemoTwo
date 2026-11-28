@@ -4,9 +4,39 @@ import { demandTemplateCsv } from '../../lib/domain/demand-import-model.js';
 import { csvCell } from '../../lib/domain/report-model.js';
 import { SegmentedOption } from '../../components/ui/MagpiePrimitives';
 import type { Scenario1DType, Scenario2DType } from '../../store/studioTypes';
+import { AuthSession, roleDisplayName } from '../../utils/authClient';
 
 export type DimensionKey = 'RECT_2D' | 'CONTOUR_2D' | 'SLITTING_1D';
 export type DirectionMode = 'FIXED' | 'ROTATE_90' | 'HALF_180';
+
+/** 检查当前会话是否具备需求建单/修改/模板写入权限（PLAN_WRITE / ADMIN / PLANNER） */
+export function canWriteDemandPlan(auth?: AuthSession): boolean {
+  if (!auth || !auth.enabled) return true;
+  if (!auth.authenticated) return false;
+  const role = String(auth.role || '').toUpperCase();
+  if (role === 'ADMIN' || role === 'PLANNER') return true;
+  if (
+    Array.isArray(auth.roles) &&
+    auth.roles.some((r) => ['ADMIN', 'PLANNER'].includes(String(r || '').toUpperCase()))
+  ) {
+    return true;
+  }
+  return (
+    Array.isArray(auth.scopes) &&
+    (auth.scopes.includes('PLAN_WRITE') || auth.scopes.includes('DEMAND_WRITE'))
+  );
+}
+
+/** 返回当前会话的角色中文显示名称（供只读权限提示条展示） */
+export function formatDemandRoleLabel(auth?: AuthSession): string {
+  return auth?.role ? roleDisplayName(auth.role) : '访客';
+}
+
+export const DIMENSION_HINTS: Record<DimensionKey, string> = {
+  RECT_2D: '适合窗帘、板材、标准矩形料件，按长×宽自动紧密排入卷材或板材。',
+  CONTOUR_2D: '适合服装衣片、不规则轮廓件，支持 DXF 轮廓与内孔自动避让排样。',
+  SLITTING_1D: '适合薄膜、金属卷、封边条等按定长纵向分切，优先减少换刀与出车次数。'
+};
 
 export interface DraftLine {
   name: string;

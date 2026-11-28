@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  expandClusterToDemands,
   useDemandPoolStore,
   useStudioSettings,
   useTemplateCatalogStore
@@ -11,7 +10,7 @@ import type {
   Scenario2DType,
   WorkbenchLaunchPreset
 } from '../store/studioTypes';
-import { requestJSON, toast, fmtM } from '../lib/core/util.js';
+import { requestJSON, toast } from '../lib/core/util.js';
 import { parseDemandJSON, importGroups } from '../lib/domain/demand-import-model.js';
 import { DxfImportWizardModal, ParsedDxfResult } from '../components/DxfImportWizardModal';
 import { AuthSession } from '../utils/authClient';
@@ -19,9 +18,15 @@ import {
   DimensionKey,
   DraftLine,
   ParsedFileContext,
+  canWriteDemandPlan,
   createDefaultDraftLines,
   estimatePolygonArea
 } from './demand/demandCreateTypes';
+import {
+  DemandAdvancedMetaValues,
+  EMPTY_ADVANCED_META
+} from './demand/DemandAdvancedMetaFields';
+import { DemandPermissionBanner } from './demand/DemandPermissionBanner';
 import { DemandBasicInfoSection } from './demand/DemandBasicInfoSection';
 import { DemandPreScheduleSection } from './demand/DemandPreScheduleSection';
 import { DemandSpecResultPanel } from './demand/DemandSpecResultPanel';
@@ -31,10 +36,11 @@ import '../styles/theme-demand-create.css';
 export const DemandCreatePage: React.FC<{
   appendTaskId?: string;
   auth?: AuthSession;
-}> = ({ appendTaskId, auth: _auth }) => {
+}> = ({ appendTaskId, auth }) => {
   const { clusters, syncTemplatesFromServer } = useTemplateCatalogStore();
   const settings = useStudioSettings();
   const { loadDemandFamilyIntoWorkbench } = useDemandPoolStore();
+  const canWrite = canWriteDemandPlan(auth);
 
   const [families, setFamilies] = useState<DemandFamilySummary[]>([]);
   const [rolls, setRolls] = useState<any[]>([]);
@@ -43,19 +49,10 @@ export const DemandCreatePage: React.FC<{
   const [createDim, setCreateDim] = useState<DimensionKey>('RECT_2D');
   const [mergeTargetId, setMergeTargetId] = useState<string>(appendTaskId || '');
   const [familyName, setFamilyName] = useState('');
-  const [materialModel, setMaterialModel] = useState('TC涤棉-B2026');
-  const [externalRef, setExternalRef] = useState('');
-  const [priority, setPriority] = useState<'NORMAL' | 'HIGH' | 'URGENT'>('NORMAL');
-  const [dueDate, setDueDate] = useState('');
-  const [customerName, setCustomerName] = useState('');
-  const [kittingGroup, setKittingGroup] = useState('');
-  const [requiredBatchNo, setRequiredBatchNo] = useState('');
-  const [requiredColor, setRequiredColor] = useState('');
-  const [strictBatchMatch, setStrictBatchMatch] = useState(false);
-  const [machineId, setMachineId] = useState('');
-  const [shiftTeam, setShiftTeam] = useState('');
-  const [templateQuickId, setTemplateQuickId] = useState('');
-  const [templateQuickSets, setTemplateQuickSets] = useState(2);
+  const [materialModel, setMaterialModel] = useState('');
+  const [advancedMeta, setAdvancedMeta] = useState<DemandAdvancedMetaValues>(() => ({
+    ...EMPTY_ADVANCED_META
+  }));
   const [draftLines, setDraftLines] = useState<DraftLine[]>(createDefaultDraftLines);
   const [isPristineDraft, setIsPristineDraft] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -64,7 +61,6 @@ export const DemandCreatePage: React.FC<{
   const [parsedFile, setParsedFile] = useState<ParsedFileContext | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // 高级表格导入向导 & DXF 向导状态
   const [importWizardOpen, setImportWizardOpen] = useState(false);
   const [importInitialFile, setImportInitialFile] = useState<{ name: string; buffer: ArrayBuffer } | null>(null);
   const [dxfWizardOpen, setDxfWizardOpen] = useState(false);
@@ -90,6 +86,10 @@ export const DemandCreatePage: React.FC<{
   const [widthStep1D, setWidthStep1D] = useState(10);
   const [overCap1D, setOverCap1D] = useState(20);
   const [scenario1D, setScenario1D] = useState<Scenario1DType>('MIN_CARS');
+
+  const patchAdvancedMeta = (patch: Partial<DemandAdvancedMetaValues>) => {
+    setAdvancedMeta((prev) => ({ ...prev, ...patch }));
+  };
 
   useEffect(() => {
     syncTemplatesFromServer();
@@ -269,7 +269,7 @@ export const DemandCreatePage: React.FC<{
           : `${fileName.replace(/\.[^.]+$/, '')}`
       );
       if (grp.materialModel) setMaterialModel(grp.materialModel);
-      setExternalRef(`文件识别: ${fileName}`);
+      patchAdvancedMeta({ externalRef: `文件识别: ${fileName}` });
     }
     setDraftLines(mapped);
     setIsPristineDraft(false);
@@ -330,81 +330,23 @@ export const DemandCreatePage: React.FC<{
     );
   };
 
-  const handleAppendFromTemplate = () => {
-    const tpl = clusters.find((c) => c.id === templateQuickId);
-    if (!tpl) return;
-    const sz = tpl.availableSizes[0];
-    const mult = Math.max(1, templateQuickSets);
-    let added: DraftLine[] = [];
-
-    if (tpl.dimension === '1D') {
-      if (!mergeTargetId) {
-        setCreateDim('SLITTING_1D');
-        setMaterialModel(tpl.materialModel);
-      }
-      setMotherWidth1D(tpl.defaultWidthMm);
-      setFixedLen1D(tpl.defaultLengthMm);
-      added = tpl.pieces.map((p) => {
-        const g = Object.values(p.sizes)[0];
-        return {
-          name: p.name,
-          width: g.w,
-          length: g.h,
-          quantity: p.quantityPerUnit * mult,
-          allowRotation: false,
-          allowHalfTurn: false,
-          sourceTemplateId: tpl.id
-        };
-      });
-    } else {
-      const expanded = expandClusterToDemands(tpl, { [sz]: mult }, 1);
-      if (!mergeTargetId) {
-        if (expanded.some((d) => d.shape?.type === 'POLYGON')) setCreateDim('CONTOUR_2D');
-        setMaterialModel(tpl.materialModel);
-        if (!familyName.trim()) setFamilyName(`${tpl.name} (${sz}×${mult})`);
-      }
-      setMotherWidth2D(tpl.defaultWidthMm);
-      setBedLength2D(Math.max(1600, tpl.defaultLengthMm));
-      added = expanded.map((it) => ({
-        name: it.name,
-        width: it.width,
-        length: it.length,
-        quantity: it.quantity,
-        allowRotation: it.allowRotation,
-        allowHalfTurn: it.allowHalfTurn,
-        sizeLabel: it.sizeLabel,
-        sourceTemplateId: tpl.id,
-        shape: it.shape
-      }));
-    }
-
-    setDraftLines((prev) => (isPristineDraft ? added : [...prev, ...added]));
+  const handleClearDraft = () => {
+    setDraftLines([]);
     setIsPristineDraft(false);
-    toast(`已从模板「${tpl.name}」展开填入 ${added.length} 项规格`);
+    setParsedFile(null);
   };
 
   const handleReset = () => {
     setFamilyName('');
-    setExternalRef('');
-    setPriority('NORMAL');
-    setDueDate('');
-    setCustomerName('');
-    setKittingGroup('');
-    setRequiredBatchNo('');
-    setRequiredColor('');
-    setStrictBatchMatch(false);
-    setMachineId('');
-    setShiftTeam('');
-    setTemplateQuickId('');
-    setTemplateQuickSets(2);
+    setAdvancedMeta({ ...EMPTY_ADVANCED_META });
     setParsedFile(null);
     setDraftLines(createDefaultDraftLines());
     setIsPristineDraft(true);
     if (!mergeTargetId) {
       setCreateDim('RECT_2D');
-      setMaterialModel('TC涤棉-B2026');
+      setMaterialModel('');
     }
-    toast('已重置本次需求内容');
+    toast('已重置为示例规格');
   };
 
   const buildLaunchPreset = (): WorkbenchLaunchPreset => {
@@ -440,6 +382,10 @@ export const DemandCreatePage: React.FC<{
   };
 
   const persistFamily = async (goWorkbench: boolean) => {
+    if (!canWrite) {
+      toast('当前角色无权新建或保存需求，需要 ADMIN 或 PLANNER 权限', true);
+      return;
+    }
     const valid = draftLines.filter(
       (d) => d.quantity > 0 && d.width > 0 && (is1D ? fixedLen1D > 0 : d.length > 0)
     );
@@ -449,20 +395,22 @@ export const DemandCreatePage: React.FC<{
     }
     setSubmitting(true);
     try {
+      const resolvedMat = materialModel.trim() || 'STANDARD-MAT';
+      const resolvedName = familyName.trim() || `${materialModel.trim() || '通用料'} · 排程需求`;
       const saved: DemandFamilySummary = await requestJSON('/api/v2/demand-pool', {
         mergeIntoTaskId: mergeTargetId || undefined,
-        name: familyName.trim() || `${materialModel} · 排程需求`,
-        materialModel: materialModel.trim() || 'STANDARD-MAT',
-        externalRef: externalRef.trim() || undefined,
-        dueDate: dueDate.trim() || undefined,
-        priority,
-        customerName: customerName.trim() || undefined,
-        kittingGroup: kittingGroup.trim() || undefined,
-        requiredBatchNo: requiredBatchNo.trim() || undefined,
-        requiredColor: requiredColor.trim() || undefined,
-        strictBatchMatch: Boolean(strictBatchMatch),
-        machineId: machineId.trim() || undefined,
-        shiftTeam: shiftTeam.trim() || undefined,
+        name: resolvedName,
+        materialModel: resolvedMat,
+        externalRef: advancedMeta.externalRef.trim() || undefined,
+        dueDate: advancedMeta.dueDate.trim() || undefined,
+        priority: advancedMeta.priority,
+        customerName: advancedMeta.customerName.trim() || undefined,
+        kittingGroup: advancedMeta.kittingGroup.trim() || undefined,
+        requiredBatchNo: advancedMeta.requiredBatchNo.trim() || undefined,
+        requiredColor: advancedMeta.requiredColor.trim() || undefined,
+        strictBatchMatch: Boolean(advancedMeta.strictBatchMatch),
+        machineId: advancedMeta.machineId.trim() || undefined,
+        shiftTeam: advancedMeta.shiftTeam.trim() || undefined,
         dimension: createDim,
         bedLengthMm: is1D ? fixedLen1D : bedLength2D,
         minWidthMm: is1D
@@ -505,7 +453,7 @@ export const DemandCreatePage: React.FC<{
         setFamilies((prev) => [saved, ...prev.filter((x) => x.id !== saved.id)]);
         setMergeTargetId('');
         setFamilyName('');
-        setExternalRef('');
+        patchAdvancedMeta({ externalRef: '' });
         setParsedFile(null);
       }
     } catch (err: any) {
@@ -530,18 +478,20 @@ export const DemandCreatePage: React.FC<{
           <div className="dc-top-title">
             <h1>需求管理</h1>
             <span className="dc-top-sub">
-              拖拽识别文件、核对本次裁片并预选母卷工艺，一步进入搭切工作台
+              ① 选工艺或拖入文件 → ② 核对必填规格 → ③ 保存并去搭切排程
             </span>
           </div>
           <div className="dc-top-links">
             <a className="mp-ghost-btn" href="#/demand-library">
-              历史需求库 ({families.length}) →
+              待排需求库 ({families.length}) →
             </a>
             <a className="mp-ghost-btn" href="#/clusters">
-              需求模板库
+              纸样模板库
             </a>
           </div>
         </div>
+
+        <DemandPermissionBanner auth={auth} actionSummary="新建或保存需求" />
 
         <div className="dc-split">
           <section className="dc-pane" aria-label="文件识别与排程准备">
@@ -574,34 +524,11 @@ export const DemandCreatePage: React.FC<{
                 materialModel={materialModel}
                 setMaterialModel={setMaterialModel}
                 materialOptions={materialOptions}
-                externalRef={externalRef}
-                setExternalRef={setExternalRef}
-                priority={priority}
-                setPriority={setPriority}
-                dueDate={dueDate}
-                setDueDate={setDueDate}
-                customerName={customerName}
-                setCustomerName={setCustomerName}
-                kittingGroup={kittingGroup}
-                setKittingGroup={setKittingGroup}
-                requiredBatchNo={requiredBatchNo}
-                setRequiredBatchNo={setRequiredBatchNo}
+                advancedMeta={advancedMeta}
+                onChangeAdvancedMeta={patchAdvancedMeta}
                 batchNoOptions={batchNoOptions}
-                requiredColor={requiredColor}
-                setRequiredColor={setRequiredColor}
                 colorOptions={colorOptions}
-                machineId={machineId}
-                setMachineId={setMachineId}
-                shiftTeam={shiftTeam}
-                setShiftTeam={setShiftTeam}
-                strictBatchMatch={strictBatchMatch}
-                setStrictBatchMatch={setStrictBatchMatch}
-                clusters={clusters}
-                templateQuickId={templateQuickId}
-                setTemplateQuickId={setTemplateQuickId}
-                templateQuickSets={templateQuickSets}
-                setTemplateQuickSets={setTemplateQuickSets}
-                onAppendFromTemplate={handleAppendFromTemplate}
+                canWrite={canWrite}
               />
 
               <DemandPreScheduleSection
@@ -660,12 +587,15 @@ export const DemandCreatePage: React.FC<{
             onSelectGroup={applyParsedGroup}
             draftLines={draftLines}
             onSetDraftLines={setDraftLines}
+            isPristineDraft={isPristineDraft}
             onMarkDirty={() => setIsPristineDraft(false)}
+            onClearDraft={handleClearDraft}
             isLineOversize={isLineOversize}
             onReset={handleReset}
             submitting={submitting}
             mergeTargetId={mergeTargetId}
             onSaveOnly={() => persistFamily(false)}
+            canWrite={canWrite}
           />
         </div>
       </form>

@@ -3,7 +3,16 @@ import { useDemandPoolStore } from '../store/selectors';
 import type { DemandFamilySummary } from '../store/studioTypes';
 import { CodeBadge } from '../components/ui/MagpiePrimitives';
 import { ModalDialog } from '../components/ModalDialog';
+import { AuthSession } from '../utils/authClient';
 import { requestJSON, toast, fmtN, shortId } from '../lib/core/util.js';
+import { canWriteDemandPlan } from './demand/demandCreateTypes';
+import {
+  DemandAdvancedMetaFields,
+  DemandAdvancedMetaValues,
+  EMPTY_ADVANCED_META
+} from './demand/DemandAdvancedMetaFields';
+import { DemandPermissionBanner } from './demand/DemandPermissionBanner';
+import '../styles/theme-demand-create.css';
 import '../styles/theme-demand-library.css';
 
 const DIM_LABELS: Record<string, { text: string; cls: string; unit: string }> = {
@@ -53,9 +62,10 @@ function dueDateUrgency(dueDate?: string): { label: string; tone: 'err' | 'warn'
   return { label: `交期 ${dueDate}`, tone: 'normal' };
 }
 
-export const DemandLibraryPage: React.FC = () => {
+export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) => {
   const { loadDemandFamilyIntoWorkbench, loadDemandFamiliesMergedIntoWorkbench } =
     useDemandPoolStore();
+  const canWrite = canWriteDemandPlan(auth);
 
   const [families, setFamilies] = useState<ExtendedDemandFamily[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,24 +79,19 @@ export const DemandLibraryPage: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingFamily, setEditingFamily] = useState<ExtendedDemandFamily | null>(null);
   const [editSaving, setEditSaving] = useState(false);
-  const [editForm, setEditForm] = useState({
-    name: '',
-    externalRef: '',
-    priority: 'NORMAL',
-    dueDate: '',
-    customerName: '',
-    kittingGroup: '',
-    requiredBatchNo: '',
-    requiredColor: '',
-    strictBatchMatch: false,
-    machineId: '',
-    shiftTeam: ''
-  });
+  const [editName, setEditName] = useState('');
+  const [editMeta, setEditMeta] = useState<DemandAdvancedMetaValues>(() => ({
+    ...EMPTY_ADVANCED_META
+  }));
 
   const openEditFamily = (fam: ExtendedDemandFamily) => {
+    if (!canWrite) {
+      toast('当前角色无权编辑需求属性，需要 ADMIN 或 PLANNER 权限', true);
+      return;
+    }
     setEditingFamily(fam);
-    setEditForm({
-      name: fam.name || '',
+    setEditName(fam.name || '');
+    setEditMeta({
       externalRef: fam.externalRef || '',
       priority: String(fam.priority || 'NORMAL').toUpperCase(),
       dueDate: fam.dueDate || '',
@@ -102,8 +107,12 @@ export const DemandLibraryPage: React.FC = () => {
 
   const handleSaveEditFamily = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) {
+      toast('当前角色无权保存需求属性，需要 ADMIN 或 PLANNER 权限', true);
+      return;
+    }
     if (!editingFamily || editSaving) return;
-    if (!editForm.name.trim()) {
+    if (!editName.trim()) {
       toast('需求族名称不能为空', true);
       return;
     }
@@ -111,19 +120,19 @@ export const DemandLibraryPage: React.FC = () => {
     try {
       await requestJSON('/api/v2/demand-pool', {
         id: editingFamily.id,
-        name: editForm.name.trim(),
+        name: editName.trim(),
         materialModel: editingFamily.materialModel,
-        externalRef: editForm.externalRef.trim(),
+        externalRef: editMeta.externalRef.trim(),
         dimension: editingFamily.dimension,
-        priority: editForm.priority,
-        dueDate: editForm.dueDate.trim(),
-        customerName: editForm.customerName.trim(),
-        kittingGroup: editForm.kittingGroup.trim(),
-        requiredBatchNo: editForm.requiredBatchNo.trim(),
-        requiredColor: editForm.requiredColor.trim(),
-        strictBatchMatch: Boolean(editForm.strictBatchMatch),
-        machineId: editForm.machineId.trim(),
-        shiftTeam: editForm.shiftTeam.trim(),
+        priority: editMeta.priority,
+        dueDate: editMeta.dueDate.trim(),
+        customerName: editMeta.customerName.trim(),
+        kittingGroup: editMeta.kittingGroup.trim(),
+        requiredBatchNo: editMeta.requiredBatchNo.trim(),
+        requiredColor: editMeta.requiredColor.trim(),
+        strictBatchMatch: Boolean(editMeta.strictBatchMatch),
+        machineId: editMeta.machineId.trim(),
+        shiftTeam: editMeta.shiftTeam.trim(),
         demands: editingFamily.lines.map((ln) => ({
           id: ln.id,
           name: ln.name,
@@ -138,7 +147,7 @@ export const DemandLibraryPage: React.FC = () => {
           shape: ln.shape
         }))
       });
-      toast(`需求族「${editForm.name.trim()}」属性已保存`);
+      toast(`需求族「${editName.trim()}」属性已保存`);
       setEditingFamily(null);
       await loadPool();
     } catch (err: any) {
@@ -257,22 +266,38 @@ export const DemandLibraryPage: React.FC = () => {
           <div className="dl-title-block">
             <h1>需求库</h1>
             <span className="dl-summary num">
-              {families.length} 个需求族 · {openFamilyCount} 项待排
+              {families.length} 个订单 · {openFamilyCount} 项待排
               {urgentFamilyCount > 0 ? ` · ${urgentFamilyCount} 项加急/高优` : ''}
+            </span>
+            <span className="dl-sub-desc">
+              查看全部待排/已排订单与数量账本，支持单笔或勾选合并去工作台排产
             </span>
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <a className="mp-ghost-btn" href="#/clusters">
-              需求模板库
+              从纸样模板下单
             </a>
             <button type="button" className="mp-ghost-btn" onClick={loadPool}>
               刷新列表
             </button>
-            <a className="btn pri" href="#/demands">
-              ＋ 新建需求
-            </a>
+            {canWrite ? (
+              <a className="btn pri" href="#/demands">
+                ＋ 新建需求
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn pri"
+                disabled
+                title="当前角色仅只读，需 ADMIN 或 PLANNER 权限"
+              >
+                ＋ 新建需求
+              </button>
+            )}
           </div>
         </div>
+
+        <DemandPermissionBanner auth={auth} actionSummary="创建订单、追加规格或编辑需求属性" />
 
         <div className="dl-card">
           <div className="dl-toolbar">
@@ -300,7 +325,7 @@ export const DemandLibraryPage: React.FC = () => {
                 type="search"
                 className="mp-search-input"
                 aria-label="搜索需求族"
-                placeholder="筛选需求族、品号、客户、缸号或工单号"
+                placeholder="筛选订单名称、品号、客户、缸号或工单号"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -388,11 +413,22 @@ export const DemandLibraryPage: React.FC = () => {
                   暂无匹配的需求记录
                 </div>
                 <p className="muted" style={{ margin: '0 auto 14px', maxWidth: 420 }}>
-                  可调整上方维度/状态筛选条件，或点击右上角「＋ 新建需求」拖入文件快速创建。
+                  可调整上方筛选条件，也可前往新建需求拖入文件快速建单或从纸样模板一键展开。
                 </p>
-                <a className="btn pri" href="#/demands">
-                  ＋ 前往新建需求
-                </a>
+                <div style={{ display: 'inline-flex', gap: 8 }}>
+                  {canWrite ? (
+                    <a className="btn pri" href="#/demands">
+                      ＋ 前往新建需求
+                    </a>
+                  ) : (
+                    <button type="button" className="btn pri" disabled>
+                      ＋ 前往新建需求
+                    </button>
+                  )}
+                  <a className="btn" href="#/clusters">
+                    从纸样模板下单
+                  </a>
+                </div>
               </div>
             ) : (
               <table className="t">
@@ -547,7 +583,12 @@ export const DemandLibraryPage: React.FC = () => {
                               <button
                                 type="button"
                                 className="btn sm"
-                                title="修改交期、优先级、客户、指定缸号/色号与同缸强约束"
+                                disabled={!canWrite}
+                                title={
+                                  !canWrite
+                                    ? '当前角色仅只读，需 ADMIN 或 PLANNER 权限'
+                                    : '修改交期、优先级、客户、指定缸号/色号与同缸强约束'
+                                }
                                 onClick={() => openEditFamily(fam)}
                               >
                                 编辑属性
@@ -604,12 +645,23 @@ export const DemandLibraryPage: React.FC = () => {
                                           .join(' · ')}
                                       </span>
                                     )}
-                                    <a
-                                      className="btn sm"
-                                      href={`#/demands?append=${encodeURIComponent(fam.id)}`}
-                                    >
-                                      ＋ 向此需求族追加规格
-                                    </a>
+                                    {canWrite ? (
+                                      <a
+                                        className="btn sm"
+                                        href={`#/demands?append=${encodeURIComponent(fam.id)}`}
+                                      >
+                                        ＋ 向此需求族追加规格
+                                      </a>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="btn sm"
+                                        disabled
+                                        title="当前角色仅只读，需 ADMIN 或 PLANNER 权限"
+                                      >
+                                        ＋ 向此需求族追加规格
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
                                 <table className="t">
@@ -700,119 +752,32 @@ export const DemandLibraryPage: React.FC = () => {
         onClose={() => {
           if (!editSaving) setEditingFamily(null);
         }}
-        maxWidth={620}
+        maxWidth={640}
       >
-        <form onSubmit={handleSaveEditFamily}>
-          <div
-            className="form"
-            style={{ gridTemplateColumns: '100px 1fr 90px 1fr', gap: '8px 12px', padding: '4px 0 12px' }}
-          >
-            <label htmlFor="dl-edit-name">需求族名称</label>
+        <form onSubmit={handleSaveEditFamily} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="dc-field">
+            <label htmlFor="dl-edit-name">
+              需求族名称 <small>* 必填</small>
+            </label>
             <input
               id="dl-edit-name"
               className="field"
               required
-              value={editForm.name}
-              onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-ref">来源单号</label>
-            <input
-              id="dl-edit-ref"
-              className="field num"
-              placeholder="如：SO-2026-088"
-              value={editForm.externalRef}
-              onChange={(e) => setEditForm((p) => ({ ...p, externalRef: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-pri">优先级</label>
-            <select
-              id="dl-edit-pri"
-              className="field"
-              value={editForm.priority}
-              onChange={(e) => setEditForm((p) => ({ ...p, priority: e.target.value }))}
-            >
-              <option value="NORMAL">普通 (NORMAL)</option>
-              <option value="HIGH">高优 (HIGH)</option>
-              <option value="URGENT">加急 (URGENT)</option>
-            </select>
-            <label htmlFor="dl-edit-due">交付日期</label>
-            <input
-              id="dl-edit-due"
-              type="date"
-              className="field num"
-              value={editForm.dueDate}
-              onChange={(e) => setEditForm((p) => ({ ...p, dueDate: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-cust">客户名称</label>
-            <input
-              id="dl-edit-cust"
-              className="field"
-              placeholder="选填"
-              value={editForm.customerName}
-              onChange={(e) => setEditForm((p) => ({ ...p, customerName: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-kit">齐套组</label>
-            <input
-              id="dl-edit-kit"
-              className="field"
-              placeholder="选填：同款齐套批次"
-              value={editForm.kittingGroup}
-              onChange={(e) => setEditForm((p) => ({ ...p, kittingGroup: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-batch">指定缸号</label>
-            <input
-              id="dl-edit-batch"
-              className="field num"
-              placeholder="如：BAT-2026-A1"
-              value={editForm.requiredBatchNo}
-              onChange={(e) => setEditForm((p) => ({ ...p, requiredBatchNo: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-color">指定色号</label>
-            <input
-              id="dl-edit-color"
-              className="field"
-              placeholder="如：藏青"
-              value={editForm.requiredColor}
-              onChange={(e) => setEditForm((p) => ({ ...p, requiredColor: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-mach">推荐机台</label>
-            <input
-              id="dl-edit-mach"
-              className="field num"
-              placeholder="如：裁床-01"
-              value={editForm.machineId}
-              onChange={(e) => setEditForm((p) => ({ ...p, machineId: e.target.value }))}
-            />
-            <label htmlFor="dl-edit-shift">责任班组</label>
-            <input
-              id="dl-edit-shift"
-              className="field"
-              placeholder="如：甲班"
-              value={editForm.shiftTeam}
-              onChange={(e) => setEditForm((p) => ({ ...p, shiftTeam: e.target.value }))}
+              disabled={!canWrite || editSaving}
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
             />
           </div>
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '8px 10px',
-              borderRadius: 8,
-              marginBottom: 14,
-              border: '1px solid var(--cp-border, #e2e8f0)',
-              background: editForm.strictBatchMatch ? 'var(--warn-bg, rgba(245, 158, 11, 0.12))' : 'transparent',
-              fontSize: 12.5,
-              cursor: 'pointer'
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={editForm.strictBatchMatch}
-              onChange={(e) => setEditForm((p) => ({ ...p, strictBatchMatch: e.target.checked }))}
-            />
-            <span>启用「同单同缸强约束」防色差校验（工作台选错缸号母卷将前置拦截）</span>
-          </label>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+
+          <DemandAdvancedMetaFields
+            idPrefix="dl-edit"
+            values={editMeta}
+            onChange={(patch) => setEditMeta((prev) => ({ ...prev, ...patch }))}
+            disabled={!canWrite || editSaving}
+            strictBatchHint="工作台选错缸号母卷将前置拦截"
+          />
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
             <button
               type="button"
               className="btn"
@@ -821,7 +786,7 @@ export const DemandLibraryPage: React.FC = () => {
             >
               取消
             </button>
-            <button type="submit" className="btn pri" disabled={editSaving}>
+            <button type="submit" className="btn pri" disabled={!canWrite || editSaving}>
               {editSaving ? '保存中…' : '保存属性更改'}
             </button>
           </div>

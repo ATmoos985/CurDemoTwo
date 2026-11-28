@@ -1,13 +1,18 @@
 import React from 'react';
 import { SegmentedControl } from '../../components/ui/MagpiePrimitives';
-import { NumberInput } from '../../components/ui/NumberInput';
-import type { DemandCluster, DemandFamilySummary } from '../../store/studioTypes';
+import type { DemandFamilySummary } from '../../store/studioTypes';
 import {
   CREATE_DIM_OPTIONS,
+  DIMENSION_HINTS,
   DimensionKey,
   ParsedFileContext,
   downloadDemandTemplate
 } from './demandCreateTypes';
+import {
+  DemandAdvancedMetaFields,
+  DemandAdvancedMetaValues,
+  countFilledAdvancedMeta
+} from './DemandAdvancedMetaFields';
 
 export interface DemandBasicInfoSectionProps {
   mergeTargetId: string;
@@ -28,34 +33,11 @@ export interface DemandBasicInfoSectionProps {
   materialModel: string;
   setMaterialModel: (v: string) => void;
   materialOptions: string[];
-  externalRef: string;
-  setExternalRef: (v: string) => void;
-  priority: 'NORMAL' | 'HIGH' | 'URGENT';
-  setPriority: (v: 'NORMAL' | 'HIGH' | 'URGENT') => void;
-  dueDate: string;
-  setDueDate: (v: string) => void;
-  customerName: string;
-  setCustomerName: (v: string) => void;
-  kittingGroup: string;
-  setKittingGroup: (v: string) => void;
-  requiredBatchNo: string;
-  setRequiredBatchNo: (v: string) => void;
+  advancedMeta: DemandAdvancedMetaValues;
+  onChangeAdvancedMeta: (patch: Partial<DemandAdvancedMetaValues>) => void;
   batchNoOptions: string[];
-  requiredColor: string;
-  setRequiredColor: (v: string) => void;
   colorOptions: string[];
-  machineId: string;
-  setMachineId: (v: string) => void;
-  shiftTeam: string;
-  setShiftTeam: (v: string) => void;
-  strictBatchMatch: boolean;
-  setStrictBatchMatch: (v: boolean) => void;
-  clusters: DemandCluster[];
-  templateQuickId: string;
-  setTemplateQuickId: (v: string) => void;
-  templateQuickSets: number;
-  setTemplateQuickSets: (v: number) => void;
-  onAppendFromTemplate: () => void;
+  canWrite?: boolean;
 }
 
 export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
@@ -77,35 +59,14 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
   materialModel,
   setMaterialModel,
   materialOptions,
-  externalRef,
-  setExternalRef,
-  priority,
-  setPriority,
-  dueDate,
-  setDueDate,
-  customerName,
-  setCustomerName,
-  kittingGroup,
-  setKittingGroup,
-  requiredBatchNo,
-  setRequiredBatchNo,
+  advancedMeta,
+  onChangeAdvancedMeta,
   batchNoOptions,
-  requiredColor,
-  setRequiredColor,
   colorOptions,
-  machineId,
-  setMachineId,
-  shiftTeam,
-  setShiftTeam,
-  strictBatchMatch,
-  setStrictBatchMatch,
-  clusters,
-  templateQuickId,
-  setTemplateQuickId,
-  templateQuickSets,
-  setTemplateQuickSets,
-  onAppendFromTemplate
+  canWrite = true
 }) => {
+  const filledMetaCount = countFilledAdvancedMeta(advancedMeta);
+
   return (
     <>
       {mergeTargetId && (
@@ -146,6 +107,34 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
         }}
         onDrop={onDrop}
       >
+        <div className="dc-drop-tpl-corner" onClick={(e) => e.stopPropagation()}>
+          <span className="dc-drop-tpl-label">示例模板：</span>
+          <button
+            type="button"
+            className="dc-tpl-link"
+            data-testid="demand-template-csv-btn"
+            onClick={() => downloadDemandTemplate('csv')}
+          >
+            CSV模板
+          </button>
+          <button
+            type="button"
+            className="dc-tpl-link"
+            data-testid="demand-template-xlsx-btn"
+            onClick={() => downloadDemandTemplate('xlsx')}
+          >
+            Excel模板
+          </button>
+          <button
+            type="button"
+            className="dc-tpl-link"
+            data-testid="demand-template-bom-xlsx-btn"
+            onClick={() => downloadDemandTemplate('bom_xlsx')}
+          >
+            BOM模板
+          </button>
+        </div>
+
         <input
           ref={fileInputRef}
           type="file"
@@ -169,7 +158,7 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
           {isDragOver ? '松开鼠标立即识别文件' : '拖拽文件到此自动识别，或点击上传'}
         </div>
         <div className="dc-drop-hint">
-          支持 CAD DXF 纸样（含内孔/单位覆写）、Excel 多 Sheet / BOM 展开、CSV (UTF-8/GB18030)、JSON
+          支持 DXF 纸样、Excel / BOM 展开、CSV、JSON，也可直接在右侧手填
         </div>
         {parsedFile && (
           <div className="dc-file-pill" title={parsedFile.fileName}>
@@ -178,7 +167,6 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
         )}
         <div
           className="dc-drop-foot"
-          style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -187,7 +175,7 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
             data-testid="demand-import-wizard-btn"
             onClick={onOpenImportWizard}
           >
-            表格 / BOM 导入向导
+            表格 / BOM 导入
           </button>
           <button
             type="button"
@@ -195,41 +183,17 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
             data-testid="demand-dxf-wizard-btn"
             onClick={onOpenDxfWizard}
           >
-            DXF 几何向导
-          </button>
-          <button
-            type="button"
-            className="mp-ghost-btn"
-            style={{ height: 24, fontSize: 11.5, padding: '0 8px' }}
-            data-testid="demand-template-csv-btn"
-            onClick={() => downloadDemandTemplate('csv')}
-          >
-            CSV模板
-          </button>
-          <button
-            type="button"
-            className="mp-ghost-btn"
-            style={{ height: 24, fontSize: 11.5, padding: '0 8px' }}
-            data-testid="demand-template-xlsx-btn"
-            onClick={() => downloadDemandTemplate('xlsx')}
-          >
-            Excel模板
-          </button>
-          <button
-            type="button"
-            className="mp-ghost-btn"
-            style={{ height: 24, fontSize: 11.5, padding: '0 8px' }}
-            data-testid="demand-template-bom-xlsx-btn"
-            onClick={() => downloadDemandTemplate('bom_xlsx')}
-          >
-            BOM模板
+            DXF 几何导入
           </button>
         </div>
       </div>
 
       <div className="dc-sec">
         <div className="dc-sec-head">
-          <span className="dc-sec-title">需求信息</span>
+          <span className="dc-sec-title">1. 工艺维度与订单标识</span>
+          <a className="dc-inline-link" href="#/clusters">
+            从纸样模板选款 →
+          </a>
         </div>
 
         <SegmentedControl
@@ -242,26 +206,36 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
           size="sm"
           fullWidth
         />
+        <p className="dc-dim-hint" data-testid="demand-dimension-hint">
+          {DIMENSION_HINTS[createDim]}
+        </p>
 
         {!mergeTargetId && (
           <>
-            <div className="dc-field">
-              <label htmlFor="dp-name">需求名称</label>
-              <input
-                id="dp-name"
-                className="field"
-                placeholder="如：11月卫衣排单 / MES-光学膜分条"
-                value={familyName}
-                onChange={(e) => setFamilyName(e.target.value)}
-              />
-            </div>
             <div className="dc-grid-2">
               <div className="dc-field">
-                <label htmlFor="dp-mat">物料品号</label>
+                <label htmlFor="dp-name">
+                  订单名称 <small>选填</small>
+                </label>
+                <input
+                  id="dp-name"
+                  className="field"
+                  placeholder="留空按时间自动命名"
+                  disabled={!canWrite}
+                  value={familyName}
+                  onChange={(e) => setFamilyName(e.target.value)}
+                />
+              </div>
+              <div className="dc-field">
+                <label htmlFor="dp-mat">
+                  物料品号 <small>选填</small>
+                </label>
                 <input
                   id="dp-mat"
                   list="dc-mat-list"
                   className="field num"
+                  placeholder="留空默认通用料"
+                  disabled={!canWrite}
                   value={materialModel}
                   onChange={(e) => setMaterialModel(e.target.value)}
                 />
@@ -271,212 +245,28 @@ export const DemandBasicInfoSection: React.FC<DemandBasicInfoSectionProps> = ({
                   ))}
                 </datalist>
               </div>
-              <div className="dc-field">
-                <label htmlFor="dp-ext">
-                  外部工单号 <small>选填</small>
-                </label>
-                <input
-                  id="dp-ext"
-                  className="field num"
-                  placeholder="MES / ERP 单号"
-                  value={externalRef}
-                  onChange={(e) => setExternalRef(e.target.value)}
-                />
-              </div>
             </div>
 
-            <div className="dc-grid-2">
-              <div className="dc-field">
-                <label htmlFor="dp-priority">生产优先级</label>
-                <select
-                  id="dp-priority"
-                  className="field"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as 'NORMAL' | 'HIGH' | 'URGENT')}
-                >
-                  <option value="NORMAL">普通 (NORMAL)</option>
-                  <option value="HIGH">高优 (HIGH)</option>
-                  <option value="URGENT">加急 (URGENT)</option>
-                </select>
-              </div>
-              <div className="dc-field">
-                <label htmlFor="dp-duedate">
-                  承诺交期 <small>选填</small>
-                </label>
-                <input
-                  id="dp-duedate"
-                  type="date"
-                  className="field num"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="dc-grid-2">
-              <div className="dc-field">
-                <label htmlFor="dp-customer">
-                  客户名称 <small>选填</small>
-                </label>
-                <input
-                  id="dp-customer"
-                  className="field"
-                  placeholder="如：优衣库华东仓"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                />
-              </div>
-              <div className="dc-field">
-                <label htmlFor="dp-kit">
-                  齐套组 <small>选填</small>
-                </label>
-                <input
-                  id="dp-kit"
-                  className="field num"
-                  placeholder="如：KIT-2026-W48"
-                  value={kittingGroup}
-                  onChange={(e) => setKittingGroup(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="dc-grid-2">
-              <div className="dc-field">
-                <label htmlFor="dp-batch">
-                  指定缸号 <small>防色差</small>
-                </label>
-                <input
-                  id="dp-batch"
-                  list="dc-batch-list"
-                  className="field num"
-                  placeholder="如：BAT-202609-A1"
-                  value={requiredBatchNo}
-                  onChange={(e) => setRequiredBatchNo(e.target.value)}
-                />
-                <datalist id="dc-batch-list">
-                  {batchNoOptions.map((b) => (
-                    <option key={b} value={b} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="dc-field">
-                <label htmlFor="dp-color">
-                  指定色号 <small>选填</small>
-                </label>
-                <input
-                  id="dp-color"
-                  list="dc-color-list"
-                  className="field"
-                  placeholder="如：藏青"
-                  value={requiredColor}
-                  onChange={(e) => setRequiredColor(e.target.value)}
-                />
-                <datalist id="dc-color-list">
-                  {colorOptions.map((c) => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
-
-            <div className="dc-grid-2">
-              <div className="dc-field">
-                <label htmlFor="dp-machine">
-                  指定机台 <small>选填</small>
-                </label>
-                <input
-                  id="dp-machine"
-                  className="field num"
-                  placeholder="如：裁床-01"
-                  value={machineId}
-                  onChange={(e) => setMachineId(e.target.value)}
-                />
-              </div>
-              <div className="dc-field">
-                <label htmlFor="dp-shift">
-                  指定班组 <small>选填</small>
-                </label>
-                <input
-                  id="dp-shift"
-                  className="field"
-                  placeholder="如：甲班"
-                  value={shiftTeam}
-                  onChange={(e) => setShiftTeam(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '6px 8px',
-                borderRadius: 6,
-                background: strictBatchMatch
-                  ? 'rgba(245, 158, 11, 0.12)'
-                  : 'var(--panel-2, rgba(15,23,42,0.03))',
-                border: strictBatchMatch
-                  ? '1px solid rgba(217, 119, 6, 0.45)'
-                  : '1px solid var(--line-2, #e2e8f0)',
-                fontSize: 12,
-                cursor: 'pointer',
-                marginTop: 2
-              }}
-            >
-              <input
-                id="dp-strict-batch"
-                type="checkbox"
-                className="ux-switch"
-                checked={strictBatchMatch}
-                onChange={(e) => setStrictBatchMatch(e.target.checked)}
-              />
-              <span>
-                <strong>同单同缸强约束</strong>
-                <span className="muted" style={{ marginLeft: 4, fontSize: 11 }}>
-                  绑卷/选料强校验缸号色号防色差
+            <details className="dc-fold" data-testid="demand-advanced-meta-details">
+              <summary className="dc-fold-summary">
+                <span>高级生产属性（工单号 / 交期 / 客户 / 缸号 / 机台）</span>
+                <span className={`dc-fold-badge ${filledMetaCount > 0 ? 'is-filled' : ''}`}>
+                  {filledMetaCount > 0 ? `已填 ${filledMetaCount} 项` : '选填'}
                 </span>
-              </span>
-            </label>
+              </summary>
+              <div className="dc-fold-body">
+                <DemandAdvancedMetaFields
+                  idPrefix="dp"
+                  values={advancedMeta}
+                  onChange={onChangeAdvancedMeta}
+                  batchNoOptions={batchNoOptions}
+                  colorOptions={colorOptions}
+                  disabled={!canWrite}
+                />
+              </div>
+            </details>
           </>
         )}
-
-        <div className="dc-field">
-          <label>从需求模板库快捷展开</label>
-          <div className="dc-tpl-row">
-            <select
-              className="field"
-              value={templateQuickId}
-              onChange={(e) => setTemplateQuickId(e.target.value)}
-            >
-              <option value="">选择模板快速填入…</option>
-              {clusters.map((c) => (
-                <option key={c.id} value={c.id}>
-                  [{c.dimension}] {c.name}
-                </option>
-              ))}
-            </select>
-            <NumberInput
-              min={1}
-              max={999}
-              fallback={1}
-              integer
-              className="field num dc-tpl-sets"
-              aria-label="套数"
-              value={templateQuickSets}
-              onValueChange={setTemplateQuickSets}
-            />
-            <button
-              type="button"
-              className="btn sm"
-              style={{ flex: 'none' }}
-              disabled={!templateQuickId}
-              onClick={onAppendFromTemplate}
-            >
-              展开填入
-            </button>
-          </div>
-        </div>
       </div>
     </>
   );
