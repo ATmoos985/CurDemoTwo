@@ -598,7 +598,7 @@ export const ResultsCenterPage: React.FC<{
   const stateFilterOptions: SegmentedOption<string>[] = useMemo(
     () => [
       { value: 'ALL', label: '全部方案', count: entries.length },
-      { value: 'AWAITING_ROLL', label: '待绑实卷', count: countByState('AWAITING_ROLL'), accent: 'amber' },
+      { value: 'AWAITING_ROLL', label: '虚拟卷待切', count: countByState('AWAITING_ROLL'), accent: 'default' },
       { value: 'READY_TO_CUT', label: '已锁料待切', count: countByState('READY_TO_CUT'), accent: 'indigo' },
       { value: 'DISPATCHED_MES', label: '已下发 MES', count: countByState('DISPATCHED_MES') },
       { value: 'COMPLETED', label: '已完工记账', count: countByState('COMPLETED'), accent: 'emerald' },
@@ -626,7 +626,7 @@ export const ResultsCenterPage: React.FC<{
           <div className="mp-page-title-block">
             <h1>结果管理</h1>
             <span className="mp-page-summary num">
-              {entries.length} 个方案 · {countByState('AWAITING_ROLL')} 待绑实卷 ·{' '}
+              {entries.length} 个方案 · {countByState('AWAITING_ROLL')} 虚拟卷可导出 ·{' '}
               {countByState('READY_TO_CUT')} 待切 · {countByState('COMPLETED')} 已完工
             </span>
           </div>
@@ -701,7 +701,9 @@ export const ResultsCenterPage: React.FC<{
             onChange={(next) => setStateFilter(next)}
             ariaLabel="按方案状态筛选"
           />
-          <span className="mp-toolbar-count">排程方案沉淀 · 虚拟卷转绑实卷 · 多格式导出与完工过账</span>
+          <span className="mp-toolbar-count">
+            方案沉淀与交付 · 虚拟卷已可直接导出 DXF / NC / 随工单 · 绑定实卷核销为可选进阶
+          </span>
         </div>
       </div>
 

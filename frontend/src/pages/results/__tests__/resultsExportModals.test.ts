@@ -86,6 +86,11 @@ describe('ResultsCenterPage 拆解与多格式导出弹窗 SSR 契约', () => {
     expect(detail2DHtml).toContain('打印 A4 车间派工裁切单');
     expect(detail2DHtml).toContain('data-testid="res-open-cam-export-modal-btn"');
     expect(detail2DHtml).toContain('data-testid="res-ticket-pdf-download-btn"');
+    expect(detail2DHtml).toContain('data-testid="res-export-more-menu"');
+    expect(detail2DHtml).toContain('更多格式 ▾');
+    expect(detail2DHtml).toContain('虚拟卷方案已可直接导出 DXF / G-Code / 分切配方与随工单');
+    expect(detail2DHtml).toContain('data-testid="res-bind-roll-advanced"');
+    expect(detail2DHtml).toContain('进阶：绑定真实母卷并入账');
 
     const agentAuth: AuthSession = {
       enabled: true,

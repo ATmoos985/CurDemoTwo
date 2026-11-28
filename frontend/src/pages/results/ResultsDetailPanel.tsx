@@ -89,6 +89,21 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
   onToggleShowPath,
   canvasRef
 }) => {
+  const moreMenuRef = React.useRef<HTMLDetailsElement | null>(null);
+  const [bindPanelOpen, setBindPanelOpen] = React.useState<boolean>(Boolean(pendingCreatedRollId));
+
+  React.useEffect(() => {
+    if (pendingCreatedRollId) {
+      setBindPanelOpen(true);
+    }
+  }, [pendingCreatedRollId]);
+
+  const closeMoreMenu = () => {
+    if (moreMenuRef.current) {
+      moreMenuRef.current.open = false;
+    }
+  };
+
   if (!activeScheme) return null;
 
   return (
@@ -209,28 +224,20 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
           </div>
         </div>
 
-        <div className="mp-res-export-bar">
+        <div className="mp-res-export-bar" style={{ position: 'relative' }}>
           <span className="mp-res-export-label">结果交付与导出</span>
           {activeScheme.dimension !== 'SLITTING_1D' ? (
-            <>
-              <button type="button" className="btn sm" onClick={() => onExport2DCamLocal('dxf')}>
-                导出 CAD DXF
-              </button>
-              <button type="button" className="btn sm" onClick={() => onExport2DCamLocal('nc')}>
-                导出 CNC G-Code (.nc)
-              </button>
-              <button
-                type="button"
-                className="btn sm soft-accent"
-                data-testid="res-open-cam-export-modal-btn"
-                onClick={onOpenCamExportModal}
-              >
-                CAM / 工艺导出设置
-              </button>
-            </>
+            <button
+              type="button"
+              className="btn sm pri"
+              data-testid="res-open-cam-export-modal-btn"
+              onClick={onOpenCamExportModal}
+            >
+              CAM / 工艺导出设置
+            </button>
           ) : (
             <>
-              <button type="button" className="btn sm" onClick={onExportSlitLocalCsv}>
+              <button type="button" className="btn sm pri" onClick={onExportSlitLocalCsv}>
                 导出分切机排刀配方 (.csv)
               </button>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -258,9 +265,6 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
               </div>
             </>
           )}
-          <button type="button" className="btn sm" onClick={onExportExcelLocal}>
-            导出 Excel 用料与排程表
-          </button>
           <button
             type="button"
             className="btn sm"
@@ -273,14 +277,94 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
           <button type="button" className="btn sm soft-accent" onClick={onOpenTicketModal}>
             打印 A4 车间派工裁切单
           </button>
-          {activeScheme.rollId && (
-            <a
-              className="mp-ghost-btn mp-ghost-sm"
-              href={`#/inventory?roll=${encodeURIComponent(activeScheme.rollId)}`}
+
+          <details
+            ref={moreMenuRef}
+            className="mp-res-more-menu"
+            data-testid="res-export-more-menu"
+            style={{ position: 'relative', display: 'inline-block' }}
+          >
+            <summary
+              className="btn sm"
+              style={{
+                cursor: 'pointer',
+                listStyle: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                userSelect: 'none'
+              }}
             >
-              在库存查看母卷切割区
-            </a>
-          )}
+              更多格式 ▾
+            </summary>
+            <div
+              role="menu"
+              aria-label="更多导出格式与操作"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                left: 0,
+                zIndex: 30,
+                minWidth: 210,
+                padding: 6,
+                borderRadius: 8,
+                background: 'var(--cp-surface)',
+                border: '1px solid var(--cp-border-strong)',
+                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4
+              }}
+            >
+              {activeScheme.dimension !== 'SLITTING_1D' && (
+                <>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    onClick={() => {
+                      closeMoreMenu();
+                      onExport2DCamLocal('dxf');
+                    }}
+                  >
+                    导出 CAD DXF
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    onClick={() => {
+                      closeMoreMenu();
+                      onExport2DCamLocal('nc');
+                    }}
+                  >
+                    导出 CNC G-Code (.nc)
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="btn sm"
+                style={{ justifyContent: 'flex-start', width: '100%' }}
+                onClick={() => {
+                  closeMoreMenu();
+                  onExportExcelLocal();
+                }}
+              >
+                导出 Excel 用料与排程表
+              </button>
+              {activeScheme.rollId && (
+                <a
+                  className="mp-ghost-btn mp-ghost-sm"
+                  style={{ justifyContent: 'flex-start', width: '100%' }}
+                  href={`#/inventory?roll=${encodeURIComponent(activeScheme.rollId)}`}
+                  onClick={closeMoreMenu}
+                >
+                  在库存查看母卷切割区
+                </a>
+              )}
+            </div>
+          </details>
         </div>
 
         {exportError && (
@@ -331,102 +415,143 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
       </div>
 
       {activeEntry.canBindRoll && (
-        <div className="mp-res-bind-card">
-          <div className="mp-res-bind-head">
-            <span className="tag warn">待备料绑卷</span>
-            <span>
-              <strong>虚拟新母卷方案</strong> · 建议备料品号 <b className="num">{activeScheme.materialModel}</b>、净门幅{' '}
-              <b className="num">{activeScheme.widthMm} mm</b>、最小可用长度{' '}
-              <b className="num">
-                {fmtN(activeScheme.suggestedRoll?.minLengthMm || activeScheme.occupiedLengthMm)} mm
-              </b>
-              。绑定真实母卷后即可一键完工核销或校验实卷疵点。
-            </span>
-          </div>
-          <div className="mp-res-bind-controls">
-            {matchingPassedRolls.length > 0 ? (
-              <>
-                <select
-                  className="field mp-res-bind-select"
-                  aria-label="选择在库合格母卷"
-                  value={bindRollId}
-                  onChange={(e) => onSetBindRollId(e.target.value)}
-                >
-                  {matchingPassedRolls.map((r) => (
-                    <option key={r.rollId} value={r.rollId}>
-                      在库合格卷：{r.rollId} · {r.rollModel} (余{fmtM(r.currentRemainingLength)}m · 疵{(r.defects || []).length}处)
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="btn sm pri"
-                  disabled={busy || !bindRollId}
-                  onClick={() => onBindStockRoll(false)}
-                >
-                  绑定所选在库母卷并校验疵点
-                </button>
-                <span className="mp-toolbar-count">或</span>
-              </>
-            ) : (
-              <span className="mp-toolbar-count">
-                当前暂无同幅宽 ({activeScheme.widthMm}mm) 合格母卷，可直接按建议规格建档入库：
+        <div
+          className="mp-res-bind-card"
+          data-testid="res-virtual-roll-panel"
+          style={{
+            boxShadow: 'var(--cp-shadow-card)',
+            border: '1px solid var(--cp-border)',
+            borderLeft: '3px solid var(--cp-accent)',
+            gap: 8
+          }}
+        >
+          <div className="mp-res-bind-head" style={{ justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <span className="tag kind">虚拟新母卷</span>
+              <span>
+                <strong>虚拟卷方案已可直接导出 DXF / G-Code / 分切配方与随工单</strong>
+                <span style={{ color: 'var(--cp-ink-3)', marginLeft: 6 }}>
+                  （如无需仓库核销，直接导出上述文件即可下料）
+                </span>
               </span>
-            )}
-            <input
-              className="field num mp-res-bind-input"
-              style={{ height: 28 }}
-              placeholder="新母卷条码 (可留空自动生成)"
-              value={newRollCode}
-              onChange={(e) => onSetNewRollCode(e.target.value)}
-            />
-            <button
-              type="button"
-              className={`btn sm ${matchingPassedRolls.length > 0 ? 'soft-accent' : 'pri'}`}
-              disabled={busy}
-              onClick={() => onBindStockRoll(true)}
-            >
-              ＋ 按方案规格新建待检母卷
-            </button>
+            </div>
           </div>
-          {(pendingCreatedRollId || matchingPendingRolls.length > 0) &&
-            (() => {
-              const focusPendingId =
-                pendingCreatedRollId &&
-                rolls.some((r) => r.rollId === pendingCreatedRollId && r.inspectionStatus === 'PENDING')
-                  ? pendingCreatedRollId
-                  : matchingPendingRolls[0]?.rollId || pendingCreatedRollId;
-              if (!focusPendingId) return null;
-              return (
-                <div
-                  className="mp-res-pending-roll-hint"
-                  data-pending-roll-id={focusPendingId}
-                  style={{
-                    marginTop: 8,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    background: 'rgba(245, 158, 11, 0.1)',
-                    border: '1px solid rgba(245, 158, 11, 0.35)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                    fontSize: 12
-                  }}
-                >
-                  <span>
-                    <span className="tag warn" style={{ marginRight: 6 }}>
-                      待质检放行
+
+          <details
+            open={bindPanelOpen}
+            onToggle={(e) => setBindPanelOpen((e.currentTarget as HTMLDetailsElement).open)}
+            data-testid="res-bind-roll-advanced"
+            style={{
+              borderTop: '1px solid var(--cp-divider)',
+              paddingTop: 8
+            }}
+          >
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--cp-ink-2)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 8,
+                userSelect: 'none'
+              }}
+            >
+              <span>进阶：绑定真实母卷并入账 {bindPanelOpen ? '▾' : '▸'}</span>
+              <span className="num" style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--cp-ink-3)' }}>
+                建议备料 {activeScheme.materialModel} · 门幅 {activeScheme.widthMm} mm · ≥
+                {fmtN(activeScheme.suggestedRoll?.minLengthMm || activeScheme.occupiedLengthMm, 1)} mm
+              </span>
+            </summary>
+
+            <div className="mp-res-bind-controls" style={{ marginTop: 8 }}>
+              {matchingPassedRolls.length > 0 ? (
+                <>
+                  <select
+                    className="field mp-res-bind-select"
+                    aria-label="选择在库合格母卷"
+                    value={bindRollId}
+                    onChange={(e) => onSetBindRollId(e.target.value)}
+                  >
+                    {matchingPassedRolls.map((r) => (
+                      <option key={r.rollId} value={r.rollId}>
+                        在库合格卷：{r.rollId} · {r.rollModel} (余{fmtM(r.currentRemainingLength)}m · 疵{(r.defects || []).length}处)
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn sm pri"
+                    disabled={busy || !bindRollId}
+                    onClick={() => onBindStockRoll(false)}
+                  >
+                    绑定所选在库母卷并校验疵点
+                  </button>
+                  <span className="mp-toolbar-count">或</span>
+                </>
+              ) : (
+                <span className="mp-toolbar-count">
+                  当前暂无同幅宽 ({activeScheme.widthMm}mm) 合格母卷，可直接按建议规格建档入库：
+                </span>
+              )}
+              <input
+                className="field num mp-res-bind-input"
+                style={{ height: 28 }}
+                placeholder="新母卷条码 (可留空自动生成)"
+                value={newRollCode}
+                onChange={(e) => onSetNewRollCode(e.target.value)}
+              />
+              <button
+                type="button"
+                className={`btn sm ${matchingPassedRolls.length > 0 ? 'soft-accent' : 'pri'}`}
+                disabled={busy}
+                onClick={() => onBindStockRoll(true)}
+              >
+                ＋ 按方案规格新建待检母卷
+              </button>
+            </div>
+            {(pendingCreatedRollId || matchingPendingRolls.length > 0) &&
+              (() => {
+                const focusPendingId =
+                  pendingCreatedRollId &&
+                  rolls.some((r) => r.rollId === pendingCreatedRollId && r.inspectionStatus === 'PENDING')
+                    ? pendingCreatedRollId
+                    : matchingPendingRolls[0]?.rollId || pendingCreatedRollId;
+                if (!focusPendingId) return null;
+                return (
+                  <div
+                    className="mp-res-pending-roll-hint"
+                    data-pending-roll-id={focusPendingId}
+                    style={{
+                      marginTop: 8,
+                      padding: '8px 10px',
+                      borderRadius: 6,
+                      background: 'var(--warn-bg)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      fontSize: 12
+                    }}
+                  >
+                    <span>
+                      <span className="tag warn" style={{ marginRight: 6 }}>
+                        待质检放行
+                      </span>
+                      母卷 <b className="num">{focusPendingId}</b> 已按方案规格入库（状态 PENDING），须完成跑布验疵并质检放行后，再刷新并选择该合格卷执行锁卷绑定。
                     </span>
-                    母卷 <b className="num">{focusPendingId}</b> 已按方案规格入库（状态 PENDING），须完成跑布验疵并质检放行后，再刷新并选择该合格卷执行锁卷绑定。
-                  </span>
-                  <a className="mp-ghost-btn mp-ghost-sm" href={`#/inspection/${encodeURIComponent(focusPendingId)}`}>
-                    前往跑布验疵放行 →
-                  </a>
-                </div>
-              );
-            })()}
+                    <a className="mp-ghost-btn mp-ghost-sm" href={`#/inspection/${encodeURIComponent(focusPendingId)}`}>
+                      前往跑布验疵放行 →
+                    </a>
+                  </div>
+                );
+              })()}
+          </details>
         </div>
       )}
 
