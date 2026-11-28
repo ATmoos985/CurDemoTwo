@@ -41,36 +41,40 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
     >
       <div className="sc-panel-inner">
         <div className="sc-pane-bar">
-          <h2>求解内核与并发配额</h2>
-          <button
-            type="button"
-            className="btn sm"
-            disabled={capLoading}
-            onClick={onRefreshStatus}
-          >
-            {capLoading ? '检测中…' : '↻ 刷新能力'}
-          </button>
+          <h2>{draft.developerMode ? '求解内核、策略与配额' : '排料策略与时限'}</h2>
+          {draft.developerMode && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={capLoading}
+              onClick={onRefreshStatus}
+            >
+              {capLoading ? '检测中…' : '↻ 刷新能力'}
+            </button>
+          )}
         </div>
 
-        <div className="sc-engine-top">
-          <div className="sc-kpis">
-            <div className="sc-kpi">
-              <span>并发线程</span>
-              <strong className="num ok">{cap?.limits?.workers ?? '—'}</strong>
+        <div className={`sc-engine-top ${draft.developerMode ? '' : 'is-compact'}`}>
+          {draft.developerMode && (
+            <div className="sc-kpis">
+              <div className="sc-kpi">
+                <span>并发线程</span>
+                <strong className="num ok">{cap?.limits?.workers ?? '—'}</strong>
+              </div>
+              <div className="sc-kpi">
+                <span>队列容量</span>
+                <strong className="num">{cap?.limits?.queueCapacity ?? '—'}</strong>
+              </div>
+              <div className="sc-kpi">
+                <span>异形上限</span>
+                <strong className="num">{fmtN(cap?.limits?.maxContourPieces ?? 0)}</strong>
+              </div>
+              <div className="sc-kpi">
+                <span>矩形上限</span>
+                <strong className="num">{fmtN(cap?.limits?.maxPieces ?? 0)}</strong>
+              </div>
             </div>
-            <div className="sc-kpi">
-              <span>队列容量</span>
-              <strong className="num">{cap?.limits?.queueCapacity ?? '—'}</strong>
-            </div>
-            <div className="sc-kpi">
-              <span>异形上限</span>
-              <strong className="num">{fmtN(cap?.limits?.maxContourPieces ?? 0)}</strong>
-            </div>
-            <div className="sc-kpi">
-              <span>矩形上限</span>
-              <strong className="num">{fmtN(cap?.limits?.maxPieces ?? 0)}</strong>
-            </div>
-          </div>
+          )}
 
           <div className="sc-engine-budget">
             <div className="sc-budget-item">
@@ -262,196 +266,220 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
             </div>
           </div>
 
-          <div className="sc-slit-grid">
-            <div className="sc-slit-field">
-              <label htmlFor="cfg-slit-topk">TOP K 超产宽度</label>
-              <NumberInput
-                id="cfg-slit-topk"
-                min={0}
-                max={50}
-                integer
-                className="field num"
-                value={draft.slitTopK}
-                onValueChange={(v) => patchDraft({ slitTopK: v })}
-              />
-              <small>允许超产的前 K 个大需求宽幅（默认 3）</small>
-            </div>
-            <div className="sc-slit-field">
-              <label htmlFor="cfg-slit-max-iter">最大迭代轮次</label>
-              <NumberInput
-                id="cfg-slit-max-iter"
-                min={1}
-                max={5000}
-                step={10}
-                integer
-                className="field num"
-                value={draft.slitMaxIterations}
-                onValueChange={(v) => patchDraft({ slitMaxIterations: v })}
-              />
-              <small>方案生成循环上限（默认 300）</small>
-            </div>
-            <div className="sc-slit-field">
-              <label htmlFor="cfg-slit-max-pat">最大花型池</label>
-              <NumberInput
-                id="cfg-slit-max-pat"
-                min={1}
-                max={20000}
-                step={50}
-                integer
-                className="field num"
-                value={draft.slitMaxPatterns}
-                onValueChange={(v) => patchDraft({ slitMaxPatterns: v })}
-              />
-              <small>候选分切花型池上限（默认 800）</small>
-            </div>
-            <div className="sc-slit-field">
-              <label htmlFor="cfg-slit-max-distinct">单卷不同宽幅上限</label>
-              <NumberInput
-                id="cfg-slit-max-distinct"
-                min={1}
-                max={20}
-                integer
-                className="field num"
-                value={draft.slitMaxDistinctWidths}
-                onValueChange={(v) => patchDraft({ slitMaxDistinctWidths: v })}
-              />
-              <small>单支母卷最多搭切不同规格数（默认 4）</small>
-            </div>
-            <div className="sc-slit-field span-2">
-              <label htmlFor="cfg-slit-stage-ms">单阶段求解时限（毫秒）</label>
-              <NumberInput
-                id="cfg-slit-stage-ms"
-                min={1000}
-                max={600000}
-                step={1000}
-                integer
-                className="field num"
-                value={draft.slitStageTimeLimitMs}
-                onValueChange={(v) => patchDraft({ slitStageTimeLimitMs: v })}
-              />
-              <small>单个求解阶段的安全上限（默认 120000 ms，受总求解时限约束）</small>
-            </div>
-          </div>
-
-          <details className="sc-fold" style={{ marginTop: 6 }}>
-            <summary>高级权重与搜索微调</summary>
-            <div className="sc-slit-grid" style={{ marginTop: 8 }}>
-              <label className="sc-switch-row span-2" htmlFor="cfg-slit-opt-assign">
-                <span className="sc-switch-label">
-                  <strong>启用最优换刀分配</strong>
-                  <code className="num">优先压减换刀次数（默认开启）</code>
-                </span>
-                <input
-                  id="cfg-slit-opt-assign"
-                  type="checkbox"
-                  role="switch"
-                  {...({ switch: '' } as any)}
-                  className="ux-switch"
-                  checked={draft.slitUseOptimizedAssignment}
-                  onChange={(e) =>
-                    patchDraft({ slitUseOptimizedAssignment: e.target.checked })
-                  }
-                />
-              </label>
-              <label className="sc-switch-row span-2" htmlFor="cfg-slit-lns">
-                <span className="sc-switch-label">
-                  <strong>启用深度邻域优化</strong>
-                  <code className="num">仅精确解生效，大单会增加耗时</code>
-                </span>
-                <input
-                  id="cfg-slit-lns"
-                  type="checkbox"
-                  role="switch"
-                  {...({ switch: '' } as any)}
-                  className="ux-switch"
-                  checked={draft.slitLnsEnabled}
-                  onChange={(e) => patchDraft({ slitLnsEnabled: e.target.checked })}
-                />
-              </label>
-              <div className="sc-slit-field">
-                <label htmlFor="cfg-slit-under-pen">欠产惩罚系数</label>
-                <NumberInput
-                  id="cfg-slit-under-pen"
-                  min={0}
-                  step={10000}
-                  className="field num"
-                  value={draft.slitUnderPenalty}
-                  onValueChange={(v) => patchDraft({ slitUnderPenalty: v })}
-                />
-              </div>
-              <div className="sc-slit-field">
-                <label htmlFor="cfg-slit-alpha">顺序组权重 α / β</label>
-                <div style={{ display: 'flex', gap: 6 }}>
+          {draft.developerMode && (
+            <>
+              <div className="sc-slit-grid">
+                <div className="sc-slit-field">
+                  <label htmlFor="cfg-slit-topk">TOP K 超产宽度</label>
                   <NumberInput
-                    id="cfg-slit-alpha"
+                    id="cfg-slit-topk"
                     min={0}
-                    step={0.1}
+                    max={50}
+                    integer
                     className="field num"
-                    aria-label="顺序组权重 alpha"
-                    value={draft.slitSeqGroupAlpha}
-                    onValueChange={(v) => patchDraft({ slitSeqGroupAlpha: v })}
+                    value={draft.slitTopK}
+                    onValueChange={(v) => patchDraft({ slitTopK: v })}
                   />
+                  <small>允许超产的前 K 个大需求宽幅（默认 3）</small>
+                </div>
+                <div className="sc-slit-field">
+                  <label htmlFor="cfg-slit-max-iter">最大迭代轮次</label>
                   <NumberInput
-                    id="cfg-slit-beta"
-                    min={0}
-                    step={0.1}
+                    id="cfg-slit-max-iter"
+                    min={1}
+                    max={5000}
+                    step={10}
+                    integer
                     className="field num"
-                    aria-label="顺序组权重 beta"
-                    value={draft.slitSeqGroupBeta}
-                    onValueChange={(v) => patchDraft({ slitSeqGroupBeta: v })}
+                    value={draft.slitMaxIterations}
+                    onValueChange={(v) => patchDraft({ slitMaxIterations: v })}
                   />
+                  <small>方案生成循环上限（默认 300）</small>
+                </div>
+                <div className="sc-slit-field">
+                  <label htmlFor="cfg-slit-max-pat">最大花型池</label>
+                  <NumberInput
+                    id="cfg-slit-max-pat"
+                    min={1}
+                    max={20000}
+                    step={50}
+                    integer
+                    className="field num"
+                    value={draft.slitMaxPatterns}
+                    onValueChange={(v) => patchDraft({ slitMaxPatterns: v })}
+                  />
+                  <small>候选分切花型池上限（默认 800）</small>
+                </div>
+                <div className="sc-slit-field">
+                  <label htmlFor="cfg-slit-max-distinct">单卷不同宽幅上限</label>
+                  <NumberInput
+                    id="cfg-slit-max-distinct"
+                    min={1}
+                    max={20}
+                    integer
+                    className="field num"
+                    value={draft.slitMaxDistinctWidths}
+                    onValueChange={(v) => patchDraft({ slitMaxDistinctWidths: v })}
+                  />
+                  <small>单支母卷最多搭切不同规格数（默认 4）</small>
+                </div>
+                <div className="sc-slit-field span-2">
+                  <label htmlFor="cfg-slit-stage-ms">单阶段求解时限（毫秒）</label>
+                  <NumberInput
+                    id="cfg-slit-stage-ms"
+                    min={1000}
+                    max={600000}
+                    step={1000}
+                    integer
+                    className="field num"
+                    value={draft.slitStageTimeLimitMs}
+                    onValueChange={(v) => patchDraft({ slitStageTimeLimitMs: v })}
+                  />
+                  <small>单个求解阶段的安全上限（默认 120000 ms，受总求解时限约束）</small>
                 </div>
               </div>
-            </div>
-          </details>
+
+              <details className="sc-fold" style={{ marginTop: 6 }}>
+                <summary>高级权重与搜索微调</summary>
+                <div className="sc-slit-grid" style={{ marginTop: 8 }}>
+                  <label className="sc-switch-row span-2" htmlFor="cfg-slit-opt-assign">
+                    <span className="sc-switch-label">
+                      <strong>启用最优换刀分配</strong>
+                      <code className="num">优先压减换刀次数（默认开启）</code>
+                    </span>
+                    <input
+                      id="cfg-slit-opt-assign"
+                      type="checkbox"
+                      role="switch"
+                      {...({ switch: '' } as any)}
+                      className="ux-switch"
+                      checked={draft.slitUseOptimizedAssignment}
+                      onChange={(e) =>
+                        patchDraft({ slitUseOptimizedAssignment: e.target.checked })
+                      }
+                    />
+                  </label>
+                  <label className="sc-switch-row span-2" htmlFor="cfg-slit-lns">
+                    <span className="sc-switch-label">
+                      <strong>启用深度邻域优化</strong>
+                      <code className="num">仅精确解生效，大单会增加耗时</code>
+                    </span>
+                    <input
+                      id="cfg-slit-lns"
+                      type="checkbox"
+                      role="switch"
+                      {...({ switch: '' } as any)}
+                      className="ux-switch"
+                      checked={draft.slitLnsEnabled}
+                      onChange={(e) => patchDraft({ slitLnsEnabled: e.target.checked })}
+                    />
+                  </label>
+                  <div className="sc-slit-field">
+                    <label htmlFor="cfg-slit-under-pen">欠产惩罚系数</label>
+                    <NumberInput
+                      id="cfg-slit-under-pen"
+                      min={0}
+                      step={10000}
+                      className="field num"
+                      value={draft.slitUnderPenalty}
+                      onValueChange={(v) => patchDraft({ slitUnderPenalty: v })}
+                    />
+                  </div>
+                  <div className="sc-slit-field">
+                    <label htmlFor="cfg-slit-alpha">顺序组权重 α / β</label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <NumberInput
+                        id="cfg-slit-alpha"
+                        min={0}
+                        step={0.1}
+                        className="field num"
+                        aria-label="顺序组权重 alpha"
+                        value={draft.slitSeqGroupAlpha}
+                        onValueChange={(v) => patchDraft({ slitSeqGroupAlpha: v })}
+                      />
+                      <NumberInput
+                        id="cfg-slit-beta"
+                        min={0}
+                        step={0.1}
+                        className="field num"
+                        aria-label="顺序组权重 beta"
+                        value={draft.slitSeqGroupBeta}
+                        onValueChange={(v) => patchDraft({ slitSeqGroupBeta: v })}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </>
+          )}
         </section>
 
-        {capError && (
-          <div id="capabilities-error" className="sc-alert-row">
-            <span>读取失败：{capError}</span>
-            <button type="button" className="btn sm" onClick={onRefreshStatus}>
-              重试
+        {draft.developerMode ? (
+          <>
+            {capError && (
+              <div id="capabilities-error" className="sc-alert-row">
+                <span>读取失败：{capError}</span>
+                <button type="button" className="btn sm" onClick={onRefreshStatus}>
+                  重试
+                </button>
+              </div>
+            )}
+
+            <section className="sc-card sc-table-card">
+              {cap ? (
+                <div className="sc-table-scroll">
+                  <table className="sc-engine-table">
+                    <thead>
+                      <tr>
+                        <th>求解引擎</th>
+                        <th>运行状态</th>
+                        <th>支持工艺</th>
+                        <th className="r">坐标精度</th>
+                      </tr>
+                    </thead>
+                    <tbody id="engine-rows">
+                      {allEngines.map((e: any) => (
+                        <tr key={e.id}>
+                          <td className="sc-eng-id">{formatEngineDisplayName(e.id)}</td>
+                          <td>
+                            <span className={`sc-status-pill ${e.available ? 'ok' : 'err'}`}>
+                              <i aria-hidden="true" />
+                              {e.available ? '就绪' : '未就绪'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="sc-mode-tags">
+                              {[...(e.modes || []), ...(e.shapes || [])].map((m: string) => (
+                                <span key={m}>{formatEngineModeLabel(m)}</span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="r num">{e.coordinateResolutionMm} mm</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : !capError ? (
+                <div className="loading">正在检测求解引擎…</div>
+              ) : null}
+            </section>
+          </>
+        ) : (
+          <div className="sc-dev-gate-card">
+            <div className="sc-dev-gate-text">
+              <strong>底层算法超参、并发配额与求解引擎明细表已隐藏</strong>
+              <span>日常生产无需调整上述高级参数；如需联调算法或核查引擎状态，可开启开发者模式。</span>
+            </div>
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => patchDraft({ developerMode: true })}
+            >
+              开启开发者模式
             </button>
           </div>
         )}
-
-        <section className="sc-card sc-table-card">
-          {cap ? (
-            <table className="sc-engine-table">
-              <thead>
-                <tr>
-                  <th>求解引擎</th>
-                  <th>运行状态</th>
-                  <th>支持工艺</th>
-                  <th className="r">坐标精度</th>
-                </tr>
-              </thead>
-              <tbody id="engine-rows">
-                {allEngines.map((e: any) => (
-                  <tr key={e.id}>
-                    <td className="sc-eng-id">{formatEngineDisplayName(e.id)}</td>
-                    <td>
-                      <span className={`sc-status-pill ${e.available ? 'ok' : 'err'}`}>
-                        <i aria-hidden="true" />
-                        {e.available ? '就绪' : '未就绪'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="sc-mode-tags">
-                        {[...(e.modes || []), ...(e.shapes || [])].map((m: string) => (
-                          <span key={m}>{formatEngineModeLabel(m)}</span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="r num">{e.coordinateResolutionMm} mm</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : !capError ? (
-            <div className="loading">正在检测求解引擎…</div>
-          ) : null}
-        </section>
       </div>
     </div>
   );

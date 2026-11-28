@@ -93,7 +93,7 @@ export const TAB_PAGE_META: Record<string, WorkspaceTabMeta> = {
   }
 };
 
-const NON_TAB_PAGES = new Set(['login', 'settings', 'profile']);
+const NON_TAB_PAGES = new Set(['login', 'settings', 'profile', 'users', 'audit-logs']);
 
 export function normalizeTabPageId(page: string): string {
   if (page === 'slitting') return 'workbench';

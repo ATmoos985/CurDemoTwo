@@ -1,4 +1,5 @@
 import React from 'react';
+import type { AuthSession } from '../../utils/authClient';
 import {
   DEFAULT_STUDIO_SETTINGS,
   SettingsTabId,
@@ -10,13 +11,19 @@ import { NumberInput } from '../ui/NumberInput';
 export interface SettingsModalProps {
   open: boolean;
   initialTab?: SettingsTabId;
+  auth: AuthSession;
   onClose: () => void;
   onCapabilitiesLoaded?: (summary: { ok: boolean; workers?: number; engineCount?: number }) => void;
 }
 
+export type SettingsTabGroup = 'workspace' | 'security';
+
 export interface TabMeta {
   id: SettingsTabId;
   label: string;
+  group: SettingsTabGroup;
+  adminOnly?: boolean;
+  realtime?: boolean;
   icon: React.ReactNode;
 }
 
@@ -24,6 +31,7 @@ export const TABS: TabMeta[] = [
   {
     id: 'general',
     label: '画布与常规',
+    group: 'workspace',
     icon: (
       <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
         <rect
@@ -43,6 +51,7 @@ export const TABS: TabMeta[] = [
   {
     id: 'craft',
     label: '裁切工艺与预设',
+    group: 'workspace',
     icon: (
       <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
         <circle cx="5" cy="5" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -60,6 +69,7 @@ export const TABS: TabMeta[] = [
   {
     id: 'remnant',
     label: '料头与余料策略',
+    group: 'workspace',
     icon: (
       <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
         <rect
@@ -84,7 +94,8 @@ export const TABS: TabMeta[] = [
   },
   {
     id: 'engines',
-    label: '求解引擎与配额',
+    label: '排料策略与时限',
+    group: 'workspace',
     icon: (
       <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
         <rect
@@ -109,7 +120,8 @@ export const TABS: TabMeta[] = [
   },
   {
     id: 'integration',
-    label: '导出与系统接入',
+    label: '导出与打印',
+    group: 'workspace',
     icon: (
       <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
         <path
@@ -119,6 +131,53 @@ export const TABS: TabMeta[] = [
           strokeWidth="1.5"
           strokeLinecap="round"
           strokeLinejoin="round"
+        />
+      </svg>
+    )
+  },
+  {
+    id: 'users',
+    label: '用户与 Agent',
+    group: 'security',
+    adminOnly: true,
+    realtime: true,
+    icon: (
+      <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+        <path
+          d="M9 2.2 14.4 4.3v4.2c0 3.4-2.2 5.6-5.4 6.9-3.2-1.3-5.4-3.5-5.4-6.9V4.3L9 2.2Z"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        <circle cx="9" cy="8.1" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    )
+  },
+  {
+    id: 'audit',
+    label: '操作审计',
+    group: 'security',
+    adminOnly: true,
+    realtime: true,
+    icon: (
+      <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+        <rect
+          x="3"
+          y="2.6"
+          width="12"
+          height="12.8"
+          rx="1.8"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+        <path
+          d="M5.8 6.4h6.4M5.8 9.2h6.4M5.8 12h4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
         />
       </svg>
     )

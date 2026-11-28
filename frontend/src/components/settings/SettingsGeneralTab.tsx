@@ -163,25 +163,27 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
               })}
             </div>
 
-            <div className="sc-origin-select-row">
-              <label htmlFor="cfg-studio-corner" className="muted">
-                坐标枚举
-              </label>
-              <select
-                id="cfg-studio-corner"
-                className="field num"
-                value={draft.startCorner}
-                onChange={(e) =>
-                  patchDraft({ startCorner: e.target.value as StartCornerType })
-                }
-              >
-                {CORNERS.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.short} ({c.sub})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {draft.developerMode && (
+              <div className="sc-origin-select-row">
+                <label htmlFor="cfg-studio-corner" className="muted">
+                  坐标枚举
+                </label>
+                <select
+                  id="cfg-studio-corner"
+                  className="field num"
+                  value={draft.startCorner}
+                  onChange={(e) =>
+                    patchDraft({ startCorner: e.target.value as StartCornerType })
+                  }
+                >
+                  {CORNERS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.short} ({c.sub})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </section>
 
           {/* Right Visual Stack: Orientation Cards + Layer Switches */}
@@ -362,6 +364,33 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
                   className="ux-switch"
                   checked={draft.showWorkflowGuide}
                   onChange={(e) => patchDraft({ showWorkflowGuide: e.target.checked })}
+                />
+              </label>
+            </section>
+
+            <section className="sc-card">
+              <div className="sc-card-head">
+                <span>开发者模式</span>
+                <code className="sc-code-pill num">
+                  {draft.developerMode ? '已开启 DEV' : '已关闭'}
+                </code>
+              </div>
+
+              <label className="sc-switch-row" htmlFor="cfg-developer-mode">
+                <span className="sc-switch-label">
+                  <strong>显示开发者与底层调试选项</strong>
+                  <code className="num">
+                    展开算法底层超参、引擎内核状态表、CNC G-Code 与开放接口契约
+                  </code>
+                </span>
+                <input
+                  id="cfg-developer-mode"
+                  type="checkbox"
+                  role="switch"
+                  {...({ switch: '' } as any)}
+                  className="ux-switch"
+                  checked={draft.developerMode}
+                  onChange={(e) => patchDraft({ developerMode: e.target.checked })}
                 />
               </label>
             </section>

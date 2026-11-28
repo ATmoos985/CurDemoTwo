@@ -310,14 +310,122 @@
   color: #f8fafc;
 }
 
+:root[data-theme="dark"] .sc-body,
+:root[data-theme="dark"] .sc-panels-host {
+  background: #162133;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .sc-pane-bar {
+  border-bottom-color: #29384f;
+}
+
+:root[data-theme="dark"] .sc-pane-bar h2,
+:root[data-theme="dark"] .sc-card-head,
+:root[data-theme="dark"] .sc-switch-label strong,
+:root[data-theme="dark"] .sc-ctrl-row label strong,
+:root[data-theme="dark"] .sc-ctrl-row > strong,
+:root[data-theme="dark"] .sc-slit-field label,
+:root[data-theme="dark"] .sc-export-input-group > label,
+:root[data-theme="dark"] .sc-ep-top strong,
+:root[data-theme="dark"] .sc-eng-id,
+:root[data-theme="dark"] .sc-dev-gate-text strong {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .sc-switch-label code,
+:root[data-theme="dark"] .sc-slit-field small,
+:root[data-theme="dark"] .sc-dev-gate-text span,
+:root[data-theme="dark"] .sc-rail-group-label {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .sc-rail-group-label.is-spaced {
+  border-top-color: #29384f;
+}
+
 :root[data-theme="dark"] .sc-card,
 :root[data-theme="dark"] .sc-ep-card,
 :root[data-theme="dark"] .sc-orient-card,
 :root[data-theme="dark"] .sc-preset-tile,
-:root[data-theme="dark"] .sc-kpi {
+:root[data-theme="dark"] .sc-kpi,
+:root[data-theme="dark"] .sc-table-card,
+:root[data-theme="dark"] .sc-engine-budget {
   background: #111b2c;
   border-color: #29384f;
   color: #f8fafc;
+}
+
+:root[data-theme="dark"] .sc-ctrl-row,
+:root[data-theme="dark"] .sc-switch-row,
+:root[data-theme="dark"] .sc-dev-gate-card {
+  background: #0f172a;
+  border-color: #29384f;
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .sc-stepper {
+  background: #0f172a;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .sc-step-btn {
+  color: #e2e8f0;
+}
+
+:root[data-theme="dark"] .sc-step-btn:hover:not(:disabled) {
+  background: #1e293b;
+}
+
+:root[data-theme="dark"] .sc-slit-profile-note,
+:root[data-theme="dark"] .sc-fold {
+  background: #0f172a;
+  border-color: #29384f;
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .sc-fold summary {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .sc-budget-item,
+:root[data-theme="dark"] .sc-budget-fallback {
+  color: #cbd5e1;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .settings-unit-input {
+  background: #0f172a;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .settings-unit-input > span {
+  background: #1e293b;
+  border-color: #334155;
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .sc-engine-table th {
+  background: #0f172a;
+  border-bottom-color: #29384f;
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .sc-engine-table td {
+  border-bottom-color: #1e293b;
+  color: #e2e8f0;
+}
+
+:root[data-theme="dark"] .sc-engine-table tbody tr:hover td {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+:root[data-theme="dark"] .sc-mode-tags span,
+:root[data-theme="dark"] .sc-ep-card code,
+:root[data-theme="dark"] .sc-state-chip {
+  background: #0f172a;
+  border-color: #334155;
+  color: #cbd5e1;
 }
 
 :root[data-theme="dark"] .sc-orient-card.on,
@@ -327,13 +435,47 @@
   color: #7dd3fc;
 }
 
+:root[data-theme="dark"] .sc-orient-card.on strong,
+:root[data-theme="dark"] .sc-preset-tile.on strong {
+  color: #7dd3fc;
+}
+
 :root[data-theme="dark"] .sc-tab {
   color: #94a3b8;
+}
+
+:root[data-theme="dark"] .sc-tab:hover {
+  background: rgba(148, 163, 184, 0.12);
+  color: #f8fafc;
 }
 
 :root[data-theme="dark"] .sc-tab[aria-selected="true"] {
   background: #1e293b;
   color: #f8fafc;
+}
+
+:root[data-theme="dark"] .sc-tab[aria-selected="true"] strong,
+:root[data-theme="dark"] .sc-tab[aria-selected="true"] .sc-tab-ico {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .sc-kbd,
+:root[data-theme="dark"] .sc-close-btn {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .sc-close-btn:hover {
+  background: #334155 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .sc-dev-badge,
+:root[data-theme="dark"] .mp-topbar-dev-pill {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
 }
 
 :root[data-theme="dark"] .mp-insp-page,

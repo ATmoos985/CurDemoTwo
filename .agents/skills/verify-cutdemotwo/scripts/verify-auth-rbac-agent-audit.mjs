@@ -13,7 +13,7 @@
  *    冷启动就绪 <=30s、总账 BALANCED、多页低延迟遍历、12 路并发读写无 OOM、/actuator/prometheus 核实堆上限 <= 268435456、
  *    恶意 size/limit=100000 截断/400、高页码/高偏移/负游标边界、空筛选 UI/API、非 ADMIN/未登录访问 /actuator/prometheus 403/401、
  *    优雅重启前后持久化与 BALANCED 一致性；
- *  - Tier 3（4 组）：T3-F10×F11-01、T3-F11×F08-01、T3-F12×F11-01、T3-F10×F02-01（12 vs 14 导航数）。
+ *  - Tier 3（4 组）：T3-F10×F11-01、T3-F11×F08-01、T3-F12×F11-01、T3-F10×F02-01（5 组 12 项主导航与设置中心安全隔离）。
  *
  * 严禁连接正式 8080 端口或修改正式 data/cutdemo-state.json。
  */
@@ -507,8 +507,8 @@ try {
     await adminPage.locator('[data-testid="account-menu-trigger"]').waitFor({ state: 'visible', timeout: 10000 });
     const navGroups = await adminPage.locator('nav .nav-group').count();
     const navItems = await adminPage.locator('nav .nav-main a[href^="#/"]').count();
-    assert.equal(navGroups, 6, `ADMIN 侧栏应有 6 组导航，实际: ${navGroups}`);
-    assert.equal(navItems, 14, `ADMIN 侧栏应有 14 项导航，实际: ${navItems}`);
+    assert.equal(navGroups, 5, `ADMIN 侧栏应有 5 组业务导航，实际: ${navGroups}`);
+    assert.equal(navItems, 12, `ADMIN 侧栏应有 12 项业务导航，实际: ${navItems}`);
     return { redirectHash, navGroups, navItems };
   });
 
@@ -533,7 +533,8 @@ try {
   });
 
   await runCheck('T1-F10-03', 'Tier1', 'F10', async () => {
-    await adminPage.locator('nav .nav-main a[href="#/users"]').click();
+    await adminPage.locator('[data-testid="account-menu-trigger"]').click();
+    await adminPage.locator('.mp-account-popover a[href="#/users"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/users', null, { timeout: 10000 });
     await adminPage.getByRole('heading', { name: '用户与 AI Agent 管理', exact: true, level: 1 }).waitFor({
       state: 'visible',
@@ -757,7 +758,7 @@ try {
     const navLinks = await plannerPage.locator('nav .nav-main a[href^="#/"]').count();
     assert.equal(await plannerPage.locator('nav .nav-main a[href="#/users"]').count(), 0);
     assert.equal(await plannerPage.locator('nav .nav-main a[href="#/audit-logs"]').count(), 0);
-    assert.equal(navLinks, 13, `PLANNER 导航链接应为 13 项，实际: ${navLinks}`);
+    assert.equal(navLinks, 12, `PLANNER 导航链接应为 12 项，实际: ${navLinks}`);
 
     await plannerPage.goto(`${baseUrl}/app/#/users`, { waitUntil: 'networkidle' });
     const forbidden = plannerPage.locator('section.sec-forbidden-card[role="alert"]');
@@ -2169,8 +2170,8 @@ try {
 
     const adminNavCount = await plannerPage.locator('nav .nav-main a[href^="#/"]').count();
     const adminGroupCount = await plannerPage.locator('nav .nav-group').count();
-    assert.equal(adminGroupCount, 6, `ADMIN 分组应为 6，实际 ${adminGroupCount}`);
-    assert.equal(adminNavCount, 14, `ADMIN 导航数应为 14，实际 ${adminNavCount}`);
+    assert.equal(adminGroupCount, 5, `ADMIN 分组应为 5，实际 ${adminGroupCount}`);
+    assert.equal(adminNavCount, 12, `ADMIN 导航数应为 12，实际 ${adminNavCount}`);
     return { plannerGroupCount, plannerNavCount, adminNavCount, adminGroupCount };
   });
 } catch (err) {

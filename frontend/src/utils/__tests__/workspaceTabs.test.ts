@@ -75,11 +75,13 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     expect(next[0].pinned).toBe(true);
   });
 
-  it('profile、settings、login 不会产生多余工作页签', () => {
+  it('profile、settings、login、users、audit-logs 不会产生多余工作页签', () => {
     let tabs = loadInitialWorkspaceTabs(parseHashRoute('#/workbench'), true, '#/workbench');
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/profile'), '#/profile', true);
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/settings/engines'), '#/settings/engines', true);
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/login'), '#/login', true);
+    tabs = syncTabsWithRoute(tabs, parseHashRoute('#/users'), '#/users', true);
+    tabs = syncTabsWithRoute(tabs, parseHashRoute('#/audit-logs'), '#/audit-logs', true);
     expect(tabs.map((t) => t.id)).toEqual(['workbench']);
   });
 
@@ -101,17 +103,17 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     expect(closedInactive.nextHref).toBeNull();
   });
 
-  it('非管理员模式自动剔除 users 与 audit-logs 权限页签', () => {
-    const adminTabs = [
+  it('异常或已迁出的安全页签在加载时被自动清理', () => {
+    const legacyTabs = [
       { id: 'workbench', label: '搭切工作台', href: '#/workbench', pinned: true },
       { id: 'users', label: '用户与 Agent', href: '#/users' },
       { id: 'audit-logs', label: '操作审计', href: '#/audit-logs' },
       { id: 'inventory', label: '卷料台账', href: '#/inventory' }
     ];
-    saveWorkspaceTabs(adminTabs);
+    saveWorkspaceTabs(legacyTabs);
     expect(sessionStorage.getItem(WORKSPACE_TABS_STORAGE_KEY)).toBeTruthy();
 
-    const pruned = pruneUnauthorizedTabs(adminTabs, false);
+    const pruned = pruneUnauthorizedTabs(legacyTabs, false);
     expect(pruned.map((t) => t.id)).toEqual(['workbench', 'inventory']);
 
     const restoredAsPlanner = loadInitialWorkspaceTabs(parseHashRoute('#/workbench'), false, '#/workbench');

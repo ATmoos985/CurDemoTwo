@@ -7,11 +7,12 @@ import { AgentCredentialsPanel } from './security/AgentCredentialsPanel';
 
 export interface UsersAdminPageProps {
   auth: AuthSession;
+  embedded?: boolean;
 }
 
 type AdminTab = 'users' | 'agents';
 
-export const UsersAdminPage: React.FC<UsersAdminPageProps> = ({ auth }) => {
+export const UsersAdminPage: React.FC<UsersAdminPageProps> = ({ auth, embedded = false }) => {
   const [tab, setTab] = useState<AdminTab>('users');
   const [userCount, setUserCount] = useState<number | undefined>(undefined);
   const [agentCount, setAgentCount] = useState<number | undefined>(undefined);
@@ -20,7 +21,7 @@ export const UsersAdminPage: React.FC<UsersAdminPageProps> = ({ auth }) => {
 
   if (!allowed) {
     return (
-      <div className="mp-page-shell">
+      <div className={`mp-page-shell ${embedded ? 'is-embedded' : ''}`}>
         <div className="mp-page-head">
           <div className="mp-page-title-block">
             <h1>用户与 AI Agent 管理</h1>
@@ -49,7 +50,7 @@ export const UsersAdminPage: React.FC<UsersAdminPageProps> = ({ auth }) => {
   }
 
   return (
-    <div className="mp-page-shell">
+    <div className={`mp-page-shell ${embedded ? 'is-embedded' : ''}`}>
       <div className="mp-page-head">
         <div className="mp-page-title-block">
           <h1>用户与 AI Agent 管理</h1>

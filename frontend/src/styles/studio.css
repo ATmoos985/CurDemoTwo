@@ -1379,10 +1379,10 @@ dialog::backdrop {
 
 /* 17. Spacious Studio Settings Center Modal (Modern Web Guidance + Industrial Workbench UI) */
 dialog.settings-center-dialog {
-  inline-size: min(1140px, calc(100dvw - 56px));
-  max-inline-size: min(1140px, calc(100dvw - 56px));
-  block-size: min(740px, calc(100dvh - 48px));
-  max-block-size: min(740px, calc(100dvh - 48px));
+  inline-size: min(1280px, calc(100dvw - 40px));
+  max-inline-size: min(1280px, calc(100dvw - 40px));
+  block-size: min(820px, calc(100dvh - 36px));
+  max-block-size: min(820px, calc(100dvh - 36px));
   border-radius: 12px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
@@ -1663,6 +1663,91 @@ dialog.settings-center-dialog[open] {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.sc-panel-inner > * {
+  flex-shrink: 0;
+}
+
+.sc-rail-group-label {
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--cp-ink-3, #64748b);
+}
+
+.sc-rail-group-label.is-spaced {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cp-divider, #e2e8f0);
+}
+
+.sc-dev-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(91, 97, 246, 0.12);
+  color: var(--cp-accent, #4f46e5);
+  border: 1px solid rgba(91, 97, 246, 0.28);
+}
+
+.sc-dev-gate-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--cp-border-strong, #cbd5e1);
+  background: var(--cp-surface-subtle, #f8fafc);
+}
+
+.sc-dev-gate-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sc-dev-gate-text strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-ink, #0f172a);
+}
+
+.sc-dev-gate-text span {
+  font-size: 11.5px;
+  color: var(--cp-ink-3, #64748b);
+}
+
+.mp-page-shell.is-embedded {
+  padding: 0;
+  overflow: visible;
+  min-height: auto;
+}
+
+.mp-topbar-dev-pill {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(91, 97, 246, 0.28);
+  background: rgba(91, 97, 246, 0.1);
+  color: var(--cp-accent-ink, #4338ca);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  flex: none;
+}
+
+.mp-topbar-dev-pill:hover {
+  background: rgba(91, 97, 246, 0.18);
 }
 
 .sc-pane-bar {
@@ -2301,6 +2386,11 @@ input.ux-switch:focus-visible {
   padding: 0;
   overflow: hidden;
   background: #ffffff;
+}
+
+.sc-table-scroll {
+  width: 100%;
+  overflow-x: auto;
 }
 
 .sc-engine-table {

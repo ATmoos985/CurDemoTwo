@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { requestJSON, toast } from '../lib/core/util.js';
 import { presets, matchPreset } from '../lib/domain/industry-profiles.js';
 import {
@@ -11,6 +11,7 @@ import {
   validateStudioSettings
 } from '../store/studioSettings';
 import { getStudioSettingsSnapshot, useStudioSettingsStore } from '../store/selectors';
+import { canAccessAdminSecurity } from '../utils/securityApi';
 import {
   SettingsModalProps,
   TABS,
@@ -22,11 +23,25 @@ import { SettingsRemnantTab } from './settings/SettingsRemnantTab';
 import { SettingsEnginesTab } from './settings/SettingsEnginesTab';
 import { SettingsIntegrationTab } from './settings/SettingsIntegrationTab';
 
+const UsersAdminPage = lazy(() =>
+  import('../pages/UsersAdminPage').then((m) => ({ default: m.UsersAdminPage }))
+);
+const AuditLogsPage = lazy(() =>
+  import('../pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
+);
+
 export type { SettingsModalProps };
+
+const EmbeddedSecurityFallback: React.FC = () => (
+  <div className="loading" role="status" aria-live="polite">
+    正在加载安全管理模块…
+  </div>
+);
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   initialTab = 'general',
+  auth,
   onClose,
   onCapabilitiesLoaded
 }) => {
@@ -36,14 +51,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     craft: null,
     remnant: null,
     engines: null,
-    integration: null
+    integration: null,
+    users: null,
+    audit: null
   });
   const panelRefs = useRef<Record<SettingsTabId, HTMLDivElement | null>>({
     general: null,
     craft: null,
     remnant: null,
     engines: null,
-    integration: null
+    integration: null,
+    users: null,
+    audit: null
   });
   const titleId = useId();
   const onCloseRef = useRef(onClose);
@@ -62,6 +81,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const fetchSeqRef = useRef(0);
 
   const industryPresets = useMemo(() => presets() as any[], []);
+  const adminVisible = canAccessAdminSecurity(auth);
+
+  const workspaceTabs = useMemo(() => TABS.filter((t) => t.group === 'workspace'), []);
+  const securityTabs = useMemo(
+    () => (adminVisible ? TABS.filter((t) => t.group === 'security') : []),
+    [adminVisible]
+  );
+  const visibleTabs = useMemo(
+    () => [...workspaceTabs, ...securityTabs],
+    [workspaceTabs, securityTabs]
+  );
 
   const fetchRuntimeStatus = () => {
     const seq = ++fetchSeqRef.current;
@@ -250,8 +280,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     patchDraft({ enabledStrategies2D: ordered });
   };
 
-  const handleSave = (e?: React.FormEvent) => {
-    e?.preventDefault();
+  const handleSave = () => {
     const err = validateStudioSettings(draft);
     if (err) {
       setValidationError(err);
@@ -263,20 +292,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     dialogRef.current?.close();
   };
 
-  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+  const handleTabKeyDown = (e: React.KeyboardEvent, tabId: SettingsTabId) => {
+    const idx = visibleTabs.findIndex((t) => t.id === tabId);
+    if (idx < 0) return;
     let nextIdx = -1;
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-      nextIdx = (idx + 1) % TABS.length;
+      nextIdx = (idx + 1) % visibleTabs.length;
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-      nextIdx = (idx - 1 + TABS.length) % TABS.length;
+      nextIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
     } else if (e.key === 'Home') {
       nextIdx = 0;
     } else if (e.key === 'End') {
-      nextIdx = TABS.length - 1;
+      nextIdx = visibleTabs.length - 1;
     }
     if (nextIdx >= 0) {
       e.preventDefault();
-      const targetTab = TABS[nextIdx].id;
+      const targetTab = visibleTabs[nextIdx].id;
       setActiveTab(targetTab);
       tabRefs.current[targetTab]?.focus();
     }
@@ -309,6 +340,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     [draft, storeSettings]
   );
 
+  const isRealtimeTab = activeTab === 'users' || activeTab === 'audit';
+
+  const renderTabButton = (tab: (typeof TABS)[number]) => {
+    const selected = activeTab === tab.id;
+    return (
+      <button
+        key={tab.id}
+        ref={(el) => {
+          tabRefs.current[tab.id] = el;
+        }}
+        type="button"
+        role="tab"
+        id={`settings-tab-${tab.id}`}
+        aria-selected={selected}
+        tabIndex={selected ? 0 : -1}
+        {...(selected ? ({ focusgroupstart: '' } as any) : {})}
+        className="sc-tab"
+        onClick={() => setActiveTab(tab.id)}
+        onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
+      >
+        <span className="sc-tab-ico">{tab.icon}</span>
+        <strong>{tab.label}</strong>
+        {tab.id === 'engines' && draft.developerMode && allEngines.length > 0 && (
+          <span className="sc-tab-pill num">
+            {readyEngineCount}/{allEngines.length}
+          </span>
+        )}
+      </button>
+    );
+  };
+
   return (
     <dialog
       ref={dialogRef}
@@ -333,6 +395,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </svg>
           </span>
           <h1 id={titleId}>设置</h1>
+          {draft.developerMode && (
+            <span className="sc-dev-badge num" title="开发者模式已开启：显示算法超参、引擎内核与开放接口">
+              DEV
+            </span>
+          )}
         </div>
 
         <div className="sc-head-right">
@@ -359,8 +426,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
 
-      {/* Main Split Workspace: Left Vertical Tabs + Right Instrument Deck */}
-      <form className="sc-form" onSubmit={handleSave}>
+      {/* Main Split Workspace: Left Vertical Tabs + Right Instrument Deck (div avoids nested <form>) */}
+      <div className="sc-form">
         <div className="sc-body">
           {/* Left Vertical Tab Rail */}
           <div
@@ -370,34 +437,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             aria-label="系统设置分类"
             {...({ focusgroup: 'tablist nomemory' } as any)}
           >
-            <div className="sc-rail-tabs">
-              {TABS.map((tab, idx) => {
-                const selected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    ref={(el) => {
-                      tabRefs.current[tab.id] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`settings-tab-${tab.id}`}
-                    aria-selected={selected}
-                    tabIndex={selected ? 0 : -1}
-                    {...(selected ? ({ focusgroupstart: '' } as any) : {})}
-                    className="sc-tab"
-                    onClick={() => setActiveTab(tab.id)}
-                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  >
-                    <span className="sc-tab-ico">{tab.icon}</span>
-                    <strong>{tab.label}</strong>
-                    {tab.id === 'engines' && allEngines.length > 0 && (
-                      <span className="sc-tab-pill num">{readyEngineCount}/{allEngines.length}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            <div className="sc-rail-group-label">工作台与工艺</div>
+            <div className="sc-rail-tabs">{workspaceTabs.map(renderTabButton)}</div>
+
+            {securityTabs.length > 0 && (
+              <>
+                <div className="sc-rail-group-label is-spaced">系统与安全</div>
+                <div className="sc-rail-tabs">{securityTabs.map(renderTabButton)}</div>
+              </>
+            )}
           </div>
 
           <div className="sc-panels-host">
@@ -446,35 +494,103 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               patchDraft={patchDraft}
               healthInfo={healthInfo}
             />
+
+            <div
+              ref={(el) => {
+                panelRefs.current.users = el;
+              }}
+              role="tabpanel"
+              aria-labelledby="settings-tab-users"
+              className="sc-panel"
+            >
+              <div className="sc-panel-inner">
+                {open && activeTab === 'users' && (
+                  <Suspense fallback={<EmbeddedSecurityFallback />}>
+                    <UsersAdminPage auth={auth} embedded />
+                  </Suspense>
+                )}
+              </div>
+            </div>
+
+            <div
+              ref={(el) => {
+                panelRefs.current.audit = el;
+              }}
+              role="tabpanel"
+              aria-labelledby="settings-tab-audit"
+              className="sc-panel"
+            >
+              <div className="sc-panel-inner">
+                {open && activeTab === 'audit' && (
+                  <Suspense fallback={<EmbeddedSecurityFallback />}>
+                    <AuditLogsPage auth={auth} embedded />
+                  </Suspense>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Clean Single-Row Footer */}
         <div className="sc-foot">
-          <button type="button" className="btn" onClick={handleRestoreDefaults}>
-            恢复默认
-          </button>
-
-          <div className="sc-foot-mid" role="status">
-            {validationError ? (
-              <span className="sc-err-msg">{validationError}</span>
-            ) : changedCount > 0 ? (
-              <span className="sc-dirty-pill">
-                <i aria-hidden="true" /> {changedCount} 项待保存
+          {isRealtimeTab ? (
+            <>
+              <span className="muted" style={{ fontSize: 12 }}>
+                安全台账与操作审计实时落库生效，无需点击参数保存
               </span>
-            ) : null}
-          </div>
+              <div className="sc-foot-mid" role="status">
+                {changedCount > 0 && (
+                  <span className="sc-dirty-pill">
+                    <i aria-hidden="true" /> 另有 {changedCount} 项工作台参数待保存
+                  </span>
+                )}
+              </div>
+              <div className="sc-foot-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => dialogRef.current?.close()}
+                >
+                  关闭
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn" onClick={handleRestoreDefaults}>
+                恢复默认
+              </button>
 
-          <div className="sc-foot-actions">
-            <button type="button" className="btn" onClick={() => dialogRef.current?.close()}>
-              取消
-            </button>
-            <button type="submit" className="btn pri sc-save-btn">
-              保存并应用
-            </button>
-          </div>
+              <div className="sc-foot-mid" role="status">
+                {validationError ? (
+                  <span className="sc-err-msg">{validationError}</span>
+                ) : changedCount > 0 ? (
+                  <span className="sc-dirty-pill">
+                    <i aria-hidden="true" /> {changedCount} 项待保存
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="sc-foot-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => dialogRef.current?.close()}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="btn pri sc-save-btn"
+                  onClick={handleSave}
+                >
+                  保存并应用
+                </button>
+              </div>
+            </>
+          )}
         </div>
-      </form>
+      </div>
     </dialog>
   );
 };

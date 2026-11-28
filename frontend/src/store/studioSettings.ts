@@ -1,6 +1,13 @@
 export type StartCornerType = 'left-top' | 'right-bottom' | 'right-top' | 'left-bottom';
 export type FirstStageOrientation = 'horizontal' | 'vertical';
-export type SettingsTabId = 'general' | 'craft' | 'remnant' | 'engines' | 'integration';
+export type SettingsTabId =
+  | 'general'
+  | 'craft'
+  | 'remnant'
+  | 'engines'
+  | 'integration'
+  | 'users'
+  | 'audit';
 export type SlittingProfile = 'FAST' | 'QUALITY';
 export type SlittingWidthMode = 'FLEXIBLE' | 'FIXED';
 export type StudioThemeMode = 'light' | 'dark';
@@ -255,6 +262,7 @@ export const WORKBENCH_STRATEGIES_2D: WorkbenchStrategyDef[] = [
 export interface StudioSettings {
   // Tab 1: 画布与常规
   theme: StudioThemeMode;
+  developerMode: boolean;
   vertical: boolean;
   showDimensions: boolean;
   showPath: boolean;
@@ -317,6 +325,7 @@ export const DEFAULT_SLITTING_SOLVER_SETTINGS = {
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   theme: 'light',
+  developerMode: false,
   vertical: true,
   showDimensions: true,
   showPath: false,
@@ -420,9 +429,11 @@ export function loadStudioSettings(): StudioSettings {
     const rawTicketCuts = localStorage.getItem('cutplan.studio.ticketShowCuts');
     const rawPrefix = (localStorage.getItem('cutplan.studio.exportPrefix') || '').trim();
     const rawTheme = localStorage.getItem('cutplan.studio.theme');
+    const rawDeveloperMode = localStorage.getItem('cutplan.studio.developerMode');
 
     return {
       theme: rawTheme === 'dark' ? 'dark' : 'light',
+      developerMode: rawDeveloperMode === '1',
       vertical:
         typeof rawPrefs.vertical === 'boolean'
           ? rawPrefs.vertical
@@ -718,6 +729,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
   const sanitized: StudioSettings = {
     ...next,
     theme: next.theme === 'dark' ? 'dark' : 'light',
+    developerMode: Boolean(next.developerMode),
     showWorkflowGuide: Boolean(next.showWorkflowGuide),
     defectMarginMm: Math.round(next.defectMarginMm * 10) / 10,
     trimStartMm: Math.round(next.trimStartMm * 10) / 10,
@@ -760,6 +772,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       })
     );
     localStorage.setItem('cutplan.studio.theme', sanitized.theme);
+    localStorage.setItem('cutplan.studio.developerMode', sanitized.developerMode ? '1' : '0');
     localStorage.setItem('cutplan.studio.showWorkflowGuide', sanitized.showWorkflowGuide ? '1' : '0');
     localStorage.setItem('cam_origin', sanitized.startCorner);
     localStorage.setItem('cam_margin', String(sanitized.defectMarginMm));

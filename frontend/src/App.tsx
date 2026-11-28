@@ -3,7 +3,7 @@ import { CuttingWorkbenchPage } from './pages/CuttingWorkbenchPage';
 import { SettingsModal } from './components/SettingsModal';
 import { SettingsTabId } from './store/studioSettings';
 import { requestJSON, toast } from './lib/core/util.js';
-import { useWorkspaceNavBadges } from './store/selectors';
+import { useStudioSettingsStore, useWorkspaceNavBadges } from './store/selectors';
 import {
   AuthSession,
   LOCAL_FALLBACK_SESSION,
@@ -72,12 +72,6 @@ const CostAnalyticsPage = lazy(() =>
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
 );
-const UsersAdminPage = lazy(() =>
-  import('./pages/UsersAdminPage').then((m) => ({ default: m.UsersAdminPage }))
-);
-const AuditLogsPage = lazy(() =>
-  import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
-);
 
 const RouteLoadingFallback: React.FC = () => (
   <div
@@ -116,8 +110,24 @@ const VALID_SETTINGS_TABS: SettingsTabId[] = [
   'craft',
   'remnant',
   'engines',
-  'integration'
+  'integration',
+  'users',
+  'audit'
 ];
+
+function isSettingsLikePage(page: string): boolean {
+  return page === 'settings' || page === 'users' || page === 'audit-logs';
+}
+
+function resolveSettingsTabFromRoute(r: ParsedRoute): SettingsTabId {
+  if (r.page === 'users') return 'users';
+  if (r.page === 'audit-logs') return 'audit';
+  if (r.page === 'settings') {
+    const candidate = r.params[0] as SettingsTabId | undefined;
+    if (candidate && VALID_SETTINGS_TABS.includes(candidate)) return candidate;
+  }
+  return 'general';
+}
 
 export const App: React.FC = () => {
   const [route, setRoute] = useState<ParsedRoute>(() => {
@@ -131,13 +141,13 @@ export const App: React.FC = () => {
       !location.hash || location.hash === '#/' || location.hash === '#'
         ? WORKBENCH_DEFAULT_ROUTE
         : parseHashRoute(location.hash);
-    return initial.page === 'settings' || initial.page === 'profile'
+    return isSettingsLikePage(initial.page) || initial.page === 'profile'
       ? WORKBENCH_DEFAULT_ROUTE
       : initial;
   });
   const [settingsOpen, setSettingsOpen] = useState<boolean>(() => {
     const initial = parseHashRoute(location.hash);
-    return initial.page === 'settings';
+    return isSettingsLikePage(initial.page);
   });
   const [profileOpen, setProfileOpen] = useState<boolean>(() => {
     const initial = parseHashRoute(location.hash);
@@ -145,10 +155,7 @@ export const App: React.FC = () => {
   });
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>(() => {
     const initial = parseHashRoute(location.hash);
-    const candidate = initial.params[0] as SettingsTabId | undefined;
-    return initial.page === 'settings' && candidate && VALID_SETTINGS_TABS.includes(candidate)
-      ? candidate
-      : 'general';
+    return resolveSettingsTabFromRoute(initial);
   });
   const [health, setHealth] = useState<{ ok: boolean; workers?: number; engineCount?: number }>({
     ok: false
@@ -163,8 +170,7 @@ export const App: React.FC = () => {
     solving: true,
     results: true,
     inventory: true,
-    showcase: false,
-    security: false
+    showcase: false
   });
   const [navCollapsed, setNavCollapsed] = useState<boolean>(() => {
     try {
@@ -190,6 +196,7 @@ export const App: React.FC = () => {
   };
 
   const { candidateCount, clusterCount, enabledAlgoCount } = useWorkspaceNavBadges();
+  const { settings: studioSettings } = useStudioSettingsStore();
 
   const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTabItem[]>(() => {
     const initial =
@@ -197,7 +204,7 @@ export const App: React.FC = () => {
         ? WORKBENCH_DEFAULT_ROUTE
         : parseHashRoute(location.hash);
     const contentInitial =
-      initial.page === 'settings' || initial.page === 'profile'
+      isSettingsLikePage(initial.page) || initial.page === 'profile'
         ? WORKBENCH_DEFAULT_ROUTE
         : initial;
     return loadInitialWorkspaceTabs(contentInitial, true, location.hash);
@@ -224,9 +231,8 @@ export const App: React.FC = () => {
         window.location.replace(next.redirectTo);
       }
       setRoute(next);
-      if (next.page === 'settings') {
-        const candidate = next.params[0] as SettingsTabId | undefined;
-        setSettingsTab(candidate && VALID_SETTINGS_TABS.includes(candidate) ? candidate : 'general');
+      if (isSettingsLikePage(next.page)) {
+        setSettingsTab(resolveSettingsTabFromRoute(next));
         setSettingsOpen(true);
         setProfileOpen(false);
       } else if (next.page === 'profile') {
@@ -360,7 +366,7 @@ export const App: React.FC = () => {
   };
 
   const effectiveRoute =
-    route.page === 'settings' || route.page === 'profile' ? lastContentRoute : route;
+    isSettingsLikePage(route.page) || route.page === 'profile' ? lastContentRoute : route;
   const adminVisible = canAccessAdminSecurity(auth);
   const activeTabId = normalizeTabPageId(effectiveRoute.page);
 
@@ -369,7 +375,7 @@ export const App: React.FC = () => {
     setWorkspaceTabs((prev) => {
       const pruned = pruneUnauthorizedTabs(prev, adminVisible);
       const rawHash =
-        route.page === 'settings' || route.page === 'profile'
+        isSettingsLikePage(route.page) || route.page === 'profile'
           ? `#/${effectiveRoute.rawKey || effectiveRoute.page}`
           : location.hash || `#/${effectiveRoute.rawKey || effectiveRoute.page}`;
       const next = syncTabsWithRoute(pruned, effectiveRoute, rawHash, adminVisible);
@@ -381,7 +387,7 @@ export const App: React.FC = () => {
   const handleSelectWorkspaceTab = (tab: WorkspaceTabItem) => {
     if (location.hash !== tab.href) {
       location.hash = tab.href;
-    } else if (route.page === 'profile' || route.page === 'settings') {
+    } else if (route.page === 'profile' || isSettingsLikePage(route.page)) {
       setProfileOpen(false);
       setSettingsOpen(false);
       location.hash = tab.href;
@@ -420,7 +426,7 @@ export const App: React.FC = () => {
 
   const handleSettingsClose = () => {
     setSettingsOpen(false);
-    if (route.page === 'settings') {
+    if (isSettingsLikePage(route.page)) {
       location.hash = `#/${lastContentRoute.rawKey || 'workbench'}`;
     }
   };
@@ -477,16 +483,12 @@ export const App: React.FC = () => {
             groupQuery={effectiveRoute.groupQuery}
           />
         );
-      case 'users':
-        return <UsersAdminPage auth={auth} />;
-      case 'audit-logs':
-        return <AuditLogsPage auth={auth} />;
       default:
         return <CuttingWorkbenchPage />;
     }
   };
 
-  const isSettingsRoute = route.page === 'settings';
+  const isSettingsRoute = isSettingsLikePage(route.page);
   const isModalVisible = settingsOpen || isSettingsRoute;
   const isProfileVisible = profileOpen || route.page === 'profile';
 
@@ -673,6 +675,16 @@ export const App: React.FC = () => {
             onCloseAll={handleCloseAllTabs}
             renderIcon={getNavItemIconByPage}
           />
+          {studioSettings.developerMode && (
+            <button
+              type="button"
+              className="mp-topbar-dev-pill num"
+              onClick={() => openSettings('general')}
+              title="当前处于开发者模式（点击打开设置可关闭）"
+            >
+              DEV
+            </button>
+          )}
           <AccountMenuDrawer
             auth={auth}
             drawerOpen={isProfileVisible}
@@ -691,6 +703,7 @@ export const App: React.FC = () => {
       <SettingsModal
         open={isModalVisible}
         initialTab={settingsTab}
+        auth={auth}
         onClose={handleSettingsClose}
         onCapabilitiesLoaded={(summary) => setHealth(summary)}
       />

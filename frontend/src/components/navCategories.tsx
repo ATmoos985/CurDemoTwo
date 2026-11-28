@@ -1,7 +1,6 @@
 import React from 'react';
 import { AuthSession } from '../utils/authClient';
 import { ParsedRoute } from '../utils/routeUtils';
-import { canAccessAdminSecurity } from '../utils/securityApi';
 
 export interface NavSubItem {
   id: string;
@@ -120,10 +119,9 @@ export function getNavItemIconByPage(page: string): React.ReactNode {
 export function buildNavCategories(params: {
   candidateCount: number;
   clusterCount: number;
-  auth: AuthSession;
+  auth?: AuthSession;
 }): NavCategory[] {
-  const { candidateCount, clusterCount, auth } = params;
-  const adminVisible = canAccessAdminSecurity(auth);
+  const { candidateCount, clusterCount } = params;
 
   const categories: NavCategory[] = [
     {
@@ -243,29 +241,6 @@ export function buildNavCategories(params: {
       ]
     }
   ];
-
-  if (adminVisible) {
-    categories.push({
-      id: 'security',
-      label: '系统安全',
-      items: [
-        {
-          id: 'users',
-          label: '用户与 Agent',
-          href: '#/users',
-          icon: NAV_PAGE_ICONS.users,
-          isActive: (r: ParsedRoute) => r.page === 'users'
-        },
-        {
-          id: 'audit-logs',
-          label: '操作审计',
-          href: '#/audit-logs',
-          icon: NAV_PAGE_ICONS['audit-logs'],
-          isActive: (r: ParsedRoute) => r.page === 'audit-logs'
-        }
-      ]
-    });
-  }
 
   return categories;
 }

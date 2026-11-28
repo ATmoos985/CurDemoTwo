@@ -11,6 +11,7 @@ import {
 
 export interface AuditLogsPageProps {
   auth: AuthSession;
+  embedded?: boolean;
 }
 
 function outcomeTone(outcome?: string): 'ok' | 'err' | 'warn' {
@@ -34,7 +35,7 @@ function formatDetailJson(raw: string | null): string {
   }
 }
 
-export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth }) => {
+export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth, embedded = false }) => {
   const allowed = canAccessAdminSecurity(auth);
 
   const [targetId, setTargetId] = useState('');
@@ -92,7 +93,7 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth }) => {
 
   if (!allowed) {
     return (
-      <div className="mp-page-shell">
+      <div className={`mp-page-shell ${embedded ? 'is-embedded' : ''}`}>
         <div className="mp-page-head">
           <div className="mp-page-title-block">
             <h1>全站操作审计</h1>
@@ -146,7 +147,7 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth }) => {
   const totalPages = Math.max(1, Math.ceil((data.total || 0) / size));
 
   return (
-    <div className="mp-page-shell">
+    <div className={`mp-page-shell ${embedded ? 'is-embedded' : ''}`}>
       <div className="mp-page-head">
         <div className="mp-page-title-block">
           <h1>全站操作审计</h1>
