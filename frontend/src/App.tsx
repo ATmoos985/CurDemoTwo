@@ -191,7 +191,7 @@ export const App: React.FC = () => {
     });
     window.setTimeout(() => {
       window.dispatchEvent(new Event('resize'));
-    }, 200);
+    }, 265);
   };
 
   const { candidateCount, clusterCount, enabledAlgoCount } = useWorkspaceNavBadges();
@@ -700,7 +700,9 @@ export const App: React.FC = () => {
           />
         </header>
         <div className="mp-main-viewport">
-          <Suspense fallback={<RouteLoadingFallback />}>{renderMain()}</Suspense>
+          <div className="mp-route-stage" key={effectiveRoute.page}>
+            <Suspense fallback={<RouteLoadingFallback />}>{renderMain()}</Suspense>
+          </div>
         </div>
       </main>
 

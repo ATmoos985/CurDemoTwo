@@ -10,6 +10,7 @@ import './styles/theme-magpie-showcase.css';
 import './styles/security-views.css';
 import './styles/tokens-dark.css';
 import './styles/theme-magpie-settings.css';
+import './styles/motion-system.css';
 import {
   applyAccentToDocument,
   applyThemeToDocument,

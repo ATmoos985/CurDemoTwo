@@ -133,83 +133,135 @@ body {
   height: 100vh;
   background: var(--cp-bg);
   color: var(--cp-ink);
-  transition: grid-template-columns var(--cp-dur-panel) var(--cp-ease-out-expo);
+  transition: grid-template-columns var(--cp-dur-panel, 250ms) var(--cp-ease-panel, var(--cp-ease-out-expo));
 }
 
 .app.app-magpie.nav-collapsed {
   --cp-nav-w: 56px;
 }
 
-.app.app-magpie.nav-collapsed .mp-nav-head {
-  flex-direction: row;
-  justify-content: center;
-  height: 40px;
-  padding: 0;
-  gap: 0;
+/* 左侧导航文字与徽章平滑淡出/压扁（取代 display: none 硬切） */
+.app.app-magpie .mp-nav-label {
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 140px;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 150ms var(--cp-ease-micro, ease-out) 45ms,
+    transform 220ms var(--cp-ease-panel, ease-out) 30ms,
+    max-width var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
+}
+
+.app.app-magpie.nav-collapsed .mp-nav-label {
+  opacity: 0;
+  transform: translateX(-6px);
+  max-width: 0;
+  pointer-events: none;
+  transition-delay: 0ms;
+}
+
+.app.app-magpie .nav a .cnt {
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 56px;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 130ms var(--cp-ease-micro, ease-out) 45ms,
+    transform 200ms var(--cp-ease-panel, ease-out) 30ms,
+    max-width var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
+    padding var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
+    margin var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
+}
+
+.app.app-magpie.nav-collapsed .nav a .cnt {
+  opacity: 0;
+  transform: translateX(-4px);
+  max-width: 0;
+  padding-inline: 0;
+  margin-left: 0;
+  pointer-events: none;
+  transition-delay: 0ms;
 }
 
 .app.app-magpie.nav-collapsed .mp-nav-brand {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  justify-content: center;
+  gap: 0;
+}
+
+.app.app-magpie.nav-collapsed .mp-nav-brand:hover .mp-brand-mark {
+  transform: scale(1.08);
+  box-shadow: 0 3px 10px rgba(24, 24, 27, 0.25);
+}
+
+.app.app-magpie .nav-group {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   padding: 0;
-  transition: background-color 0.14s ease, transform 0.14s ease;
-}
-
-.app.app-magpie.nav-collapsed .mp-nav-brand:hover {
-  background: rgba(15, 23, 42, 0.06);
-  transform: scale(1.06);
-}
-
-.app.app-magpie.nav-collapsed .mp-nav-label,
-.app.app-magpie.nav-collapsed .mp-brand-ver,
-.app.app-magpie.nav-collapsed .nav a .cnt {
-  display: none;
-}
-
-.app.app-magpie.nav-collapsed .nav .nav-main {
-  padding: 6px 8px 12px;
-  gap: 8px;
+  border-top: 1px solid transparent;
+  transition:
+    padding-top var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
+    border-top-color var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
 }
 
 .app.app-magpie.nav-collapsed .nav-group {
   padding-top: 6px;
-  border-top: 1px solid var(--cp-divider);
+  border-top-color: var(--cp-divider);
 }
 
 .app.app-magpie.nav-collapsed .nav-group:first-child {
   padding-top: 0;
-  border-top: 0;
+  border-top-color: transparent;
+}
+
+.app.app-magpie .nav-group-trigger {
+  max-height: 26px;
+  overflow: hidden;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    max-height var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
+    min-block-size var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
+    padding-block var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
+    opacity 150ms var(--cp-ease-micro, ease-out) 30ms,
+    transform 200ms var(--cp-ease-panel, ease-out);
 }
 
 .app.app-magpie.nav-collapsed .nav-group-trigger {
-  display: none;
+  max-height: 0;
+  min-block-size: 0;
+  padding-block: 0;
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition-delay: 0ms;
 }
 
-.app.app-magpie.nav-collapsed .nav .nav-sublist a,
-.app.app-magpie.nav-collapsed .nav .nav-settings-link,
-.app.app-magpie.nav-collapsed .mp-engine-foot-btn {
-  justify-content: center;
-  padding: 6px 0;
+/* 闭合时菜单项图标锁死在 x = 27.5px 中轴线，gap 平滑归零，不横跳 */
+.app.app-magpie.nav-collapsed .nav .nav-sublist a {
   gap: 0;
+  padding-inline: 12px;
 }
 
 .app.app-magpie.nav-collapsed .nav .nav-foot {
-  padding: 8px 6px;
-  align-items: center;
+  padding: 8px 8px;
 }
 
 .app.app-magpie.nav-collapsed .mp-nav-foot-actions {
   grid-template-columns: 1fr;
-  width: 100%;
   gap: 5px;
 }
 
 .app.app-magpie.nav-collapsed .mp-foot-action {
+  gap: 0;
   padding: 0;
-  justify-content: center;
+}
+
+.app.app-magpie.nav-collapsed .mp-engine-foot-btn {
+  gap: 0;
+  padding-inline: 16px;
 }
 
 .app.app-magpie .nav {
@@ -223,29 +275,31 @@ body {
   overflow: hidden;
 }
 
-/* Sidebar Brand Header (Top-Left, mirrors magpie header) */
+/* Sidebar Brand Header: 展开与闭合统一 40px 与顶栏齐平，品牌图标锁死 x = 28px 中轴 */
 .mp-nav-head {
-  height: 46px;
+  height: 40px;
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 0 10px 0 14px;
+  justify-content: flex-start;
+  padding: 0 10px 0 16px;
 }
 
 .mp-nav-brand {
   flex: 1;
   min-width: 0;
+  height: 32px;
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 0;
+  border-radius: 7px;
   color: var(--cp-ink);
   text-decoration: none;
   font-weight: 700;
   font-size: 14.5px;
   letter-spacing: -0.02em;
+  transition: gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out), color 0.14s ease;
 }
 
 .mp-nav-brand:hover {
@@ -263,6 +317,7 @@ body {
   justify-content: center;
   flex: none;
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.22);
+  transition: transform 150ms var(--cp-ease-micro, ease), box-shadow 150ms var(--cp-ease-micro, ease);
 }
 
 .mp-brand-ver {
@@ -280,18 +335,19 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 10px 12px;
+  overflow-x: hidden;
+  padding: 6px 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   scrollbar-width: thin;
 }
 
 .app.app-magpie .nav-group {
-  border: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
   border-radius: 0;
-  background: transparent;
-  padding: 0;
 }
 
 .app.app-magpie .nav-group:has([aria-current="page"]) {
@@ -351,10 +407,11 @@ body {
 .app.app-magpie .nav .nav-sublist a {
   display: flex;
   align-items: center;
-  gap: 9px;
+  justify-content: flex-start;
+  gap: 10px;
   height: auto;
   min-block-size: 32px;
-  padding: 5px 10px;
+  padding: 5px 10px 5px 12px;
   border: 0;
   border-left: 0;
   border-radius: var(--cp-radius-ctrl);
@@ -362,7 +419,11 @@ body {
   font-weight: 450;
   color: var(--cp-ink-2);
   background: transparent;
-  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease,
+    gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
 }
 
 .app.app-magpie .nav .nav-sublist a::before {
@@ -488,10 +549,10 @@ body {
 .mp-engine-foot-btn {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   width: 100%;
   min-height: 28px;
-  padding: 4px 10px;
+  padding: 4px 10px 4px 16px;
   border: 0;
   border-radius: var(--cp-radius-sm);
   background: transparent;
@@ -499,7 +560,10 @@ body {
   font-size: 11.5px;
   cursor: pointer;
   text-align: left;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
 }
 
 .mp-engine-foot-btn:hover {

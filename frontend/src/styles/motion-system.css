@@ -1,0 +1,190 @@
+/* ==========================================================================
+   CutPlan Unified Motion System
+   Precision Desktop Micro-interactions & Fixed-Axis Sidebar Choreography
+   风格基准：Linear / Vercel / 60fps.design —— 克制、快速、精密、零花哨
+   ========================================================================== */
+
+:root {
+  --cp-ease-micro: cubic-bezier(0.2, 0, 0, 1);
+  --cp-ease-popover: cubic-bezier(0.16, 1, 0.3, 1);
+  --cp-ease-panel: cubic-bezier(0.22, 1, 0.36, 1);
+  --cp-dur-micro: 140ms;
+  --cp-dur-popover: 175ms;
+  --cp-dur-panel: 250ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --cp-dur-micro: 0ms;
+    --cp-dur-popover: 0ms;
+    --cp-dur-panel: 0ms;
+  }
+}
+
+/* 1. 主视口路由切换轻柔落位（动画结束不保留 transform 合成层，避免影响 fixed 弹窗） */
+.mp-route-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  animation: mp-page-enter var(--cp-dur-popover) var(--cp-ease-popover);
+}
+
+@keyframes mp-page-enter {
+  0% {
+    opacity: 0.72;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 2. 顶部下拉浮层统一弹性入场（账号菜单、页签管理菜单） */
+.mp-account-popover,
+.mp-tabs-more-menu {
+  transform-origin: top right;
+  animation: mp-popover-in var(--cp-dur-popover) var(--cp-ease-popover);
+}
+
+@keyframes mp-popover-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 3. 工作页签新增入场与微按压反馈 */
+.mp-tab-item {
+  animation: mp-tab-in var(--cp-dur-popover) var(--cp-ease-popover);
+  transition:
+    background-color var(--cp-dur-micro) var(--cp-ease-micro),
+    border-color var(--cp-dur-micro) var(--cp-ease-micro),
+    color var(--cp-dur-micro) var(--cp-ease-micro),
+    box-shadow var(--cp-dur-micro) var(--cp-ease-micro),
+    transform var(--cp-dur-micro) var(--cp-ease-micro);
+}
+
+@keyframes mp-tab-in {
+  0% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mp-tab-item:active {
+  transform: scale(0.98);
+}
+
+.mp-tab-close:active {
+  transform: scale(0.88);
+}
+
+/* 4. 全局按钮 / 分段胶囊 / 切换器微触感反馈 */
+.btn,
+.mp-cfg-seg-btn,
+.mp-topbar-nav-toggle,
+.mp-account-trigger,
+.mp-tabs-more-btn,
+.mp-foot-action,
+.mp-account-rail-btn,
+.sc-tab {
+  transition:
+    background-color var(--cp-dur-micro) var(--cp-ease-micro),
+    border-color var(--cp-dur-micro) var(--cp-ease-micro),
+    color var(--cp-dur-micro) var(--cp-ease-micro),
+    box-shadow var(--cp-dur-micro) var(--cp-ease-micro),
+    transform var(--cp-dur-micro) var(--cp-ease-micro);
+}
+
+.btn:active:not([disabled]),
+.mp-cfg-seg-btn:active,
+.mp-topbar-nav-toggle:active,
+.mp-account-trigger:active,
+.mp-tabs-more-btn:active,
+.mp-foot-action:active,
+.mp-account-rail-btn:active,
+.sc-tab:active {
+  transform: scale(0.975);
+}
+
+.mp-topbar-nav-toggle svg {
+  transition: transform var(--cp-dur-popover) var(--cp-ease-popover);
+}
+
+.mp-topbar-nav-toggle.is-collapsed svg {
+  transform: scaleX(0.92);
+}
+
+/* 5. 原生 <dialog> 弹窗统一入场与背景磨砂渐变 */
+dialog.settings-center-dialog,
+dialog.mp-account-dialog,
+dialog.native-modal-dialog {
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: var(--cp-ease-popover);
+  transition-behavior: allow-discrete;
+}
+
+dialog.settings-center-dialog::backdrop,
+dialog.mp-account-dialog::backdrop,
+dialog.native-modal-dialog::backdrop {
+  transition:
+    background-color 200ms var(--cp-ease-popover),
+    backdrop-filter 200ms var(--cp-ease-popover),
+    display 200ms allow-discrete,
+    overlay 200ms allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.settings-center-dialog,
+  dialog.mp-account-dialog,
+  dialog.native-modal-dialog {
+    transform: translateY(6px) scale(0.975);
+  }
+  dialog.settings-center-dialog[open],
+  dialog.mp-account-dialog[open],
+  dialog.native-modal-dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+  @starting-style {
+    dialog.settings-center-dialog[open],
+    dialog.mp-account-dialog[open],
+    dialog.native-modal-dialog[open] {
+      opacity: 0;
+      transform: translateY(6px) scale(0.975);
+    }
+  }
+}
+
+/* 6. 无障碍降级：禁用系统减弱动态效果偏好下的关键帧与缩放位移 */
+@media (prefers-reduced-motion: reduce) {
+  .mp-route-stage,
+  .mp-account-popover,
+  .mp-tabs-more-menu,
+  .mp-tab-item {
+    animation: none !important;
+  }
+  .btn:active:not([disabled]),
+  .mp-cfg-seg-btn:active,
+  .mp-topbar-nav-toggle:active,
+  .mp-account-trigger:active,
+  .mp-tabs-more-btn:active,
+  .mp-foot-action:active,
+  .mp-account-rail-btn:active,
+  .sc-tab:active,
+  .mp-tab-item:active,
+  .mp-tab-close:active {
+    transform: none !important;
+  }
+}
