@@ -69,6 +69,32 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
 
   return (
     <div className="mp-tabs-region">
+      <button
+        type="button"
+        className={`mp-topbar-nav-toggle ${navCollapsed ? 'is-collapsed' : ''}`}
+        data-testid="topbar-nav-toggle"
+        aria-expanded={!navCollapsed}
+        aria-controls="nav"
+        aria-label={navCollapsed ? '展开左侧导航' : '收起左侧导航'}
+        title={navCollapsed ? '展开左侧导航' : '收起左侧导航'}
+        onClick={onToggleNavCollapsed}
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="2" y="2.5" width="12" height="11" rx="2" />
+          <path d="M5.8 2.5v11" />
+        </svg>
+      </button>
+
       <div
         ref={stripRef}
         className="mp-tabs-strip"

@@ -21,7 +21,6 @@ import {
 import { NavCategory, buildNavCategories, getNavItemIconByPage } from './components/navCategories';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
 import { AccountMenuDrawer } from './components/AccountMenuDrawer';
-import { CollapseLeftIcon } from './components/ui/LayoutIcons';
 import { canAccessAdminSecurity } from './utils/securityApi';
 import {
   WorkspaceTabItem,
@@ -522,7 +521,18 @@ export const App: React.FC = () => {
     <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''}`}>
       <nav className="nav" id="nav" aria-label="功能导航">
         <div className="mp-nav-head">
-          <a className="mp-nav-brand" href="#/workbench" title="CutPlan 智能排料与裁切协同系统">
+          <a
+            className="mp-nav-brand"
+            href="#/workbench"
+            aria-label={navCollapsed ? '点击展开左侧导航' : 'CutPlan 首页'}
+            title={navCollapsed ? '点击展开左侧导航' : 'CutPlan 智能排料与裁切协同系统'}
+            onClick={(e) => {
+              if (navCollapsed && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                toggleNavCollapsed();
+              }
+            }}
+          >
             <span className="mp-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 16 16" width="14" height="14">
                 <path
@@ -533,17 +543,6 @@ export const App: React.FC = () => {
             </span>
             <span className="mp-nav-label">CutPlan</span>
           </a>
-          <button
-            type="button"
-            className="mp-nav-collapse-btn"
-            onClick={toggleNavCollapsed}
-            aria-expanded={!navCollapsed}
-            aria-controls="nav"
-            aria-label={navCollapsed ? '展开左侧导航' : '收起左侧导航'}
-            title={navCollapsed ? '展开左侧导航' : '收起左侧导航'}
-          >
-            <CollapseLeftIcon />
-          </button>
         </div>
 
         <div className="nav-main">

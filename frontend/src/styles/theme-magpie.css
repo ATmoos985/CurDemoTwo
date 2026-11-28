@@ -141,26 +141,26 @@ body {
 }
 
 .app.app-magpie.nav-collapsed .mp-nav-head {
-  flex-direction: column;
+  flex-direction: row;
   justify-content: center;
-  height: auto;
-  padding: 10px 0 6px;
-  gap: 6px;
+  height: 40px;
+  padding: 0;
+  gap: 0;
 }
 
 .app.app-magpie.nav-collapsed .mp-nav-brand {
   flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
   justify-content: center;
   padding: 0;
+  transition: background-color 0.14s ease, transform 0.14s ease;
 }
 
-.app.app-magpie.nav-collapsed .mp-nav-collapse-btn {
-  width: 32px;
-  height: 24px;
-}
-
-.app.app-magpie.nav-collapsed .mp-nav-collapse-btn svg {
-  transform: rotate(180deg);
+.app.app-magpie.nav-collapsed .mp-nav-brand:hover {
+  background: rgba(15, 23, 42, 0.06);
+  transform: scale(1.06);
 }
 
 .app.app-magpie.nav-collapsed .mp-nav-label,
@@ -246,47 +246,6 @@ body {
   font-weight: 700;
   font-size: 14.5px;
   letter-spacing: -0.02em;
-}
-
-.mp-nav-collapse-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 6px;
-  color: var(--cp-ink-3);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex: none;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
-}
-
-.mp-nav-collapse-btn svg {
-  transition: transform var(--cp-dur-panel) var(--cp-ease-out-expo);
-}
-
-.mp-nav-collapse-btn:hover {
-  background: rgba(15, 23, 42, 0.06);
-  color: var(--cp-ink);
-}
-
-.mp-nav-collapse-btn:active {
-  transform: scale(0.93);
-}
-
-.mp-nav-collapse-btn:focus-visible {
-  outline: 2px solid var(--cp-accent);
-  outline-offset: 2px;
-}
-
-@media print {
-  .mp-nav-collapse-btn {
-    display: none !important;
-  }
 }
 
 .mp-nav-brand:hover {
@@ -688,8 +647,24 @@ body {
 }
 
 .mp-topbar-nav-toggle:hover {
-  background: rgba(15, 23, 42, 0.055);
+  background: rgba(15, 23, 42, 0.06);
   color: var(--cp-ink);
+}
+
+.mp-topbar-nav-toggle.is-collapsed {
+  color: var(--cp-accent-ink);
+  background: var(--cp-accent-soft);
+}
+
+.mp-topbar-nav-toggle:focus-visible {
+  outline: 2px solid var(--cp-accent);
+  outline-offset: 2px;
+}
+
+@media print {
+  .mp-topbar-nav-toggle {
+    display: none !important;
+  }
 }
 
 .mp-tabs-strip {
