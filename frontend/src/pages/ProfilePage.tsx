@@ -18,22 +18,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       <div className="mp-page-head">
         <div className="mp-page-title-block">
           <h1>个人中心</h1>
-          <span className="mp-page-summary">
-            当前登录主体信息、有效权限范围、自助改密与会话吊销
-          </span>
+          <span className="mp-page-summary">个人资料、界面偏好与账号安全</span>
         </div>
-        <div className="sp" />
-        <button type="button" className="btn sm" onClick={() => void onRefreshAuth()}>
-          刷新会话状态
-        </button>
-        {auth.enabled && auth.authenticated && (
-          <button type="button" className="btn sm" onClick={() => void onLogout()}>
-            主动登出并吊销令牌
-          </button>
-        )}
       </div>
 
-      <AccountProfilePanel auth={auth} onLogout={onLogout} layout="grid" />
+      <AccountProfilePanel
+        auth={auth}
+        onLogout={onLogout}
+        onRefreshAuth={onRefreshAuth}
+      />
     </div>
   );
 };

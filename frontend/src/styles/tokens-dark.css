@@ -60,6 +60,49 @@
   --idle-bg: #1e293b;
 }
 
+:root[data-theme="dark"][data-accent="indigo"] {
+  --cp-accent: #818cf8;
+  --cp-accent-hover: #6366f1;
+  --cp-accent-soft: rgba(129, 140, 248, 0.18);
+  --cp-accent-ink: #c7d2fe;
+}
+:root[data-theme="dark"][data-accent="blue"] {
+  --cp-accent: #38bdf8;
+  --cp-accent-hover: #0ea5e9;
+  --cp-accent-soft: rgba(56, 189, 248, 0.18);
+  --cp-accent-ink: #7dd3fc;
+}
+:root[data-theme="dark"][data-accent="teal"] {
+  --cp-accent: #2dd4bf;
+  --cp-accent-hover: #14b8a6;
+  --cp-accent-soft: rgba(45, 212, 191, 0.18);
+  --cp-accent-ink: #5eead4;
+}
+:root[data-theme="dark"][data-accent="emerald"] {
+  --cp-accent: #34d399;
+  --cp-accent-hover: #10b981;
+  --cp-accent-soft: rgba(52, 211, 153, 0.18);
+  --cp-accent-ink: #6ee7b7;
+}
+:root[data-theme="dark"][data-accent="amber"] {
+  --cp-accent: #fbbf24;
+  --cp-accent-hover: #f59e0b;
+  --cp-accent-soft: rgba(251, 191, 36, 0.18);
+  --cp-accent-ink: #fde68a;
+}
+:root[data-theme="dark"][data-accent="rose"] {
+  --cp-accent: #fb7185;
+  --cp-accent-hover: #f43f5e;
+  --cp-accent-soft: rgba(251, 113, 133, 0.18);
+  --cp-accent-ink: #fecdd3;
+}
+:root[data-theme="dark"][data-accent="slate"] {
+  --cp-accent: #94a3b8;
+  --cp-accent-hover: #cbd5e1;
+  --cp-accent-soft: rgba(148, 163, 184, 0.2);
+  --cp-accent-ink: #e2e8f0;
+}
+
 /* 通用表单与按钮暗色可读性 */
 :root[data-theme="dark"] body {
   background: var(--cp-bg);
@@ -92,14 +135,14 @@
 }
 
 :root[data-theme="dark"] .btn.pri {
-  background: #0284c7;
-  border-color: #0284c7;
+  background: var(--cp-accent);
+  border-color: var(--cp-accent);
   color: #ffffff;
 }
 
 :root[data-theme="dark"] .btn.pri:hover:not([disabled]) {
-  background: #0369a1;
-  border-color: #0369a1;
+  background: var(--cp-accent-hover);
+  border-color: var(--cp-accent-hover);
 }
 
 :root[data-theme="dark"] .seg {
@@ -967,14 +1010,4 @@
 :root[data-theme="dark"] .mp-account-trigger.is-open {
   background: #1e2d45;
   border-color: rgba(56, 189, 248, 0.45);
-}
-
-:root[data-theme="dark"] .mp-account-drawer-backdrop {
-  background: rgba(2, 6, 23, 0.62);
-}
-
-:root[data-theme="dark"] .mp-account-drawer {
-  background: #0b1220;
-  border-left-color: rgba(148, 163, 184, 0.22);
-  box-shadow: -14px 0 40px rgba(0, 0, 0, 0.6);
 }

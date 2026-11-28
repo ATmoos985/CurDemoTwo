@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   useStudioStore,
   expandClusterToDemands,
@@ -11,7 +11,13 @@ import {
   mapServerTemplateToCluster,
   parseDxfToDemandCluster
 } from './slices/templateHelpers';
-import { DEFAULT_STUDIO_SETTINGS } from './studioSettings';
+import {
+  DEFAULT_STUDIO_SETTINGS,
+  applyAccentToDocument,
+  loadStudioSettings,
+  normalizeAccentColor,
+  persistStudioSettings
+} from './studioSettings';
 import { shapeArea } from '../lib/canvas/nesting-scene.js';
 import { signedArea2 } from '../lib/nesting/dxf-geometry.js';
 
@@ -348,5 +354,44 @@ describe('正交域切片联动与纯辅助逻辑回归验证', () => {
     // shapeArea 正确扣除 80x80 内孔面积：400*300 - 80*80 = 113600
     expect(shapeArea(left.shape)).toBe(113600);
     expect(shapeArea(right.shape)).toBe(113600);
+  });
+
+  it('全局强调色 accentColor 支持默认值回退、持久化与 DOM 属性同步', () => {
+    expect(DEFAULT_STUDIO_SETTINGS.accentColor).toBe('indigo');
+    expect(normalizeAccentColor('invalid-tone')).toBe('indigo');
+    expect(normalizeAccentColor('blue')).toBe('blue');
+
+    const storageMap = new Map<string, string>();
+    const fakeDoc = { documentElement: { dataset: {} as Record<string, string> } };
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storageMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storageMap.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storageMap.delete(k);
+      },
+      clear: () => storageMap.clear()
+    });
+    vi.stubGlobal('document', fakeDoc);
+
+    try {
+      storageMap.set('cutplan.studio.accentColor', 'invalid-tone');
+      expect(loadStudioSettings().accentColor).toBe('indigo');
+
+      const saved = persistStudioSettings({
+        ...DEFAULT_STUDIO_SETTINGS,
+        accentColor: 'teal'
+      });
+      expect(saved.accentColor).toBe('teal');
+      expect(storageMap.get('cutplan.studio.accentColor')).toBe('teal');
+      expect(loadStudioSettings().accentColor).toBe('teal');
+      expect(fakeDoc.documentElement.dataset.accent).toBe('teal');
+
+      applyAccentToDocument('emerald');
+      expect(fakeDoc.documentElement.dataset.accent).toBe('emerald');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

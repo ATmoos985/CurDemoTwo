@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { toast } from '../lib/core/util.js';
+import type { SettingsTabId } from '../store/studioSettings';
 import { AuthSession, roleDisplayName } from '../utils/authClient';
 import { canAccessAdminSecurity } from '../utils/securityApi';
 import { AccountProfilePanel } from './AccountProfilePanel';
@@ -11,8 +12,48 @@ export interface AccountMenuDrawerProps {
   onCloseDrawer: () => void;
   onRefreshAuth: () => Promise<void>;
   onLogout: () => Promise<void> | void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTabId) => void;
 }
+
+type ProfileSectionId = 'info' | 'prefs' | 'security';
+
+const PROFILE_SECTIONS: { id: ProfileSectionId; domId: string; label: string; icon: React.ReactNode }[] = [
+  {
+    id: 'info',
+    domId: 'profile-section-info',
+    label: '个人资料',
+    icon: (
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="8" cy="5.5" r="2.5" />
+        <path d="M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4" />
+      </svg>
+    )
+  },
+  {
+    id: 'prefs',
+    domId: 'profile-section-prefs',
+    label: '个人偏好',
+    icon: (
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 4.5h10M3 8h10M3 11.5h10" />
+        <circle cx="6" cy="4.5" r="1.2" fill="currentColor" />
+        <circle cx="10.5" cy="8" r="1.2" fill="currentColor" />
+        <circle cx="7" cy="11.5" r="1.2" fill="currentColor" />
+      </svg>
+    )
+  },
+  {
+    id: 'security',
+    domId: 'profile-section-security',
+    label: '账号与安全',
+    icon: (
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+        <path d="M8 2.1 13 4v3.8c0 3-2 5-5 6.1-3-1.1-5-3.1-5-6.1V4l5-1.9Z" />
+        <path d="m6.2 8.2 1.3 1.3 2.5-2.6" strokeLinecap="round" />
+      </svg>
+    )
+  }
+];
 
 function resolveRoleTone(auth: AuthSession): string {
   if (String(auth.actorType || 'USER').toUpperCase() === 'AGENT') return 'agent';
@@ -44,7 +85,11 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [activeSection, setActiveSection] = useState<ProfileSectionId>('info');
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const onCloseRef = useRef(onCloseDrawer);
+  onCloseRef.current = onCloseDrawer;
 
   const isAgent = String(auth.actorType || 'USER').toUpperCase() === 'AGENT';
   const adminVisible = canAccessAdminSecurity(auth);
@@ -58,7 +103,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
   const roleText = roleDisplayName(auth.role);
   const formattedExpiry = auth.expiresAt
     ? new Date(auth.expiresAt).toLocaleString('zh-CN', { hour12: false })
-    : '无过期限制';
+    : '长期有效';
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -81,15 +126,66 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!drawerOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseDrawer();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (drawerOpen) {
+      setActiveSection('info');
+      if (!dialog.open) {
+        dialog.showModal();
       }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleClose = () => {
+      dialog.returnValue = '';
+      onCloseRef.current();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen, onCloseDrawer]);
+    dialog.addEventListener('close', handleClose);
+
+    let cleanupFallback: (() => void) | undefined;
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (e: PointerEvent) => {
+        const rect = dialog.getBoundingClientRect();
+        return (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        );
+      };
+      const onPointerDown = (e: PointerEvent) => {
+        if (e.target !== dialog) {
+          pressedOutside = false;
+          return;
+        }
+        pressedOutside = isOutside(e);
+      };
+      const onPointerUp = (e: PointerEvent) => {
+        if (e.target === dialog && pressedOutside && isOutside(e)) {
+          dialog.close();
+        }
+        pressedOutside = false;
+      };
+      dialog.addEventListener('pointerdown', onPointerDown);
+      dialog.addEventListener('pointerup', onPointerUp);
+      cleanupFallback = () => {
+        dialog.removeEventListener('pointerdown', onPointerDown);
+        dialog.removeEventListener('pointerup', onPointerUp);
+      };
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      cleanupFallback?.();
+    };
+  }, []);
 
   const handleRefreshSession = async () => {
     setRefreshing(true);
@@ -100,6 +196,14 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
       setRefreshing(false);
     }
   };
+
+  const handleJumpSection = (sec: (typeof PROFILE_SECTIONS)[number]) => {
+    setActiveSection(sec.id);
+    document.getElementById(sec.domId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const activeSectionLabel =
+    PROFILE_SECTIONS.find((s) => s.id === activeSection)?.label || '个人资料';
 
   return (
     <>
@@ -180,7 +284,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                   <circle cx="8" cy="5.5" r="2.5" />
                   <path d="M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4" />
                 </svg>
-                <span>个人中心与修改密码</span>
+                <span>个人中心</span>
                 <span className="mp-menu-hint">▸</span>
               </button>
 
@@ -237,7 +341,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                 className="mp-menu-item"
                 onClick={() => {
                   setMenuOpen(false);
-                  onOpenSettings();
+                  onOpenSettings('general');
                 }}
               >
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
@@ -267,85 +371,88 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="mp-account-popover-note">
-                当前处于本地免登模式（未开启企业 RBAC 令牌认证）
-              </div>
+              <div className="mp-account-popover-note">本地免登运行中</div>
             )}
           </div>
         )}
       </div>
 
-      {drawerOpen && (
-        <div
-          className="mp-account-drawer-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              onCloseDrawer();
-            }
-          }}
-        >
-          <aside
-            className="mp-account-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="profile-drawer-title"
-          >
-            <header className="mp-account-drawer-head">
-              <div className="mp-account-drawer-title-wrap">
-                <span className={`mp-account-avatar lg tone-${roleTone}`} aria-hidden="true">
-                  <span className="num">{avatarChar}</span>
-                </span>
-                <div>
-                  <h1 id="profile-drawer-title">个人中心</h1>
-                  <p>当前登录主体信息、有效权限范围、自助改密与会话吊销</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="mp-icon-btn"
-                aria-label="关闭个人中心"
-                title="关闭（Esc）"
-                onClick={onCloseDrawer}
-              >
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-                  <path d="M4 4l8 8M12 4l-8 8" />
-                </svg>
-              </button>
-            </header>
+      {/* 居中原生 <dialog> 个人中心弹窗（与设置中心统一交互与视觉） */}
+      <dialog
+        ref={dialogRef}
+        id="account-profile-dialog"
+        closedby="any"
+        aria-labelledby="profile-dialog-title"
+        className="native-modal-dialog mp-account-dialog"
+      >
+        <div className="sc-head">
+          <div className="mp-dlg-breadcrumb">
+            <span className={`mp-account-avatar tone-${roleTone}`} aria-hidden="true">
+              <span className="num">{avatarChar}</span>
+            </span>
+            <h1 id="profile-dialog-title">个人中心</h1>
+            <span className="mp-dlg-crumb-sep" aria-hidden="true">
+              /
+            </span>
+            <span className="mp-dlg-crumb-cur">{activeSectionLabel}</span>
+          </div>
 
-            <div className="mp-account-drawer-body">
-              <AccountProfilePanel auth={auth} onLogout={onLogout} layout="stack" />
-            </div>
-
-            <footer className="mp-account-drawer-foot">
-              <button
-                type="button"
-                className="btn sm"
-                disabled={refreshing}
-                onClick={() => void handleRefreshSession()}
-              >
-                {refreshing ? '刷新中…' : '刷新会话状态'}
-              </button>
-              <div className="sp" />
-              {auth.enabled && auth.authenticated && (
-                <button
-                  type="button"
-                  className="btn sm mp-btn-danger"
-                  onClick={() => {
-                    onCloseDrawer();
-                    void onLogout();
-                  }}
-                >
-                  主动登出并吊销令牌
-                </button>
-              )}
-              <button type="button" className="btn sm" onClick={onCloseDrawer}>
-                关闭
-              </button>
-            </footer>
-          </aside>
+          <div className="sc-head-right">
+            <kbd className="sc-kbd" aria-hidden="true">
+              ESC
+            </kbd>
+            <button
+              type="button"
+              className="sc-close-btn"
+              aria-label="关闭个人中心"
+              onClick={() => dialogRef.current?.close()}
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path
+                  d="M4 4l8 8M12 4l-8 8"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span>关闭</span>
+            </button>
+          </div>
         </div>
-      )}
+
+        <div className="mp-account-body">
+          <nav className="mp-account-rail" aria-label="个人中心分组">
+            {PROFILE_SECTIONS.map((sec) => {
+              const active = activeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  className={`mp-account-rail-btn ${active ? 'is-active' : ''}`}
+                  onClick={() => handleJumpSection(sec)}
+                >
+                  {sec.icon}
+                  <span>{sec.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="mp-account-scroll">
+            {drawerOpen && (
+              <AccountProfilePanel
+                auth={auth}
+                onLogout={onLogout}
+                onRefreshAuth={onRefreshAuth}
+                onOpenSettingsTab={(tab) => {
+                  onOpenSettings(tab || 'general');
+                }}
+              />
+            )}
+          </div>
+        </div>
+      </dialog>
     </>
   );
 };

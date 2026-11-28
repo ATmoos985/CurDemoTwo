@@ -7,6 +7,12 @@ import {
   WORKBENCH_STRATEGIES_2D
 } from '../../store/studioSettings';
 import { NumberInput } from '../ui/NumberInput';
+import {
+  BinarySegmented,
+  SegmentedPill,
+  SettingsGroupCard,
+  SettingsRow
+} from '../ui/SettingsPrimitives';
 import { formatEngineDisplayName, formatEngineModeLabel } from './settingsMeta';
 
 export interface SettingsEnginesTabProps {
@@ -19,6 +25,7 @@ export interface SettingsEnginesTabProps {
   allEngines: any[];
   onRefreshStatus: () => void;
   onToggleStrategy: (strategyId: string, nextChecked: boolean) => void;
+  highlightedRowId?: string | null;
 }
 
 export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
@@ -30,7 +37,8 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
   capError,
   allEngines,
   onRefreshStatus,
-  onToggleStrategy
+  onToggleStrategy,
+  highlightedRowId
 }) => {
   return (
     <div
@@ -40,139 +48,117 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
       className="sc-panel"
     >
       <div className="sc-panel-inner">
-        <div className="sc-pane-bar">
-          <h2>{draft.developerMode ? '求解内核、策略与配额' : '排料策略与时限'}</h2>
-          {draft.developerMode && (
-            <button
-              type="button"
-              className="btn sm"
-              disabled={capLoading}
-              onClick={onRefreshStatus}
+        <div className="mp-cfg-stream">
+          <SettingsGroupCard title="二维求解时限与容错" titleId="cfg-group-2d-budget">
+            <SettingsRow
+              rowId="cfg-row-time2d"
+              highlighted={highlightedRowId === 'cfg-row-time2d'}
+              htmlFor="s-time"
+              label="基准求解时限"
+              description="二维排料单轮计算的预算时间上限（1 – 60 秒）"
             >
-              {capLoading ? '检测中…' : '↻ 刷新能力'}
-            </button>
-          )}
-        </div>
-
-        <div className={`sc-engine-top ${draft.developerMode ? '' : 'is-compact'}`}>
-          {draft.developerMode && (
-            <div className="sc-kpis">
-              <div className="sc-kpi">
-                <span>并发线程</span>
-                <strong className="num ok">{cap?.limits?.workers ?? '—'}</strong>
-              </div>
-              <div className="sc-kpi">
-                <span>队列容量</span>
-                <strong className="num">{cap?.limits?.queueCapacity ?? '—'}</strong>
-              </div>
-              <div className="sc-kpi">
-                <span>异形上限</span>
-                <strong className="num">{fmtN(cap?.limits?.maxContourPieces ?? 0)}</strong>
-              </div>
-              <div className="sc-kpi">
-                <span>矩形上限</span>
-                <strong className="num">{fmtN(cap?.limits?.maxPieces ?? 0)}</strong>
-              </div>
-            </div>
-          )}
-
-          <div className="sc-engine-budget">
-            <div className="sc-budget-item">
-              <label htmlFor="s-time">基准时限</label>
-              <div className="width-quick-pills" role="group" aria-label="时限快捷档">
-                {[3, 5, 10, 30].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    className={draft.timeLimitSeconds === sec ? 'on' : ''}
-                    aria-pressed={draft.timeLimitSeconds === sec}
-                    onClick={() => patchDraft({ timeLimitSeconds: sec })}
-                  >
-                    {sec}s
-                  </button>
-                ))}
-              </div>
-              <div className="settings-unit-input">
-                <NumberInput
-                  id="s-time"
-                  min={1}
-                  max={60}
-                  step={1}
-                  integer
-                  className="field num"
-                  style={{ width: 54 }}
-                  value={draft.timeLimitSeconds}
-                  onValueChange={(v) => patchDraft({ timeLimitSeconds: v })}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <SegmentedPill<string>
+                  ariaLabel="二维时限快捷档"
+                  size="sm"
+                  value={
+                    [3, 5, 10, 30].includes(draft.timeLimitSeconds)
+                      ? String(draft.timeLimitSeconds)
+                      : 'custom'
+                  }
+                  options={[
+                    { value: '3', label: '3s' },
+                    { value: '5', label: '5s' },
+                    { value: '10', label: '10s' },
+                    { value: '30', label: '30s' },
+                    ...([3, 5, 10, 30].includes(draft.timeLimitSeconds)
+                      ? []
+                      : [{ value: 'custom', label: `${draft.timeLimitSeconds}s` }])
+                  ]}
+                  onChange={(v) => {
+                    if (v !== 'custom') {
+                      patchDraft({ timeLimitSeconds: Number(v) });
+                    }
+                  }}
                 />
-                <span>s</span>
+                <div className="settings-unit-input">
+                  <NumberInput
+                    id="s-time"
+                    min={1}
+                    max={60}
+                    step={1}
+                    integer
+                    className="field num"
+                    style={{ width: 54 }}
+                    value={draft.timeLimitSeconds}
+                    onValueChange={(v) => patchDraft({ timeLimitSeconds: v })}
+                  />
+                  <span>s</span>
+                </div>
               </div>
-            </div>
+            </SettingsRow>
 
-            <label className="sc-budget-fallback">
-              <span>主引擎不可用时自动切换备用引擎</span>
-              <input
-                type="checkbox"
-                role="switch"
-                {...({ switch: '' } as any)}
-                className="ux-switch"
+            <SettingsRow
+              rowId="cfg-row-fallback"
+              highlighted={highlightedRowId === 'cfg-row-fallback'}
+              label="主引擎不可用时自动切换备用引擎"
+              description="当高精度本地内核超时或未就绪时自动回退至内置 Java 引擎"
+            >
+              <BinarySegmented
+                ariaLabel="主引擎不可用时自动切换备用引擎"
                 checked={draft.allowFallback}
-                onChange={(e) => patchDraft({ allowFallback: e.target.checked })}
+                onChange={(checked) => patchDraft({ allowFallback: checked })}
               />
-            </label>
-          </div>
-        </div>
+            </SettingsRow>
+          </SettingsGroupCard>
 
-        <section className="sc-card">
-          <div className="sc-card-head">
-            <span>二维并行排料策略</span>
-            <code className="sc-code-pill num">
-              已启用 {draft.enabledStrategies2D.length} / {WORKBENCH_STRATEGIES_2D.length}
-            </code>
-          </div>
+          <SettingsGroupCard
+            id="cfg-row-strategies2d"
+            title="二维并行排料策略"
+            titleId="cfg-group-2d-strategies"
+            badge={
+              <code className="mp-cfg-sub-pill num">
+                已启用 {draft.enabledStrategies2D.length} / {WORKBENCH_STRATEGIES_2D.length}
+              </code>
+            }
+          >
+            {WORKBENCH_STRATEGIES_2D.map((st) => {
+              const enabled = draft.enabledStrategies2D.includes(st.id);
+              const inputId = `cfg-strategy-${st.id}`;
+              return (
+                <SettingsRow
+                  key={st.id}
+                  highlighted={highlightedRowId === 'cfg-row-strategies2d'}
+                  dataAttributes={{ 'data-strategy-id': st.id }}
+                  label={
+                    <>
+                      <span>{st.name}</span>
+                      <span className="mp-cfg-sub-pill num">{st.badge}</span>
+                    </>
+                  }
+                  description={st.shortTag}
+                >
+                  <BinarySegmented
+                    id={inputId}
+                    ariaLabel={`启用二维策略 ${st.name}`}
+                    checked={enabled}
+                    onChange={(nextChecked) => onToggleStrategy(st.id, nextChecked)}
+                  />
+                </SettingsRow>
+              );
+            })}
+          </SettingsGroupCard>
 
-          {WORKBENCH_STRATEGIES_2D.map((st) => {
-            const enabled = draft.enabledStrategies2D.includes(st.id);
-            const inputId = `cfg-strategy-${st.id}`;
-            return (
-              <label
-                key={st.id}
-                htmlFor={inputId}
-                className="sc-switch-row"
-                data-strategy-id={st.id}
-              >
-                <span className="sc-switch-label">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <strong>{st.name}</strong>
-                    <span
-                      className="sc-code-pill num"
-                      style={{ fontSize: 10.5, padding: '1px 7px', lineHeight: 1.5 }}
-                    >
-                      {st.badge}
-                    </span>
-                  </span>
-                  <code className="num">{st.shortTag}</code>
-                </span>
-                <input
-                  id={inputId}
-                  type="checkbox"
-                  role="switch"
-                  {...({ switch: '' } as any)}
-                  className="ux-switch"
-                  checked={enabled}
-                  onChange={(e) => onToggleStrategy(st.id, e.target.checked)}
-                />
-              </label>
-            );
-          })}
-        </section>
-
-        <section className="sc-card" id="cfg-slitting-1d-card">
-          <div className="sc-card-head">
-            <span>一维分切求解参数</span>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <code className="sc-code-pill num">
+          <SettingsGroupCard
+            id="cfg-slitting-1d-card"
+            title="一维分切求解参数"
+            titleId="cfg-group-1d-slitting"
+            badge={
+              <code className="mp-cfg-sub-pill num">
                 {draft.slitProfile === 'QUALITY' ? '精确解' : '快捷解'}
               </code>
+            }
+            action={
               <button
                 type="button"
                 className="btn sm"
@@ -183,107 +169,117 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               >
                 恢复一维默认
               </button>
-            </div>
-          </div>
+            }
+          >
+            <SettingsRow
+              rowId="cfg-row-slit-profile"
+              highlighted={highlightedRowId === 'cfg-row-slit-profile'}
+              label="默认求解档位"
+              description={
+                draft.slitProfile === 'QUALITY'
+                  ? '精确解：多候选深度寻优，优先压低排产车数与换刀组数'
+                  : '快捷解：轻量快速求解，优先在较短时间内产出稳定方案'
+              }
+            >
+              <SegmentedPill<SlittingProfile>
+                ariaLabel="一维默认求解档位"
+                value={draft.slitProfile}
+                options={[
+                  { value: 'FAST', label: '快捷解' },
+                  { value: 'QUALITY', label: '精确解' }
+                ]}
+                onChange={(v) => patchDraft({ slitProfile: v })}
+              />
+            </SettingsRow>
 
-          <div className="sc-ctrl-row compact">
-            <strong>默认求解档位</strong>
-            <div className="seg" role="group" aria-label="一维默认求解档位">
-              <button
-                type="button"
-                className={draft.slitProfile === 'FAST' ? 'on' : ''}
-                aria-pressed={draft.slitProfile === 'FAST'}
-                onClick={() => patchDraft({ slitProfile: 'FAST' as SlittingProfile })}
-              >
-                快捷解
-              </button>
-              <button
-                type="button"
-                className={draft.slitProfile === 'QUALITY' ? 'on' : ''}
-                aria-pressed={draft.slitProfile === 'QUALITY'}
-                onClick={() => patchDraft({ slitProfile: 'QUALITY' as SlittingProfile })}
-              >
-                精确解
-              </button>
-            </div>
-          </div>
+            <SettingsRow
+              rowId="cfg-row-slit-both"
+              highlighted={highlightedRowId === 'cfg-row-slit-both'}
+              label="工作台同时对照快捷解与精确解"
+              description="关闭时仅运行所选档位，响应更快"
+            >
+              <BinarySegmented
+                id="cfg-slit-run-both"
+                ariaLabel="工作台同时对照快捷解与精确解"
+                checked={draft.slitRunBothProfiles}
+                onChange={(checked) => patchDraft({ slitRunBothProfiles: checked })}
+              />
+            </SettingsRow>
 
-          <div className="sc-slit-profile-note">
-            {draft.slitProfile === 'QUALITY'
-              ? '精确解：多候选深度寻优，优先压低排产车数与换刀组数。'
-              : '快捷解：轻量快速求解，优先在较短时间内产出稳定方案。'}
-          </div>
-
-          <label className="sc-switch-row" htmlFor="cfg-slit-run-both">
-            <span className="sc-switch-label">
-              <strong>工作台同时对照快捷解与精确解</strong>
-              <code className="num">关闭时仅运行所选档位，响应更快</code>
-            </span>
-            <input
-              id="cfg-slit-run-both"
-              type="checkbox"
-              role="switch"
-              {...({ switch: '' } as any)}
-              className="ux-switch"
-              checked={draft.slitRunBothProfiles}
-              onChange={(e) => patchDraft({ slitRunBothProfiles: e.target.checked })}
-            />
-          </label>
-
-          <div className="sc-ctrl-row compact">
-            <label htmlFor="cfg-slit-time">
-              <strong>一维总求解时限</strong>
-              <span className="num muted">1 – 180 秒</span>
-            </label>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <div className="width-quick-pills" role="group" aria-label="一维时限快捷档">
-                {[10, 30, 60, 120, 180].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    className={draft.slitTimeLimitSeconds === sec ? 'on' : ''}
-                    aria-pressed={draft.slitTimeLimitSeconds === sec}
-                    onClick={() => patchDraft({ slitTimeLimitSeconds: sec })}
-                  >
-                    {sec}s
-                  </button>
-                ))}
-              </div>
-              <div className="settings-unit-input">
-                <NumberInput
-                  id="cfg-slit-time"
-                  min={1}
-                  max={180}
-                  step={1}
-                  integer
-                  className="field num"
-                  style={{ width: 60 }}
-                  value={draft.slitTimeLimitSeconds}
-                  onValueChange={(v) => patchDraft({ slitTimeLimitSeconds: v })}
+            <SettingsRow
+              rowId="cfg-row-slit-time"
+              highlighted={highlightedRowId === 'cfg-row-slit-time'}
+              htmlFor="cfg-slit-time"
+              label="一维总求解时限"
+              description="一维分切多阶段优化的总时间预算（1 – 180 秒）"
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <SegmentedPill<string>
+                  ariaLabel="一维时限快捷档"
+                  size="sm"
+                  value={
+                    [10, 30, 60, 120, 180].includes(draft.slitTimeLimitSeconds)
+                      ? String(draft.slitTimeLimitSeconds)
+                      : 'custom'
+                  }
+                  options={[
+                    { value: '10', label: '10s' },
+                    { value: '30', label: '30s' },
+                    { value: '60', label: '60s' },
+                    { value: '120', label: '120s' },
+                    { value: '180', label: '180s' },
+                    ...([10, 30, 60, 120, 180].includes(draft.slitTimeLimitSeconds)
+                      ? []
+                      : [{ value: 'custom', label: `${draft.slitTimeLimitSeconds}s` }])
+                  ]}
+                  onChange={(v) => {
+                    if (v !== 'custom') {
+                      patchDraft({ slitTimeLimitSeconds: Number(v) });
+                    }
+                  }}
                 />
-                <span>s</span>
+                <div className="settings-unit-input">
+                  <NumberInput
+                    id="cfg-slit-time"
+                    min={1}
+                    max={180}
+                    step={1}
+                    integer
+                    className="field num"
+                    style={{ width: 60 }}
+                    value={draft.slitTimeLimitSeconds}
+                    onValueChange={(v) => patchDraft({ slitTimeLimitSeconds: v })}
+                  />
+                  <span>s</span>
+                </div>
               </div>
-            </div>
-          </div>
+            </SettingsRow>
 
-          {draft.developerMode && (
-            <>
-              <div className="sc-slit-grid">
-                <div className="sc-slit-field">
-                  <label htmlFor="cfg-slit-topk">TOP K 超产宽度</label>
+            {draft.developerMode && (
+              <>
+                <SettingsRow
+                  rowId="cfg-row-slit-adv"
+                  highlighted={highlightedRowId === 'cfg-row-slit-adv'}
+                  htmlFor="cfg-slit-topk"
+                  label="TOP K 超产宽度"
+                  description="允许超产的前 K 个大需求宽幅（默认 3）"
+                >
                   <NumberInput
                     id="cfg-slit-topk"
                     min={0}
                     max={50}
                     integer
                     className="field num"
+                    style={{ width: 96 }}
                     value={draft.slitTopK}
                     onValueChange={(v) => patchDraft({ slitTopK: v })}
                   />
-                  <small>允许超产的前 K 个大需求宽幅（默认 3）</small>
-                </div>
-                <div className="sc-slit-field">
-                  <label htmlFor="cfg-slit-max-iter">最大迭代轮次</label>
+                </SettingsRow>
+                <SettingsRow
+                  htmlFor="cfg-slit-max-iter"
+                  label="最大迭代轮次"
+                  description="方案生成循环上限（默认 300）"
+                >
                   <NumberInput
                     id="cfg-slit-max-iter"
                     min={1}
@@ -291,13 +287,16 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                     step={10}
                     integer
                     className="field num"
+                    style={{ width: 96 }}
                     value={draft.slitMaxIterations}
                     onValueChange={(v) => patchDraft({ slitMaxIterations: v })}
                   />
-                  <small>方案生成循环上限（默认 300）</small>
-                </div>
-                <div className="sc-slit-field">
-                  <label htmlFor="cfg-slit-max-pat">最大花型池</label>
+                </SettingsRow>
+                <SettingsRow
+                  htmlFor="cfg-slit-max-pat"
+                  label="最大花型池"
+                  description="候选分切花型池上限（默认 800）"
+                >
                   <NumberInput
                     id="cfg-slit-max-pat"
                     min={1}
@@ -305,26 +304,32 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                     step={50}
                     integer
                     className="field num"
+                    style={{ width: 96 }}
                     value={draft.slitMaxPatterns}
                     onValueChange={(v) => patchDraft({ slitMaxPatterns: v })}
                   />
-                  <small>候选分切花型池上限（默认 800）</small>
-                </div>
-                <div className="sc-slit-field">
-                  <label htmlFor="cfg-slit-max-distinct">单卷不同宽幅上限</label>
+                </SettingsRow>
+                <SettingsRow
+                  htmlFor="cfg-slit-max-distinct"
+                  label="单卷不同宽幅上限"
+                  description="单支母卷最多搭切不同规格数（默认 4）"
+                >
                   <NumberInput
                     id="cfg-slit-max-distinct"
                     min={1}
                     max={20}
                     integer
                     className="field num"
+                    style={{ width: 96 }}
                     value={draft.slitMaxDistinctWidths}
                     onValueChange={(v) => patchDraft({ slitMaxDistinctWidths: v })}
                   />
-                  <small>单支母卷最多搭切不同规格数（默认 4）</small>
-                </div>
-                <div className="sc-slit-field span-2">
-                  <label htmlFor="cfg-slit-stage-ms">单阶段求解时限（毫秒）</label>
+                </SettingsRow>
+                <SettingsRow
+                  htmlFor="cfg-slit-stage-ms"
+                  label="单阶段求解时限（毫秒）"
+                  description="单个求解阶段的安全上限（默认 120000 ms）"
+                >
                   <NumberInput
                     id="cfg-slit-stage-ms"
                     min={1000}
@@ -332,100 +337,112 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                     step={1000}
                     integer
                     className="field num"
+                    style={{ width: 112 }}
                     value={draft.slitStageTimeLimitMs}
                     onValueChange={(v) => patchDraft({ slitStageTimeLimitMs: v })}
                   />
-                  <small>单个求解阶段的安全上限（默认 120000 ms，受总求解时限约束）</small>
-                </div>
-              </div>
-
-              <details className="sc-fold" style={{ marginTop: 6 }}>
-                <summary>高级权重与搜索微调</summary>
-                <div className="sc-slit-grid" style={{ marginTop: 8 }}>
-                  <label className="sc-switch-row span-2" htmlFor="cfg-slit-opt-assign">
-                    <span className="sc-switch-label">
-                      <strong>启用最优换刀分配</strong>
-                      <code className="num">优先压减换刀次数（默认开启）</code>
-                    </span>
-                    <input
-                      id="cfg-slit-opt-assign"
-                      type="checkbox"
-                      role="switch"
-                      {...({ switch: '' } as any)}
-                      className="ux-switch"
-                      checked={draft.slitUseOptimizedAssignment}
-                      onChange={(e) =>
-                        patchDraft({ slitUseOptimizedAssignment: e.target.checked })
-                      }
-                    />
-                  </label>
-                  <label className="sc-switch-row span-2" htmlFor="cfg-slit-lns">
-                    <span className="sc-switch-label">
-                      <strong>启用深度邻域优化</strong>
-                      <code className="num">仅精确解生效，大单会增加耗时</code>
-                    </span>
-                    <input
-                      id="cfg-slit-lns"
-                      type="checkbox"
-                      role="switch"
-                      {...({ switch: '' } as any)}
-                      className="ux-switch"
-                      checked={draft.slitLnsEnabled}
-                      onChange={(e) => patchDraft({ slitLnsEnabled: e.target.checked })}
-                    />
-                  </label>
-                  <div className="sc-slit-field">
-                    <label htmlFor="cfg-slit-under-pen">欠产惩罚系数</label>
-                    <NumberInput
-                      id="cfg-slit-under-pen"
-                      min={0}
-                      step={10000}
-                      className="field num"
-                      value={draft.slitUnderPenalty}
-                      onValueChange={(v) => patchDraft({ slitUnderPenalty: v })}
-                    />
-                  </div>
-                  <div className="sc-slit-field">
-                    <label htmlFor="cfg-slit-alpha">顺序组权重 α / β</label>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <NumberInput
-                        id="cfg-slit-alpha"
-                        min={0}
-                        step={0.1}
-                        className="field num"
-                        aria-label="顺序组权重 alpha"
-                        value={draft.slitSeqGroupAlpha}
-                        onValueChange={(v) => patchDraft({ slitSeqGroupAlpha: v })}
-                      />
-                      <NumberInput
-                        id="cfg-slit-beta"
-                        min={0}
-                        step={0.1}
-                        className="field num"
-                        aria-label="顺序组权重 beta"
-                        value={draft.slitSeqGroupBeta}
-                        onValueChange={(v) => patchDraft({ slitSeqGroupBeta: v })}
-                      />
+                </SettingsRow>
+                <SettingsRow
+                  label="启用最优换刀分配"
+                  description="优先压减换刀次数（默认开启）"
+                >
+                  <BinarySegmented
+                    id="cfg-slit-opt-assign"
+                    ariaLabel="启用最优换刀分配"
+                    checked={draft.slitUseOptimizedAssignment}
+                    onChange={(checked) =>
+                      patchDraft({ slitUseOptimizedAssignment: checked })
+                    }
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  label="启用深度邻域优化（LNS）"
+                  description="仅精确解生效，大单会增加耗时"
+                >
+                  <BinarySegmented
+                    id="cfg-slit-lns"
+                    ariaLabel="启用深度邻域优化"
+                    checked={draft.slitLnsEnabled}
+                    onChange={(checked) => patchDraft({ slitLnsEnabled: checked })}
+                  />
+                </SettingsRow>
+                <details className="mp-cfg-fold">
+                  <summary>高级目标权重系数（欠产惩罚 / 顺序组权重）</summary>
+                  <div className="mp-cfg-fold-body">
+                    <div className="sc-slit-grid">
+                      <div className="sc-slit-field">
+                        <label htmlFor="cfg-slit-under-pen">欠产惩罚系数</label>
+                        <NumberInput
+                          id="cfg-slit-under-pen"
+                          min={0}
+                          step={10000}
+                          className="field num"
+                          value={draft.slitUnderPenalty}
+                          onValueChange={(v) => patchDraft({ slitUnderPenalty: v })}
+                        />
+                      </div>
+                      <div className="sc-slit-field">
+                        <label htmlFor="cfg-slit-alpha">顺序组权重 α / β</label>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <NumberInput
+                            id="cfg-slit-alpha"
+                            min={0}
+                            step={0.1}
+                            className="field num"
+                            aria-label="顺序组权重 alpha"
+                            value={draft.slitSeqGroupAlpha}
+                            onValueChange={(v) => patchDraft({ slitSeqGroupAlpha: v })}
+                          />
+                          <NumberInput
+                            id="cfg-slit-beta"
+                            min={0}
+                            step={0.1}
+                            className="field num"
+                            aria-label="顺序组权重 beta"
+                            value={draft.slitSeqGroupBeta}
+                            onValueChange={(v) => patchDraft({ slitSeqGroupBeta: v })}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </details>
-            </>
-          )}
-        </section>
-
-        {draft.developerMode ? (
-          <>
-            {capError && (
-              <div id="capabilities-error" className="sc-alert-row">
-                <span>读取失败：{capError}</span>
-                <button type="button" className="btn sm" onClick={onRefreshStatus}>
-                  重试
-                </button>
-              </div>
+                </details>
+              </>
             )}
+          </SettingsGroupCard>
 
-            <section className="sc-card sc-table-card">
+          {draft.developerMode ? (
+            <SettingsGroupCard
+              id="cfg-row-engine-table"
+              title="求解内核能力与引擎状态"
+              titleId="cfg-group-engines-status"
+              badge={
+                cap ? (
+                  <code className="mp-cfg-sub-pill num">
+                    并发 {cap?.limits?.workers ?? '—'} · 队列 {cap?.limits?.queueCapacity ?? '—'} ·
+                    异形上限 {fmtN(cap?.limits?.maxContourPieces ?? 0)}
+                  </code>
+                ) : null
+              }
+              action={
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={capLoading}
+                  onClick={onRefreshStatus}
+                >
+                  {capLoading ? '检测中…' : '↻ 刷新能力'}
+                </button>
+              }
+            >
+              {capError && (
+                <div id="capabilities-error" className="sc-alert-row" style={{ margin: 12 }}>
+                  <span>读取失败：{capError}</span>
+                  <button type="button" className="btn sm" onClick={onRefreshStatus}>
+                    重试
+                  </button>
+                </div>
+              )}
               {cap ? (
                 <div className="sc-table-scroll">
                   <table className="sc-engine-table">
@@ -461,25 +478,28 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                   </table>
                 </div>
               ) : !capError ? (
-                <div className="loading">正在检测求解引擎…</div>
+                <div className="loading" style={{ padding: 18 }}>
+                  正在检测求解引擎…
+                </div>
               ) : null}
-            </section>
-          </>
-        ) : (
-          <div className="sc-dev-gate-card">
-            <div className="sc-dev-gate-text">
-              <strong>底层算法超参、并发配额与求解引擎明细表已隐藏</strong>
-              <span>日常生产无需调整上述高级参数；如需联调算法或核查引擎状态，可开启开发者模式。</span>
-            </div>
-            <button
-              type="button"
-              className="btn sm"
-              onClick={() => patchDraft({ developerMode: true })}
-            >
-              开启开发者模式
-            </button>
-          </div>
-        )}
+            </SettingsGroupCard>
+          ) : (
+            <SettingsGroupCard>
+              <SettingsRow
+                label="底层算法超参、并发配额与求解引擎明细已隐藏"
+                description="日常生产无需调整上述高级参数；如需联调算法或核查引擎状态，可开启开发者模式"
+              >
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => patchDraft({ developerMode: true })}
+                >
+                  开启开发者模式
+                </button>
+              </SettingsRow>
+            </SettingsGroupCard>
+          )}
+        </div>
       </div>
     </div>
   );

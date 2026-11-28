@@ -1,5 +1,11 @@
 import React from 'react';
 import { FirstStageOrientation, StudioSettings } from '../../store/studioSettings';
+import {
+  BinarySegmented,
+  SegmentedPill,
+  SettingsGroupCard,
+  SettingsRow
+} from '../ui/SettingsPrimitives';
 import { StepperNumberInput } from './settingsMeta';
 
 export interface SettingsCraftTabProps {
@@ -9,6 +15,7 @@ export interface SettingsCraftTabProps {
   industryPresets: any[];
   matchedPresetId: string | null | undefined;
   onApplyIndustryPreset: (preset: any) => void;
+  highlightedRowId?: string | null;
 }
 
 export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
@@ -17,11 +24,16 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
   patchDraft,
   industryPresets,
   matchedPresetId,
-  onApplyIndustryPreset
+  onApplyIndustryPreset,
+  highlightedRowId
 }) => {
   const trimVis = Math.min(28, Math.max(0, Math.round(draft.trimStartMm / 8)));
   const marginVis = Math.min(18, Math.max(2, Math.round(draft.defectMarginMm / 4)));
   const gapVis = Math.min(16, Math.max(2, Math.round(2 + draft.pieceGapMm * 0.6)));
+
+  const matchedPresetName = matchedPresetId
+    ? industryPresets.find((p) => p.id === matchedPresetId)?.name
+    : null;
 
   return (
     <div
@@ -31,53 +43,58 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
       className="sc-panel"
     >
       <div className="sc-panel-inner">
-        <div className="sc-pane-bar">
-          <h2>裁切工艺与行业预设</h2>
-          <span className={`sc-state-chip ${matchedPresetId ? 'ok' : ''}`}>
-            {matchedPresetId
-              ? `预设：${industryPresets.find((p) => p.id === matchedPresetId)?.name}`
-              : '自定义工艺组合'}
-          </span>
-        </div>
+        <div className="mp-cfg-stream">
+          <SettingsGroupCard
+            title="行业工艺预设"
+            titleId="cfg-group-presets"
+            badge={
+              <span className={`sc-state-chip ${matchedPresetId ? 'ok' : ''}`}>
+                {matchedPresetName ? `已匹配：${matchedPresetName}` : '自定义工艺组合'}
+              </span>
+            }
+          >
+            <SettingsRow
+              rowId="cfg-row-presets"
+              highlighted={highlightedRowId === 'cfg-row-presets'}
+              stacked
+              label="一键套用行业模板"
+              description="自动填充常用避疵外扩、卷头切头、默认旋转与余料回收门槛"
+            >
+              <div className="width-quick-pills" role="group" aria-label="行业工艺预设">
+                {industryPresets.map((preset: any) => {
+                  const active = matchedPresetId === preset.id;
+                  const v = preset.values || {};
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={active ? 'on' : ''}
+                      aria-pressed={active}
+                      title={`避疵 ${v.defectMargin}mm · 切头 ${v.trimStart}mm · ${
+                        Number(v.allowRotation) === 1 ? '允许90°旋转' : '0°保经向'
+                      }`}
+                      onClick={() => onApplyIndustryPreset(preset)}
+                    >
+                      {preset.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </SettingsRow>
+          </SettingsGroupCard>
 
-        <div className="sc-preset-strip" role="group" aria-label="行业工艺预设">
-          {industryPresets.map((preset: any) => {
-            const active = matchedPresetId === preset.id;
-            const v = preset.values || {};
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className={`settings-preset-card sc-preset-tile ${active ? 'on' : ''}`}
-                aria-pressed={active}
-                onClick={() => onApplyIndustryPreset(preset)}
-              >
-                <div className="sc-preset-tile-head">
-                  <strong>{preset.name}</strong>
-                  {active && <span className="sc-preset-dot" aria-hidden="true" />}
-                </div>
-                <div className="sc-preset-chips num">
-                  <span>避疵 {v.defectMargin}</span>
-                  <span>切头 {v.trimStart}</span>
-                  <span>{Number(v.allowRotation) === 1 ? '↻ 90°' : '0° 经向'}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="sc-two-col">
-          <section className="sc-card">
-            <div className="sc-card-head">
-              <span>几何安全容差</span>
-              <span className="muted num">精度 0.1 mm</span>
-            </div>
-
-            <div className="sc-ctrl-row">
-              <label htmlFor="cfg-studio-margin">
-                <strong>疵点避让外扩</strong>
-                <span className="num muted">0 – 200 mm</span>
-              </label>
+          <SettingsGroupCard
+            title="几何安全容差"
+            titleId="cfg-group-tolerance"
+            badge={<span className="mp-cfg-sub-pill num">精度 0.1 mm</span>}
+          >
+            <SettingsRow
+              rowId="cfg-row-margin"
+              highlighted={highlightedRowId === 'cfg-row-margin'}
+              htmlFor="cfg-studio-margin"
+              label="疵点避让外扩"
+              description="标注布面/板面瑕疵周围自动保留的安全缓冲区（0 – 200 mm）"
+            >
               <StepperNumberInput
                 id="cfg-studio-margin"
                 value={draft.defectMarginMm}
@@ -87,13 +104,15 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
                 unit="mm"
                 onChange={(v) => patchDraft({ defectMarginMm: v })}
               />
-            </div>
+            </SettingsRow>
 
-            <div className="sc-ctrl-row">
-              <label htmlFor="cfg-studio-trim">
-                <strong>卷头修边切头</strong>
-                <span className="num muted">0 – 1000 mm</span>
-              </label>
+            <SettingsRow
+              rowId="cfg-row-trim"
+              highlighted={highlightedRowId === 'cfg-row-trim'}
+              htmlFor="cfg-studio-trim"
+              label="卷头修边切头"
+              description="母卷起始端优先切平去除毛边的长度（0 – 1000 mm）"
+            >
               <StepperNumberInput
                 id="cfg-studio-trim"
                 value={draft.trimStartMm}
@@ -103,13 +122,15 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
                 unit="mm"
                 onChange={(v) => patchDraft({ trimStartMm: v })}
               />
-            </div>
+            </SettingsRow>
 
-            <div className="sc-ctrl-row">
-              <label htmlFor="cfg-studio-gap">
-                <strong>裁片安全刀缝</strong>
-                <span className="num muted">0 – 50 mm</span>
-              </label>
+            <SettingsRow
+              rowId="cfg-row-gap"
+              highlighted={highlightedRowId === 'cfg-row-gap'}
+              htmlFor="cfg-studio-gap"
+              label="裁片安全刀缝"
+              description="相邻裁片之间预留的锯缝或切割补偿间距（0 – 50 mm）"
+            >
               <StepperNumberInput
                 id="cfg-studio-gap"
                 value={draft.pieceGapMm}
@@ -119,125 +140,105 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
                 unit="mm"
                 onChange={(v) => patchDraft({ pieceGapMm: v })}
               />
-            </div>
-          </section>
+            </SettingsRow>
 
-          <div className="sc-col-stack">
-            <section className="sc-card sc-craft-vis-card">
-              <div className="sc-card-head">
-                <span>容差实时图解</span>
-                <span className="num muted">
-                  切头 {draft.trimStartMm} · 片距 {draft.pieceGapMm} · 避疵{' '}
-                  {draft.defectMarginMm} mm
-                </span>
-              </div>
-              <svg viewBox="0 0 280 98" className="sc-craft-svg" aria-hidden="true">
-                <rect
-                  x="10"
-                  y="10"
-                  width="260"
-                  height="78"
-                  rx="3"
-                  fill="#0f172a"
-                  stroke="#334155"
-                />
-                {trimVis > 0 && (
+            <details className="mp-cfg-fold">
+              <summary>
+                查看容差实时示意图（切头 {draft.trimStartMm} · 刀缝 {draft.pieceGapMm} · 避疵{' '}
+                {draft.defectMarginMm} mm）
+              </summary>
+              <div className="mp-cfg-fold-body">
+                <svg
+                  viewBox="0 0 280 98"
+                  className="sc-craft-svg"
+                  style={{ maxWidth: 360 }}
+                  aria-hidden="true"
+                >
                   <rect
                     x="10"
                     y="10"
-                    width={trimVis}
+                    width="260"
                     height="78"
-                    fill="rgba(245,158,11,0.28)"
-                    stroke="#f59e0b"
+                    rx="3"
+                    fill="#0f172a"
+                    stroke="#334155"
+                  />
+                  {trimVis > 0 && (
+                    <rect
+                      x="10"
+                      y="10"
+                      width={trimVis}
+                      height="78"
+                      fill="rgba(245,158,11,0.28)"
+                      stroke="#f59e0b"
+                      strokeDasharray="3 2"
+                    />
+                  )}
+                  <rect
+                    x={18 + trimVis}
+                    y="20"
+                    width="68"
+                    height="56"
+                    rx="2"
+                    fill="rgba(56,189,248,0.2)"
+                    stroke="#38bdf8"
+                  />
+                  <rect
+                    x={18 + trimVis + 68 + gapVis}
+                    y="20"
+                    width="62"
+                    height="56"
+                    rx="2"
+                    fill="rgba(56,189,248,0.2)"
+                    stroke="#38bdf8"
+                  />
+                  <rect
+                    x={216 - marginVis}
+                    y={46 - marginVis}
+                    width={16 + marginVis * 2}
+                    height={12 + marginVis * 2}
+                    rx="2"
+                    fill="rgba(239,68,68,0.16)"
+                    stroke="#ef4444"
                     strokeDasharray="3 2"
                   />
-                )}
-                <rect
-                  x={18 + trimVis}
-                  y="20"
-                  width="68"
-                  height="56"
-                  rx="2"
-                  fill="rgba(56,189,248,0.2)"
-                  stroke="#38bdf8"
-                />
-                <rect
-                  x={18 + trimVis + 68 + gapVis}
-                  y="20"
-                  width="62"
-                  height="56"
-                  rx="2"
-                  fill="rgba(56,189,248,0.2)"
-                  stroke="#38bdf8"
-                />
-                <rect
-                  x={216 - marginVis}
-                  y={46 - marginVis}
-                  width={16 + marginVis * 2}
-                  height={12 + marginVis * 2}
-                  rx="2"
-                  fill="rgba(239,68,68,0.16)"
-                  stroke="#ef4444"
-                  strokeDasharray="3 2"
-                />
-                <circle cx="224" cy="52" r="4" fill="#ef4444" />
-              </svg>
-            </section>
-
-            <section className="sc-card">
-              <div className="sc-ctrl-row compact">
-                <strong>首阶段直刀方向</strong>
-                <div className="seg" role="group" aria-label="第一阶段直刀方向">
-                  <button
-                    type="button"
-                    className={draft.firstStageOrientation === 'horizontal' ? 'on' : ''}
-                    aria-pressed={draft.firstStageOrientation === 'horizontal'}
-                    onClick={() =>
-                      patchDraft({
-                        firstStageOrientation: 'horizontal' as FirstStageOrientation
-                      })
-                    }
-                  >
-                    ━ 横切优先
-                  </button>
-                  <button
-                    type="button"
-                    className={draft.firstStageOrientation === 'vertical' ? 'on' : ''}
-                    aria-pressed={draft.firstStageOrientation === 'vertical'}
-                    onClick={() =>
-                      patchDraft({
-                        firstStageOrientation: 'vertical' as FirstStageOrientation
-                      })
-                    }
-                  >
-                    ┃ 纵切优先
-                  </button>
-                </div>
+                  <circle cx="224" cy="52" r="4" fill="#ef4444" />
+                </svg>
               </div>
+            </details>
+          </SettingsGroupCard>
 
-              <div className="sc-ctrl-row compact">
-                <strong>新建矩形件纹理</strong>
-                <div className="seg" role="group" aria-label="默认旋转规则">
-                  <button
-                    type="button"
-                    className={!draft.defaultAllowRotation ? 'on' : ''}
-                    aria-pressed={!draft.defaultAllowRotation}
-                    onClick={() => patchDraft({ defaultAllowRotation: false })}
-                  >
-                    0° 锁经向
-                  </button>
-                  <button
-                    type="button"
-                    className={draft.defaultAllowRotation ? 'on' : ''}
-                    aria-pressed={draft.defaultAllowRotation}
-                    onClick={() => patchDraft({ defaultAllowRotation: true })}
-                  >
-                    ↻ 允许 90°
-                  </button>
-                </div>
-              </div>
-            </section>
-          </div>
+          <SettingsGroupCard title="裁切方向与旋转策略" titleId="cfg-group-cutdir">
+            <SettingsRow
+              rowId="cfg-row-first-stage"
+              highlighted={highlightedRowId === 'cfg-row-first-stage'}
+              label="首阶段直刀方向"
+              description="直刀排料第一刀优先沿横幅还是纵长剖开"
+            >
+              <SegmentedPill<FirstStageOrientation>
+                ariaLabel="第一阶段直刀方向"
+                value={draft.firstStageOrientation}
+                options={[
+                  { value: 'horizontal', label: '横向优先' },
+                  { value: 'vertical', label: '纵向优先' }
+                ]}
+                onChange={(v) => patchDraft({ firstStageOrientation: v })}
+              />
+            </SettingsRow>
+
+            <SettingsRow
+              rowId="cfg-row-rotation"
+              highlighted={highlightedRowId === 'cfg-row-rotation'}
+              label="新建需求默认允许旋转"
+              description="关闭时默认 0° 锁定经向丝缕，开启后允许旋转 90° 寻优"
+            >
+              <BinarySegmented
+                ariaLabel="默认允许旋转"
+                checked={draft.defaultAllowRotation}
+                onChange={(checked) => patchDraft({ defaultAllowRotation: checked })}
+              />
+            </SettingsRow>
+          </SettingsGroupCard>
         </div>
       </div>
     </div>

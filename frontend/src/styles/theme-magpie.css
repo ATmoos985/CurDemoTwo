@@ -68,6 +68,44 @@
   --idle-bg: #f1f2f5;
 }
 
+/* Global Accent Color Presets */
+:root[data-accent="blue"] {
+  --cp-accent: #2563eb;
+  --cp-accent-hover: #1d4ed8;
+  --cp-accent-soft: rgba(37, 99, 235, 0.11);
+  --cp-accent-ink: #1d4ed8;
+}
+:root[data-accent="teal"] {
+  --cp-accent: #0d9488;
+  --cp-accent-hover: #0f766e;
+  --cp-accent-soft: rgba(13, 148, 136, 0.11);
+  --cp-accent-ink: #0f766e;
+}
+:root[data-accent="emerald"] {
+  --cp-accent: #10b981;
+  --cp-accent-hover: #059669;
+  --cp-accent-soft: rgba(16, 185, 129, 0.12);
+  --cp-accent-ink: #047857;
+}
+:root[data-accent="amber"] {
+  --cp-accent: #d97706;
+  --cp-accent-hover: #b45309;
+  --cp-accent-soft: rgba(217, 119, 6, 0.12);
+  --cp-accent-ink: #b45309;
+}
+:root[data-accent="rose"] {
+  --cp-accent: #e11d48;
+  --cp-accent-hover: #be123c;
+  --cp-accent-soft: rgba(225, 29, 72, 0.11);
+  --cp-accent-ink: #be123c;
+}
+:root[data-accent="slate"] {
+  --cp-accent: #334155;
+  --cp-accent-hover: #1e293b;
+  --cp-accent-soft: rgba(51, 65, 85, 0.11);
+  --cp-accent-ink: #1e293b;
+}
+
 body {
   font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei",
     "Segoe UI", sans-serif;

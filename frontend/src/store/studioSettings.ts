@@ -11,6 +11,23 @@ export type SettingsTabId =
 export type SlittingProfile = 'FAST' | 'QUALITY';
 export type SlittingWidthMode = 'FLEXIBLE' | 'FIXED';
 export type StudioThemeMode = 'light' | 'dark';
+export type StudioAccentColor = 'indigo' | 'blue' | 'teal' | 'emerald' | 'amber' | 'rose' | 'slate';
+
+export interface StudioAccentPreset {
+  id: StudioAccentColor;
+  label: string;
+  swatch: string;
+}
+
+export const STUDIO_ACCENT_PRESETS: StudioAccentPreset[] = [
+  { id: 'indigo', label: '靛蓝（默认）', swatch: '#5b61f6' },
+  { id: 'blue', label: '天空蓝', swatch: '#2563eb' },
+  { id: 'teal', label: '青瓷绿', swatch: '#0d9488' },
+  { id: 'emerald', label: '工业绿', swatch: '#10b981' },
+  { id: 'amber', label: '琥珀橙', swatch: '#d97706' },
+  { id: 'rose', label: '警示红', swatch: '#e11d48' },
+  { id: 'slate', label: '石墨灰', swatch: '#334155' }
+];
 
 export interface CncPostOptions {
   cutFeed: number;
@@ -262,6 +279,7 @@ export const WORKBENCH_STRATEGIES_2D: WorkbenchStrategyDef[] = [
 export interface StudioSettings {
   // Tab 1: 画布与常规
   theme: StudioThemeMode;
+  accentColor: StudioAccentColor;
   developerMode: boolean;
   vertical: boolean;
   showDimensions: boolean;
@@ -325,6 +343,7 @@ export const DEFAULT_SLITTING_SOLVER_SETTINGS = {
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   theme: 'light',
+  accentColor: 'indigo',
   developerMode: false,
   vertical: true,
   showDimensions: true,
@@ -363,9 +382,25 @@ export function extractCncPostOptions(settings: StudioSettings): CncPostOptions 
   };
 }
 
+const VALID_ACCENT_COLORS = new Set<StudioAccentColor>(
+  STUDIO_ACCENT_PRESETS.map((p) => p.id)
+);
+
+export function normalizeAccentColor(raw: unknown): StudioAccentColor {
+  if (typeof raw === 'string' && VALID_ACCENT_COLORS.has(raw as StudioAccentColor)) {
+    return raw as StudioAccentColor;
+  }
+  return DEFAULT_STUDIO_SETTINGS.accentColor;
+}
+
 export function applyThemeToDocument(theme: StudioThemeMode): void {
   if (typeof document === 'undefined') return;
   document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+}
+
+export function applyAccentToDocument(accent: StudioAccentColor): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.accent = normalizeAccentColor(accent);
 }
 
 export function extractSlittingSolverOptions(settings: StudioSettings): SlittingSolverOptions {
@@ -429,10 +464,12 @@ export function loadStudioSettings(): StudioSettings {
     const rawTicketCuts = localStorage.getItem('cutplan.studio.ticketShowCuts');
     const rawPrefix = (localStorage.getItem('cutplan.studio.exportPrefix') || '').trim();
     const rawTheme = localStorage.getItem('cutplan.studio.theme');
+    const rawAccent = localStorage.getItem('cutplan.studio.accentColor');
     const rawDeveloperMode = localStorage.getItem('cutplan.studio.developerMode');
 
     return {
       theme: rawTheme === 'dark' ? 'dark' : 'light',
+      accentColor: normalizeAccentColor(rawAccent),
       developerMode: rawDeveloperMode === '1',
       vertical:
         typeof rawPrefs.vertical === 'boolean'
@@ -729,6 +766,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
   const sanitized: StudioSettings = {
     ...next,
     theme: next.theme === 'dark' ? 'dark' : 'light',
+    accentColor: normalizeAccentColor(next.accentColor),
     developerMode: Boolean(next.developerMode),
     showWorkflowGuide: Boolean(next.showWorkflowGuide),
     defectMarginMm: Math.round(next.defectMarginMm * 10) / 10,
@@ -759,6 +797,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
   };
 
   applyThemeToDocument(sanitized.theme);
+  applyAccentToDocument(sanitized.accentColor);
 
   try {
     const existingPrefs = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
@@ -772,6 +811,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       })
     );
     localStorage.setItem('cutplan.studio.theme', sanitized.theme);
+    localStorage.setItem('cutplan.studio.accentColor', sanitized.accentColor);
     localStorage.setItem('cutplan.studio.developerMode', sanitized.developerMode ? '1' : '0');
     localStorage.setItem('cutplan.studio.showWorkflowGuide', sanitized.showWorkflowGuide ? '1' : '0');
     localStorage.setItem('cam_origin', sanitized.startCorner);

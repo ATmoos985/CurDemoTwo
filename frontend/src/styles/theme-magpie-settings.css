@@ -1,0 +1,821 @@
+/* ==========================================================================
+   CutPlan 统一极简分组列表设置 & 个人中心弹窗样式 (Magpie Minimalist Style)
+   对齐浅灰蓝底面 + 纯白圆角分组卡片 + 1px 细线分隔行 + 浅蓝高亮分段胶囊
+   ========================================================================== */
+
+/* 1. 统一弹窗壳层（设置中心 & 个人中心） */
+dialog.settings-center-dialog,
+dialog.mp-account-dialog {
+  background: #f4f6fa;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 28px 72px rgba(15, 23, 42, 0.2), 0 4px 16px rgba(15, 23, 42, 0.08);
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+  color: var(--cp-ink);
+}
+
+dialog.mp-account-dialog {
+  inline-size: min(900px, calc(100dvw - 40px));
+  max-inline-size: min(900px, calc(100dvw - 40px));
+  block-size: min(640px, calc(100dvh - 56px));
+  max-block-size: min(640px, calc(100dvh - 56px));
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
+}
+
+dialog.mp-account-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.mp-account-dialog {
+    transform: scale(0.97);
+  }
+  dialog.mp-account-dialog[open] {
+    transform: scale(1);
+  }
+  @starting-style {
+    dialog.mp-account-dialog[open] {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+}
+
+dialog.mp-account-dialog::backdrop,
+dialog.settings-center-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(3px);
+}
+
+/* 顶栏与面包屑 */
+dialog.settings-center-dialog .sc-head,
+dialog.mp-account-dialog .sc-head {
+  flex: none;
+  block-size: 50px;
+  padding: 0 18px;
+  background: var(--cp-surface);
+  border-bottom: 1px solid var(--cp-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.mp-dlg-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mp-dlg-breadcrumb h1 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--cp-ink);
+  white-space: nowrap;
+}
+
+.mp-dlg-crumb-sep {
+  color: var(--cp-ink-3);
+  font-size: 13px;
+  user-select: none;
+}
+
+.mp-dlg-crumb-cur {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--cp-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 顶栏「查找设置」搜索框 */
+.sc-search-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 210px;
+  height: 30px;
+  padding: 0 8px 0 28px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-surface-subtle);
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+
+.sc-search-box:focus-within {
+  background: var(--cp-surface);
+  border-color: var(--cp-accent);
+  box-shadow: 0 0 0 2px var(--cp-accent-soft);
+}
+
+.sc-search-ico {
+  position: absolute;
+  left: 9px;
+  color: var(--cp-ink-3);
+  pointer-events: none;
+}
+
+.sc-search-input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--cp-ink);
+  font-size: 12.5px;
+}
+
+.sc-search-input::placeholder {
+  color: var(--cp-ink-3);
+}
+
+.sc-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--cp-ink-3);
+  cursor: pointer;
+}
+
+.sc-search-clear:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--cp-ink);
+}
+
+/* 左侧轻导航 + 右侧画布 */
+dialog.settings-center-dialog .sc-body,
+dialog.mp-account-dialog .mp-account-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  background: #f4f6fa;
+}
+
+dialog.mp-account-dialog .mp-account-body {
+  grid-template-columns: 184px minmax(0, 1fr);
+}
+
+dialog.settings-center-dialog .sc-rail,
+dialog.mp-account-dialog .mp-account-rail {
+  background: #fafbfd;
+  border-inline-end: 1px solid var(--cp-divider);
+  padding: 14px 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+dialog.settings-center-dialog .sc-panels-host {
+  background: #f4f6fa;
+}
+
+dialog.settings-center-dialog .sc-panel-inner,
+dialog.mp-account-dialog .mp-account-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 26px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+dialog.settings-center-dialog .sc-panel-inner > *,
+dialog.mp-account-dialog .mp-account-scroll > * {
+  flex-shrink: 0;
+}
+
+/* 居中定宽流（对齐参考图白卡居中留白感） */
+.mp-cfg-stream {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mp-cfg-stream > * {
+  flex-shrink: 0;
+}
+
+/* 管理员用户/审计宽表模式铺满 */
+.sc-panel-inner.is-wide {
+  padding: 18px 24px 24px;
+}
+
+/* 2. 纯白圆角分组卡片 + 1px 细线行 */
+.mp-cfg-card {
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  overflow: hidden;
+}
+
+.mp-cfg-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 18px;
+  border-bottom: 1px solid var(--cp-divider);
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.mp-cfg-group-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mp-cfg-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--cp-ink);
+}
+
+.mp-cfg-group-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.mp-cfg-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-cfg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--cp-divider);
+  transition: background-color 0.2s ease;
+}
+
+.mp-cfg-row:last-child {
+  border-bottom: 0;
+}
+
+.mp-cfg-row.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 18px;
+}
+
+.mp-cfg-row.is-highlighted {
+  background: var(--cp-accent-soft);
+}
+
+.mp-cfg-row-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mp-cfg-row-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cp-ink);
+  line-height: 1.4;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.mp-cfg-row-desc {
+  font-size: 11.5px;
+  color: var(--cp-ink-3);
+  line-height: 1.4;
+}
+
+.mp-cfg-row-ctrl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.mp-cfg-row.is-stacked .mp-cfg-row-ctrl {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+/* 3. 参考图同款分段胶囊（浅灰底 + 淡蓝高亮选中态） */
+.mp-cfg-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #eef1f6;
+  border: 1px solid rgba(15, 23, 42, 0.055);
+}
+
+.mp-cfg-seg-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cp-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 11px;
+  min-height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.mp-cfg-seg.size-sm .mp-cfg-seg-btn {
+  padding: 3px 9px;
+  min-height: 24px;
+  font-size: 11.5px;
+}
+
+.mp-cfg-seg-btn:hover:not(.is-active) {
+  color: var(--cp-ink);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.mp-cfg-seg-btn.is-active {
+  background: color-mix(in srgb, var(--cp-accent) 14%, #ffffff);
+  color: var(--cp-accent-ink);
+  border-color: color-mix(in srgb, var(--cp-accent) 26%, transparent);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+/* 4. 强调色圆点选择器 */
+.mp-accent-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.mp-accent-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: var(--dot-color, #5b61f6);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mp-accent-dot:hover {
+  transform: scale(1.1);
+}
+
+.mp-accent-dot.is-active {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--dot-color, #5b61f6);
+}
+
+/* 5. 紧凑折叠图解条（不抢首屏，按需展开） */
+.mp-cfg-fold {
+  border-top: 1px solid var(--cp-divider);
+  background: rgba(248, 250, 252, 0.52);
+}
+
+.mp-cfg-fold > summary {
+  padding: 9px 18px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cp-ink-2);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mp-cfg-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mp-cfg-fold > summary::after {
+  content: '展开 ▾';
+  font-size: 11px;
+  color: var(--cp-ink-3);
+}
+
+.mp-cfg-fold[open] > summary::after {
+  content: '收起 ▴';
+}
+
+.mp-cfg-fold-body {
+  padding: 6px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mp-cfg-fold-body p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--cp-ink-2);
+}
+
+.mp-cfg-vis-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+
+/* 6. 搜索筛选结果浮条 */
+.sc-search-results-card {
+  border-color: color-mix(in srgb, var(--cp-accent) 28%, transparent);
+}
+
+.sc-search-hit-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--cp-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  color: var(--cp-ink);
+}
+
+.sc-search-hit-btn:last-child {
+  border-bottom: 0;
+}
+
+.sc-search-hit-btn:hover {
+  background: var(--cp-surface-hover);
+}
+
+.sc-search-hit-cat {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
+  font-weight: 500;
+}
+
+/* 7. 个人中心居中弹窗专用细节 */
+.mp-account-rail-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--cp-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.mp-account-rail-btn:hover {
+  background: rgba(15, 23, 42, 0.04);
+  color: var(--cp-ink);
+}
+
+.mp-account-rail-btn.is-active {
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  font-weight: 600;
+  box-shadow: var(--cp-shadow-pill);
+}
+
+.mp-profile-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--cp-divider);
+}
+
+.mp-profile-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+.mp-profile-hero-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-profile-hero-name strong {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--cp-ink);
+}
+
+.mp-profile-hero-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--cp-ink-3);
+}
+
+.mp-perm-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.mp-perm-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
+  color: var(--cp-ink-2);
+}
+
+.mp-cfg-pwd-box {
+  padding: 14px 18px 18px;
+}
+
+.mp-cfg-notice-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--cp-ink-2);
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
+  border-radius: 8px;
+  padding: 5px 11px;
+}
+
+.mp-cfg-readonly-val {
+  font-size: 13px;
+  color: var(--cp-ink);
+  font-weight: 500;
+}
+
+.mp-cfg-sub-pill {
+  font-size: 11px;
+  color: var(--cp-ink-3);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
+}
+
+/* 8. 紧凑尺寸下的表单控件统一高度 */
+.mp-cfg-card .sc-stepper {
+  height: 30px;
+}
+
+.mp-cfg-card .field {
+  min-height: 30px;
+}
+
+.mp-cfg-card .sc-table-card,
+.mp-cfg-card .sc-table-scroll {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 9. 暗色车间大屏完整适配 */
+:root[data-theme="dark"] dialog.settings-center-dialog,
+:root[data-theme="dark"] dialog.mp-account-dialog {
+  background: #0b1220;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] dialog.settings-center-dialog .sc-head,
+:root[data-theme="dark"] dialog.mp-account-dialog .sc-head {
+  background: #0f172a;
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+:root[data-theme="dark"] dialog.settings-center-dialog .sc-body,
+:root[data-theme="dark"] dialog.mp-account-dialog .mp-account-body,
+:root[data-theme="dark"] dialog.settings-center-dialog .sc-panels-host {
+  background: #0b1220;
+}
+
+:root[data-theme="dark"] dialog.settings-center-dialog .sc-rail,
+:root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail {
+  background: #0f172a;
+  border-inline-end-color: rgba(148, 163, 184, 0.16);
+}
+
+:root[data-theme="dark"] .sc-search-box {
+  background: #162133;
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+:root[data-theme="dark"] .sc-search-box:focus-within {
+  background: #1e2d45;
+  border-color: var(--cp-accent);
+}
+
+:root[data-theme="dark"] .sc-search-input {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .mp-cfg-card {
+  background: #162133;
+  border-color: rgba(148, 163, 184, 0.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="dark"] .mp-cfg-group-head {
+  background: #111b2c;
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+:root[data-theme="dark"] .mp-cfg-row {
+  border-bottom-color: rgba(148, 163, 184, 0.12);
+}
+
+:root[data-theme="dark"] .mp-cfg-row-label,
+:root[data-theme="dark"] .mp-cfg-group-title,
+:root[data-theme="dark"] .mp-dlg-breadcrumb h1,
+:root[data-theme="dark"] .mp-profile-hero-name strong,
+:root[data-theme="dark"] .mp-cfg-readonly-val,
+:root[data-theme="dark"] .sc-search-hit-btn {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .mp-dlg-crumb-cur,
+:root[data-theme="dark"] .mp-cfg-fold > summary {
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .mp-cfg-row-desc,
+:root[data-theme="dark"] .mp-profile-hero-sub {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .mp-cfg-seg {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+:root[data-theme="dark"] .mp-cfg-seg-btn {
+  background: transparent;
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] .mp-cfg-seg-btn:hover:not(.is-active) {
+  background: rgba(148, 163, 184, 0.14);
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .mp-cfg-seg-btn.is-active {
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
+  border-color: color-mix(in srgb, var(--cp-accent) 48%, transparent);
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .mp-accent-dot.is-active {
+  box-shadow: 0 0 0 2px #162133, 0 0 0 4px var(--dot-color, #38bdf8);
+}
+
+:root[data-theme="dark"] .mp-cfg-fold {
+  background: #111b2c;
+  border-top-color: rgba(148, 163, 184, 0.14);
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail-btn {
+  background: transparent;
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail-btn:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail-btn.is-active {
+  background: #1e293b;
+  color: #f8fafc;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(148, 163, 184, 0.28);
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .btn,
+:root[data-theme="dark"] dialog.settings-center-dialog .btn {
+  background: #1e293b;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .btn:hover:not([disabled]),
+:root[data-theme="dark"] dialog.settings-center-dialog .btn:hover:not([disabled]) {
+  background: #27364d;
+  border-color: #475569;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .btn.pri,
+:root[data-theme="dark"] dialog.settings-center-dialog .btn.pri {
+  background: var(--cp-accent);
+  border-color: var(--cp-accent);
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .btn.pri:hover:not([disabled]),
+:root[data-theme="dark"] dialog.settings-center-dialog .btn.pri:hover:not([disabled]) {
+  background: var(--cp-accent-hover);
+  border-color: var(--cp-accent-hover);
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .btn.mp-btn-danger {
+  color: var(--err);
+  border-color: rgba(251, 113, 133, 0.35);
+}
+
+:root[data-theme="dark"] dialog.mp-account-dialog .btn.mp-btn-danger:hover:not([disabled]) {
+  background: var(--err-bg);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #fecdd3;
+}
+
+:root[data-theme="dark"] .mp-perm-tag,
+:root[data-theme="dark"] .mp-cfg-notice-inline,
+:root[data-theme="dark"] .mp-cfg-sub-pill {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .sc-search-hit-btn:hover {
+  background: #1e2d45;
+}
+
+/* 10. 响应式适配 */
+@media (max-width: 820px) {
+  dialog.settings-center-dialog .sc-body,
+  dialog.mp-account-dialog .mp-account-body {
+    grid-template-columns: 1fr;
+  }
+  dialog.settings-center-dialog .sc-rail,
+  dialog.mp-account-dialog .mp-account-rail {
+    flex-direction: row;
+    overflow-x: auto;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--cp-divider);
+  }
+  .sc-search-box {
+    width: 150px;
+  }
+  .mp-cfg-vis-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -258,6 +258,55 @@ export function countChangedFields(a: StudioSettings, b: StudioSettings): number
   return diff;
 }
 
+export interface SettingsSearchEntry {
+  tabId: SettingsTabId;
+  tabLabel: string;
+  rowId: string;
+  title: string;
+  keywords: string;
+  developerOnly?: boolean;
+  adminOnly?: boolean;
+}
+
+export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-theme', title: '界面外观主题（浅色 / 暗色）', keywords: '主题 外观 暗色 浅色 护眼 dark light' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-accent', title: '全局强调色', keywords: '强调色 颜色 主题色 accent color' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-orient', title: '画布铺布视角（纵向 / 横向）', keywords: '画布 视角 纵向 横向 卷布 台板' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-corner', title: '机床起刀零点', keywords: '起刀 零点 坐标 左上 右上 左下 右下' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-dim', title: '尺寸与件号标注', keywords: '尺寸 件号 标注 图层' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-path', title: 'CNC 刀序与走刀轨迹', keywords: '刀序 轨迹 G00 G01 路径' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-guide', title: '排程流程引导条', keywords: '引导 流程 步骤 工作台' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-dev', title: '开发者模式', keywords: '开发者 dev 高级 调试 超参 引擎 契约' },
+
+  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-presets', title: '行业工艺预设', keywords: '行业 预设 模板 光学膜 窗帘 板材 服装' },
+  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-margin', title: '疵点避让外扩', keywords: '疵点 避让 外扩 安全 容差' },
+  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-trim', title: '卷头修边切头', keywords: '卷头 修边 切头 trim' },
+  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-gap', title: '裁片安全刀缝', keywords: '刀缝 间距 片距 kerf gap' },
+  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-first-stage', title: '首阶段直刀方向', keywords: '首刀 直刀 横切 纵切 方向' },
+  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-rotation', title: '默认允许旋转', keywords: '旋转 90度 经向 丝缕' },
+
+  { tabId: 'remnant', tabLabel: '料头与余料策略', rowId: 'cfg-row-remnant-quick', title: '常用余料回收门槛档位', keywords: '余料 料头 门槛 快捷档 回收' },
+  { tabId: 'remnant', tabLabel: '料头与余料策略', rowId: 'cfg-row-remnant-w', title: '最小回收宽度 W', keywords: '余料 宽度 最小 入库' },
+  { tabId: 'remnant', tabLabel: '料头与余料策略', rowId: 'cfg-row-remnant-l', title: '最小回收长度 L', keywords: '余料 长度 最小 入库' },
+
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-time2d', title: '二维基准求解时限', keywords: '二维 时限 超时 秒' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-fallback', title: '备用引擎自动回退', keywords: '回退 备用 引擎 容错' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-strategies2d', title: '二维并行排料策略', keywords: '策略 经向 旋转 异形 进化 基线' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-profile', title: '一维默认求解档位（快捷解 / 精确解）', keywords: '一维 分切 快捷解 精确解 档位' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-both', title: '同时对照快捷解与精确解', keywords: '一维 对照 快捷解 精确解' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-time', title: '一维总求解时限', keywords: '一维 分切 时限 秒' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-adv', title: '一维底层算法超参', keywords: 'topk 迭代 花型池 超产 宽幅 换刀 lns', developerOnly: true },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-engine-table', title: '求解内核能力与引擎状态表', keywords: '内核 引擎 并发 线程 状态', developerOnly: true },
+
+  { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-row-export-prefix', title: 'CAM 导出文件前缀', keywords: '导出 前缀 dxf nc cam 文件名' },
+  { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-row-ticket-cuts', title: 'A4 随工单打印直刀顺序表', keywords: '打印 工单 a4 直刀 坐标' },
+  { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-cnc-post-card', title: 'CNC G-Code 后处理参数', keywords: 'cnc gcode 进给 空程 下刀 抬刀 后处理', developerOnly: true },
+  { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-row-openapi', title: '开放接口与外部系统集成契约', keywords: 'openapi mes mcp 接口 流水', developerOnly: true },
+
+  { tabId: 'users', tabLabel: '用户与 Agent', rowId: 'settings-tab-users', title: '用户账户与 AI Agent 凭证管理', keywords: '用户 账号 agent 角色 密码 权限', adminOnly: true },
+  { tabId: 'audit', tabLabel: '操作审计', rowId: 'settings-tab-audit', title: '全站操作审计流水检索', keywords: '审计 日志 记录 操作人', adminOnly: true }
+];
+
 export const StepperNumberInput: React.FC<{
   id: string;
   value: number;

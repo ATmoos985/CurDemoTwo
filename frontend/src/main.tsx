@@ -9,9 +9,16 @@ import './styles/theme-magpie-inventory.css';
 import './styles/theme-magpie-showcase.css';
 import './styles/security-views.css';
 import './styles/tokens-dark.css';
-import { applyThemeToDocument, loadStudioSettings } from './store/studioSettings';
+import './styles/theme-magpie-settings.css';
+import {
+  applyAccentToDocument,
+  applyThemeToDocument,
+  loadStudioSettings
+} from './store/studioSettings';
 
-applyThemeToDocument(loadStudioSettings().theme);
+const initialSettings = loadStudioSettings();
+applyThemeToDocument(initialSettings.theme);
+applyAccentToDocument(initialSettings.accentColor);
 
 const container = document.getElementById('root');
 if (container) {

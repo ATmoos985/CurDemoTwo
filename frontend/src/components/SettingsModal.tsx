@@ -6,6 +6,7 @@ import {
   SettingsTabId,
   StudioSettings,
   WORKBENCH_STRATEGIES_2D,
+  applyAccentToDocument,
   applyThemeToDocument,
   loadStudioSettings,
   validateStudioSettings
@@ -13,7 +14,9 @@ import {
 import { getStudioSettingsSnapshot, useStudioSettingsStore } from '../store/selectors';
 import { canAccessAdminSecurity } from '../utils/securityApi';
 import {
+  SETTINGS_SEARCH_INDEX,
   SettingsModalProps,
+  SettingsSearchEntry,
   TABS,
   countChangedFields
 } from './settings/settingsMeta';
@@ -73,6 +76,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [draft, setDraft] = useState<StudioSettings>(() => loadStudioSettings());
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [highlightedRowId, setHighlightedRowId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
 
   const [cap, setCap] = useState<any>(null);
   const [healthInfo, setHealthInfo] = useState<any>(null);
@@ -126,12 +132,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (open) {
       setDraft(loadStudioSettings());
       setValidationError(null);
+      setSearchQuery('');
+      setHighlightedRowId(null);
       setActiveTab(initialTab);
       fetchRuntimeStatus();
     } else {
       fetchSeqRef.current += 1;
     }
   }, [open, initialTab]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -175,7 +191,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     const handleClose = () => {
       dialog.returnValue = '';
-      applyThemeToDocument(getStudioSettingsSnapshot().theme);
+      const snap = getStudioSettingsSnapshot();
+      applyThemeToDocument(snap.theme);
+      applyAccentToDocument(snap.accentColor);
       onCloseRef.current();
     };
     dialog.addEventListener('close', handleClose);
@@ -341,6 +359,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
 
   const isRealtimeTab = activeTab === 'users' || activeTab === 'audit';
+  const activeTabMeta = visibleTabs.find((t) => t.id === activeTab) || visibleTabs[0];
+
+  const searchHits = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return SETTINGS_SEARCH_INDEX.filter((item) => {
+      if (item.adminOnly && !adminVisible) return false;
+      const hay = `${item.title} ${item.tabLabel} ${item.keywords}`.toLowerCase();
+      return hay.includes(q);
+    }).slice(0, 8);
+  }, [searchQuery, adminVisible]);
+
+  const handleSelectSearchHit = (hit: SettingsSearchEntry) => {
+    if (hit.developerOnly && !draft.developerMode) {
+      patchDraft({ developerMode: true });
+    }
+    setActiveTab(hit.tabId);
+    setSearchQuery('');
+    setHighlightedRowId(hit.rowId);
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedRowId(null);
+    }, 2200);
+    window.setTimeout(() => {
+      document.getElementById(hit.rowId)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 60);
+  };
 
   const renderTabButton = (tab: (typeof TABS)[number]) => {
     const selected = activeTab === tab.id;
@@ -379,9 +426,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       aria-labelledby={titleId}
       className="native-modal-dialog settings-center-dialog"
     >
-      {/* Slim Architectural Top Bar */}
+      {/* Slim Architectural Top Bar with Breadcrumb & Quick Search */}
       <div className="sc-head">
-        <div className="sc-brand">
+        <div className="mp-dlg-breadcrumb">
           <span className="sc-brand-mark" aria-hidden="true">
             <svg viewBox="0 0 16 16" width="15" height="15">
               <circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -395,6 +442,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </svg>
           </span>
           <h1 id={titleId}>设置</h1>
+          <span className="mp-dlg-crumb-sep" aria-hidden="true">
+            /
+          </span>
+          <span className="mp-dlg-crumb-cur">{activeTabMeta?.label || '画布与常规'}</span>
           {draft.developerMode && (
             <span className="sc-dev-badge num" title="开发者模式已开启：显示算法超参、引擎内核与开放接口">
               DEV
@@ -403,6 +454,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="sc-head-right">
+          <div className="sc-search-box">
+            <svg
+              className="sc-search-ico"
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="m10.5 10.5 3 3" />
+            </svg>
+            <input
+              type="search"
+              className="sc-search-input"
+              aria-label="查找设置"
+              placeholder="查找设置…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="sc-search-clear"
+                aria-label="清空搜索"
+                onClick={() => setSearchQuery('')}
+              >
+                ×
+              </button>
+            )}
+          </div>
           <kbd className="sc-kbd" aria-hidden="true">
             ESC
           </kbd>
@@ -449,85 +534,147 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="sc-panels-host">
-            <SettingsGeneralTab
-              panelRef={(el) => {
-                panelRefs.current.general = el;
-              }}
-              draft={draft}
-              patchDraft={patchDraft}
-            />
-            <SettingsCraftTab
-              panelRef={(el) => {
-                panelRefs.current.craft = el;
-              }}
-              draft={draft}
-              patchDraft={patchDraft}
-              industryPresets={industryPresets}
-              matchedPresetId={matchedPresetId}
-              onApplyIndustryPreset={handleApplyIndustryPreset}
-            />
-            <SettingsRemnantTab
-              panelRef={(el) => {
-                panelRefs.current.remnant = el;
-              }}
-              draft={draft}
-              patchDraft={patchDraft}
-            />
-            <SettingsEnginesTab
-              panelRef={(el) => {
-                panelRefs.current.engines = el;
-              }}
-              draft={draft}
-              patchDraft={patchDraft}
-              cap={cap}
-              capLoading={capLoading}
-              capError={capError}
-              allEngines={allEngines}
-              onRefreshStatus={fetchRuntimeStatus}
-              onToggleStrategy={handleToggleStrategy}
-            />
-            <SettingsIntegrationTab
-              panelRef={(el) => {
-                panelRefs.current.integration = el;
-              }}
-              draft={draft}
-              patchDraft={patchDraft}
-              healthInfo={healthInfo}
-            />
-
-            <div
-              ref={(el) => {
-                panelRefs.current.users = el;
-              }}
-              role="tabpanel"
-              aria-labelledby="settings-tab-users"
-              className="sc-panel"
-            >
-              <div className="sc-panel-inner">
-                {open && activeTab === 'users' && (
-                  <Suspense fallback={<EmbeddedSecurityFallback />}>
-                    <UsersAdminPage auth={auth} embedded />
-                  </Suspense>
-                )}
+            {searchQuery.trim() ? (
+              <div className="sc-panel">
+                <div className="sc-panel-inner">
+                  <div className="mp-cfg-stream">
+                    <section className="mp-cfg-card sc-search-results-card" aria-label="设置搜索结果">
+                      <header className="mp-cfg-group-head">
+                        <div className="mp-cfg-group-title-wrap">
+                          <h2 className="mp-cfg-group-title">
+                            搜索 “{searchQuery.trim()}” 的设置项
+                          </h2>
+                          <span className="mp-cfg-sub-pill num">{searchHits.length} 项</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          onClick={() => setSearchQuery('')}
+                        >
+                          清除搜索
+                        </button>
+                      </header>
+                      {searchHits.length === 0 ? (
+                        <div className="mp-cfg-row">
+                          <div className="mp-cfg-row-meta">
+                            <div className="mp-cfg-row-label">未找到匹配的设置项</div>
+                            <div className="mp-cfg-row-desc">
+                              请尝试“主题”“强调色”“刀缝”“余料”“起刀”“导出”等关键词
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        searchHits.map((hit) => (
+                          <button
+                            key={hit.rowId}
+                            type="button"
+                            className="sc-search-hit-btn"
+                            onClick={() => handleSelectSearchHit(hit)}
+                          >
+                            <span>
+                              {hit.title}
+                              {hit.developerOnly && !draft.developerMode && (
+                                <span className="mp-cfg-row-desc" style={{ marginLeft: 8 }}>
+                                  （点击将自动开启开发者模式并定位）
+                                </span>
+                              )}
+                            </span>
+                            <span className="sc-search-hit-cat">{hit.tabLabel} ▸</span>
+                          </button>
+                        ))
+                      )}
+                    </section>
+                  </div>
+                </div>
               </div>
-            </div>
+            ) : (
+              <>
+                <SettingsGeneralTab
+                  panelRef={(el) => {
+                    panelRefs.current.general = el;
+                  }}
+                  draft={draft}
+                  patchDraft={patchDraft}
+                  highlightedRowId={highlightedRowId}
+                />
+                <SettingsCraftTab
+                  panelRef={(el) => {
+                    panelRefs.current.craft = el;
+                  }}
+                  draft={draft}
+                  patchDraft={patchDraft}
+                  industryPresets={industryPresets}
+                  matchedPresetId={matchedPresetId}
+                  onApplyIndustryPreset={handleApplyIndustryPreset}
+                  highlightedRowId={highlightedRowId}
+                />
+                <SettingsRemnantTab
+                  panelRef={(el) => {
+                    panelRefs.current.remnant = el;
+                  }}
+                  draft={draft}
+                  patchDraft={patchDraft}
+                  highlightedRowId={highlightedRowId}
+                />
+                <SettingsEnginesTab
+                  panelRef={(el) => {
+                    panelRefs.current.engines = el;
+                  }}
+                  draft={draft}
+                  patchDraft={patchDraft}
+                  cap={cap}
+                  capLoading={capLoading}
+                  capError={capError}
+                  allEngines={allEngines}
+                  onRefreshStatus={fetchRuntimeStatus}
+                  onToggleStrategy={handleToggleStrategy}
+                  highlightedRowId={highlightedRowId}
+                />
+                <SettingsIntegrationTab
+                  panelRef={(el) => {
+                    panelRefs.current.integration = el;
+                  }}
+                  draft={draft}
+                  patchDraft={patchDraft}
+                  healthInfo={healthInfo}
+                  highlightedRowId={highlightedRowId}
+                />
 
-            <div
-              ref={(el) => {
-                panelRefs.current.audit = el;
-              }}
-              role="tabpanel"
-              aria-labelledby="settings-tab-audit"
-              className="sc-panel"
-            >
-              <div className="sc-panel-inner">
-                {open && activeTab === 'audit' && (
-                  <Suspense fallback={<EmbeddedSecurityFallback />}>
-                    <AuditLogsPage auth={auth} embedded />
-                  </Suspense>
-                )}
-              </div>
-            </div>
+                <div
+                  ref={(el) => {
+                    panelRefs.current.users = el;
+                  }}
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-users"
+                  className="sc-panel"
+                >
+                  <div className="sc-panel-inner is-wide">
+                    {open && activeTab === 'users' && (
+                      <Suspense fallback={<EmbeddedSecurityFallback />}>
+                        <UsersAdminPage auth={auth} embedded />
+                      </Suspense>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  ref={(el) => {
+                    panelRefs.current.audit = el;
+                  }}
+                  role="tabpanel"
+                  aria-labelledby="settings-tab-audit"
+                  className="sc-panel"
+                >
+                  <div className="sc-panel-inner is-wide">
+                    {open && activeTab === 'audit' && (
+                      <Suspense fallback={<EmbeddedSecurityFallback />}>
+                        <AuditLogsPage auth={auth} embedded />
+                      </Suspense>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
 

@@ -212,6 +212,11 @@ export const App: React.FC = () => {
 
   const openSettings = (tab: SettingsTabId = 'general') => {
     setProfileOpen(false);
+    if (location.hash === '#/profile') {
+      const fallbackHash = `#/${lastContentRoute.rawKey || 'workbench'}`;
+      window.history.replaceState(null, '', fallbackHash);
+      setRoute(lastContentRoute);
+    }
     setSettingsTab(tab);
     setSettingsOpen(true);
   };
@@ -433,7 +438,7 @@ export const App: React.FC = () => {
 
   const handleProfileClose = () => {
     setProfileOpen(false);
-    if (route.page === 'profile') {
+    if (location.hash === '#/profile') {
       location.hash = `#/${lastContentRoute.rawKey || 'workbench'}`;
     }
   };
@@ -692,7 +697,7 @@ export const App: React.FC = () => {
             onCloseDrawer={handleProfileClose}
             onRefreshAuth={handleRefreshAuth}
             onLogout={handleLogout}
-            onOpenSettings={() => openSettings('general')}
+            onOpenSettings={(tab) => openSettings(tab || 'general')}
           />
         </header>
         <div className="mp-main-viewport">
