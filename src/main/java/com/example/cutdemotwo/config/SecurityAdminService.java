@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -116,6 +117,24 @@ public class SecurityAdminService {
 
     public List<AgentCredentialView> listAgents() {
         return store.listAgents().stream().map(SecurityAdminService::toAgentView).toList();
+    }
+
+    public List<AgentCredentialView> listAgentsByOwner(String ownerUsername) {
+        if (ownerUsername == null || ownerUsername.isBlank()) {
+            return List.of();
+        }
+        String owner = ownerUsername.trim();
+        return store.listAgents().stream()
+                .filter(a -> owner.equals(a.ownerUsername()))
+                .map(SecurityAdminService::toAgentView)
+                .toList();
+    }
+
+    public Optional<AgentCredentialView> findAgent(String agentId) {
+        if (agentId == null || agentId.isBlank()) {
+            return Optional.empty();
+        }
+        return store.findAgent(agentId.trim()).map(SecurityAdminService::toAgentView);
     }
 
     public IssueAgentResult issueAgent(

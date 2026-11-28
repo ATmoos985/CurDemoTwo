@@ -262,6 +262,25 @@ class AuthSecurityFilterTests {
         assertEquals(403, invoke(filter, "POST", "/api/v2/workbench/drafts/DFT-1/confirm", warehouseToken).getStatus());
         assertEquals(403, invoke(filter, "POST", "/api/v2/workbench/multi-material-drafts", inspectorToken).getStatus());
 
+        // Wave 1：总览大屏与个人 AI Agent 自助管理端点 RBAC 矩阵
+        for (String roleToken : List.of(adminToken, plannerToken, operatorToken, inspectorToken, warehouseToken)) {
+            assertEquals(200, invoke(filter, "GET", "/api/v2/overview/summary", roleToken).getStatus());
+        }
+        assertEquals(401, invoke(filter, "GET", "/api/v2/overview/summary", null).getStatus());
+
+        assertEquals(200, invoke(filter, "GET", "/api/v2/auth/my-agents", adminToken).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/auth/my-agents", adminToken).getStatus());
+        assertEquals(200, invoke(filter, "GET", "/api/v2/auth/my-agents", plannerToken).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/auth/my-agents", plannerToken).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/auth/my-agents/AGT-1/revoke", plannerToken).getStatus());
+        for (String forbiddenToken : List.of(operatorToken, inspectorToken, warehouseToken)) {
+            assertEquals(403, invoke(filter, "GET", "/api/v2/auth/my-agents", forbiddenToken).getStatus());
+            assertEquals(403, invoke(filter, "POST", "/api/v2/auth/my-agents", forbiddenToken).getStatus());
+            assertEquals(403, invoke(filter, "POST", "/api/v2/auth/my-agents/AGT-1/revoke", forbiddenToken).getStatus());
+        }
+        assertEquals(403, invoke(filter, "GET", "/api/v2/auth/my-agents;foo=bar", operatorToken).getStatus());
+        assertEquals(403, invoke(filter, "GET", "/api/v2/auth/%6Dy-agents", warehouseToken).getStatus());
+
         // 下游抛异常时也必须写入并在 finally 清理 AuthContext
         var req = new MockHttpServletRequest("POST", "/api/v2/schemes/confirm");
         req.addHeader("Authorization", plannerToken);
@@ -541,7 +560,7 @@ class AuthSecurityFilterTests {
         }
 
         // 4. 越权写与管理端点隔离（持全部业务 scope 仍返回 403）
-        for (String getForbidden : List.of("/api/v2/users", "/api/v2/agents", "/api/v2/audit-logs")) {
+        for (String getForbidden : List.of("/api/v2/users", "/api/v2/agents", "/api/v2/audit-logs", "/api/v2/auth/my-agents")) {
             assertEquals(403, invoke(filter, "GET", getForbidden, fullToken).getStatus(), "Agent 禁止访问管理接口: " + getForbidden);
         }
         for (String postForbidden : List.of(
@@ -554,7 +573,9 @@ class AuthSecurityFilterTests {
                 "/api/v2/schemes/confirm",
                 "/api/v2/workbench/drafts/DFT-1/confirm",
                 "/api/v2/inventory-receipts",
-                "/api/v2/quality/remnants/REM-1/release"
+                "/api/v2/quality/remnants/REM-1/release",
+                "/api/v2/auth/my-agents",
+                "/api/v2/auth/my-agents/ag-full/revoke"
         )) {
             assertEquals(403, invoke(filter, "POST", postForbidden, fullToken).getStatus(), "Agent 禁止访问业务落库/管理写接口: " + postForbidden);
         }

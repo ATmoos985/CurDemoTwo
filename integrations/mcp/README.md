@@ -33,6 +33,10 @@ npm test --prefix integrations/mcp
 
 请将示例中的 `/abs/path/to/CurDemoTwo` 替换为你的本机仓库绝对路径（Windows 路径可用正斜杠 `C:/path/to/CurDemoTwo`）。
 
+> **认证令牌说明（`CUTTING_AGENT_TOKEN` / `X-Cutting-Agent-Token`）**：
+> - 当后端处于本机免登沙盒模式（默认 `cutdemo.auth.enabled=false`）时，`CUTTING_AGENT_TOKEN` 可留空或省略；
+> - 当后端开启企业 5 角色认证（`cutdemo.auth.enabled=true`）时，**必须**填入由管理员（`/api/v2/agents`）或排产计划员/管理员本人（`/api/v2/auth/my-agents`）签发的受限作用域 Agent 令牌（`CUTTING_AGENT_TOKEN`）；在 Streamable HTTP 模式下，外部客户端可通过请求头 `X-Cutting-Agent-Token`（优先）或服务端默认 `CUTTING_AGENT_TOKEN` 透传后端 Bearer 凭据。
+
 ### 1. Codex CLI（`~/.codex/config.toml`）
 
 ```toml
@@ -42,6 +46,7 @@ args = ["/abs/path/to/CurDemoTwo/integrations/mcp/src/index.mjs"]
 
 [mcp_servers.cutting.env]
 CUTTING_API_URL = "http://127.0.0.1:8080"
+CUTTING_AGENT_TOKEN = "<开启企业认证时填入受限Agent令牌；免登模式可留空>"
 CUTTING_MCP_COMPUTE = "true"
 CUTTING_MCP_BUSINESS_READ = "true"
 CUTTING_MCP_ALLOW_DRAFT_SCHEME = "true"
@@ -58,6 +63,7 @@ CUTTING_MCP_ALLOW_DEMAND_WRITE = "true"
       "args": ["/abs/path/to/CurDemoTwo/integrations/mcp/src/index.mjs"],
       "env": {
         "CUTTING_API_URL": "http://127.0.0.1:8080",
+        "CUTTING_AGENT_TOKEN": "<开启企业认证时填入受限Agent令牌；免登模式可留空>",
         "CUTTING_MCP_COMPUTE": "true",
         "CUTTING_MCP_BUSINESS_READ": "true",
         "CUTTING_MCP_ALLOW_DRAFT_SCHEME": "true",
@@ -78,6 +84,7 @@ CUTTING_MCP_ALLOW_DEMAND_WRITE = "true"
       "args": ["/abs/path/to/CurDemoTwo/integrations/mcp/src/index.mjs"],
       "env": {
         "CUTTING_API_URL": "http://127.0.0.1:8080",
+        "CUTTING_AGENT_TOKEN": "<开启企业认证时填入受限Agent令牌；免登模式可留空>",
         "CUTTING_MCP_COMPUTE": "true",
         "CUTTING_MCP_BUSINESS_READ": "true",
         "CUTTING_MCP_ALLOW_DRAFT_SCHEME": "true",
@@ -99,6 +106,7 @@ CUTTING_MCP_ALLOW_DEMAND_WRITE = "true"
       "args": ["/abs/path/to/CurDemoTwo/integrations/mcp/src/index.mjs"],
       "env": {
         "CUTTING_API_URL": "http://127.0.0.1:8080",
+        "CUTTING_AGENT_TOKEN": "<开启企业认证时填入受限Agent令牌；免登模式可留空>",
         "CUTTING_MCP_COMPUTE": "true",
         "CUTTING_MCP_BUSINESS_READ": "true",
         "CUTTING_MCP_ALLOW_DRAFT_SCHEME": "true",
@@ -111,7 +119,7 @@ CUTTING_MCP_ALLOW_DEMAND_WRITE = "true"
 
 ### 5. 可选本机/内网 Streamable HTTP 模式（强制 Bearer 鉴权）
 
-当 `MCP_TRANSPORT=http` 时启动 HTTP JSON-RPC 端点（默认 `POST http://127.0.0.1:3080/mcp`），强制要求至少 16 位字符的 `MCP_API_TOKEN`，支持通过 `CUTTING_API_TOKEN` 或请求头 `X-Cutting-Api-Token` 透传后端 Bearer 凭据：
+当 `MCP_TRANSPORT=http` 时启动 HTTP JSON-RPC 端点（默认 `POST http://127.0.0.1:3080/mcp`），强制要求至少 16 位字符的 `MCP_API_TOKEN`（用于保护 MCP HTTP 接入层），并统一通过环境变量 `CUTTING_AGENT_TOKEN` 或请求头 `X-Cutting-Agent-Token` 透传后端受限 Agent Bearer 凭据（兼容旧别名 `CUTTING_API_TOKEN` / `X-Cutting-Api-Token`）：
 
 ```sh
 MCP_TRANSPORT=http \
@@ -119,12 +127,23 @@ MCP_HTTP_HOST=127.0.0.1 \
 MCP_HTTP_PORT=3080 \
 MCP_API_TOKEN="<至少16位随机访问令牌>" \
 CUTTING_API_URL=http://127.0.0.1:8080 \
+CUTTING_AGENT_TOKEN="<开启企业认证时填入受限Agent令牌；免登模式可留空>" \
 CUTTING_MCP_COMPUTE=true \
 CUTTING_MCP_BUSINESS_READ=true \
 CUTTING_MCP_ALLOW_DRAFT_SCHEME=true \
 CUTTING_MCP_ALLOW_DEMAND_WRITE=false \
 MCP_AUDIT_LOG_PATH=./logs/mcp-audit.jsonl \
 node integrations/mcp/src/index.mjs
+```
+
+HTTP 客户端调用示例（透传当前会话的 `X-Cutting-Agent-Token`）：
+
+```sh
+curl -sS -X POST http://127.0.0.1:3080/mcp \
+  -H "Authorization: Bearer <MCP_API_TOKEN>" \
+  -H "X-Cutting-Agent-Token: <CUTTING_AGENT_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
 ---

@@ -253,6 +253,10 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         if (isAdminOnlySecurityPath(path)) {
             return false;
         }
+        if (isMyAgentsPath(path)) {
+            boolean allowedMethod = "GET".equals(method) || "HEAD".equals(method) || "POST".equals(method);
+            return allowedMethod && (AuthContext.ROLE_ADMIN.equals(role) || AuthContext.ROLE_PLANNER.equals(role));
+        }
         if (("/api/v2/auth/logout".equals(path) && "POST".equals(method))
                 || ("/api/v2/auth/password".equals(path) && "PUT".equals(method))) {
             return AuthContext.ALL_ROLES.contains(role);
@@ -324,6 +328,11 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         return lower.equals("/api/v2/users") || lower.startsWith("/api/v2/users/")
                 || lower.equals("/api/v2/agents") || lower.startsWith("/api/v2/agents/")
                 || lower.equals("/api/v2/audit-logs") || lower.startsWith("/api/v2/audit-logs/");
+    }
+
+    private static boolean isMyAgentsPath(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.equals("/api/v2/auth/my-agents") || lower.startsWith("/api/v2/auth/my-agents/");
     }
 
     private static boolean isAgentAuthorized(List<String> scopes, String method, String path) {

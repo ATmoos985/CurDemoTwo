@@ -13,13 +13,16 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
- * 管理员安全管理控制器：提供用户账户（/api/v2/users/**）与 AI Agent 凭证（/api/v2/agents/**）全生命周期管理。
+ * 管理员安全管理控制器：提供用户账户（/api/v2/users/**）、AI Agent 凭证（/api/v2/agents/**）
+ * 以及个人 AI Agent 自助管理（/api/v2/auth/my-agents/**）全生命周期管理。
  */
 @RestController
 @RequestMapping("/api/v2")
@@ -212,5 +215,143 @@ public class SecurityManagementController {
                 detail
         );
         return revoked;
+    }
+
+    @GetMapping("/auth/my-agents")
+    public Map<String, Object> listMyAgents() {
+        AuthContext.Principal principal = requireMyAgentPrincipal();
+        return Map.of("items", adminService.listAgentsByOwner(principal.username()));
+    }
+
+    @PostMapping("/auth/my-agents")
+    public ResponseEntity<SecurityAdminService.IssueAgentResult> issueMyAgent(
+            @RequestBody(required = false) CreateAgentRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthContext.Principal principal = requireMyAgentPrincipal();
+        if (request == null) {
+            throw new IllegalArgumentException("请求正文不能为空");
+        }
+        String clientIp = httpRequest == null ? null : httpRequest.getRemoteAddr();
+        try {
+            SecurityAdminService.IssueAgentResult issued = adminService.issueAgent(
+                    request.name(), request.scopes(), request.description(), request.ttlHours(), principal.username()
+            );
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("name", issued.agent().name());
+            detail.put("ownerUsername", issued.agent().ownerUsername());
+            detail.put("scopes", issued.agent().scopes());
+            auditService.record(
+                    principal,
+                    "MY_AGENT_ISSUE",
+                    "AGENT",
+                    issued.agent().agentId(),
+                    "POST",
+                    "/api/v2/auth/my-agents",
+                    "SUCCESS",
+                    201,
+                    clientIp,
+                    detail
+            );
+            return ResponseEntity.status(HttpStatus.CREATED).body(issued);
+        } catch (IllegalArgumentException ex) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("ownerUsername", principal.username());
+            detail.put("error", ex.getMessage());
+            auditService.record(
+                    principal,
+                    "MY_AGENT_ISSUE",
+                    "AGENT",
+                    null,
+                    "POST",
+                    "/api/v2/auth/my-agents",
+                    "FAILED",
+                    400,
+                    clientIp,
+                    detail
+            );
+            throw ex;
+        }
+    }
+
+    @PostMapping("/auth/my-agents/{agentId}/revoke")
+    public SecurityAdminService.AgentCredentialView revokeMyAgent(
+            @PathVariable("agentId") String agentId,
+            @RequestBody(required = false) RevokeAgentRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthContext.Principal principal = requireMyAgentPrincipal();
+        String cleanId = agentId == null ? "" : agentId.trim();
+        if (cleanId.isEmpty()) {
+            throw new IllegalArgumentException("agentId 不能为空");
+        }
+        String clientIp = httpRequest == null ? null : httpRequest.getRemoteAddr();
+        SecurityAdminService.AgentCredentialView existing = adminService.findAgent(cleanId).orElse(null);
+        if (existing == null) {
+            auditService.record(
+                    principal,
+                    "MY_AGENT_REVOKE",
+                    "AGENT",
+                    cleanId,
+                    "POST",
+                    "/api/v2/auth/my-agents/" + cleanId + "/revoke",
+                    "FAILED",
+                    404,
+                    clientIp,
+                    Map.of("ownerUsername", principal.username(), "reason", "NOT_FOUND")
+            );
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "AI Agent 凭证不存在：" + cleanId);
+        }
+        if (!Objects.equals(principal.username(), existing.ownerUsername())) {
+            auditService.record(
+                    principal,
+                    "MY_AGENT_REVOKE",
+                    "AGENT",
+                    existing.agentId(),
+                    "POST",
+                    "/api/v2/auth/my-agents/" + existing.agentId() + "/revoke",
+                    "FAILED",
+                    403,
+                    clientIp,
+                    Map.of("ownerUsername", principal.username(), "targetOwnerUsername", existing.ownerUsername(),
+                            "reason", "CROSS_OWNER_DENIED")
+            );
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅允许吊销归属本人的 AI Agent 凭证");
+        }
+        SecurityAdminService.AgentCredentialView revoked = adminService.revokeAgent(cleanId);
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("ownerUsername", principal.username());
+        detail.put("tokenVersion", revoked.tokenVersion());
+        if (request != null && request.reason() != null && !request.reason().isBlank()) {
+            detail.put("reason", request.reason().trim());
+        }
+        auditService.record(
+                principal,
+                "MY_AGENT_REVOKE",
+                "AGENT",
+                revoked.agentId(),
+                "POST",
+                "/api/v2/auth/my-agents/" + revoked.agentId() + "/revoke",
+                "SUCCESS",
+                200,
+                clientIp,
+                detail
+        );
+        return revoked;
+    }
+
+    private static AuthContext.Principal requireMyAgentPrincipal() {
+        AuthContext.Principal principal = AuthContext.current();
+        if (principal == null || principal.isAgent()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅允许人工 ADMIN 或 PLANNER 管理个人 AI Agent 凭证");
+        }
+        String role = principal.role();
+        if (!AuthContext.ROLE_ADMIN.equals(role) && !AuthContext.ROLE_PLANNER.equals(role)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅允许 ADMIN 或 PLANNER 管理个人 AI Agent 凭证");
+        }
+        if (principal.username() == null || principal.username().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无法识别当前操作账号");
+        }
+        return principal;
     }
 }

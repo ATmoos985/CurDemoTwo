@@ -1769,6 +1769,165 @@
         }
       }
     },
+    "/api/v2/auth/my-agents": {
+      "get": {
+        "summary": "ADMIN 或 PLANNER 查询归属本人的 AI Agent 凭证列表",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或访问令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权管理个人 AI Agent 凭证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "ADMIN 或 PLANNER 自助签发归属本人的受限作用域 AI Agent 凭证（仅返回一次明文令牌）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "签发成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAgentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或作用域无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或访问令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权签发个人 AI Agent 凭证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/my-agents/{agentId}/revoke": {
+      "post": {
+        "summary": "ADMIN 或 PLANNER 吊销归属本人的 AI Agent 凭证并立即失效其令牌",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeAgentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "吊销成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或访问令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权吊销他人或无自助管理权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "AI Agent 凭证不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/users": {
       "get": {
         "summary": "管理员查询用户账户台账",
@@ -5090,6 +5249,33 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或访问令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/overview/summary": {
+      "get": {
+        "summary": "数字大屏总览只读聚合（KPI、四步主流程待办计数、Top10 待办列表与健康/引擎状态）",
+        "responses": {
+          "200": {
+            "description": "总览聚合成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewSummaryResponse"
                 }
               }
             }
@@ -15418,6 +15604,177 @@
           "idempotencyKey": { "type": ["string", "null"] },
           "operator": { "type": ["string", "null"] },
           "rows": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "OverviewKpis": {
+        "type": "object",
+        "required": [
+          "openTasksCount", "openOrderPieces", "urgentTasksCount", "totalTasksCount",
+          "availableRollsCount", "availableRollLengthM", "pendingInspectionRollsCount", "quarantinedRollsCount",
+          "availableRemnantsCount", "availableRemnantAreaM2", "pendingDraftsCount", "staleDraftsCount",
+          "activeSchemesCount", "awaitingRollSchemesCount", "readyToCutSchemesCount", "dispatchedMesSchemesCount",
+          "completedSchemesCount", "avgPlannedUtilizationPct", "totalReports", "netGoodAreaM2",
+          "recoveredRemnantAreaM2", "shortageModelsCount", "reconciliationStatus", "ledgerRevision",
+          "ledgerEntryCount", "reconciliationIssueCount"
+        ],
+        "properties": {
+          "openTasksCount": { "type": "integer" },
+          "openOrderPieces": { "type": "integer" },
+          "urgentTasksCount": { "type": "integer" },
+          "totalTasksCount": { "type": "integer" },
+          "availableRollsCount": { "type": "integer" },
+          "availableRollLengthM": { "type": "number" },
+          "pendingInspectionRollsCount": { "type": "integer" },
+          "quarantinedRollsCount": { "type": "integer" },
+          "availableRemnantsCount": { "type": "integer" },
+          "availableRemnantAreaM2": { "type": "number" },
+          "pendingDraftsCount": { "type": "integer", "format": "int64" },
+          "staleDraftsCount": { "type": "integer" },
+          "activeSchemesCount": { "type": "integer" },
+          "awaitingRollSchemesCount": { "type": "integer" },
+          "readyToCutSchemesCount": { "type": "integer" },
+          "dispatchedMesSchemesCount": { "type": "integer" },
+          "completedSchemesCount": { "type": "integer" },
+          "avgPlannedUtilizationPct": { "type": "number" },
+          "totalReports": { "type": "integer" },
+          "netGoodAreaM2": { "type": "number" },
+          "recoveredRemnantAreaM2": { "type": "number" },
+          "shortageModelsCount": { "type": "integer" },
+          "reconciliationStatus": { "type": "string" },
+          "ledgerRevision": { "type": "integer", "format": "int64" },
+          "ledgerEntryCount": { "type": "integer" },
+          "reconciliationIssueCount": { "type": "integer" }
+        }
+      },
+      "OverviewWorkflowCounts": {
+        "type": "object",
+        "required": [
+          "step1OpenTasks", "step2PendingDrafts", "step3DeliverableSchemes",
+          "step4ShortageModels", "step4PendingInspectionRolls", "step4TotalReports"
+        ],
+        "properties": {
+          "step1OpenTasks": { "type": "integer" },
+          "step2PendingDrafts": { "type": "integer", "format": "int64" },
+          "step3DeliverableSchemes": { "type": "integer" },
+          "step4ShortageModels": { "type": "integer" },
+          "step4PendingInspectionRolls": { "type": "integer" },
+          "step4TotalReports": { "type": "integer" }
+        }
+      },
+      "OverviewOpenTaskTodoItem": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "materialModel": { "type": "string" },
+          "dimension": { "type": "string" },
+          "status": { "type": "string" },
+          "priority": { "type": "string" },
+          "dueDate": { "type": ["string", "null"] },
+          "orderedTotal": { "type": "integer" },
+          "plannedTotal": { "type": "integer" },
+          "completedTotal": { "type": "integer" },
+          "openTotal": { "type": "integer" },
+          "schemeCount": { "type": "integer", "format": "int64" }
+        }
+      },
+      "OverviewPendingDraftTodoItem": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "taskId": { "type": ["string", "null"] },
+          "resultId": { "type": ["string", "null"] },
+          "materialType": { "type": ["string", "null"] },
+          "materialId": { "type": ["string", "null"] },
+          "status": { "type": "string" },
+          "stale": { "type": "boolean" },
+          "staleReasons": { "type": "array", "items": { "type": "string" } },
+          "expiresAt": { "type": ["string", "null"] },
+          "issuedAt": { "type": ["string", "null"] },
+          "batchGroupId": { "type": ["string", "null"] },
+          "workbenchUrl": { "type": ["string", "null"] },
+          "note": { "type": ["string", "null"] }
+        }
+      },
+      "OverviewPendingRollTodoItem": {
+        "type": "object",
+        "properties": {
+          "rollId": { "type": "string" },
+          "rollModel": { "type": "string" },
+          "widthMm": { "type": "number" },
+          "totalLengthMm": { "type": "number" },
+          "currentRemainingLengthMm": { "type": "number" },
+          "storageLocation": { "type": "string" },
+          "inspectionStatus": { "type": "string" },
+          "createdAt": { "type": "string" }
+        }
+      },
+      "OverviewActiveSchemeTodoItem": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": ["string", "null"] },
+          "dimension": { "type": ["string", "null"] },
+          "taskId": { "type": ["string", "null"] },
+          "taskName": { "type": ["string", "null"] },
+          "materialModel": { "type": ["string", "null"] },
+          "rollId": { "type": ["string", "null"] },
+          "state": { "type": "string" },
+          "utilizationPct": { "type": "number" },
+          "occupiedLengthMm": { "type": "number" },
+          "placedCount": { "type": "integer" },
+          "requestedCount": { "type": "integer" },
+          "canBindRoll": { "type": "boolean" },
+          "canComplete": { "type": "boolean" },
+          "createdAt": { "type": ["string", "null"] }
+        }
+      },
+      "OverviewTodoLists": {
+        "type": "object",
+        "required": ["openTasksTop10", "pendingDraftsTop10", "pendingRollsTop10", "activeSchemesTop10"],
+        "properties": {
+          "openTasksTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewOpenTaskTodoItem" } },
+          "pendingDraftsTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewPendingDraftTodoItem" } },
+          "pendingRollsTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewPendingRollTodoItem" } },
+          "activeSchemesTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewActiveSchemeTodoItem" } }
+        }
+      },
+      "OverviewEngineStatusItem": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "version": { "type": "string" },
+          "available": { "type": "boolean" },
+          "modes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "OverviewHealth": {
+        "type": "object",
+        "required": [
+          "overallStatus", "storageStatus", "revision", "reconciliationStatus",
+          "slittingAvailable", "available2DEnginesCount", "total2DEnginesCount", "workers", "engines"
+        ],
+        "properties": {
+          "overallStatus": { "type": "string" },
+          "storageStatus": { "type": "string" },
+          "revision": { "type": "integer", "format": "int64" },
+          "reconciliationStatus": { "type": "string" },
+          "slittingAvailable": { "type": "boolean" },
+          "available2DEnginesCount": { "type": "integer" },
+          "total2DEnginesCount": { "type": "integer" },
+          "workers": { "type": "integer" },
+          "engines": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewEngineStatusItem" } }
+        }
+      },
+      "OverviewSummaryResponse": {
+        "type": "object",
+        "required": ["generatedAt", "kpis", "workflowCounts", "todo", "health"],
+        "properties": {
+          "generatedAt": { "type": "string" },
+          "kpis": { "$ref": "#/components/schemas/OverviewKpis" },
+          "workflowCounts": { "$ref": "#/components/schemas/OverviewWorkflowCounts" },
+          "todo": { "$ref": "#/components/schemas/OverviewTodoLists" },
+          "health": { "$ref": "#/components/schemas/OverviewHealth" }
         }
       }
     },
