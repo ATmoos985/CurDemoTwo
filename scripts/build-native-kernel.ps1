@@ -224,7 +224,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $parallelJobs = if ($Jobs -gt 0) { $Jobs } else { [Math]::Max(2, [Environment]::ProcessorCount) }
-$targets = @('cutkernel_guillotine', 'cutkernel_guillotine_tests', 'cutkernel_irregular', 'cutkernel_irregular_tests')
+$targets = @('cutkernel_guillotine', 'cutkernel_guillotine_tests', 'cutkernel_multibin_tests', 'cutkernel_irregular', 'cutkernel_irregular_tests')
 $buildArgs = @(
     '--build', $BuildDir,
     '--target'
@@ -237,20 +237,24 @@ if (-not $ninjaExe) {
 
 Write-Step "编译 $($targets -join '、') (并行度=$parallelJobs)"
 & $cmakeExe @buildArgs
-if ($LASTEXITCODE -ne 0) {
+if ($LASTEXITCODE -eq 0) {
+    # continue
+} else {
     throw "CMake 编译失败，退出码：$LASTEXITCODE"
 }
 
 $builtGuillotineSolver = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_guillotine.exe'
 $builtGuillotineTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_guillotine_tests.exe'
+$builtMultiBinTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_multibin_tests.exe'
 $builtIrregularSolver = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_irregular.exe'
 $builtIrregularTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_irregular_tests.exe'
 
 if ($SkipTests) {
-    Write-Step "已开启 -SkipTests，跳过运行 cutkernel_guillotine_tests.exe 与 cutkernel_irregular_tests.exe"
+    Write-Step "已开启 -SkipTests，跳过运行 C++ 单元测试"
 } else {
     foreach ($testItem in @(
         @{ Name = 'cutkernel_guillotine_tests.exe'; Path = $builtGuillotineTests },
+        @{ Name = 'cutkernel_multibin_tests.exe'; Path = $builtMultiBinTests },
         @{ Name = 'cutkernel_irregular_tests.exe'; Path = $builtIrregularTests }
     )) {
         Write-Step "运行 C++ 单元测试 ($($testItem.Name)): $($testItem.Path)"
