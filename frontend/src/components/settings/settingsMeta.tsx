@@ -218,6 +218,7 @@ export const CORNERS: {
 const ENGINE_DISPLAY_NAMES: Record<string, string> = {
   crosscut: '通幅横切引擎',
   deepnest: '异形轮廓排料引擎',
+  'cutkernel-guillotine': '自主高精度直刀内核 (C++)',
   javaguillotine: '二维直刀排料引擎',
   javairregular: '异形快速排料引擎',
   packingsolver: '高精度直刀引擎',

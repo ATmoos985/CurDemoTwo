@@ -1,3 +1,16 @@
+FROM ubuntu:24.04 AS cutkernel
+WORKDIR /cutkernel
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends g++ cmake ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+COPY native-kernel ./native-kernel
+RUN cmake -S native-kernel -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build build --target cutkernel_guillotine cutkernel_guillotine_tests --parallel 2 \
+    && ctest --test-dir build --output-on-failure \
+    && mkdir -p /output/licenses \
+    && cp build/cutkernel_guillotine /output/cutkernel_guillotine \
+    && cp native-kernel/third_party/nlohmann/LICENSE.MIT /output/licenses/LICENSE-nlohmann-json.MIT
+
 FROM ubuntu:24.04 AS solver
 ARG PACKINGSOLVER_REVISION=3f4faae1a4bc42e2276c5729878933010d37ca14
 RUN apt-get -o Acquire::Retries=5 update \
@@ -61,8 +74,10 @@ RUN apt-get -o Acquire::Retries=5 update \
     && mkdir /app/data && chown cutdemo:cutdemo /app/data
 COPY --from=build /workspace/target/CutDemoTwo-0.0.1-SNAPSHOT.jar /app/app.jar
 COPY --from=solver /output /opt/solver
+COPY --from=cutkernel /output/cutkernel_guillotine /opt/solver/cutkernel_guillotine
 ENV PACKINGSOLVER_PATH=/opt/solver/packingsolver_rectangleguillotine
 ENV PACKINGSOLVER_IRREGULAR_PATH=/opt/solver/packingsolver_irregular
+ENV CUTKERNEL_GUILLOTINE_PATH=/opt/solver/cutkernel_guillotine
 USER cutdemo
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 CMD curl --fail --silent http://127.0.0.1:8080/api/health || exit 1

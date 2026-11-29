@@ -36,6 +36,7 @@ public class SolverFactory implements NestingSolver {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SolverFactory.class);
     /** Native engine id → registered stand-in that may run, with a stated reason, while the native one is unavailable. */
     private static final Map<String, String> FALLBACKS = Map.of(
+            "cutkernel-guillotine", "javaguillotine",
             "packingsolver", "javaguillotine",
             "packingsolver-irregular", "deepnest"
     );
@@ -111,15 +112,29 @@ public class SolverFactory implements NestingSolver {
             requested = switch (mode) {
                 case "CROSSCUT" -> "crosscut";
                 case "CONTOUR" -> "deepnest";
-                default -> requiresAutonomousRect ? "javaguillotine" : "packingsolver";
+                default -> {
+                    ICutSolverEngine cutKernel = engineMap.get("cutkernel-guillotine");
+                    if (cutKernel != null && cutKernel.isAvailable()) {
+                        yield "cutkernel-guillotine";
+                    }
+                    yield requiresAutonomousRect ? "javaguillotine" : "packingsolver";
+                }
             };
         String requestedLower = requested.toLowerCase();
         ICutSolverEngine engine;
         String reason = null;
-        boolean nativeBlockedByConstraints = (requiresAutonomousRect && "packingsolver".equals(requestedLower))
-                || (requiresAutonomousContour && "packingsolver-irregular".equals(requestedLower));
+        boolean nativeBlockedByConstraints = (requiresAutonomousRect && "packingsolver".equals(requestedLower)
+                && NATIVE_ENGINES_WITHOUT_CURTAIN_SUPPORT.contains(requestedLower))
+                || (requiresAutonomousContour && "packingsolver-irregular".equals(requestedLower)
+                && NATIVE_ENGINES_WITHOUT_CURTAIN_SUPPORT.contains(requestedLower));
         if (nativeBlockedByConstraints) {
             String autonomousId = FALLBACKS.get(requestedLower);
+            if (requiresAutonomousRect && "packingsolver".equals(requestedLower)) {
+                ICutSolverEngine cutKernel = engineMap.get("cutkernel-guillotine");
+                if (cutKernel != null && cutKernel.isAvailable()) {
+                    autonomousId = "cutkernel-guillotine";
+                }
+            }
             ICutSolverEngine autonomous = autonomousId == null ? null : engineMap.get(autonomousId);
             String constraintLabel = hasCurtainConstraints ? "窗帘工艺约束（布边/对花/倒顺毛/疵点分级）"
                     : (hasHoles ? "带内孔洞套料约束" : "原生刀缝/裁片间距/通切阶数约束");
