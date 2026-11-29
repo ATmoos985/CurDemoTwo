@@ -224,7 +224,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $parallelJobs = if ($Jobs -gt 0) { $Jobs } else { [Math]::Max(2, [Environment]::ProcessorCount) }
-$targets = @('cutkernel_guillotine', 'cutkernel_guillotine_tests', 'cutkernel_multibin_tests', 'cutkernel_irregular', 'cutkernel_irregular_tests')
+$targets = @('cutkernel_guillotine', 'cutkernel_guillotine_tests', 'cutkernel_multibin_tests', 'cutkernel_irregular', 'cutkernel_irregular_tests', 'cutkernel_multibin_irregular_tests')
 $buildArgs = @(
     '--build', $BuildDir,
     '--target'
@@ -248,6 +248,7 @@ $builtGuillotineTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cu
 $builtMultiBinTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_multibin_tests.exe'
 $builtIrregularSolver = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_irregular.exe'
 $builtIrregularTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_irregular_tests.exe'
+$builtMultiBinIrregularTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_multibin_irregular_tests.exe'
 
 if ($SkipTests) {
     Write-Step "已开启 -SkipTests，跳过运行 C++ 单元测试"
@@ -255,7 +256,8 @@ if ($SkipTests) {
     foreach ($testItem in @(
         @{ Name = 'cutkernel_guillotine_tests.exe'; Path = $builtGuillotineTests },
         @{ Name = 'cutkernel_multibin_tests.exe'; Path = $builtMultiBinTests },
-        @{ Name = 'cutkernel_irregular_tests.exe'; Path = $builtIrregularTests }
+        @{ Name = 'cutkernel_irregular_tests.exe'; Path = $builtIrregularTests },
+        @{ Name = 'cutkernel_multibin_irregular_tests.exe'; Path = $builtMultiBinIrregularTests }
     )) {
         Write-Step "运行 C++ 单元测试 ($($testItem.Name)): $($testItem.Path)"
         & $testItem.Path

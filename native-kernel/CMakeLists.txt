@@ -64,6 +64,7 @@ add_library(cutkernel_irregular_lib STATIC
     src/irregular/irregular_primitives.cpp
     src/irregular/laser_primitives.cpp
     src/irregular/irregular_solver.cpp
+    src/irregular/multi_bin_irregular.cpp
 )
 target_include_directories(cutkernel_irregular_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -94,3 +95,9 @@ add_executable(cutkernel_multibin_tests
 )
 target_link_libraries(cutkernel_multibin_tests PRIVATE cutkernel_guillotine_lib)
 add_test(NAME cutkernel_multibin_tests COMMAND cutkernel_multibin_tests)
+
+add_executable(cutkernel_multibin_irregular_tests
+    tests/test_multi_bin_irregular.cpp
+)
+target_link_libraries(cutkernel_multibin_irregular_tests PRIVATE cutkernel_irregular_lib)
+add_test(NAME cutkernel_multibin_irregular_tests COMMAND cutkernel_multibin_irregular_tests)
