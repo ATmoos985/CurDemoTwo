@@ -41,8 +41,11 @@ final class ContourToolpathPlanner {
         if (!Double.isFinite(opt.microJointWidthMm()) || opt.microJointWidthMm() < 0.0 || opt.microJointWidthMm() > 50.0) {
             throw new IllegalArgumentException("微连接宽度 microJointWidthMm 应为 0–50 mm");
         }
+        if (!Double.isFinite(opt.thermalSpreadRadiusMm()) || opt.thermalSpreadRadiusMm() < 0.0) {
+            throw new IllegalArgumentException("热分散半径 thermalSpreadRadiusMm 必须为非负有限数值");
+        }
         if (placements == null || placements.isEmpty()) {
-            return new ContourToolpathPlan(opt.homeX(), opt.homeY(), 0, 0, 0, 0, 0, 0, 0, List.of(), List.of());
+            return new ContourToolpathPlan(opt.homeX(), opt.homeY(), 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), 0);
         }
 
         // 1. 提取每件裁片的世界坐标外环与全部内孔环
@@ -102,9 +105,11 @@ final class ContourToolpathPlanner {
         // 4. 按防飞料优先级分层（nestingLevel 为主，开启 smallPartsFirst 时再按面积升序分桶）
         List<List<PartContourNode>> priorityTiers = buildPriorityTiers(nodes, nestingLevel, opt.smallPartsFirst());
 
-        // 5. 逐层执行最近邻 + 2-Opt 轮廓排序，层内所有件严格遵循“先内孔后外轮廓”与最近下刀点择优
+        // 5. 逐层执行最近邻 + 2-Opt（或热分散）轮廓排序，层内所有件严格遵循“先内孔后外轮廓”与最近下刀点择优
         List<ContourLoop> loops = new ArrayList<>();
         List<CutStep> rawSteps = new ArrayList<>();
+        List<PartContourNode> scheduledOuterNodes = new ArrayList<>(m);
+        PartContourNode lastOuterNode = null;
         double curX = opt.homeX();
         double curY = opt.homeY();
         double totalAir = 0.0;
@@ -113,7 +118,13 @@ final class ContourToolpathPlanner {
 
         for (List<PartContourNode> tier : priorityTiers) {
             ComputationCancellation.check();
-            List<PartContourNode> orderedTier = orderTierByNearestAnd2Opt(tier, curX, curY);
+            List<PartContourNode> orderedTier = orderTierByNearestAnd2Opt(
+                    tier, curX, curY, opt.thermalSpreadRadiusMm(), lastOuterNode
+            );
+            if (!orderedTier.isEmpty()) {
+                scheduledOuterNodes.addAll(orderedTier);
+                lastOuterNode = orderedTier.get(orderedTier.size() - 1);
+            }
 
             for (PartContourNode node : orderedTier) {
                 ComputationCancellation.check();
@@ -180,6 +191,7 @@ final class ContourToolpathPlanner {
 
         double savedAir = Math.max(0.0, originalAir - totalAir);
         double savingRatio = originalAir > 0.0 ? Math.round((savedAir / originalAir) * 1000.0) / 10.0 : 0.0;
+        int thermalCloseTransitionCount = countThermalCloseTransitions(scheduledOuterNodes, opt.thermalSpreadRadiusMm());
 
         return new ContourToolpathPlan(
                 opt.homeX(),
@@ -192,7 +204,8 @@ final class ContourToolpathPlanner {
                 round1(dedupSavedLen),
                 round1(totalCutLen + totalAir),
                 loops,
-                finalSteps
+                finalSteps,
+                thermalCloseTransitionCount
         );
     }
 
@@ -294,8 +307,13 @@ final class ContourToolpathPlanner {
     }
 
     private static List<PartContourNode> orderTierByNearestAnd2Opt(List<PartContourNode> tier,
-                                                                   double startX, double startY) {
+                                                                   double startX, double startY,
+                                                                   double thermalSpreadRadiusMm,
+                                                                   PartContourNode initialPrevOuter) {
         if (tier.size() <= 1) return tier;
+        if (thermalSpreadRadiusMm > 0.0) {
+            return orderTierWithThermalSpread(tier, startX, startY, thermalSpreadRadiusMm, initialPrevOuter);
+        }
         List<PartContourNode> pool = new ArrayList<>(tier);
         List<PartContourNode> tour = new ArrayList<>(tier.size());
         double curX = startX, curY = startY;
@@ -340,6 +358,81 @@ final class ContourToolpathPlanner {
             }
         }
         return tour;
+    }
+
+    /**
+     * 激光热分散择优选择：优先选取重心距上一切割件 >= thermalSpreadRadiusMm 中空程最近的件，
+     * 若剩余件均 < thermalSpreadRadiusMm 则选重心最远者，且跳过会破坏热分散间距的 2-Opt 换边。
+     */
+    private static List<PartContourNode> orderTierWithThermalSpread(List<PartContourNode> tier,
+                                                                    double startX, double startY,
+                                                                    double thermalSpreadRadiusMm,
+                                                                    PartContourNode initialPrevOuter) {
+        List<PartContourNode> pool = new ArrayList<>(tier);
+        List<PartContourNode> tour = new ArrayList<>(tier.size());
+        PartContourNode prevNode = initialPrevOuter;
+        double curX = startX, curY = startY;
+        while (!pool.isEmpty()) {
+            int chosenIdx;
+            if (prevNode == null) {
+                chosenIdx = 0;
+                double bestTravel = Double.MAX_VALUE;
+                for (int i = 0; i < pool.size(); i++) {
+                    PartContourNode cand = pool.get(i);
+                    double d = Math.hypot(cand.cx - curX, cand.cy - curY);
+                    if (d < bestTravel) {
+                        bestTravel = d;
+                        chosenIdx = i;
+                    }
+                }
+            } else {
+                int bestSpreadIdx = -1;
+                double bestSpreadTravel = Double.MAX_VALUE;
+                int farthestIdx = 0;
+                double maxThermalDist = -1.0;
+                double farthestTravel = Double.MAX_VALUE;
+                for (int i = 0; i < pool.size(); i++) {
+                    PartContourNode cand = pool.get(i);
+                    double thermalDist = Math.hypot(cand.cx - prevNode.cx, cand.cy - prevNode.cy);
+                    double travelDist = Math.hypot(cand.cx - curX, cand.cy - curY);
+                    if (thermalDist >= thermalSpreadRadiusMm - 1e-6) {
+                        if (travelDist < bestSpreadTravel) {
+                            bestSpreadTravel = travelDist;
+                            bestSpreadIdx = i;
+                        }
+                    } else if (thermalDist > maxThermalDist + 1e-6
+                            || (Math.abs(thermalDist - maxThermalDist) <= 1e-6 && travelDist < farthestTravel)) {
+                        maxThermalDist = thermalDist;
+                        farthestTravel = travelDist;
+                        farthestIdx = i;
+                    }
+                }
+                chosenIdx = bestSpreadIdx >= 0 ? bestSpreadIdx : farthestIdx;
+            }
+            PartContourNode chosen = pool.remove(chosenIdx);
+            tour.add(chosen);
+            prevNode = chosen;
+            curX = chosen.cx;
+            curY = chosen.cy;
+        }
+        return tour;
+    }
+
+    private static int countThermalCloseTransitions(List<PartContourNode> orderedOuterNodes,
+                                                    double thermalSpreadRadiusMm) {
+        if (thermalSpreadRadiusMm <= 0.0 || orderedOuterNodes == null || orderedOuterNodes.size() < 2) {
+            return 0;
+        }
+        int closeCount = 0;
+        for (int i = 1; i < orderedOuterNodes.size(); i++) {
+            PartContourNode prev = orderedOuterNodes.get(i - 1);
+            PartContourNode curr = orderedOuterNodes.get(i);
+            double dist = Math.hypot(curr.cx - prev.cx, curr.cy - prev.cy);
+            if (dist < thermalSpreadRadiusMm - 1e-6) {
+                closeCount++;
+            }
+        }
+        return closeCount;
     }
 
     private static int nearestVertexIndex(List<Point> ring, double curX, double curY) {

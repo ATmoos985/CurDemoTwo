@@ -552,6 +552,70 @@ class CutKernelIrregularEngineTests {
         assertTrue(parsedLaser.isSuccess());
         assertTrue(parsedLaser.getMessage().contains("done"));
         assertTrue(parsedLaser.getMessage().contains("引入线有效=1"));
+        assertEquals(1, parsedLaser.getLeadInValidCount());
+        assertEquals(0, parsedLaser.getLeadInBlockedCount());
+        assertEquals(0, parsedLaser.getThermalHotspotCount());
         assertNull(PolygonResultValidator.validate(sheetMetalProb, parsedLaser));
+    }
+
+    @Test
+    void solverFactoryPropagatesProcessDiagnosticsAndOmitsWhenAbsent() throws Exception {
+        Material mat = new Material("m-diag", Shape.rectangle(1500, 1200), List.of(), false);
+        Part p1 = new Part(1, "激光件", Shape.rectangle(200, 150), 1, false);
+        NestingProblem sheetMetalProb = new NestingProblem(
+                "1", "mm", mat, List.of(p1),
+                contourProcess("left-top", 3.0, 1.5),
+                "cutkernel-irregular", 5, ConstraintPack.sheetMetal()
+        );
+        NestingProblem plainProb = new NestingProblem(
+                "1", "mm", mat, List.of(p1),
+                contourProcess("left-top", 3.0, 1.5),
+                "cutkernel-irregular", 5
+        );
+
+        ICutSolverEngine stubEngine = new ICutSolverEngine() {
+            @Override public String getEngineType() { return "cutkernel-irregular"; }
+            @Override public boolean isAvailable() { return true; }
+            @Override public EngineCapabilities capabilities() {
+                return new EngineCapabilities("cutkernel-irregular", "1", List.of("RECTANGLE", "POLYGON"),
+                        List.of("CONTOUR"), List.of("MAXIMIZE_PIECE_AREA"), 0.1, true);
+            }
+            @Override public EngineResult solve(NestingProblem p) {
+                EngineResult r = new EngineResult();
+                r.setSuccess(true);
+                r.setMessage("ok");
+                r.setPlacements(List.of(new NestingResult.Placement(
+                        1, p.parts().get(0).id(), p.parts().get(0).name(), 10.0, 10.0, p.parts().get(0).shape(), 0)));
+                if (p.constraintPack() != null && p.constraintPack().leadInMm() > 0.0) {
+                    r.setLeadInValidCount(3);
+                    r.setLeadInBlockedCount(1);
+                    r.setThermalHotspotCount(2);
+                }
+                return r;
+            }
+        };
+
+        SolverFactory factory = new SolverFactory(List.of(stubEngine));
+
+        NestingResult laserResult = factory.solve(sheetMetalProb);
+        assertEquals("FEASIBLE", laserResult.status());
+        assertNotNull(laserResult.processDiagnostics());
+        assertEquals(3, laserResult.processDiagnostics().leadInValidCount());
+        assertEquals(1, laserResult.processDiagnostics().leadInBlockedCount());
+        assertEquals(2, laserResult.processDiagnostics().thermalHotspotCount());
+        JsonNode laserJson = JSON.readTree(JSON.writeValueAsString(laserResult));
+        assertTrue(laserJson.has("processDiagnostics"));
+        assertEquals(3, laserJson.get("processDiagnostics").get("leadInValidCount").asInt());
+        assertEquals(1, laserJson.get("processDiagnostics").get("leadInBlockedCount").asInt());
+        assertEquals(2, laserJson.get("processDiagnostics").get("thermalHotspotCount").asInt());
+
+        NestingResult plainResult = factory.solve(plainProb);
+        assertEquals("FEASIBLE", plainResult.status());
+        assertNull(plainResult.processDiagnostics());
+        JsonNode plainJson = JSON.readTree(JSON.writeValueAsString(plainResult));
+        assertFalse(plainJson.has("processDiagnostics"), "无激光工艺统计时不应输出 processDiagnostics 字段");
+
+        NestingResult failed = NestingResult.failure("FAILED", "err", "cutkernel-irregular", 12L);
+        assertNull(failed.processDiagnostics());
     }
 }

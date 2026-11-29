@@ -512,11 +512,20 @@ public class SolverFactory implements NestingSolver {
         double area = PolygonGeometry.area(problem.material().shape());
         double pieces = placements.stream().mapToDouble(p -> PolygonGeometry.area(p.shape())).sum();
         double reusable = leftovers.stream().mapToDouble(p -> p.shape().width() * p.shape().height()).sum();
+        NestingResult.ProcessDiagnostics processDiagnostics =
+                (result.getLeadInValidCount() != null
+                        || result.getLeadInBlockedCount() != null
+                        || result.getThermalHotspotCount() != null)
+                        ? new NestingResult.ProcessDiagnostics(
+                                result.getLeadInValidCount(),
+                                result.getLeadInBlockedCount(),
+                                result.getThermalHotspotCount())
+                        : null;
         return new NestingResult("1", "mm", "source-local-top-left", placements.isEmpty() ? "NO_SOLUTION_FOUND" : "FEASIBLE", result.getMessage(), engine, version, elapsed,
                 problem.material().id(), problem.material().shape(), placements, leftovers, cuts, fulfillment,
                 new NestingResult.Metrics(area, pieces, reusable, Math.max(0, area - pieces - reusable), contour ? 0 : result.getSuggestedFeedLength()),
                 contour ? placements.stream().map(p -> new NestingResult.Contour(p.id(), PolygonGeometry.vertices(p.shape()).stream()
                         .map(v -> new NestingProblem.Point(v.x() + p.x(), v.y() + p.y())).toList(), true)).toList() : List.of(),
-                requestedEngine, fallbackReason);
+                requestedEngine, fallbackReason, processDiagnostics);
     }
 }

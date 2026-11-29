@@ -17,6 +17,9 @@ public class EngineResult {
     private List<CutStep> cuts = new ArrayList<>();
     private double suggestedFeedLength;
     private List<NestingResult.Placement> placements = new ArrayList<>();
+    private Integer leadInValidCount;
+    private Integer leadInBlockedCount;
+    private Integer thermalHotspotCount;
 
     public List<NestingResult.Placement> getPlacements() { return placements; }
     public void setPlacements(List<NestingResult.Placement> value) { placements = value; }
@@ -35,4 +38,10 @@ public class EngineResult {
     public void setCuts(List<CutStep> value) { cuts = value; }
     public double getSuggestedFeedLength() { return suggestedFeedLength; }
     public void setSuggestedFeedLength(double value) { suggestedFeedLength = value; }
+    public Integer getLeadInValidCount() { return leadInValidCount; }
+    public void setLeadInValidCount(Integer value) { leadInValidCount = value; }
+    public Integer getLeadInBlockedCount() { return leadInBlockedCount; }
+    public void setLeadInBlockedCount(Integer value) { leadInBlockedCount = value; }
+    public Integer getThermalHotspotCount() { return thermalHotspotCount; }
+    public void setThermalHotspotCount(Integer value) { thermalHotspotCount = value; }
 }

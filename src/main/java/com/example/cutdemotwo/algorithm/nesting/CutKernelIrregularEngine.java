@@ -430,6 +430,9 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         res.setSuggestedFeedLength(resp.usedLengthMm() != null && Double.isFinite(resp.usedLengthMm())
                 ? Math.max(0.0, resp.usedLengthMm())
                 : 0.0);
+        res.setLeadInValidCount(resp.leadInValidCount());
+        res.setLeadInBlockedCount(resp.leadInBlockedCount());
+        res.setThermalHotspotCount(resp.thermalHotspotCount());
         if (resp.placements() == null || resp.placements().isEmpty()) {
             return res;
         }

@@ -1,5 +1,7 @@
 package com.example.cutdemotwo.contracts.nesting;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 /**
@@ -12,7 +14,21 @@ public record NestingResult(
         String engine, String engineVersion, long elapsedMs, String materialId,
         NestingProblem.Shape processingRegion, List<Placement> placements, List<Leftover> leftovers,
         List<Cut> cuts, List<Fulfillment> fulfillment, Metrics metrics, List<Contour> contours,
-        String requestedEngine, String fallbackReason) {
+        String requestedEngine, String fallbackReason,
+        @JsonInclude(JsonInclude.Include.NON_NULL) ProcessDiagnostics processDiagnostics) {
+
+    /** 兼容旧 18 参数构造器（无工艺诊断统计时回填 null）。 */
+    public NestingResult(
+            String schemaVersion, String unit, String coordinateSystem, String status, String message,
+            String engine, String engineVersion, long elapsedMs, String materialId,
+            NestingProblem.Shape processingRegion, List<Placement> placements, List<Leftover> leftovers,
+            List<Cut> cuts, List<Fulfillment> fulfillment, Metrics metrics, List<Contour> contours,
+            String requestedEngine, String fallbackReason) {
+        this(schemaVersion, unit, coordinateSystem, status, message, engine, engineVersion, elapsedMs,
+                materialId, processingRegion, placements, leftovers, cuts, fulfillment, metrics, contours,
+                requestedEngine, fallbackReason, null);
+    }
+
     public boolean feasible() { return "FEASIBLE".equals(status); }
     public record Placement(int id, int demandId, String name, double x, double y,
                             NestingProblem.Shape shape, int rotationDegrees) {}
@@ -30,6 +46,9 @@ public record NestingResult(
     /** Unassigned area includes untouched material; it must not be treated as confirmed scrap. */
     public record Metrics(double processingAreaMm2, double pieceAreaMm2, double reusableAreaMm2,
                           double unassignedAreaMm2, double suggestedFeedLengthMm) {}
+    /** 激光切割等高级工艺诊断统计（未启用或内核未返回时为 null）。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProcessDiagnostics(Integer leadInValidCount, Integer leadInBlockedCount, Integer thermalHotspotCount) {}
 
     public static NestingResult failure(String status, String message, String engine, long elapsedMs) {
         return failure(status, message, engine, engine, null, elapsedMs);

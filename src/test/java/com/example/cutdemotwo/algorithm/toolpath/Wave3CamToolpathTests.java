@@ -1,6 +1,11 @@
 package com.example.cutdemotwo.algorithm.toolpath;
 
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
+import com.example.cutdemotwo.business.cutting.RemnantService;
+import com.example.cutdemotwo.business.exports.CamExportOptions;
+import com.example.cutdemotwo.business.exports.CamExportService;
+import com.example.cutdemotwo.business.model.MotherRollInfo;
+import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.contracts.geometry.ContourToolpathPlan;
 import com.example.cutdemotwo.contracts.geometry.ContourToolpathPlan.ContourLoop;
 import com.example.cutdemotwo.contracts.geometry.ContourToolpathPlan.Options;
@@ -9,7 +14,12 @@ import com.example.cutdemotwo.contracts.geometry.ToolpathResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Point;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape;
 import com.example.cutdemotwo.contracts.nesting.NestingResult.Placement;
+import com.example.cutdemotwo.persistence.FileInventoryStore;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * </ul>
  */
 class Wave3CamToolpathTests {
+
+    @TempDir
+    Path tempDir;
 
     private final ToolpathOptimizerService optimizer = new ToolpathOptimizerService();
 
@@ -230,5 +243,92 @@ class Wave3CamToolpathTests {
                 "独立大件轮廓切长应体现 2mm 微连接扣减（±引入线），实际：" + bigLoop.cutLengthMm());
         assertFalse(plan.cutSteps().isEmpty(), "应同时导出扁平化的 CutStep 列表供机床/画布消费");
         assertTrue(plan.totalCutLengthMm() > 0 && plan.totalDistanceMm() >= plan.totalCutLengthMm());
+    }
+
+    @Test
+    void thermalSpreadSchedulesAlternatingCutsCountsCloseTransitionsAndExportsGCodeHeader() {
+        assertEquals(0.0, new Options(0.0, 0.0, 2.0, 0.0).thermalSpreadRadiusMm(), 1e-9);
+        assertEquals(0.0, new Options(0.0, 0.0, 2.0, 0.0, true, false, 0.05).thermalSpreadRadiusMm(), 1e-9);
+
+        Shape sq30 = Shape.rectangle(30, 30);
+        // A1(cx=15) 与 A2(cx=50) 相距 35mm (< 40mm)；B1(cx=215) 与 B2(cx=250) 相距 35mm (< 40mm)
+        List<Placement> pairedClusters = List.of(
+                new Placement(1, 1, "A1", 0, 0, sq30, 0),
+                new Placement(2, 1, "A2", 35, 0, sq30, 0),
+                new Placement(3, 1, "B1", 200, 0, sq30, 0),
+                new Placement(4, 1, "B2", 235, 0, sq30, 0)
+        );
+
+        ContourToolpathPlan noSpread = optimizer.optimizeContourToolpath(
+                pairedClusters, new Options(0.0, 0.0, 0.0, 0.0, true, false, 0.05, 0.0));
+        assertEquals(List.of(1, 2, 3, 4), noSpread.loops().stream().map(ContourLoop::placementId).toList());
+        assertEquals(0, noSpread.thermalCloseTransitionCount());
+
+        ContourToolpathPlan spread = optimizer.optimizeContourToolpath(
+                pairedClusters, new Options(0.0, 0.0, 3.0, 0.0, true, false, 0.05, 40.0));
+        assertEquals(List.of(1, 3, 2, 4), spread.loops().stream().map(ContourLoop::placementId).toList(),
+                "启用 40mm 热分散后应在左右两簇之间交替跳跃切割");
+        assertEquals(0, spread.thermalCloseTransitionCount(),
+                "交替跳切后相邻件重心距均 >= 40mm，热区连切次数应为 0");
+
+        // 剩余件全部 < thermalSpreadRadiusMm 时选择重心最远者并准确累加 closeTransitions
+        Shape sq20 = Shape.rectangle(20, 20);
+        List<Placement> tightRow = List.of(
+                new Placement(1, 1, "C1", 0, 0, sq20, 0),
+                new Placement(2, 1, "C2", 20, 0, sq20, 0),
+                new Placement(3, 1, "C3", 45, 0, sq20, 0)
+        );
+        ContourToolpathPlan fallbackFarthest = optimizer.optimizeContourToolpath(
+                tightRow, new Options(0.0, 0.0, 0.0, 0.0, true, false, 0.05, 100.0));
+        assertEquals(List.of(1, 3, 2), fallbackFarthest.loops().stream().map(ContourLoop::placementId).toList(),
+                "全部候选均小于热分散半径时应选重心最远者");
+        assertEquals(2, fallbackFarthest.thermalCloseTransitionCount());
+
+        // 通过 CamExportService 端到端验证 GCodeExportRenderer 的激光场景识别、透传与注释头统计
+        RemnantService svc = new RemnantService(new FileInventoryStore(tempDir.resolve("laser-cam.json").toString()), false);
+        svc.saveOrUpdateMotherRoll(new MotherRollInfo("ROLL-LASER", "SHEET-METAL-304", 1000.0, 2000.0, 0, 0.0));
+        List<SchedulingScheme.PlacementItem> schemeItems = pairedClusters.stream()
+                .map(p -> new SchedulingScheme.PlacementItem(
+                        p.id(), p.demandId(), p.name(), p.x(), p.y(),
+                        p.shape().width(), p.shape().height(), p.rotationDegrees(), false, p.shape()))
+                .toList();
+        SchedulingScheme laserScheme = new SchedulingScheme(
+                "SCH-LASER-01", "k-laser", "钣金激光下料", "NESTING_2D",
+                "sheet-metal", "LASER_1", "激光热分散", "TASK-L1", "钣金件", "EXT-L1",
+                "STOCK_ROLL", "ROLL-LASER", null, "SHEET-METAL-304",
+                1000.0, 1000.0, 0.0, 300.0, 5.0, 5.0, 50.0, 0.5,
+                4, 4, 0, true, Map.of("1", 4), List.of(), null,
+                SchedulingScheme.STATE_READY_TO_CUT, null,
+                new SchedulingScheme.Layout2DPayload(schemeItems, List.of(), List.of()),
+                null, null, "2026-11-30 03:00:00", null, null, null, null
+        );
+        SchedulingScheme fabricScheme = new SchedulingScheme(
+                "SCH-CURTAIN-01", "k-curtain", "窗帘常规下料", "NESTING_2D",
+                "curtain", "CURTAIN_1", "轮廓优先", "TASK-C1", "窗帘件", "EXT-C1",
+                "STOCK_ROLL", "ROLL-LASER", null, "TC-01",
+                1000.0, 1000.0, 0.0, 300.0, 5.0, 5.0, 50.0, 0.5,
+                4, 4, 0, true, Map.of("1", 4), List.of(), null,
+                SchedulingScheme.STATE_READY_TO_CUT, null,
+                new SchedulingScheme.Layout2DPayload(schemeItems, List.of(), List.of()),
+                null, null, "2026-11-30 03:00:00", null, null, null, null
+        );
+        svc.inWrite("TEST_LASER_CAM", "SEED", "TEST", tx -> {
+            tx.putScheme(laserScheme);
+            tx.putScheme(fabricScheme);
+            return null;
+        });
+
+        CamExportService cam = new CamExportService(svc, optimizer);
+        String ncLaser = new String(cam.exportCam("SCH-LASER-01", "nc",
+                new CamExportOptions(0.0, 3.0, 0.0, false, "T01", "T02", "T03")).bytes(), StandardCharsets.UTF_8);
+        assertTrue(ncLaser.contains("( THERMAL SPREAD: radius=40.0mm closeTransitions=0 )"),
+                "激光场景 G-Code 注释头应输出热分散半径与相邻热区跳转次数：\n" + ncLaser);
+        assertTrue(ncLaser.indexOf("B1 [OUTER CONTOUR]") < ncLaser.indexOf("A2 [OUTER CONTOUR]"),
+                "激光场景导出 G-Code 应体现热分散交替跳切顺序");
+
+        String ncFabric = new String(cam.exportCam("SCH-CURTAIN-01", "nc", CamExportOptions.defaults()).bytes(), StandardCharsets.UTF_8);
+        assertFalse(ncFabric.contains("THERMAL SPREAD:"), "非激光场景不得改变现有注释头输出");
+        assertTrue(ncFabric.indexOf("A2 [OUTER CONTOUR]") < ncFabric.indexOf("B1 [OUTER CONTOUR]"),
+                "非激光场景应保持原有最近邻切序");
     }
 }

@@ -7,6 +7,7 @@ import com.example.cutdemotwo.business.exports.CamSchemeGeometryAdapter.PieceGeo
 import com.example.cutdemotwo.contracts.geometry.ContourToolpathPlan;
 import com.example.cutdemotwo.contracts.geometry.ContourToolpathPlan.ContourLoop;
 import com.example.cutdemotwo.contracts.geometry.CutStep;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Point;
 
 import java.awt.geom.Line2D;
@@ -41,8 +42,9 @@ final class GCodeExportRenderer {
 
     String render(CamContext ctx, CamExportOptions options) {
         CamExportOptions opt = options == null ? CamExportOptions.defaults() : options;
-        StringBuilder sb = new StringBuilder(16384);
-        writeHeader(sb, ctx, opt);
+        double thermalSpreadRadiusMm = resolveThermalSpreadRadiusMm(ctx);
+        int thermalCloseTransitions = 0;
+        StringBuilder body = new StringBuilder(16384);
 
         ToolState toolState = new ToolState();
         double lastX = ctx.homeX();
@@ -55,7 +57,7 @@ final class GCodeExportRenderer {
                     ? toolpathOptimizer.deduplicateCommonEdges(ctx.cutSteps(), 0.05)
                     : ctx.cutSteps();
             steps = toolpathOptimizer.optimizeAndChain(steps, ctx.homeX(), ctx.homeY(), true);
-            ensureTool(sb, toolState, opt.cutTool(), "Main Straight Cut");
+            ensureTool(body, toolState, opt.cutTool(), "Main Straight Cut");
             for (CutStep step : steps) {
                 double sx = step.getStartX() != null ? step.getStartX() : 0.0;
                 double sy = step.getStartY() != null ? step.getStartY() : 0.0;
@@ -70,11 +72,11 @@ final class GCodeExportRenderer {
                 }
                 totalAirDist += Math.hypot(sx - lastX, sy - lastY);
                 totalCutDist += Math.hypot(ex - sx, ey - sy);
-                sb.append(String.format(Locale.ROOT, "(--- STEP %d: %s ---)%n", step.getStep(), CamSchemeGeometryAdapter.sanitizeDxfText(step.getType())));
-                sb.append(String.format(Locale.ROOT, "G00 X%.3f Y%.3f Z10.000%n", sx, sy));
-                sb.append("M03 S1\nG04 P200\n");
-                sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f%n", ex, ey, CUT_FEED));
-                sb.append("M05\nG04 P100\n\n");
+                body.append(String.format(Locale.ROOT, "(--- STEP %d: %s ---)%n", step.getStep(), CamSchemeGeometryAdapter.sanitizeDxfText(step.getType())));
+                body.append(String.format(Locale.ROOT, "G00 X%.3f Y%.3f Z10.000%n", sx, sy));
+                body.append("M03 S1\nG04 P200\n");
+                body.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f%n", ex, ey, CUT_FEED));
+                body.append("M05\nG04 P100\n\n");
                 lastX = ex;
                 lastY = ey;
             }
@@ -84,9 +86,11 @@ final class GCodeExportRenderer {
                     new ContourToolpathPlan.Options(
                             ctx.homeX(), ctx.homeY(),
                             opt.leadInMm(), opt.microJointWidthMm(),
-                            true, opt.deduplicateCommonEdges(), 0.05
+                            true, opt.deduplicateCommonEdges(), 0.05,
+                            thermalSpreadRadiusMm
                     )
             );
+            thermalCloseTransitions = plan.thermalCloseTransitionCount();
             RenderCursor cursor = new RenderCursor(lastX, lastY, totalCutDist, totalAirDist);
             if (opt.deduplicateCommonEdges()) {
                 // 1. 几何识别与工艺语义解耦：内孔与纯圆外轮廓一律走独立工艺通道，仅非圆外轮廓进共边去重
@@ -95,7 +99,7 @@ final class GCodeExportRenderer {
                     if (loop.pathPoints().size() < 3) continue;
                     CircleFit circle = fitCircle(loop.pathPoints());
                     if (loop.hole() || circle != null) {
-                        renderContourLoop(sb, ctx, opt, toolState, cursor, loop, circle);
+                        renderContourLoop(body, ctx, opt, toolState, cursor, loop, circle);
                     } else {
                         outerNonCircleLoops.add(loop);
                     }
@@ -105,12 +109,12 @@ final class GCodeExportRenderer {
                 if (!outerRawSteps.isEmpty()) {
                     List<CutStep> deduped = toolpathOptimizer.deduplicateCommonEdges(outerRawSteps, 0.05);
                     List<CutStep> chained = toolpathOptimizer.optimizeAndChain(deduped, cursor.x, cursor.y, false);
-                    renderChainedOuterSteps(sb, ctx, opt, toolState, cursor, chained);
+                    renderChainedOuterSteps(body, ctx, opt, toolState, cursor, chained);
                 }
             } else {
                 for (ContourLoop loop : plan.loops()) {
                     if (loop.pathPoints().size() < 3) continue;
-                    renderContourLoop(sb, ctx, opt, toolState, cursor, loop, fitCircle(loop.pathPoints()));
+                    renderContourLoop(body, ctx, opt, toolState, cursor, loop, fitCircle(loop.pathPoints()));
                 }
             }
             lastX = cursor.x;
@@ -119,14 +123,45 @@ final class GCodeExportRenderer {
             totalAirDist = cursor.airDist;
         }
 
-        sb.append("(--- RETURN TO HOME AND FINISH ---)\n");
-        sb.append(String.format(Locale.ROOT, "G00 X%.3f Y%.3f Z50.000 F%.0f%n", ctx.homeX(), ctx.homeY(), RAPID_FEED));
-        sb.append("M09\nM30\n");
-        sb.append(String.format(Locale.ROOT, "(TOTAL CUT DISTANCE: %.1f mm | TOTAL AIR DISTANCE: %.1f mm)%n", totalCutDist, totalAirDist));
-        return sb.toString();
+        body.append("(--- RETURN TO HOME AND FINISH ---)\n");
+        body.append(String.format(Locale.ROOT, "G00 X%.3f Y%.3f Z50.000 F%.0f%n", ctx.homeX(), ctx.homeY(), RAPID_FEED));
+        body.append("M09\nM30\n");
+        body.append(String.format(Locale.ROOT, "(TOTAL CUT DISTANCE: %.1f mm | TOTAL AIR DISTANCE: %.1f mm)%n", totalCutDist, totalAirDist));
+
+        StringBuilder header = new StringBuilder(512);
+        writeHeader(header, ctx, opt, thermalSpreadRadiusMm, thermalCloseTransitions);
+        return header.append(body).toString();
     }
 
-    private void writeHeader(StringBuilder sb, CamContext ctx, CamExportOptions opt) {
+    private static double resolveThermalSpreadRadiusMm(CamContext ctx) {
+        if (ctx == null || ctx.scheme() == null) {
+            return 0.0;
+        }
+        var s = ctx.scheme();
+        if (containsLaserKeyword(s.scenarioId())
+                || containsLaserKeyword(s.strategyId())
+                || containsLaserKeyword(s.strategyName())
+                || containsLaserKeyword(s.title())
+                || containsLaserKeyword(s.materialModel())) {
+            return ConstraintPack.sheetMetal().thermalSpreadRadiusMm();
+        }
+        return 0.0;
+    }
+
+    private static boolean containsLaserKeyword(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.contains(ConstraintPack.ID_SHEET_METAL)
+                || lower.contains("sheet_metal")
+                || lower.contains("laser")
+                || value.contains("钣金")
+                || value.contains("激光");
+    }
+
+    private void writeHeader(StringBuilder sb, CamContext ctx, CamExportOptions opt,
+                             double thermalSpreadRadiusMm, int thermalCloseTransitions) {
         sb.append("(------------------------------------------------------------------)\n");
         sb.append("( CAD/CAM FABRIC CUTTING PROGRAM - CNC G-CODE                      )\n");
         sb.append(String.format(Locale.ROOT, "( SCHEME ID     : %s )%n", CamSchemeGeometryAdapter.sanitizeDxfText(ctx.scheme().id())));
@@ -134,6 +169,10 @@ final class GCodeExportRenderer {
                 ctx.widthMm(), ctx.bedLengthMm(), ctx.windowStartY()));
         sb.append(String.format(Locale.ROOT, "( OPTIONS       : overcut=%.2fmm leadIn=%.2fmm microJoint=%.2fmm dedup=%s )%n",
                 opt.overcutMm(), opt.leadInMm(), opt.microJointWidthMm(), opt.deduplicateCommonEdges()));
+        if (thermalSpreadRadiusMm > 0.0) {
+            sb.append(String.format(Locale.ROOT, "( THERMAL SPREAD: radius=%.1fmm closeTransitions=%d )%n",
+                    thermalSpreadRadiusMm, thermalCloseTransitions));
+        }
         sb.append(String.format(Locale.ROOT, "( TOOLS         : CUT=%s PUNCH=%s CREASE=%s )%n",
                 opt.cutTool(), opt.punchTool(), opt.creaseTool()));
         sb.append("(------------------------------------------------------------------)\n\n");
