@@ -20,18 +20,20 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
         return ps[a].exactBbox.maxY > ps[b].exactBbox.maxY;
     });
     size_t limit = std::min<size_t>(order.size(), 28);
-    for (size_t k = 0; k < limit && std::chrono::steady_clock::now() < deadline; ++k) {
+    for (size_t k = 0; k < limit && !ctx.shouldStopAt(deadline); ++k) {
         size_t idx = order[k];
         const auto& item = ctx.itemTypes[ps[idx].typeIdx];
         int numOri = static_cast<int>(item.orientations.size());
+        int fixedDeg = resolveGroupFixedAngle(ctx, ps, idx, ps[idx].typeIdx);
         int64_t bestMaxY = ps[idx].exactBbox.maxY;
         int bestOri = ps[idx].oriIdx;
         int64_t bestX = ps[idx].x64, bestY = ps[idx].y64;
         bool improved = false;
         for (int oi = 0; oi < numOri; ++oi) {
             const auto& ori = item.orientations[oi];
+            if (fixedDeg >= 0 && normAngleDeg(ori.angleDeg) != fixedDeg) continue;
             int64_t minX, maxX, minY, maxY;
-            if (!oriDomainBounds(item, ori, maxLen64, minX, maxX, minY, maxY)) continue;
+            if (!oriDomainBounds(ctx, item, ori, maxLen64, minX, maxX, minY, maxY)) continue;
             auto tryPt = [&](int64_t cx, int64_t cy) {
                 int64_t sx = snapCoordI64(item, ori, cx, true, minX, maxX);
                 int64_t sy = snapCoordI64(item, ori, cy, false, minY, maxY);
@@ -91,9 +93,10 @@ void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest) {
     }
 }
 
-void updateStripLengthContext(PreparedContext& subCtx, NfpCache& subNfp, int64_t newLen) {
+void updateStripLengthContext(PreparedContext& subCtx, NfpCache& subNfp, int64_t newLen, int64_t baseMaxY64) {
     subCtx.matH64 = newLen;
     subCtx.matHMm = toMm(newLen);
+    subCtx.maxY64 = std::min(baseMaxY64, newLen);
     if (subCtx.isRectMaterial && subCtx.matOuter.size() == 4) {
         subCtx.matOuter[2].y = newLen;
         subCtx.matOuter[3].y = newLen;
@@ -126,7 +129,7 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
     };
     std::vector<PieceOrderEntry> curSeq = extractSeq(bestSol);
     int64_t curLen = bestSol.usedLength64;
-    for (int iter = 0; std::chrono::steady_clock::now() < deadline; ++iter) {
+    for (int iter = 0; !ctx.shouldStopAt(deadline); ++iter) {
         syncSharedBest(sharedBest, bestSol);
         if (bestSol.usedLength64 < curLen && iter % 8 == 0) {
             curSeq = extractSeq(bestSol);
@@ -166,6 +169,7 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
         } else {
             candSeq = buildStrategyOrder(ctx, 14 + static_cast<int>(rng() % 6), rng);
         }
+        if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, candSeq, nullptr);
         bool greedyAng = (iter % 5 == 0);
         PlacementMode pm = MODES[iter % 4];
         SolutionState s;
@@ -214,12 +218,13 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
                     e.preferredOri = static_cast<int>(rng() % ctx.itemTypes[e.typeIdx].orientations.size());
                 }
             }
+            if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, tailOrder, &fixedPrefix);
             s = constructNfpPartial(ctx, nfp, fixedPrefix, tailOrder, pm, (rng() % 3 != 0), true, deadline, 0ULL);
         } else {
             s = constructNfpPartial(ctx, nfp, {}, candSeq, pm, greedyAng, true, deadline, 0ULL);
         }
         if (!s.complete) continue;
-        compactDirectional(ctx, s.placements, ctx.matH64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(30)));
+        compactDirectional(ctx, s.placements, ctx.maxY64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(30)));
         s.usedLength64 = computeUsedLength64(ctx, s.placements);
         if (s.usedLength64 <= bestSol.usedLength64 + 3500) {
             nfpSlideDownPass(ctx, s.placements, s.usedLength64, nfp, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(25)));
@@ -235,6 +240,7 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
             curSeq = extractSeq(bestSol);
             curLen = bestSol.usedLength64;
             publishSharedBest(sharedBest, bestSol);
+            reportIrregularProgress(ctx, bestSol);
         }
     }
     return improved;
@@ -247,14 +253,14 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
     bool improved = false;
     uint64_t seed = seedBase;
 
-    int64_t minPossibleLen = static_cast<int64_t>((bestSol.placedAreaMm2 / std::max(1.0, ctx.matWMm)) * SCALE);
+    int64_t minPossibleLen = ctx.minY64 + static_cast<int64_t>((bestSol.placedAreaMm2 / std::max(1.0, ctx.matWMm)) * SCALE);
     for (const auto& p : bestSol.placements) {
         int64_t hMin = std::numeric_limits<int64_t>::max();
         for (const auto& ori : ctx.itemTypes[p.typeIdx].orientations) hMin = std::min(hMin, ori.height64);
-        minPossibleLen = std::max(minPossibleLen, hMin);
+        minPossibleLen = std::max(minPossibleLen, ctx.minY64 + hMin);
     }
 
-    if (ctx.isStripMode && std::chrono::steady_clock::now() + std::chrono::milliseconds(150) < deadline) {
+    if (ctx.isStripMode && !ctx.shouldStopAt(deadline - std::chrono::milliseconds(150))) {
         auto cand0 = bestSol.placements;
         compactDirectional(ctx, cand0, bestSol.usedLength64, std::chrono::steady_clock::now() + std::chrono::milliseconds(60));
         nfpSlideDownPass(ctx, cand0, bestSol.usedLength64, nfp, std::chrono::steady_clock::now() + std::chrono::milliseconds(80));
@@ -262,6 +268,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
         if (len0 < bestSol.usedLength64 && validateSolutionExact(ctx, cand0)) {
             bestSol.placements = std::move(cand0); bestSol.usedLength64 = len0; improved = true;
             publishSharedBest(sharedBest, bestSol);
+            reportIrregularProgress(ctx, bestSol);
         }
     }
 
@@ -270,7 +277,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 
     double stepRatio = ctx.isStripMode ? 0.024 : 0.0625;
     int bandPhase = static_cast<int>(seedBase % 3);
-    while (std::chrono::steady_clock::now() < deadline) {
+    while (!ctx.shouldStopAt(deadline)) {
         syncSharedBest(sharedBest, bestSol);
         int64_t globalRefLen = bestSol.usedLength64;
         int64_t delta = std::max<int64_t>(50, static_cast<int64_t>(globalRefLen * stepRatio));
@@ -283,7 +290,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
         bool resolved = false;
         int64_t resolvedLen = targetLen;
         std::vector<PlacementState> cand;
-        updateStripLengthContext(subCtx, subNfp, targetLen);
+        updateStripLengthContext(subCtx, subNfp, targetLen, ctx.maxY64);
 
         std::vector<PlacementState> nearCompleteSeed;
         {
@@ -335,6 +342,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                         e.preferredOri = static_cast<int>(rng() % ctx.itemTypes[e.typeIdx].orientations.size());
                     }
                 }
+                if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(subCtx, removedOrder, &kept);
                 static constexpr PlacementMode PMS[4] = {
                     PlacementMode::MAX_CONTACT_LOCAL, PlacementMode::MIN_BBOX, PlacementMode::COMPACT_GRAVITY, PlacementMode::LEFT_BOTTOM
                 };
@@ -352,10 +360,16 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                     for (int ti = 0; ti < static_cast<int>(ctx.itemTypes.size()); ++ti) {
                         while (placedCnt[ti] < ctx.itemTypes[ti].qty) {
                             const auto& item = ctx.itemTypes[ti];
+                            int fixedDeg = resolveGroupFixedAngle(subCtx, nearCompleteSeed, nearCompleteSeed.size(), ti);
                             int oi = static_cast<int>(rng() % item.orientations.size());
+                            if (fixedDeg >= 0) {
+                                for (int r = 0; r < static_cast<int>(item.orientations.size()); ++r) {
+                                    if (normAngleDeg(item.orientations[r].angleDeg) == fixedDeg) { oi = r; break; }
+                                }
+                            }
                             const auto& ori = item.orientations[oi];
                             int64_t minX, maxX, minY, maxY;
-                            if (!oriDomainBounds(item, ori, targetLen, minX, maxX, minY, maxY)) break;
+                            if (!oriDomainBounds(subCtx, item, ori, targetLen, minX, maxX, minY, maxY)) break;
                             int64_t rx = snapCoordI64(item, ori, minX + static_cast<int64_t>(rng() % static_cast<uint64_t>(maxX - minX + 1)), true, minX, maxX);
                             int64_t ry = snapCoordI64(item, ori, minY + static_cast<int64_t>(rng() % static_cast<uint64_t>(maxY - minY + 1)), false, minY, maxY);
                             PlacementState ps{static_cast<int>(nearCompleteSeed.size()), ti, oi, rx, ry, {}, {}};
@@ -368,7 +382,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
             }
         }
 
-        if (!resolved && ctx.totalRequested <= 18 && !ctx.isStripMode && std::chrono::steady_clock::now() < deadline) {
+        if (!resolved && ctx.totalRequested <= 18 && !ctx.isStripMode && !ctx.shouldStopAt(deadline)) {
             SolutionState gaWinSol;
             auto gaWinDead = std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(900));
             if (runWindowGaSearch(subCtx, subNfp, gaWinSol, seed + 17, gaWinDead)) {
@@ -376,15 +390,15 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
             }
         }
 
-        if (!resolved && std::chrono::steady_clock::now() < deadline) {
+        if (!resolved && !ctx.shouldStopAt(deadline)) {
             if (static_cast<int>(nearCompleteSeed.size()) == ctx.totalRequested) {
                 cand = std::move(nearCompleteSeed);
             } else {
                 cand = bestSol.placements;
                 for (auto& p : cand) {
                     const auto& item = ctx.itemTypes[p.typeIdx]; const auto& ori = item.orientations[p.oriIdx];
-                    int64_t maxY = targetLen - ori.exactBbox.maxY;
-                    if (p.y64 > maxY) p.y64 = snapCoordI64(item, ori, maxY, false, -ori.exactBbox.minY, maxY);
+                    int64_t maxY = std::min(targetLen, ctx.maxY64) - ori.exactBbox.maxY;
+                    if (p.y64 > maxY) p.y64 = snapCoordI64(item, ori, maxY, false, ctx.minY64 - ori.exactBbox.minY, maxY);
                     updatePlacementBox(ctx, p);
                 }
             }
@@ -392,9 +406,9 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
             if (tryResolveOverlapGls(subCtx, cand, targetLen, seed++,
                     std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(glsMs)), &subNfp)) {
                 resolved = true;
-            } else if (std::chrono::steady_clock::now() < deadline && globalRefLen - targetLen > 400) {
+            } else if (!ctx.shouldStopAt(deadline) && globalRefLen - targetLen > 400) {
                 int64_t midLen = targetLen + (globalRefLen - targetLen) * 45 / 100;
-                updateStripLengthContext(subCtx, subNfp, midLen);
+                updateStripLengthContext(subCtx, subNfp, midLen, ctx.maxY64);
                 if (tryResolveOverlapGls(subCtx, cand, midLen, seed++,
                         std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(130)), &subNfp)) {
                     resolved = true; resolvedLen = midLen;
@@ -408,6 +422,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
             if (newLen < bestSol.usedLength64 && validateSolutionExact(ctx, cand)) {
                 bestSol.placements = std::move(cand); bestSol.usedLength64 = newLen; improved = true;
                 publishSharedBest(sharedBest, bestSol);
+                reportIrregularProgress(ctx, bestSol);
                 stepRatio = std::min(0.045, std::max(0.012, stepRatio * 1.1));
                 continue;
             }

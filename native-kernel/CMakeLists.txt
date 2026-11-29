@@ -28,6 +28,8 @@ add_library(cutkernel_guillotine_lib STATIC
     src/guillotine/branching_scheme.cpp
     src/guillotine/beam_search.cpp
     src/guillotine/greedy_refill.cpp
+    src/guillotine/pocket_refill.cpp
+    src/guillotine/native_primitives.cpp
     src/guillotine/cut_extractor.cpp
 )
 
@@ -58,6 +60,7 @@ add_library(cutkernel_irregular_lib STATIC
     src/irregular/gls_compactor.cpp
     src/irregular/strip_compactor.cpp
     src/irregular/irregular_refine.cpp
+    src/irregular/irregular_primitives.cpp
     src/irregular/irregular_solver.cpp
 )
 target_include_directories(cutkernel_irregular_lib PUBLIC

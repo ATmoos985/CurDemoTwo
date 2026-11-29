@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <unordered_map>
 
 namespace cutkernel::irregular {
 
@@ -105,18 +106,6 @@ bool containsExactPoly(const Clipper2Lib::Path64& container, const Clipper2Lib::
     double area = 0.0;
     for (const auto& p : diff) area += std::abs(Clipper2Lib::Area(p));
     return area <= 1.0;
-}
-
-Clipper2Lib::Paths64 worldExactPaths(const PreparedOri& ori, int64_t x64, int64_t y64) {
-    Clipper2Lib::Paths64 ps;
-    ps.reserve(1 + ori.exactHoles.size());
-    ps.push_back(Clipper2Lib::TranslatePath(ori.exactOuter, x64, y64));
-    for (const auto& h : ori.exactHoles) {
-        auto wh = Clipper2Lib::TranslatePath(h, x64, y64);
-        std::reverse(wh.begin(), wh.end());
-        ps.push_back(std::move(wh));
-    }
-    return ps;
 }
 
 } // namespace
@@ -369,6 +358,15 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
     ctx.matWMm = toMm(ctx.matW64);
     ctx.matHMm = toMm(ctx.matH64);
 
+    ctx.trimLeftMm = std::max(0.0, req.trimLeft);
+    ctx.trimRightMm = std::max(0.0, req.trimRight);
+    ctx.trimTopMm = std::max(0.0, req.trimTop);
+    ctx.trimBottomMm = std::max(0.0, req.trimBottom);
+    ctx.trimLeft64 = static_cast<int64_t>(std::ceil(ctx.trimLeftMm * SCALE - 1e-6));
+    ctx.trimRightX64 = static_cast<int64_t>(std::floor(std::max(0.0, ctx.matWMm - ctx.trimRightMm) * SCALE + 1e-6));
+    ctx.minY64 = static_cast<int64_t>(std::ceil(ctx.trimTopMm * SCALE - 1e-6));
+    ctx.maxY64 = static_cast<int64_t>(std::floor(std::max(0.0, ctx.matHMm - ctx.trimBottomMm) * SCALE + 1e-6));
+
     for (const auto& hr : req.materialHoles) {
         auto cleanH = sanitizePolygon(hr, nullptr);
         if (cleanH.size() >= 3) ctx.matHoles.push_back(std::move(cleanH));
@@ -397,6 +395,9 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
         ctx.exclusions.push_back(std::move(pe));
     }
 
+    std::unordered_map<std::string, int> orientGroupMap;
+    std::unordered_map<std::string, int> kitGroupMap;
+
     for (const auto& src : req.itemTypes) {
         if (src.qty <= 0 || src.orientations.empty()) continue;
         PreparedItemType pit;
@@ -404,8 +405,9 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
         pit.typeId = src.typeId;
         pit.qty = src.qty;
         pit.netArea = src.netArea;
-        pit.minXMm = std::max(0.0, src.minX);
-        pit.maxXMm = src.maxX > src.minX ? std::min(ctx.matWMm, src.maxX) : ctx.matWMm;
+        pit.minXMm = std::max(ctx.trimLeftMm, src.minX);
+        double upperXMm = std::max(0.0, ctx.matWMm - ctx.trimRightMm);
+        pit.maxXMm = src.maxX > src.minX ? std::min(upperXMm, src.maxX) : upperXMm;
         pit.minX64 = static_cast<int64_t>(std::ceil(pit.minXMm * SCALE - 1e-6));
         pit.maxX64 = static_cast<int64_t>(std::floor(pit.maxXMm * SCALE + 1e-6));
         pit.useExplicitHardDefects = src.useExplicitHardDefects;
@@ -421,6 +423,20 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
         pit.patternPeriodX = src.patternPeriodX; pit.patternPeriodY = src.patternPeriodY;
         pit.patternPhaseX = src.patternPhaseX;   pit.patternPhaseY = src.patternPhaseY;
         pit.patternTolerance = std::max(0.0, src.patternTolerance);
+        if (!src.orientationGroupId.empty()) {
+            auto [git, ins] = orientGroupMap.emplace(src.orientationGroupId, ctx.numOrientGroups);
+            if (ins) ++ctx.numOrientGroups;
+            pit.orientGroupIdx = git->second;
+        }
+        if (!src.kitGroupId.empty()) {
+            auto [kit, ins] = kitGroupMap.emplace(src.kitGroupId, ctx.numKitGroups);
+            if (ins) {
+                ++ctx.numKitGroups;
+                ctx.kitGroups.emplace_back();
+            }
+            pit.kitGroupIdx = kit->second;
+            pit.kitRatio = std::max(1, src.kitRatio);
+        }
 
         bool typeSanitized = false;
         for (const auto& so : src.orientations) {
@@ -474,6 +490,11 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
             pit.netArea = pit.netArea > 0 ? pit.netArea : pit.orientations[0].exactAreaMm2;
             ctx.totalRequested += pit.qty;
             ctx.totalRequestedAreaMm2 += pit.netArea * pit.qty;
+            if (pit.kitGroupIdx >= 0) {
+                auto& kg = ctx.kitGroups[pit.kitGroupIdx];
+                kg.itemIndices.push_back(pit.typeIdx);
+                kg.unitKitAreaMm2 += pit.netArea * static_cast<double>(pit.kitRatio);
+            }
             ctx.itemTypes.push_back(std::move(pit));
         }
     }
@@ -503,7 +524,7 @@ double snapAxisNearestMm(double rawMm, double anchorMm, double phaseMm, double p
 bool isPlacementDomainFeasible(const PreparedContext& ctx, const PreparedItemType& item,
                                const PreparedOri& ori, int64_t x64, int64_t y64) {
     if (x64 + ori.exactBbox.minX < item.minX64 || x64 + ori.exactBbox.maxX > item.maxX64 ||
-        y64 + ori.exactBbox.minY < 0 || y64 + ori.exactBbox.maxY > ctx.matH64) return false;
+        y64 + ori.exactBbox.minY < ctx.minY64 || y64 + ori.exactBbox.maxY > ctx.maxY64) return false;
     double xMm = toMm(x64), yMm = toMm(y64);
     if (item.patternMatchX &&
         axisPatternErrorMm(xMm, ori.anchorX, item.patternPhaseX, item.patternPeriodX) > item.patternTolerance + 1e-5) return false;
@@ -551,63 +572,6 @@ bool violatesMinGapExact(const PreparedOri& oriA, int64_t ax, int64_t ay,
     for (const auto& hb : oriB.exactHoles)
         if (ringViolatesGap(oriA.exactOuter, ax, ay, hb, bx, by, minGapMm)) return true;
     return false;
-}
-
-bool validateSolutionExact(const PreparedContext& ctx, const std::vector<PlacementState>& placements,
-                           std::string* errOut) {
-    std::vector<int> counts(ctx.itemTypes.size(), 0);
-    std::vector<Clipper2Lib::Paths64> worldPolys(placements.size());
-    for (size_t i = 0; i < placements.size(); ++i) {
-        const auto& p = placements[i];
-        if (p.typeIdx < 0 || p.typeIdx >= static_cast<int>(ctx.itemTypes.size())) {
-            if (errOut) *errOut = "Invalid typeIdx"; return false;
-        }
-        const auto& it = ctx.itemTypes[p.typeIdx];
-        if (++counts[p.typeIdx] > it.qty) {
-            if (errOut) *errOut = "Exceeded requested quantity"; return false;
-        }
-        if (p.oriIdx < 0 || p.oriIdx >= static_cast<int>(it.orientations.size())) {
-            if (errOut) *errOut = "Invalid oriIdx"; return false;
-        }
-        const auto& ori = it.orientations[p.oriIdx];
-        if (!isPlacementDomainFeasible(ctx, it, ori, p.x64, p.y64)) {
-            if (errOut) *errOut = "Domain/selvedge/pattern violation"; return false;
-        }
-        if (!isInsideMaterialExact(ctx, ori, p.x64, p.y64)) {
-            if (errOut) *errOut = "Outside material or inside material hole"; return false;
-        }
-        worldPolys[i] = worldExactPaths(ori, p.x64, p.y64);
-        IRect eb{p.x64 + ori.exactBbox.minX, p.y64 + ori.exactBbox.minY,
-                 p.x64 + ori.exactBbox.maxX, p.y64 + ori.exactBbox.maxY};
-        for (size_t ei = 0; ei < ctx.exclusions.size(); ++ei) {
-            if (!it.isHardDefect[ei] || !eb.intersects(ctx.exclusions[ei].bbox, 2)) continue;
-            if (overlapAreaExactMm2(worldPolys[i], {ctx.exclusions[ei].poly}) > 0.0) {
-                if (errOut) *errOut = "Overlaps hard exclusion"; return false;
-            }
-        }
-    }
-    int64_t gapPad = toI64(ctx.effectiveGapMm) + 5;
-    for (size_t i = 0; i < placements.size(); ++i) {
-        const auto& pa = placements[i];
-        const auto& oriA = ctx.itemTypes[pa.typeIdx].orientations[pa.oriIdx];
-        IRect ba{pa.x64 + oriA.exactBbox.minX, pa.y64 + oriA.exactBbox.minY,
-                 pa.x64 + oriA.exactBbox.maxX, pa.y64 + oriA.exactBbox.maxY};
-        for (size_t j = i + 1; j < placements.size(); ++j) {
-            const auto& pb = placements[j];
-            const auto& oriB = ctx.itemTypes[pb.typeIdx].orientations[pb.oriIdx];
-            IRect bb{pb.x64 + oriB.exactBbox.minX, pb.y64 + oriB.exactBbox.minY,
-                     pb.x64 + oriB.exactBbox.maxX, pb.y64 + oriB.exactBbox.maxY};
-            if (!ba.intersects(bb, gapPad)) continue;
-            if (overlapAreaExactMm2(worldPolys[i], worldPolys[j]) > 0.0) {
-                if (errOut) *errOut = "Piece overlap"; return false;
-            }
-            if (ctx.effectiveGapMm > 1e-6 &&
-                violatesMinGapExact(oriA, pa.x64, pa.y64, oriB, pb.x64, pb.y64, ctx.effectiveGapMm)) {
-                if (errOut) *errOut = "Minimum gap violated"; return false;
-            }
-        }
-    }
-    return true;
 }
 
 } // namespace cutkernel::irregular

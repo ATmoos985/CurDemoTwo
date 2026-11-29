@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <numeric>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace cutkernel::guillotine {
@@ -59,6 +60,8 @@ int32_t SearchTreeArena::addChild(const CandidateMove& move) {
     child.softHits = move.softHits;
     child.qtyHash = move.qtyHash;
     child.layoutHash = move.layoutHash;
+    child.groupSetMask = move.groupSetMask;
+    child.groupRotMask = move.groupRotMask;
     child.guideScore = move.guideScore;
 
     const SearchNode& p = nodes_[move.parentIdx];
@@ -105,10 +108,26 @@ void SearchTreeArena::clear() {
     nextLayerQty_.clear();
 }
 
-ProblemContext::ProblemContext(const SolveRequest& request) : req(request) {
+ProblemContext::ProblemContext(const SolveRequest& request,
+                               std::shared_ptr<SolveProgressMonitor> monitor)
+    : req(request), progress(std::move(monitor)) {
     transposed = !request.horizontalFirst;
     U = transposed ? request.rollH : request.rollW;
     V = transposed ? request.rollW : request.rollH;
+
+    int64_t tLeft = std::max<int64_t>(0, request.trimLeft);
+    int64_t tRight = std::max<int64_t>(0, request.trimRight);
+    int64_t tTop = std::max<int64_t>(0, request.trimTop);
+    int64_t tBottom = std::max<int64_t>(0, request.trimBottom);
+    int64_t xLo = std::min(request.rollW, tLeft);
+    int64_t xHi = std::max(xLo, request.rollW - tRight);
+    int64_t yLo = std::min(request.rollH, tTop);
+    int64_t yHi = std::max(yLo, request.rollH - tBottom);
+    uTrimLo = transposed ? yLo : xLo;
+    uTrimHi = transposed ? yHi : xHi;
+    vTrimLo = transposed ? xLo : yLo;
+    vTrimHi = transposed ? xHi : yHi;
+
     kerf = std::max<int64_t>(0, request.kerf);
     pieceGap = std::max<int64_t>(0, request.pieceGap);
     minSep = std::max(kerf, pieceGap);
@@ -130,6 +149,9 @@ ProblemContext::ProblemContext(const SolveRequest& request) : req(request) {
         }
     }
 
+    std::unordered_map<std::string, int> orientGroupMap;
+    std::unordered_map<std::string, int> kitGroupMap;
+
     for (int i = 0; i < static_cast<int>(request.itemTypes.size()); ++i) {
         const auto& src = request.itemTypes[i];
         if (src.qty <= 0 || src.w <= 0 || src.h <= 0) continue;
@@ -141,8 +163,8 @@ ProblemContext::ProblemContext(const SolveRequest& request) : req(request) {
         it.h = src.h;
         it.qty = src.qty;
         it.allowRotation = src.allowRotation;
-        it.minX = std::max<int64_t>(0, src.minX);
-        it.maxX = (src.maxX > 0) ? std::min(request.rollW, src.maxX) : request.rollW;
+        it.minX = std::max<int64_t>(xLo, src.minX);
+        it.maxX = (src.maxX > 0) ? std::min(xHi, src.maxX) : xHi;
         it.useExplicitHardDefects = src.useExplicitHardDefects;
         it.allDefects = allDefectsUV;
 
@@ -170,21 +192,49 @@ ProblemContext::ProblemContext(const SolveRequest& request) : req(request) {
         it.patternAnchorY90 = src.patternAnchorY90;
         it.patternTolerance = src.patternTolerance;
 
+        if (!src.orientationGroupId.empty()) {
+            auto [git, inserted] = orientGroupMap.emplace(src.orientationGroupId, numOrientGroups);
+            if (inserted) {
+                ++numOrientGroups;
+                orientGroupAllowedMask.push_back(3);
+            }
+            it.orientGroupIdx = git->second;
+            int mask = 1 | (src.allowRotation ? 2 : 0);
+            orientGroupAllowedMask[it.orientGroupIdx] &= mask;
+        }
+        if (!src.kitGroupId.empty()) {
+            auto [kit, inserted] = kitGroupMap.emplace(src.kitGroupId, numKitGroups);
+            if (inserted) {
+                ++numKitGroups;
+                kitGroups.emplace_back();
+            }
+            it.kitGroupIdx = kit->second;
+            it.kitRatio = std::max(1, src.kitRatio);
+        }
+
         int itemIdx = static_cast<int>(items.size());
         items.push_back(std::move(it));
+        if (items.back().kitGroupIdx >= 0) {
+            auto& kg = kitGroups[items.back().kitGroupIdx];
+            kg.itemIndices.push_back(itemIdx);
+            kg.unitKitArea += static_cast<double>(src.w) * static_cast<double>(src.h)
+                            * static_cast<double>(items.back().kitRatio);
+        }
         totalDemandPieces += src.qty;
         totalDemandArea += src.w * src.h * static_cast<int64_t>(src.qty);
 
         const auto& cur = items.back();
+        int64_t usableU = std::max<int64_t>(0, uTrimHi - uTrimLo);
+        int64_t usableV = std::max<int64_t>(0, vTrimHi - vTrimLo);
         int64_t du0 = transposed ? cur.h : cur.w;
         int64_t dv0 = transposed ? cur.w : cur.h;
-        if (du0 <= U && dv0 <= V) {
+        if (du0 <= usableU && dv0 <= usableV) {
             allOptions.push_back({itemIdx, false, du0, dv0, cur.w, cur.h, cur.w * cur.h});
         }
-        if (cur.allowRotation && cur.w != cur.h) {
+        if (cur.allowRotation && (cur.w != cur.h || cur.orientGroupIdx >= 0)) {
             int64_t du1 = transposed ? cur.w : cur.h;
             int64_t dv1 = transposed ? cur.h : cur.w;
-            if (du1 <= U && dv1 <= V) {
+            if (du1 <= usableU && dv1 <= usableV) {
                 allOptions.push_back({itemIdx, true, du1, dv1, cur.h, cur.w, cur.w * cur.h});
             }
         }
@@ -222,6 +272,10 @@ ProblemContext::ProblemContext(const SolveRequest& request) : req(request) {
 }
 
 SolveResponse solve(const SolveRequest& req) {
+    return solve(req, cutkernel::IncumbentCallback{});
+}
+
+SolveResponse solve(const SolveRequest& req, cutkernel::IncumbentCallback onIncumbent) {
     auto startTime = Clock::now();
     SolveResponse res;
     res.schemaVersion = req.schemaVersion;
@@ -232,7 +286,15 @@ SolveResponse solve(const SolveRequest& req) {
         return res;
     }
 
-    ProblemContext ctx(req);
+    int64_t budgetMs = std::max<int64_t>(50, req.timeLimitMs);
+    int64_t reserveMs = std::min<int64_t>(300, std::max<int64_t>(30, budgetMs / 10));
+    int64_t searchMs = std::max<int64_t>(20, budgetMs - reserveMs);
+    auto deadline = startTime + std::chrono::milliseconds(searchMs);
+    auto monitor = std::make_shared<SolveProgressMonitor>(
+        startTime, deadline, req.stagnationMs, req.streamIncumbents, std::move(onIncumbent));
+
+    ProblemContext ctx(req, monitor);
+    ctx.deadline = deadline;
     if (ctx.items.empty()) {
         res.status = "FEASIBLE";
         res.message = "No positive-quantity items to place";
@@ -242,11 +304,6 @@ SolveResponse solve(const SolveRequest& req) {
         res.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - startTime).count();
         return res;
     }
-
-    int64_t budgetMs = std::max<int64_t>(50, req.timeLimitMs);
-    int64_t reserveMs = std::min<int64_t>(300, std::max<int64_t>(30, budgetMs / 10));
-    int64_t searchMs = std::max<int64_t>(20, budgetMs - reserveMs);
-    ctx.deadline = startTime + std::chrono::milliseconds(searchMs);
 
     SearchOutcome outcome;
 

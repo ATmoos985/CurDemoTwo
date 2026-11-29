@@ -48,6 +48,11 @@ struct IrregularItemType {
     double patternPhaseY = 0.0;
     double patternTolerance = 1.0;
 
+    // Industry native primitives
+    std::string orientationGroupId;
+    std::string kitGroupId;
+    int kitRatio = 1;
+
     std::vector<OrientationSpec> orientations;
 };
 
@@ -56,14 +61,23 @@ struct IrregularRequest {
     std::string mode = "KNAPSACK"; // "KNAPSACK" or "STRIP_COMPACT"
     int64_t timeLimitMs = 3000;
     int threads = 0; // 0 = auto min(hardware_concurrency, 4)
+    bool streamIncumbents = false;
+    int64_t stagnationMs = 0;
 
     double materialWidth = 0.0;
     double materialHeight = 0.0;
     std::vector<Point2D> materialOuter;
     std::vector<std::vector<Point2D>> materialHoles;
 
+    // Four-side trim margins in mm
+    double trimLeft = 0.0;
+    double trimRight = 0.0;
+    double trimTop = 0.0;
+    double trimBottom = 0.0;
+
     double pieceGap = 0.0;
     double kerf = 0.0;
+    double commonEdgeBonus = 0.0;
     bool preferRight = false;
     bool preferBottom = false;
 

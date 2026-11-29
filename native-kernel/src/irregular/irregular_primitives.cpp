@@ -1,0 +1,402 @@
+#include "cutkernel/irregular_internal.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <vector>
+
+namespace cutkernel::irregular {
+
+Clipper2Lib::Paths64 buildWorldExactPaths(const PreparedOri& ori, int64_t x64, int64_t y64) {
+    Clipper2Lib::Paths64 ps;
+    ps.reserve(1 + ori.exactHoles.size());
+    ps.push_back(Clipper2Lib::TranslatePath(ori.exactOuter, x64, y64));
+    for (const auto& h : ori.exactHoles) {
+        auto wh = Clipper2Lib::TranslatePath(h, x64, y64);
+        std::reverse(wh.begin(), wh.end());
+        ps.push_back(std::move(wh));
+    }
+    return ps;
+}
+
+int resolveGroupFixedAngle(const PreparedContext& ctx,
+                           const std::vector<PlacementState>& ps,
+                           size_t skipIdx,
+                           int typeIdx) {
+    if (ctx.numOrientGroups <= 0 || typeIdx < 0 || typeIdx >= static_cast<int>(ctx.itemTypes.size())) {
+        return -1;
+    }
+    int g = ctx.itemTypes[typeIdx].orientGroupIdx;
+    if (g < 0) return -1;
+    for (size_t i = 0; i < ps.size(); ++i) {
+        if (i == skipIdx) continue;
+        const auto& otherItem = ctx.itemTypes[ps[i].typeIdx];
+        if (otherItem.orientGroupIdx == g) {
+            return normAngleDeg(otherItem.orientations[ps[i].oriIdx].angleDeg);
+        }
+    }
+    return -1;
+}
+
+std::vector<int> pickGroupCommonAngles(const PreparedContext& ctx, int groupIdx) {
+    std::vector<int> common;
+    if (groupIdx < 0) return common;
+    bool first = true;
+    for (const auto& it : ctx.itemTypes) {
+        if (it.orientGroupIdx != groupIdx) continue;
+        std::vector<int> mine;
+        for (const auto& o : it.orientations) {
+            mine.push_back(normAngleDeg(o.angleDeg));
+        }
+        if (first) {
+            common = std::move(mine);
+            first = false;
+        } else {
+            common.erase(std::remove_if(common.begin(), common.end(), [&](int d) {
+                return std::find(mine.begin(), mine.end(), d) == mine.end();
+            }), common.end());
+        }
+    }
+    return common;
+}
+
+void enforceOrderGroupConsistency(const PreparedContext& ctx,
+                                  std::vector<PieceOrderEntry>& order,
+                                  const std::vector<PlacementState>* fixedPrefix) {
+    if (ctx.numOrientGroups <= 0) return;
+    std::vector<int> targetDeg(ctx.numOrientGroups, -1);
+    if (fixedPrefix) {
+        for (const auto& p : *fixedPrefix) {
+            const auto& it = ctx.itemTypes[p.typeIdx];
+            if (it.orientGroupIdx >= 0 && targetDeg[it.orientGroupIdx] < 0) {
+                targetDeg[it.orientGroupIdx] = normAngleDeg(it.orientations[p.oriIdx].angleDeg);
+            }
+        }
+    }
+    for (const auto& e : order) {
+        const auto& it = ctx.itemTypes[e.typeIdx];
+        if (it.orientGroupIdx >= 0 && targetDeg[it.orientGroupIdx] < 0) {
+            int oi = std::clamp(e.preferredOri, 0, static_cast<int>(it.orientations.size()) - 1);
+            targetDeg[it.orientGroupIdx] = normAngleDeg(it.orientations[oi].angleDeg);
+        }
+    }
+    for (int g = 0; g < ctx.numOrientGroups; ++g) {
+        auto common = pickGroupCommonAngles(ctx, g);
+        if (!common.empty() && std::find(common.begin(), common.end(), targetDeg[g]) == common.end()) {
+            targetDeg[g] = common.front();
+        }
+    }
+    for (auto& e : order) {
+        const auto& it = ctx.itemTypes[e.typeIdx];
+        if (it.orientGroupIdx < 0) continue;
+        int deg = targetDeg[it.orientGroupIdx];
+        for (int oi = 0; oi < static_cast<int>(it.orientations.size()); ++oi) {
+            if (normAngleDeg(it.orientations[oi].angleDeg) == deg) {
+                e.preferredOri = oi;
+                break;
+            }
+        }
+    }
+}
+
+double computeKitPenalty(const PreparedContext& ctx, const std::vector<PlacementState>& ps) {
+    if (ctx.numKitGroups <= 0 || ps.empty()) return 0.0;
+    std::vector<int> placed(ctx.itemTypes.size(), 0);
+    for (const auto& p : ps) {
+        if (p.typeIdx >= 0 && p.typeIdx < static_cast<int>(placed.size())) {
+            placed[p.typeIdx]++;
+        }
+    }
+    double imbalanceArea = 0.0;
+    int unmatchedCount = 0;
+    for (const auto& kg : ctx.kitGroups) {
+        if (kg.itemIndices.size() <= 1) continue;
+        double minProg = std::numeric_limits<double>::infinity();
+        double maxProg = 0.0;
+        int minWholeKits = std::numeric_limits<int>::max();
+        for (int ti : kg.itemIndices) {
+            int ratio = std::max(1, ctx.itemTypes[ti].kitRatio);
+            double prog = static_cast<double>(placed[ti]) / static_cast<double>(ratio);
+            minProg = std::min(minProg, prog);
+            maxProg = std::max(maxProg, prog);
+            minWholeKits = std::min(minWholeKits, placed[ti] / ratio);
+        }
+        if (!std::isfinite(minProg)) continue;
+        for (int ti : kg.itemIndices) {
+            int ratio = std::max(1, ctx.itemTypes[ti].kitRatio);
+            double prog = static_cast<double>(placed[ti]) / static_cast<double>(ratio);
+            imbalanceArea += std::max(0.0, maxProg - prog) * static_cast<double>(ratio) * ctx.itemTypes[ti].netArea;
+            unmatchedCount += std::max(0, placed[ti] - minWholeKits * ratio);
+        }
+    }
+    return 1e11 * (imbalanceArea / std::max(1.0, ctx.matAreaMm2)) + 2e7 * static_cast<double>(unmatchedCount);
+}
+
+std::vector<PieceOrderEntry> buildKitBalancedOrder(const PreparedContext& ctx, std::mt19937_64& rng) {
+    std::vector<int> remQ(ctx.itemTypes.size(), 0);
+    for (size_t i = 0; i < ctx.itemTypes.size(); ++i) remQ[i] = ctx.itemTypes[i].qty;
+    std::vector<PieceOrderEntry> list;
+    list.reserve(ctx.totalRequested);
+
+    std::vector<int> typeOrder(ctx.itemTypes.size());
+    std::iota(typeOrder.begin(), typeOrder.end(), 0);
+    std::sort(typeOrder.begin(), typeOrder.end(), [&](int a, int b) {
+        return ctx.itemTypes[a].netArea > ctx.itemTypes[b].netArea;
+    });
+
+    while (static_cast<int>(list.size()) < ctx.totalRequested) {
+        bool progressed = false;
+        for (int ti : typeOrder) {
+            if (remQ[ti] <= 0) continue;
+            int batch = (ctx.itemTypes[ti].kitGroupIdx >= 0) ? std::max(1, ctx.itemTypes[ti].kitRatio) : 1;
+            int take = std::min(remQ[ti], batch);
+            for (int k = 0; k < take; ++k) {
+                int numO = static_cast<int>(ctx.itemTypes[ti].orientations.size());
+                int ori = (numO > 1) ? static_cast<int>(rng() % numO) : 0;
+                list.push_back({ti, ori});
+                --remQ[ti];
+            }
+            progressed = true;
+        }
+        if (!progressed) break;
+    }
+    enforceOrderGroupConsistency(ctx, list, nullptr);
+    return list;
+}
+
+void reportIrregularProgress(const PreparedContext& ctx, const SolutionState& sol) {
+    if (!ctx.progress || sol.placements.empty()) return;
+    double usedMm = toMm(sol.usedLength64);
+    double utilPct = (ctx.isStripMode && usedMm > 0.0 && ctx.matWMm > 0.0)
+        ? (sol.placedAreaMm2 / (ctx.matWMm * usedMm) * 100.0)
+        : (sol.placedAreaMm2 / std::max(1.0, ctx.matAreaMm2) * 100.0);
+    ctx.progress->reportIncumbent(sol.placedCount, usedMm, utilPct);
+}
+
+bool validateSolutionExact(const PreparedContext& ctx, const std::vector<PlacementState>& placements,
+                           std::string* errOut) {
+    std::vector<int> counts(ctx.itemTypes.size(), 0);
+    std::vector<int> groupAngle(ctx.numOrientGroups, -1);
+    std::vector<Clipper2Lib::Paths64> worldPolys(placements.size());
+    for (size_t i = 0; i < placements.size(); ++i) {
+        const auto& p = placements[i];
+        if (p.typeIdx < 0 || p.typeIdx >= static_cast<int>(ctx.itemTypes.size())) {
+            if (errOut) *errOut = "Invalid typeIdx";
+            return false;
+        }
+        const auto& it = ctx.itemTypes[p.typeIdx];
+        if (++counts[p.typeIdx] > it.qty) {
+            if (errOut) *errOut = "Exceeded requested quantity";
+            return false;
+        }
+        if (p.oriIdx < 0 || p.oriIdx >= static_cast<int>(it.orientations.size())) {
+            if (errOut) *errOut = "Invalid oriIdx";
+            return false;
+        }
+        const auto& ori = it.orientations[p.oriIdx];
+        if (it.orientGroupIdx >= 0) {
+            int deg = normAngleDeg(ori.angleDeg);
+            if (groupAngle[it.orientGroupIdx] < 0) {
+                groupAngle[it.orientGroupIdx] = deg;
+            } else if (groupAngle[it.orientGroupIdx] != deg) {
+                if (errOut) *errOut = "Orientation group phase mismatch";
+                return false;
+            }
+        }
+        if (!isPlacementDomainFeasible(ctx, it, ori, p.x64, p.y64)) {
+            if (errOut) *errOut = "Domain/selvedge/pattern violation";
+            return false;
+        }
+        if (!isInsideMaterialExact(ctx, ori, p.x64, p.y64)) {
+            if (errOut) *errOut = "Outside material or inside material hole";
+            return false;
+        }
+        worldPolys[i] = buildWorldExactPaths(ori, p.x64, p.y64);
+        IRect eb{p.x64 + ori.exactBbox.minX, p.y64 + ori.exactBbox.minY,
+                 p.x64 + ori.exactBbox.maxX, p.y64 + ori.exactBbox.maxY};
+        for (size_t ei = 0; ei < ctx.exclusions.size(); ++ei) {
+            if (!it.isHardDefect[ei] || !eb.intersects(ctx.exclusions[ei].bbox, 2)) continue;
+            if (overlapAreaExactMm2(worldPolys[i], {ctx.exclusions[ei].poly}) > 0.0) {
+                if (errOut) *errOut = "Overlaps hard exclusion";
+                return false;
+            }
+        }
+    }
+    int64_t gapPad = toI64(ctx.effectiveGapMm) + 5;
+    for (size_t i = 0; i < placements.size(); ++i) {
+        const auto& pa = placements[i];
+        const auto& oriA = ctx.itemTypes[pa.typeIdx].orientations[pa.oriIdx];
+        IRect ba{pa.x64 + oriA.exactBbox.minX, pa.y64 + oriA.exactBbox.minY,
+                 pa.x64 + oriA.exactBbox.maxX, pa.y64 + oriA.exactBbox.maxY};
+        for (size_t j = i + 1; j < placements.size(); ++j) {
+            const auto& pb = placements[j];
+            const auto& oriB = ctx.itemTypes[pb.typeIdx].orientations[pb.oriIdx];
+            IRect bb{pb.x64 + oriB.exactBbox.minX, pb.y64 + oriB.exactBbox.minY,
+                     pb.x64 + oriB.exactBbox.maxX, pb.y64 + oriB.exactBbox.maxY};
+            if (!ba.intersects(bb, gapPad)) continue;
+            if (overlapAreaExactMm2(worldPolys[i], worldPolys[j]) > 0.0) {
+                if (errOut) *errOut = "Piece overlap";
+                return false;
+            }
+            if (ctx.effectiveGapMm > 1e-6 &&
+                violatesMinGapExact(oriA, pa.x64, pa.y64, oriB, pb.x64, pb.y64, ctx.effectiveGapMm)) {
+                if (errOut) *errOut = "Minimum gap violated";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+IRect computePathsBbox(const Clipper2Lib::Paths64& ps) {
+    IRect r; if (ps.empty()) return r;
+    bool first = true;
+    for (const auto& p : ps) for (const auto& pt : p) {
+        if (first) { r.minX = r.maxX = pt.x; r.minY = r.maxY = pt.y; first = false; }
+        else { r.minX = std::min(r.minX, pt.x); r.minY = std::min(r.minY, pt.y); r.maxX = std::max(r.maxX, pt.x); r.maxY = std::max(r.maxY, pt.y); }
+    }
+    return r;
+}
+
+double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
+                        const PreparedOri& ori, int64_t x64, int64_t y64) {
+    double bonus = 0.0;
+    int64_t wx0 = x64 + ori.exactBbox.minX, wx1 = x64 + ori.exactBbox.maxX, wy0 = y64 + ori.exactBbox.minY;
+    if (wx0 <= ctx.trimLeft64 + 12) bonus += toMm(ori.height64) * 0.75;
+    if (wy0 <= ctx.minY64 + 12) bonus += toMm(ori.width64) * (ctx.isStripMode ? 0.25 : 0.95);
+    if (std::abs(ctx.trimRightX64 - wx1) <= 12) bonus += toMm(ori.height64) * 0.65;
+    if (placed.empty() || ori.proxyOuter.size() > 36) return bonus;
+
+    int64_t tol = ctx.gapFullPad64 + 16;
+    IRect qBox{ori.collBbox.minX + x64, ori.collBbox.minY + y64, ori.collBbox.maxX + x64, ori.collBbox.maxY + y64};
+    size_t n = ori.proxyOuter.size();
+    int checked = 0;
+    for (size_t k = placed.size(); k > 0 && checked < 24; --k) {
+        const auto& pl = placed[k - 1];
+        if (!qBox.intersects(pl.collBbox, tol)) continue;
+        ++checked;
+        const auto& oriB = ctx.itemTypes[pl.typeIdx].orientations[pl.oriIdx];
+        if (oriB.proxyOuter.size() > 36) continue;
+        for (size_t i = 0; i < n; ++i) {
+            auto a1 = ori.proxyOuter[i], a2 = ori.proxyOuter[(i + 1) % n];
+            a1.x += x64; a1.y += y64; a2.x += x64; a2.y += y64;
+            double dx = static_cast<double>(a2.x - a1.x), dy = static_cast<double>(a2.y - a1.y), lenA = std::hypot(dx, dy);
+            if (lenA < 50.0) continue;
+            double ux = dx / lenA, uy = dy / lenA;
+            for (size_t j = 0; j < oriB.proxyOuter.size(); ++j) {
+                auto b1 = oriB.proxyOuter[j], b2 = oriB.proxyOuter[(j + 1) % oriB.proxyOuter.size()];
+                b1.x += pl.x64; b1.y += pl.y64; b2.x += pl.x64; b2.y += pl.y64;
+                double rx1 = static_cast<double>(b1.x - a1.x), ry1 = static_cast<double>(b1.y - a1.y);
+                double rx2 = static_cast<double>(b2.x - a1.x), ry2 = static_cast<double>(b2.y - a1.y);
+                if (std::abs(-rx1 * uy + ry1 * ux) > tol || std::abs(-rx2 * uy + ry2 * ux) > tol) continue;
+                double p1 = rx1 * ux + ry1 * uy, p2 = rx2 * ux + ry2 * uy;
+                double ov = std::min(lenA, std::max(p1, p2)) - std::max(0.0, std::min(p1, p2));
+                if (ov > 50.0) bonus += ov / SCALE;
+            }
+        }
+    }
+    return bonus;
+}
+
+bool verifySpotExactQuick(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
+                          const PreparedItemType& item, const PreparedOri& ori,
+                          int64_t x64, int64_t y64, bool avoidSoftDefects) {
+    if (!isPlacementDomainFeasible(ctx, item, ori, x64, y64)) return false;
+    double sp = 0.0;
+    if (obstacleCollisionPenalty(ctx, item, ori, x64, y64, &sp) > 0.0 || (avoidSoftDefects && sp > 0.0)) return false;
+    IRect box{ori.collBbox.minX + x64, ori.collBbox.minY + y64, ori.collBbox.maxX + x64, ori.collBbox.maxY + y64};
+    for (const auto& pl : placed) {
+        if (!box.intersects(pl.collBbox, 0)) continue;
+        if (pairCollisionPenalty(ctx, ori, x64, y64, ctx.itemTypes[pl.typeIdx].orientations[pl.oriIdx], pl.x64, pl.y64) > 0.0) return false;
+    }
+    return true;
+}
+
+namespace {
+bool pointInFeasiblePaths(const Clipper2Lib::Point64& pt, const Clipper2Lib::Paths64& paths) {
+    int winding = 0;
+    for (const auto& ring : paths) {
+        auto r = Clipper2Lib::PointInPolygon(pt, ring);
+        if (r == Clipper2Lib::PointInPolygonResult::IsOn) return true;
+        if (r == Clipper2Lib::PointInPolygonResult::IsInside) winding += (Clipper2Lib::Area(ring) >= 0.0) ? 1 : -1;
+    }
+    return winding > 0;
+}
+void pushScoredCand(const PreparedContext& ctx, const PreparedItemType& item, const PreparedOri& ori,
+                    PlacementMode mode, int64_t rx, int64_t ry, int64_t minX, int64_t maxX, int64_t minY, int64_t maxY,
+                    int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY,
+                    double maxAllowedBase, const Clipper2Lib::Paths64* feasiblePtr, std::vector<CandPt>& out) {
+    if (rx < minX - 5 || rx > maxX + 5 || ry < minY - 5 || ry > maxY + 5) return;
+    int64_t cx = std::clamp(rx, minX, maxX), cy = std::clamp(ry, minY, maxY);
+    if (item.patternMatchX) cx = toI64(snapAxisNearestMm(toMm(cx), ori.anchorX, item.patternPhaseX, item.patternPeriodX, item.patternTolerance, toMm(minX), toMm(maxX)));
+    if (item.patternMatchY) cy = toI64(snapAxisNearestMm(toMm(cy), ori.anchorY, item.patternPhaseY, item.patternPeriodY, item.patternTolerance, toMm(minY), toMm(maxY)));
+    if (cx < minX || cx > maxX || cy < minY || cy > maxY) return;
+    if (feasiblePtr && !pointInFeasiblePaths({cx, cy}, *feasiblePtr)) return;
+    int64_t nMaxX = std::max(curMaxX, cx + ori.exactBbox.maxX), nMaxY = std::max(curMaxY, cy + ori.exactBbox.maxY);
+    int64_t nMinX = std::min(curMinX, cx + ori.exactBbox.minX), nMinY = std::min(curMinY, cy + ori.exactBbox.minY);
+    double spanY = ctx.req.preferBottom ? toMm(ctx.maxY64 - nMinY) : toMm(nMaxY);
+    double spanX = ctx.req.preferRight ? toMm(ctx.trimRightX64 - nMinX) : toMm(nMaxX);
+    double ownY = ctx.req.preferBottom ? toMm(ctx.maxY64 - (cy + ori.exactBbox.minY)) : toMm(cy + ori.exactBbox.maxY);
+    double ownX = ctx.req.preferRight ? toMm(ctx.trimRightX64 - (cx + ori.exactBbox.minX)) : toMm(cx + ori.exactBbox.minX);
+    double gw = std::max(2000.0, ctx.matWMm * 1.5), bs = 0.0;
+    switch (mode) {
+        case PlacementMode::BOTTOM_LEFT:       bs = ownY * 3.0 + ownX * 1.2 + spanY * 1.2; break;
+        case PlacementMode::COMPACT_GRAVITY:   bs = spanY * gw + spanX + ownY * 0.25 + ownX * 0.02; break;
+        case PlacementMode::LEFT_BOTTOM:       bs = spanX * gw + spanY + ownX * 0.25 + ownY * 0.02; break;
+        case PlacementMode::MIN_BBOX:          bs = spanX * spanY + (ownY + ownX) * 10.0; break;
+        case PlacementMode::CONTACT_CLUSTER:   bs = ownY * 2.5 + ownX * 2.0 + spanY * 0.8 + spanX * 0.5; break;
+        case PlacementMode::MAX_CONTACT_LOCAL: bs = ctx.isStripMode ? (ownY * 1.0 + spanY * 0.4 + ownX * 0.12) : (ownY * 1.4 + ownX * 1.2 + spanY * 0.35 + spanX * 0.25); break;
+    }
+    if (bs < maxAllowedBase) out.push_back({cx, cy, bs, spanY});
+}
+} // namespace
+
+std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
+                                          const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
+                                          int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase) {
+    int64_t minX = item.minX64 - ori.exactBbox.minX, maxX = item.maxX64 - ori.exactBbox.maxX;
+    int64_t minY = ctx.minY64 - ori.exactBbox.minY, maxY = ctx.maxY64 - ori.exactBbox.maxY;
+    if (maxX < minX || maxY < minY) return {};
+    int64_t creaseY = ctx.req.preferBottom ? curMinY : (curMaxY - ori.height64), creaseX = ctx.req.preferRight ? curMinX : (curMaxX - ori.width64);
+    bool hasPattern = item.patternMatchX || item.patternMatchY;
+    const Clipper2Lib::Paths64* fPtr = hasPattern ? &feasible : nullptr;
+    std::vector<CandPt> cands; cands.reserve(feasible.size() * 12);
+    for (const auto& ring : feasible) {
+        size_t rn = ring.size();
+        for (size_t k = 0; k < rn; ++k) {
+            const auto &p1 = ring[k], &p2 = ring[(k + 1) % rn];
+            pushScoredCand(ctx, item, ori, mode, p1.x, p1.y, minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands);
+            if ((p1.y < creaseY && p2.y > creaseY) || (p1.y > creaseY && p2.y < creaseY)) {
+                double t = static_cast<double>(creaseY - p1.y) / static_cast<double>(p2.y - p1.y);
+                pushScoredCand(ctx, item, ori, mode, p1.x + static_cast<int64_t>(std::llround(t * (p2.x - p1.x))), creaseY, minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands);
+            }
+            if ((p1.x < creaseX && p2.x > creaseX) || (p1.x > creaseX && p2.x < creaseX)) {
+                double t = static_cast<double>(creaseX - p1.x) / static_cast<double>(p2.x - p1.x);
+                pushScoredCand(ctx, item, ori, mode, creaseX, p1.y + static_cast<int64_t>(std::llround(t * (p2.y - p1.y))), minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands);
+            }
+        }
+    }
+    if (hasPattern && cands.size() < 12) {
+        int64_t stepX = item.patternMatchX ? std::max<int64_t>(100, toI64(item.patternPeriodX)) : std::max<int64_t>(1000, fbox.width() / 8);
+        int64_t stepY = item.patternMatchY ? std::max<int64_t>(100, toI64(item.patternPeriodY)) : std::max<int64_t>(1000, fbox.height() / 8);
+        int64_t sx = item.patternMatchX ? toI64(snapAxisNearestMm(toMm(fbox.minX), ori.anchorX,
+            item.patternPhaseX, item.patternPeriodX, item.patternTolerance, toMm(minX), toMm(maxX))) : fbox.minX;
+        int64_t sy = item.patternMatchY ? toI64(snapAxisNearestMm(toMm(fbox.minY), ori.anchorY,
+            item.patternPhaseY, item.patternPeriodY, item.patternTolerance, toMm(minY), toMm(maxY))) : fbox.minY;
+        for (int64_t y = sy; y <= fbox.maxY && cands.size() < 96; y += stepY)
+            for (int64_t x = sx; x <= fbox.maxX && cands.size() < 96; x += stepX)
+                pushScoredCand(ctx, item, ori, mode, x, y, minX, maxX, minY, maxY,
+                               curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, &feasible, cands);
+    }
+    auto candCmp = [](const CandPt& a, const CandPt& b) { return a.baseScore < b.baseScore; };
+    constexpr size_t kSortCap = 160;
+    if (cands.size() > kSortCap) {
+        std::nth_element(cands.begin(), cands.begin() + static_cast<ptrdiff_t>(kSortCap), cands.end(), candCmp);
+        cands.resize(kSortCap);
+    }
+    std::sort(cands.begin(), cands.end(), candCmp);
+    return cands;
+}
+
+} // namespace cutkernel::irregular

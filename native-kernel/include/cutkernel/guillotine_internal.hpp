@@ -1,11 +1,13 @@
 #pragma once
 
 #include "cutkernel/protocol.hpp"
+#include "cutkernel/solve_progress.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -57,6 +59,10 @@ struct InternalItemType {
     int64_t patternAnchorY90 = 0;
     int64_t patternTolerance = 10;
 
+    int orientGroupIdx = -1;
+    int kitGroupIdx = -1;
+    int kitRatio = 1;
+
     bool hasPattern() const { return patternMatchX || patternMatchY; }
 };
 
@@ -105,6 +111,8 @@ struct SearchNode {
 
     uint64_t qtyHash = 0;
     uint64_t layoutHash = 0;
+    uint64_t groupSetMask = 0;
+    uint64_t groupRotMask = 0;
     double guideScore = 0.0;
 };
 
@@ -120,6 +128,8 @@ struct CandidateMove {
     int32_t softHits = 0;
     uint64_t qtyHash = 0;
     uint64_t layoutHash = 0;
+    uint64_t groupSetMask = 0;
+    uint64_t groupRotMask = 0;
     double guideScore = 0.0;
 };
 
@@ -152,11 +162,20 @@ private:
     std::vector<uint16_t> nextLayerQty_;
 };
 
+struct KitGroupInfo {
+    std::vector<int> itemIndices;
+    double unitKitArea = 0.0;
+};
+
 struct ProblemContext {
     const SolveRequest& req;
     bool transposed = false; // true when horizontalFirst == false
     int64_t U = 0;
     int64_t V = 0;
+    int64_t uTrimLo = 0;
+    int64_t uTrimHi = 0;
+    int64_t vTrimLo = 0;
+    int64_t vTrimHi = 0;
     int64_t kerf = 0;
     int64_t pieceGap = 0;
     int64_t minSep = 0;
@@ -165,6 +184,11 @@ struct ProblemContext {
     int maxStages = 4; // 4 = ROADEF 2018 3-stage + 4-cut trim
 
     int numTypes = 0;
+    int numOrientGroups = 0;
+    std::vector<int> orientGroupAllowedMask; // bit 0 = rot false, bit 1 = rot true
+    int numKitGroups = 0;
+    std::vector<KitGroupInfo> kitGroups;
+
     int totalDemandPieces = 0;
     int64_t totalDemandArea = 0;
     double avgItemArea = 1.0;
@@ -178,9 +202,11 @@ struct ProblemContext {
     std::vector<uint64_t> itemZobrist;
 
     Clock::time_point deadline;
+    std::shared_ptr<SolveProgressMonitor> progress;
 
-    explicit ProblemContext(const SolveRequest& request);
-    bool timeUp() const { return Clock::now() >= deadline; }
+    explicit ProblemContext(const SolveRequest& request,
+                            std::shared_ptr<SolveProgressMonitor> monitor = nullptr);
+    bool timeUp() const { return progress ? progress->shouldStop() : (Clock::now() >= deadline); }
 
     int64_t toLocalX(int64_t u, int64_t v) const { return transposed ? v : u; }
     int64_t toLocalY(int64_t u, int64_t v) const { return transposed ? u : v; }
@@ -222,6 +248,7 @@ void expandSearchNode(const ProblemContext& ctx,
 struct SearchOutcome {
     bool hasSolution = false;
     int64_t bestArea = 0;
+    double bestEffectiveArea = 0.0;
     int32_t bestSoftHits = 0;
     int64_t bestUsedV = 0;
     int32_t bestPlacedCount = 0;
@@ -240,12 +267,58 @@ inline int resolveGuillotineThreads(int requested) {
 }
 
 bool isBetterState(int64_t candArea,
+                   double candEffectiveArea,
                    int32_t candSoftHits,
                    int64_t candUsedV,
                    int32_t candCount,
                    const SearchOutcome& best);
 
 int64_t computeUsedV(const ProblemContext& ctx, const std::vector<PlacedAction>& actions);
+
+// native_primitives.cpp
+double computeEffectiveAreaFromCounts(const ProblemContext& ctx, int64_t itemArea, const std::vector<int>& placedCounts);
+double computeEffectiveAreaFromRem(const ProblemContext& ctx, int64_t itemArea, const std::vector<int>& remQty);
+double computeEffectiveAreaFromActions(const ProblemContext& ctx, int64_t itemArea, const std::vector<PlacedAction>& actions);
+double computeCommonEdgeGuideBonus(const ProblemContext& ctx, const NodeFront& prevFront, const PlacedAction& action);
+double computeKitGuideAdjustment(const ProblemContext& ctx, const std::vector<int>& remQty, int itemIdx, int repeatCount);
+bool checkAndApplyGroupPhase(const ProblemContext& ctx,
+                             const SearchTreeArena& arena,
+                             int32_t parentIdx,
+                             int groupIdx,
+                             bool rotated,
+                             uint64_t& ioSetMask,
+                             uint64_t& ioRotMask);
+void reportOutcomeProgress(const ProblemContext& ctx,
+                           int32_t placedCount,
+                           int64_t usedV,
+                           int64_t itemArea);
+void runKitBalancedGreedy(const ProblemContext& ctx, SearchOutcome& bestOutcome);
+
+struct GreedyStack {
+    int64_t u2Prev = 0;
+    int64_t u2Curr = 0;
+    int64_t v3Curr = 0;
+    std::vector<PlacedAction> pieces;
+};
+
+struct GreedyPlate {
+    int64_t v1Prev = 0;
+    int64_t v1Curr = 0;
+    std::vector<GreedyStack> stacks;
+};
+
+void emitPlatesToActions(const std::vector<GreedyPlate>& plates,
+                         int32_t expectedCount,
+                         std::vector<PlacedAction>& out);
+
+bool tryPlaceInPocket(const ProblemContext& ctx,
+                      int64_t uLo, int64_t uHi, int64_t vLo, int64_t vHi,
+                      bool exactStackU, bool exactPlateV,
+                      std::vector<int>& remQty,
+                      const std::vector<int>& sortedOpts,
+                      std::vector<int8_t>* groupRot,
+                      PlacedAction& outAction,
+                      int64_t& outArea);
 
 void runMultiStartGreedy(const ProblemContext& ctx, SearchOutcome& bestOutcome);
 

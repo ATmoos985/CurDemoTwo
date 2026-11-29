@@ -45,12 +45,20 @@ struct ItemTypeSpec {
     int64_t patternAnchorX90 = 0;
     int64_t patternAnchorY90 = 0;
     int64_t patternTolerance = 10; // default 1.0 mm = 10 units
+
+    // Industry native primitives
+    std::string orientationGroupId;
+    std::string kitGroupId;
+    int kitRatio = 1;
 };
 
 struct SolveRequest {
     std::string schemaVersion = "1";
     int64_t timeLimitMs = 3000;
     int threads = 0; // 0 = auto min(hardware_concurrency, 4)
+    bool streamIncumbents = false;
+    int64_t stagnationMs = 0;
+
     int64_t rollW = 0;
     int64_t rollH = 0; // active length in local coordinates
     bool horizontalFirst = true;
@@ -62,8 +70,15 @@ struct SolveRequest {
     int64_t trimStart = 0;
     int64_t physicalRollH = 0;
 
+    // Four-side trim margins in 0.1 mm units
+    int64_t trimLeft = 0;
+    int64_t trimRight = 0;
+    int64_t trimTop = 0;
+    int64_t trimBottom = 0;
+
     int64_t kerf = 0;
     int64_t pieceGap = 0;
+    double commonEdgeBonus = 0.0;
     std::optional<int> maxStages;
     int64_t minReusableW = 0;
     int64_t minReusableH = 0;

@@ -421,6 +421,99 @@ void testConstraintsAndHoleNesting() {
     }
 }
 
+void testNativePrimitivesAndStagnation() {
+    // 1. Four-side trim + commonEdgeBonus
+    {
+        IrregularRequest req;
+        req.mode = "KNAPSACK";
+        req.timeLimitMs = 2000;
+        req.materialWidth = 1200;
+        req.materialHeight = 1200;
+        req.trimLeft = 40;
+        req.trimRight = 50;
+        req.trimTop = 30;
+        req.trimBottom = 60;
+        req.kerf = 3.0;
+        req.pieceGap = 2.0;
+        req.commonEdgeBonus = 3.0;
+        req.itemTypes.push_back(makeItem(1, 4, rectPts(0, 0, 450, 450), {}, {0, 90}, 1200));
+        auto res = solve(req);
+        assertStrictValid(req, res, "irregular-four-side-trim");
+        REQUIRE(res.placements.size() == 4);
+        for (const auto& p : res.placements) {
+            REQUIRE(p.x >= 40.0 - 1e-2 && p.x + 450.0 <= 1150.0 + 1e-2);
+            REQUIRE(p.y >= 30.0 - 1e-2 && p.y + 450.0 <= 1140.0 + 1e-2);
+        }
+        std::cout << "[irregular-four-side-trim] placed=" << res.placements.size() << "/4 len="
+                  << res.usedLengthMm << "mm" << std::endl;
+    }
+
+    // 2. Orientation group consistency
+    {
+        IrregularRequest req;
+        req.mode = "KNAPSACK";
+        req.timeLimitMs = 2500;
+        req.materialWidth = 1600;
+        req.materialHeight = 1600;
+        auto it1 = makeItem(1, 4, {{0,0},{380,0},{340,260},{40,260}}, {}, {0, 90, 180, 270}, 1600);
+        it1.orientationGroupId = "G_VELVET";
+        auto it2 = makeItem(2, 4, {{0,0},{320,0},{320,140},{140,140},{140,320},{0,320}}, {}, {0, 90, 180, 270}, 1600);
+        it2.orientationGroupId = "G_VELVET";
+        req.itemTypes.push_back(std::move(it1));
+        req.itemTypes.push_back(std::move(it2));
+        auto res = solve(req);
+        assertStrictValid(req, res, "irregular-orientation-group");
+        REQUIRE(res.placements.size() == 8);
+        int deg0 = res.placements[0].angleDeg;
+        for (const auto& p : res.placements) REQUIRE(p.angleDeg == deg0);
+        std::cout << "[irregular-orientation-group] placed=" << res.placements.size() << "/8 deg=" << deg0 << std::endl;
+    }
+
+    // 3. Kit group balanced output on capacity-constrained sheet
+    {
+        IrregularRequest req;
+        req.mode = "KNAPSACK";
+        req.timeLimitMs = 2000;
+        req.materialWidth = 900;
+        req.materialHeight = 900;
+        auto it1 = makeItem(1, 4, rectPts(0, 0, 400, 400), {}, {0}, 900);
+        it1.kitGroupId = "PAIR_A";
+        it1.kitRatio = 1;
+        auto it2 = makeItem(2, 4, rectPts(0, 0, 400, 400), {}, {0}, 900);
+        it2.kitGroupId = "PAIR_A";
+        it2.kitRatio = 1;
+        req.itemTypes.push_back(std::move(it1));
+        req.itemTypes.push_back(std::move(it2));
+        auto res = solve(req);
+        assertStrictValid(req, res, "irregular-kit-balance");
+        int c1 = 0, c2 = 0;
+        for (const auto& p : res.placements) { if (p.typeId == 1) ++c1; else if (p.typeId == 2) ++c2; }
+        REQUIRE(c1 == 2 && c2 == 2);
+        std::cout << "[irregular-kit-balance] c1=" << c1 << " c2=" << c2 << std::endl;
+    }
+
+    // 4. Stagnation early stop + streamIncumbents callback
+    {
+        IrregularRequest req;
+        req.mode = "KNAPSACK";
+        req.timeLimitMs = 5000;
+        req.stagnationMs = 180;
+        req.streamIncumbents = true;
+        req.materialWidth = 1400;
+        req.materialHeight = 1400;
+        req.itemTypes.push_back(makeItem(1, 4, rectPts(0, 0, 450, 450), {}, {0, 90}, 1400));
+        int events = 0;
+        auto res = solve(req, [&](const cutkernel::IncumbentEvent& ev) {
+            if (ev.placedCount > 0) ++events;
+        });
+        assertStrictValid(req, res, "irregular-stagnation");
+        REQUIRE(res.placements.size() == 4);
+        REQUIRE(res.elapsedMs < 2500);
+        REQUIRE(events >= 1);
+        std::cout << "[irregular-stagnation] elapsed=" << res.elapsedMs << "ms incumbents=" << events << std::endl;
+    }
+}
+
 } // namespace
 
 int main() {
@@ -432,6 +525,7 @@ int main() {
     testGarmentStrip24();
     testDirtyDxf();
     testConstraintsAndHoleNesting();
+    testNativePrimitivesAndStagnation();
     if (g_failures > 0) {
         std::cerr << "TOTAL FAILURES: " << g_failures << std::endl;
         return 1;

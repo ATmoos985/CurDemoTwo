@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <mutex>
 #include <numeric>
@@ -117,29 +118,38 @@ struct SharedBeamState {
         std::vector<PlacedAction> tmp;
         reconstructActions(arena, ctx.effSep, childIdx, tmp);
         int64_t exactUsedV = computeUsedV(ctx, tmp);
+        double effArea = computeEffectiveAreaFromActions(ctx, mv.itemArea, tmp);
 
-        std::lock_guard<std::mutex> lk(mtx);
-        if (!isBetterState(mv.itemArea, mv.softHits, exactUsedV, mv.totalPlaced, bestOutcome)) {
-            return;
-        }
-        bestOutcome.hasSolution = true;
-        bestOutcome.bestArea = mv.itemArea;
-        bestOutcome.bestSoftHits = mv.softHits;
-        bestOutcome.bestUsedV = exactUsedV;
-        bestOutcome.bestPlacedCount = mv.totalPlaced;
-        bestOutcome.bestActions = std::move(tmp);
+        bool committed = false;
+        {
+            std::lock_guard<std::mutex> lk(mtx);
+            if (!isBetterState(mv.itemArea, effArea, mv.softHits, exactUsedV, mv.totalPlaced, bestOutcome)) {
+                return;
+            }
+            bestOutcome.hasSolution = true;
+            bestOutcome.bestArea = mv.itemArea;
+            bestOutcome.bestEffectiveArea = effArea;
+            bestOutcome.bestSoftHits = mv.softHits;
+            bestOutcome.bestUsedV = exactUsedV;
+            bestOutcome.bestPlacedCount = mv.totalPlaced;
+            bestOutcome.bestActions = std::move(tmp);
+            committed = true;
 
-        if (mv.softHits == 0) {
-            bestNoSoftArea.store(mv.itemArea, std::memory_order_relaxed);
-            if (mv.itemArea == ctx.totalDemandArea) {
-                bestNoSoftUsedV.store(exactUsedV, std::memory_order_relaxed);
-                if (!ctx.req.continuesAfterRegion) {
+            if (mv.softHits == 0) {
+                bestNoSoftArea.store(mv.itemArea, std::memory_order_relaxed);
+                if (mv.itemArea == ctx.totalDemandArea) {
+                    bestNoSoftUsedV.store(exactUsedV, std::memory_order_relaxed);
+                    if (!ctx.req.continuesAfterRegion) {
+                        optimalStop.store(true, std::memory_order_relaxed);
+                    }
+                }
+                if (mv.itemArea == ctx.U * ctx.V && mv.itemArea == ctx.totalDemandArea) {
                     optimalStop.store(true, std::memory_order_relaxed);
                 }
             }
-            if (mv.itemArea == ctx.U * ctx.V && mv.itemArea == ctx.totalDemandArea) {
-                optimalStop.store(true, std::memory_order_relaxed);
-            }
+        }
+        if (committed) {
+            reportOutcomeProgress(ctx, mv.totalPlaced, exactUsedV, mv.itemArea);
         }
     }
 };
@@ -233,7 +243,7 @@ void runBeamWorker(const ProblemContext& ctx,
                 frontier.push_back(childIdx);
 
                 // Commit leaf when potentially improving (full comparison done inside lock)
-                if (mv.softHits == 0 && mv.itemArea > curBestArea) {
+                if (mv.softHits == 0 && (mv.itemArea > curBestArea || (ctx.numKitGroups > 0 && mv.itemArea >= curBestArea / 2))) {
                     shared.tryCommitLeaf(ctx, arena, childIdx, mv);
                     curBestArea = shared.bestNoSoftArea.load(std::memory_order_relaxed);
                 } else if (mv.softHits == 0 && mv.itemArea == curBestArea && mv.totalPlaced == ctx.totalDemandPieces) {
@@ -271,12 +281,16 @@ void runBeamWorker(const ProblemContext& ctx,
 } // namespace
 
 bool isBetterState(int64_t candArea,
+                   double candEffectiveArea,
                    int32_t candSoftHits,
                    int64_t candUsedV,
                    int32_t candCount,
                    const SearchOutcome& best) {
     if (!best.hasSolution) return candCount > 0;
     if (candSoftHits != best.bestSoftHits) return candSoftHits < best.bestSoftHits;
+    if (std::abs(candEffectiveArea - best.bestEffectiveArea) > 1e-3) {
+        return candEffectiveArea > best.bestEffectiveArea;
+    }
     if (candArea != best.bestArea) return candArea > best.bestArea;
     if (candUsedV != best.bestUsedV) return candUsedV < best.bestUsedV;
     return candCount > best.bestPlacedCount;

@@ -72,6 +72,10 @@ void assertValidSolution(const SolveRequest& req, const SolveResponse& res, cons
         if (p.x < 0 || p.y < 0 || p.x + p.w > req.rollW || p.y + p.h > req.rollH) {
             throw std::runtime_error(label + ": piece out of roll bounds");
         }
+        if (p.x < req.trimLeft || p.x + p.w > req.rollW - req.trimRight ||
+            p.y < req.trimTop || p.y + p.h > req.rollH - req.trimBottom) {
+            throw std::runtime_error(label + ": piece enters four-side trim margin");
+        }
         int64_t effMaxX = (spec.maxX > 0) ? spec.maxX : req.rollW;
         if (p.x < spec.minX || p.x + p.w > effMaxX) {
             throw std::runtime_error(label + ": piece violates minX/maxX");
@@ -113,6 +117,18 @@ void assertValidSolution(const SolveRequest& req, const SolveResponse& res, cons
             if (minSep > 0 && violatesSpacing(p, q, minSep)) {
                 throw std::runtime_error(label + ": piece spacing < minSep");
             }
+        }
+    }
+
+    // Orientation group phase consistency validation
+    std::map<std::string, bool> groupRot;
+    for (const auto& p : res.pieces) {
+        const auto& spec = *itemMap[p.typeId];
+        if (spec.orientationGroupId.empty()) continue;
+        auto it = groupRot.find(spec.orientationGroupId);
+        if (it == groupRot.end()) groupRot[spec.orientationGroupId] = p.rotated;
+        else if (it->second != p.rotated) {
+            throw std::runtime_error(label + ": orientationGroupId phase mismatch");
         }
     }
 
@@ -482,6 +498,87 @@ void testScenario4KerfAndCurtain() {
     }
 }
 
+void testPrimitivesAndStagnation() {
+    // 1. Four-side trim + trimStart + commonEdgeBonus
+    {
+        SolveRequest req;
+        req.timeLimitMs = 1000;
+        req.rollW = 1200 * UNITS_PER_MM;
+        req.rollH = 1200 * UNITS_PER_MM;
+        req.trimStart = 50 * UNITS_PER_MM;
+        req.physicalRollH = 1250 * UNITS_PER_MM;
+        req.trimLeft = 30 * UNITS_PER_MM;
+        req.trimRight = 40 * UNITS_PER_MM;
+        req.trimTop = 25 * UNITS_PER_MM;
+        req.trimBottom = 35 * UNITS_PER_MM;
+        req.kerf = 20;
+        req.pieceGap = 10;
+        req.commonEdgeBonus = 4.0;
+        req.itemTypes.push_back(makeItem(1, 500, 500, 4, true, req.rollW));
+        auto res = guillotine::solve(req);
+        assertValidSolution(req, res, "four-side-trim-common-edge");
+        if (res.pieces.size() != 4) throw std::runtime_error("four-side-trim: expected 4 pieces");
+        std::cout << "[PASS] four-side-trim-common-edge: placed=" << res.pieces.size() << "/4\n";
+    }
+    // 2. Orientation group consistency
+    {
+        SolveRequest req;
+        req.timeLimitMs = 1000;
+        req.rollW = 1500 * UNITS_PER_MM;
+        req.rollH = 1500 * UNITS_PER_MM;
+        auto it1 = makeItem(1, 400, 700, 4, true, req.rollW);
+        it1.orientationGroupId = "G_NAP";
+        auto it2 = makeItem(2, 300, 600, 4, true, req.rollW);
+        it2.orientationGroupId = "G_NAP";
+        req.itemTypes.push_back(it1);
+        req.itemTypes.push_back(it2);
+        auto res = guillotine::solve(req);
+        assertValidSolution(req, res, "orientation-group");
+        if (res.pieces.size() != 8) throw std::runtime_error("orientation-group: expected 8 pieces");
+        std::cout << "[PASS] orientation-group: placed=" << res.pieces.size() << "/8\n";
+    }
+    // 3. Kit group balanced output on tight sheet
+    {
+        SolveRequest req;
+        req.timeLimitMs = 1000;
+        req.rollW = 1000 * UNITS_PER_MM;
+        req.rollH = 1000 * UNITS_PER_MM;
+        auto it1 = makeItem(1, 400, 400, 6, false, req.rollW);
+        it1.kitGroupId = "KIT_A";
+        it1.kitRatio = 1;
+        auto it2 = makeItem(2, 400, 400, 6, false, req.rollW);
+        it2.kitGroupId = "KIT_A";
+        it2.kitRatio = 1;
+        req.itemTypes.push_back(it1);
+        req.itemTypes.push_back(it2);
+        auto res = guillotine::solve(req);
+        assertValidSolution(req, res, "kit-group-balance");
+        int c1 = 0, c2 = 0;
+        for (const auto& p : res.pieces) { if (p.typeId == 1) ++c1; else if (p.typeId == 2) ++c2; }
+        if (c1 < 2 || c2 < 2) throw std::runtime_error("kit-group-balance: expected >= 2 kits");
+        std::cout << "[PASS] kit-group-balance: c1=" << c1 << ", c2=" << c2 << "\n";
+    }
+    // 4. Stagnation early stop + streamIncumbents callback
+    {
+        SolveRequest req;
+        req.timeLimitMs = 5000;
+        req.stagnationMs = 150;
+        req.streamIncumbents = true;
+        req.rollW = 2000 * UNITS_PER_MM;
+        req.rollH = 2000 * UNITS_PER_MM;
+        req.itemTypes.push_back(makeItem(1, 500, 500, 12, true, req.rollW));
+        int events = 0;
+        auto res = guillotine::solve(req, [&](const IncumbentEvent& ev) {
+            if (ev.placedCount > 0) ++events;
+        });
+        assertValidSolution(req, res, "stagnation-early-stop");
+        if (res.pieces.size() != 12 || res.elapsedMs >= 2500 || events < 1) {
+            throw std::runtime_error("stagnation-early-stop failed");
+        }
+        std::cout << "[PASS] stagnation-early-stop: elapsed=" << res.elapsedMs << "ms, incumbents=" << events << "\n";
+    }
+}
+
 } // namespace
 
 int main() {
@@ -492,6 +589,7 @@ int main() {
         testVerticalFirstAndCurtainConstraints();
         testSoftDefectFallback();
         testScenario4KerfAndCurtain();
+        testPrimitivesAndStagnation();
         benchScenario4();
         benchSynthetic(200, 5000, 98.15);
         benchSynthetic(2000, 8000, 98.80);

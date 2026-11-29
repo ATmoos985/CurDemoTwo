@@ -1,12 +1,15 @@
 #include "cutkernel/irregular_solver.hpp"
+#include "cutkernel/daemon_loop.hpp"
 #include "nlohmann/json.hpp"
 
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <string>
 
 using json = nlohmann::json;
+using cutkernel::jsonOpt;
 
 namespace {
 
@@ -16,8 +19,8 @@ std::vector<cutkernel::irregular::Point2D> parsePoints(const json& arr) {
     pts.reserve(arr.size());
     for (const auto& jp : arr) {
         cutkernel::irregular::Point2D p;
-        p.x = jp.value("x", 0.0);
-        p.y = jp.value("y", 0.0);
+        p.x = jsonOpt<double>(jp, "x", 0.0);
+        p.y = jsonOpt<double>(jp, "y", 0.0);
         pts.push_back(p);
     }
     return pts;
@@ -38,30 +41,37 @@ std::vector<std::vector<cutkernel::irregular::Point2D>> parseRings(const json& a
 
 cutkernel::irregular::IrregularRequest parseRequest(const json& j) {
     cutkernel::irregular::IrregularRequest req;
-    req.schemaVersion = j.value("schemaVersion", "1");
-    req.mode = j.value("mode", "KNAPSACK");
-    req.timeLimitMs = j.value("timeLimitMs", int64_t{3000});
-    req.threads = j.value("threads", 0);
+    req.schemaVersion = jsonOpt<std::string>(j, "schemaVersion", "1");
+    req.mode = jsonOpt<std::string>(j, "mode", "KNAPSACK");
+    req.timeLimitMs = jsonOpt<int64_t>(j, "timeLimitMs", int64_t{3000});
+    req.threads = jsonOpt<int>(j, "threads", 0);
+    req.streamIncumbents = jsonOpt<bool>(j, "streamIncumbents", false);
+    req.stagnationMs = jsonOpt<int64_t>(j, "stagnationMs", int64_t{0});
 
-    req.materialWidth = j.value("materialWidth", 0.0);
-    req.materialHeight = j.value("materialHeight", 0.0);
-    if (j.contains("materialOuter")) {
+    req.materialWidth = jsonOpt<double>(j, "materialWidth", 0.0);
+    req.materialHeight = jsonOpt<double>(j, "materialHeight", 0.0);
+    if (j.contains("materialOuter") && !j["materialOuter"].is_null()) {
         req.materialOuter = parsePoints(j["materialOuter"]);
     }
-    if (j.contains("materialHoles")) {
+    if (j.contains("materialHoles") && !j["materialHoles"].is_null()) {
         req.materialHoles = parseRings(j["materialHoles"]);
     }
 
-    req.pieceGap = j.value("pieceGap", 0.0);
-    req.kerf = j.value("kerf", 0.0);
-    req.preferRight = j.value("preferRight", false);
-    req.preferBottom = j.value("preferBottom", false);
+    req.trimLeft = jsonOpt<double>(j, "trimLeft", 0.0);
+    req.trimRight = jsonOpt<double>(j, "trimRight", 0.0);
+    req.trimTop = jsonOpt<double>(j, "trimTop", 0.0);
+    req.trimBottom = jsonOpt<double>(j, "trimBottom", 0.0);
+    req.pieceGap = jsonOpt<double>(j, "pieceGap", 0.0);
+    req.kerf = jsonOpt<double>(j, "kerf", 0.0);
+    req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
+    req.preferRight = jsonOpt<bool>(j, "preferRight", false);
+    req.preferBottom = jsonOpt<bool>(j, "preferBottom", false);
 
     if (j.contains("exclusions") && j["exclusions"].is_array()) {
         for (const auto& je : j["exclusions"]) {
             cutkernel::irregular::ExclusionPoly ex;
-            ex.id = je.value("id", 0);
-            if (je.contains("outer")) {
+            ex.id = jsonOpt<int>(je, "id", 0);
+            if (je.contains("outer") && !je["outer"].is_null()) {
                 ex.outer = parsePoints(je["outer"]);
             }
             req.exclusions.push_back(std::move(ex));
@@ -71,39 +81,42 @@ cutkernel::irregular::IrregularRequest parseRequest(const json& j) {
     if (j.contains("itemTypes") && j["itemTypes"].is_array()) {
         for (const auto& ji : j["itemTypes"]) {
             cutkernel::irregular::IrregularItemType it;
-            it.typeId = ji.value("typeId", 0);
-            it.qty = ji.value("qty", 0);
-            it.netArea = ji.value("netArea", 0.0);
-            it.minX = ji.value("minX", 0.0);
-            it.maxX = ji.value("maxX", req.materialWidth);
-            it.useExplicitHardDefects = ji.value("useExplicitHardDefects", false);
+            it.typeId = jsonOpt<int>(ji, "typeId", 0);
+            it.qty = jsonOpt<int>(ji, "qty", 0);
+            it.netArea = jsonOpt<double>(ji, "netArea", 0.0);
+            it.minX = jsonOpt<double>(ji, "minX", 0.0);
+            it.maxX = jsonOpt<double>(ji, "maxX", req.materialWidth);
+            it.useExplicitHardDefects = jsonOpt<bool>(ji, "useExplicitHardDefects", false);
             if (ji.contains("hardDefectIds") && ji["hardDefectIds"].is_array()) {
                 for (const auto& hid : ji["hardDefectIds"]) {
                     it.hardDefectIds.push_back(hid.get<int>());
                 }
             }
-            it.patternMatchX = ji.value("patternMatchX", false);
-            it.patternMatchY = ji.value("patternMatchY", false);
-            it.patternPeriodX = ji.value("patternPeriodX", 0.0);
-            it.patternPeriodY = ji.value("patternPeriodY", 0.0);
-            it.patternPhaseX = ji.value("patternPhaseX", 0.0);
-            it.patternPhaseY = ji.value("patternPhaseY", 0.0);
-            it.patternTolerance = ji.value("patternTolerance", 1.0);
+            it.patternMatchX = jsonOpt<bool>(ji, "patternMatchX", false);
+            it.patternMatchY = jsonOpt<bool>(ji, "patternMatchY", false);
+            it.patternPeriodX = jsonOpt<double>(ji, "patternPeriodX", 0.0);
+            it.patternPeriodY = jsonOpt<double>(ji, "patternPeriodY", 0.0);
+            it.patternPhaseX = jsonOpt<double>(ji, "patternPhaseX", 0.0);
+            it.patternPhaseY = jsonOpt<double>(ji, "patternPhaseY", 0.0);
+            it.patternTolerance = jsonOpt<double>(ji, "patternTolerance", 1.0);
+            it.orientationGroupId = jsonOpt<std::string>(ji, "orientationGroupId", "");
+            it.kitGroupId = jsonOpt<std::string>(ji, "kitGroupId", "");
+            it.kitRatio = std::max(1, jsonOpt<int>(ji, "kitRatio", 1));
 
             if (ji.contains("orientations") && ji["orientations"].is_array()) {
                 for (const auto& jo : ji["orientations"]) {
                     cutkernel::irregular::OrientationSpec ori;
-                    ori.angleDeg = jo.value("angleDeg", 0);
-                    ori.width = jo.value("width", 0.0);
-                    ori.height = jo.value("height", 0.0);
-                    if (jo.contains("outer")) {
+                    ori.angleDeg = jsonOpt<int>(jo, "angleDeg", 0);
+                    ori.width = jsonOpt<double>(jo, "width", 0.0);
+                    ori.height = jsonOpt<double>(jo, "height", 0.0);
+                    if (jo.contains("outer") && !jo["outer"].is_null()) {
                         ori.outer = parsePoints(jo["outer"]);
                     }
-                    if (jo.contains("holes")) {
+                    if (jo.contains("holes") && !jo["holes"].is_null()) {
                         ori.holes = parseRings(jo["holes"]);
                     }
-                    ori.anchorX = jo.value("anchorX", 0.0);
-                    ori.anchorY = jo.value("anchorY", 0.0);
+                    ori.anchorX = jsonOpt<double>(jo, "anchorX", 0.0);
+                    ori.anchorY = jsonOpt<double>(jo, "anchorY", 0.0);
                     it.orientations.push_back(std::move(ori));
                 }
             }
@@ -138,21 +151,48 @@ json serializeResponse(const cutkernel::irregular::IrregularResponse& res) {
     return j;
 }
 
+json makeErrorResponse(const std::string& message) {
+    return {
+        {"schemaVersion", "1"},
+        {"status", "NO_SOLUTION"},
+        {"elapsedMs", 0},
+        {"exploredStates", 0},
+        {"sanitizedPartsCount", 0},
+        {"usedLengthMm", 0.0},
+        {"message", message},
+        {"placements", json::array()}
+    };
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     std::string inputPath;
     std::string outputPath;
+    bool daemonMode = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if ((arg == "--input" || arg == "-i") && i + 1 < argc) {
             inputPath = argv[++i];
         } else if ((arg == "--output" || arg == "-o") && i + 1 < argc) {
             outputPath = argv[++i];
+        } else if (arg == "--daemon") {
+            daemonMode = true;
         } else if (arg == "--version") {
             std::cout << "cutkernel_irregular 1.0.0\n";
             return 0;
         }
+    }
+
+    if (daemonMode) {
+        return cutkernel::runDaemonLoop(
+            parseRequest,
+            [](const cutkernel::irregular::IrregularRequest& req, const cutkernel::IncumbentCallback& cb) {
+                return cutkernel::irregular::solve(req, cb);
+            },
+            serializeResponse,
+            makeErrorResponse
+        );
     }
 
     try {
@@ -174,8 +214,12 @@ int main(int argc, char** argv) {
 
         auto jReq = json::parse(rawInput);
         auto req = parseRequest(jReq);
-        auto res = cutkernel::irregular::solve(req);
-        std::string rawOut = serializeResponse(res).dump();
+        std::mutex outMtx;
+        auto cb = (req.streamIncumbents && outputPath.empty())
+            ? cutkernel::makeStdoutIncumbentEmitter(outMtx)
+            : cutkernel::IncumbentCallback{};
+        auto res = cutkernel::irregular::solve(req, cb);
+        auto respJson = serializeResponse(res);
 
         if (!outputPath.empty()) {
             std::ofstream ofs(outputPath, std::ios::binary | std::ios::trunc);
@@ -183,27 +227,20 @@ int main(int argc, char** argv) {
                 std::cerr << "Cannot write output file: " << outputPath << "\n";
                 return 3;
             }
-            ofs << rawOut << "\n";
+            ofs << respJson.dump() << "\n";
+        } else if (req.streamIncumbents) {
+            cutkernel::writeNdjsonLine(outMtx, {{"event", "final"}, {"response", std::move(respJson)}});
         } else {
-            std::cout << rawOut << "\n";
+            cutkernel::writeNdjsonLine(outMtx, respJson);
         }
         return 0;
     } catch (const std::exception& ex) {
-        json err = {
-            {"schemaVersion", "1"},
-            {"status", "NO_SOLUTION"},
-            {"elapsedMs", 0},
-            {"exploredStates", 0},
-            {"sanitizedPartsCount", 0},
-            {"usedLengthMm", 0.0},
-            {"message", std::string("Protocol error: ") + ex.what()},
-            {"placements", json::array()}
-        };
+        json err = makeErrorResponse(std::string("Protocol error: ") + ex.what());
         if (!outputPath.empty()) {
             std::ofstream ofs(outputPath, std::ios::binary | std::ios::trunc);
             if (ofs) ofs << err.dump() << "\n";
         } else {
-            std::cout << err.dump() << "\n";
+            std::cout << err.dump() << "\n" << std::flush;
         }
         return 1;
     }

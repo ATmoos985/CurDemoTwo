@@ -195,10 +195,10 @@ bool findValidPlacement(const ProblemContext& ctx,
                         bool avoidAllDefects,
                         int64_t& outU,
                         int64_t& outV) {
-    int64_t effULo = ctx.transposed ? uLo : std::max(uLo, item.minX);
-    int64_t effUHi = ctx.transposed ? uHi : std::min(uHi, item.maxX);
-    int64_t effVLo = ctx.transposed ? std::max(vLo, item.minX) : vLo;
-    int64_t effVHi = ctx.transposed ? std::min(vHi, item.maxX) : vHi;
+    int64_t effULo = std::max(uLo, ctx.transposed ? ctx.uTrimLo : std::max(ctx.uTrimLo, item.minX));
+    int64_t effUHi = std::min(uHi, ctx.transposed ? ctx.uTrimHi : std::min(ctx.uTrimHi, item.maxX));
+    int64_t effVLo = std::max(vLo, ctx.transposed ? std::max(ctx.vTrimLo, item.minX) : ctx.vTrimLo);
+    int64_t effVHi = std::min(vHi, ctx.transposed ? std::min(ctx.vTrimHi, item.maxX) : ctx.vTrimHi);
 
     if (effUHi - effULo < du || effVHi - effVLo < dv) {
         return false;
@@ -281,6 +281,8 @@ void emitCandidateWithRepeat(const ProblemContext& ctx,
                              int64_t pv,
                              bool softHit,
                              int repeatCount,
+                             uint64_t groupSetMask,
+                             uint64_t groupRotMask,
                              GuideRule guide,
                              int64_t bestNoSoftArea,
                              int64_t bestNoSoftUsedV,
@@ -314,11 +316,13 @@ void emitCandidateWithRepeat(const ProblemContext& ctx,
     // Branch-and-bound upper bound pruning for clean solutions
     if (newSoftHits == 0 && bestNoSoftArea > 0) {
         if (bestNoSoftArea < ctx.totalDemandArea) {
-            int64_t freeBoardArea = std::max<int64_t>(0, ctx.U * ctx.V - consumed);
-            int64_t nextRemDemand = remDemandArea - addArea;
-            int64_t upperBound = newItemArea + std::min(freeBoardArea, nextRemDemand);
-            if (upperBound <= bestNoSoftArea) {
-                return;
+            if (ctx.numKitGroups == 0) {
+                int64_t freeBoardArea = std::max<int64_t>(0, ctx.U * ctx.V - consumed);
+                int64_t nextRemDemand = remDemandArea - addArea;
+                int64_t upperBound = newItemArea + std::min(freeBoardArea, nextRemDemand);
+                if (upperBound <= bestNoSoftArea) {
+                    return;
+                }
             }
         } else if (nf.v1Curr >= bestNoSoftUsedV) {
             return;
@@ -341,19 +345,26 @@ void emitCandidateWithRepeat(const ProblemContext& ctx,
     mv.totalPlaced = parent.totalPlaced + repeatCount;
     mv.softHits = newSoftHits;
     mv.qtyHash = nextQtyHash;
+    mv.groupSetMask = groupSetMask;
+    mv.groupRotMask = groupRotMask;
 
     uint64_t h = nextQtyHash;
     h ^= splitMix64(static_cast<uint64_t>(nf.v1Prev) * 1315423911ULL ^ static_cast<uint64_t>(nf.v1Curr));
     h ^= splitMix64(static_cast<uint64_t>(nf.u2Prev) * 2654435761ULL ^ static_cast<uint64_t>(nf.u2Curr));
     h ^= splitMix64(static_cast<uint64_t>(nf.v3Curr) ^ (static_cast<uint64_t>(newSoftHits) << 48));
+    if (ctx.numOrientGroups > 0) {
+        h ^= splitMix64(groupSetMask * 0x9e3779b97f4a7c15ULL ^ groupRotMask);
+    }
     mv.layoutHash = h;
-    mv.guideScore = evaluateGuide(ctx, guide, newItemArea, waste, newSoftHits, nf, mv.action);
+    mv.guideScore = evaluateGuide(ctx, guide, newItemArea, waste, newSoftHits, nf, mv.action)
+                  - computeCommonEdgeGuideBonus(ctx, parent.front, mv.action)
+                  + computeKitGuideAdjustment(ctx, remQty, opt.itemIdx, repeatCount);
     (void)uLo;
     outMoves.push_back(mv);
 }
 
 bool tryAddCandidate(const ProblemContext& ctx,
-                     const SearchNode& parent,
+                     const SearchTreeArena& arena,
                      int32_t parentIdx,
                      const std::vector<int>& remQty,
                      const OrientationOption& opt,
@@ -367,7 +378,14 @@ bool tryAddCandidate(const ProblemContext& ctx,
                      int64_t bestNoSoftUsedV,
                      int64_t remDemandArea,
                      std::vector<CandidateMove>& outMoves) {
+    const SearchNode& parent = arena.node(parentIdx);
     const auto& item = ctx.items[opt.itemIdx];
+    uint64_t nextSetMask = parent.groupSetMask;
+    uint64_t nextRotMask = parent.groupRotMask;
+    if (!checkAndApplyGroupPhase(ctx, arena, parentIdx, item.orientGroupIdx, opt.rotated, nextSetMask, nextRotMask)) {
+        return false;
+    }
+
     int64_t pu = 0, pv = 0;
     bool softHit = false;
 
@@ -381,7 +399,7 @@ bool tryAddCandidate(const ProblemContext& ctx,
 
     // maxStages constraints
     if (ctx.maxStages == 1) {
-        if (depth != 1 || pu != 0 || opt.du != ctx.U) return false;
+        if (depth != 1 || pu != ctx.uTrimLo || opt.du != (ctx.uTrimHi - ctx.uTrimLo)) return false;
     } else if (ctx.maxStages == 2) {
         if (depth == 3) return false;
         if (depth == 1 && pv != vLo) return false;
@@ -391,12 +409,13 @@ bool tryAddCandidate(const ProblemContext& ctx,
     }
 
     emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
-                            pu, pv, softHit, 1, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                            pu, pv, softHit, 1, nextSetMask, nextRotMask,
+                            guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
 
     // Macro batching along V inside the same 2-cut stack to shrink search tree depth for high-qty types
     if (!softHit && remQty[opt.itemIdx] >= 2 && !item.hasPattern() && ctx.maxStages >= 3
         && (ctx.totalDemandPieces >= 20 || remQty[opt.itemIdx] >= 4)) {
-        int64_t effVHi = ctx.transposed ? std::min(vHi, item.maxX) : vHi;
+        int64_t effVHi = ctx.transposed ? std::min(vHi, std::min(ctx.vTrimHi, item.maxX)) : std::min(vHi, ctx.vTrimHi);
         int64_t stepV = opt.dv + ctx.effSep;
         if (stepV > 0 && effVHi - pv >= opt.dv) {
             int maxFit = static_cast<int>(1 + (effVHi - pv - opt.dv) / stepV);
@@ -420,18 +439,21 @@ bool tryAddCandidate(const ProblemContext& ctx,
                     plateFit = std::min(plateFit, maxFit);
                     if (plateFit >= 2) {
                         emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
-                                                pu, pv, false, plateFit, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                                                pu, pv, false, plateFit, nextSetMask, nextRotMask,
+                                                guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
                     }
                 }
                 if (maxFit != plateFit) {
                     emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
-                                            pu, pv, false, maxFit, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                                            pu, pv, false, maxFit, nextSetMask, nextRotMask,
+                                            guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
                 }
                 if (maxFit >= 8) {
                     int halfFit = maxFit / 2;
                     if (halfFit >= 2 && halfFit != plateFit && halfFit != maxFit) {
                         emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
-                                                pu, pv, false, halfFit, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                                                pu, pv, false, halfFit, nextSetMask, nextRotMask,
+                                                guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
                     }
                 }
             }
@@ -523,17 +545,17 @@ void expandSearchNode(const ProblemContext& ctx,
     if (remDemandArea <= 0) return;
 
     // Depth 3: extend current 2-cut stack vertically
-    if (node.totalPlaced > 0 && ctx.maxStages >= 3 && node.front.v3Curr < ctx.V) {
+    if (node.totalPlaced > 0 && ctx.maxStages >= 3 && node.front.v3Curr < ctx.vTrimHi) {
         int64_t stackW = node.front.u2Curr - node.front.u2Prev;
         int64_t remHInPlate = std::max<int64_t>(0, node.front.v1Curr - node.front.v3Curr);
         collectFilteredOptions(ctx, remQty, stackW, remHInPlate, 3, optScratch);
         for (int oi : optScratch) {
             const auto& opt = ctx.allOptions[oi];
             if (ctx.maxStages == 3 && opt.du != stackW) continue;
-            if (node.front.v3Curr + opt.dv > ctx.V) continue;
-            if (node.front.u2Prev + opt.du > ctx.U) continue;
-            tryAddCandidate(ctx, node, nodeIdx, remQty, opt, 3,
-                            node.front.u2Prev, ctx.U, node.front.v3Curr, ctx.V,
+            if (node.front.v3Curr + opt.dv > ctx.vTrimHi) continue;
+            if (node.front.u2Prev + opt.du > ctx.uTrimHi) continue;
+            tryAddCandidate(ctx, arena, nodeIdx, remQty, opt, 3,
+                            node.front.u2Prev, ctx.uTrimHi, node.front.v3Curr, ctx.vTrimHi,
                             guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
         }
     }
@@ -541,30 +563,30 @@ void expandSearchNode(const ProblemContext& ctx,
     // Depth 2: start new 2-cut stack in current 1-cut plate
     if (node.totalPlaced > 0 && ctx.maxStages >= 2) {
         int64_t uStart = node.front.u2Curr + ctx.effSep;
-        if (uStart < ctx.U) {
+        if (uStart < ctx.uTrimHi) {
             int64_t plateH = node.front.v1Curr - node.front.v1Prev;
-            collectFilteredOptions(ctx, remQty, ctx.U - uStart, plateH, 2, optScratch);
+            collectFilteredOptions(ctx, remQty, ctx.uTrimHi - uStart, plateH, 2, optScratch);
             for (int oi : optScratch) {
                 const auto& opt = ctx.allOptions[oi];
-                if (uStart + opt.du > ctx.U || node.front.v1Prev + opt.dv > ctx.V) continue;
+                if (uStart + opt.du > ctx.uTrimHi || node.front.v1Prev + opt.dv > ctx.vTrimHi) continue;
                 if (ctx.maxStages == 2 && opt.dv != plateH) continue;
-                tryAddCandidate(ctx, node, nodeIdx, remQty, opt, 2,
-                                uStart, ctx.U, node.front.v1Prev, ctx.V,
+                tryAddCandidate(ctx, arena, nodeIdx, remQty, opt, 2,
+                                uStart, ctx.uTrimHi, node.front.v1Prev, ctx.vTrimHi,
                                 guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
             }
         }
     }
 
     // Depth 1: start new 1-cut plate
-    int64_t vStart = (node.totalPlaced == 0) ? 0 : (node.front.v1Curr + ctx.effSep);
-    if (vStart < ctx.V) {
-        collectFilteredOptions(ctx, remQty, ctx.U, ctx.V - vStart, 1, optScratch);
+    int64_t vStart = (node.totalPlaced == 0) ? ctx.vTrimLo : (node.front.v1Curr + ctx.effSep);
+    if (vStart < ctx.vTrimHi) {
+        collectFilteredOptions(ctx, remQty, ctx.uTrimHi - ctx.uTrimLo, ctx.vTrimHi - vStart, 1, optScratch);
         for (int oi : optScratch) {
             const auto& opt = ctx.allOptions[oi];
-            if (opt.du > ctx.U || vStart + opt.dv > ctx.V) continue;
-            if (ctx.maxStages == 1 && opt.du != ctx.U) continue;
-            tryAddCandidate(ctx, node, nodeIdx, remQty, opt, 1,
-                            0, ctx.U, vStart, ctx.V,
+            if (opt.du > (ctx.uTrimHi - ctx.uTrimLo) || vStart + opt.dv > ctx.vTrimHi) continue;
+            if (ctx.maxStages == 1 && opt.du != (ctx.uTrimHi - ctx.uTrimLo)) continue;
+            tryAddCandidate(ctx, arena, nodeIdx, remQty, opt, 1,
+                            ctx.uTrimLo, ctx.uTrimHi, vStart, ctx.vTrimHi,
                             guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
         }
     }

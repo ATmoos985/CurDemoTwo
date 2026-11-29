@@ -83,7 +83,7 @@ void extractSolution(const ProblemContext& ctx,
     for (const auto& a : actions) {
         if (a.depth == 1 || plates.empty()) {
             ExtractedPlate pl;
-            pl.v1Prev = plates.empty() ? 0 : (plates.back().v1Curr + ctx.effSep);
+            pl.v1Prev = plates.empty() ? ctx.vTrimLo : (plates.back().v1Curr + ctx.effSep);
             pl.v1Curr = a.pv + a.dv;
             ExtractedStack st;
             st.u2Prev = a.pu;
@@ -117,6 +117,15 @@ void extractSolution(const ProblemContext& ctx,
 
     // 2. Stage 1 cuts (along U at fixed V)
     plates[0].s1V0 = 0;
+    if (plates[0].v1Prev > std::max<int64_t>(1, ctx.halfKerfCeil)) {
+        int64_t pad = std::max<int64_t>(1, std::max(ctx.halfKerfCeil, ctx.effSep / 2));
+        int64_t cutPos = plates[0].v1Prev - pad;
+        if (cutPos <= 0) cutPos = plates[0].v1Prev - ctx.halfKerfCeil;
+        if (cutPos > 0 && cutPos + ctx.halfKerfCeil <= plates[0].v1Prev) {
+            emitCutUV(ctx, true, cutPos, 0, ctx.U, 1, res.cuts);
+            plates[0].s1V0 = cutPos;
+        }
+    }
     for (size_t i = 0; i + 1 < plates.size(); ++i) {
         int64_t vEnd = plates[i].v1Curr;
         int64_t vNext = plates[i + 1].v1Prev;

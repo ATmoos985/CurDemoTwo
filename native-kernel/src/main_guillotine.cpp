@@ -1,44 +1,54 @@
 #include "cutkernel/guillotine_solver.hpp"
+#include "cutkernel/daemon_loop.hpp"
 #include "nlohmann/json.hpp"
 
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <string>
 
 using json = nlohmann::json;
+using cutkernel::jsonOpt;
 
 namespace {
 
 cutkernel::SolveRequest parseRequest(const json& j) {
     cutkernel::SolveRequest req;
-    req.schemaVersion = j.value("schemaVersion", "1");
-    req.timeLimitMs = j.value("timeLimitMs", int64_t{3000});
-    req.threads = j.value("threads", 0);
-    req.rollW = j.value("rollW", int64_t{0});
-    req.rollH = j.value("rollH", int64_t{0});
-    req.horizontalFirst = j.value("horizontalFirst", true);
-    req.continuesAfterRegion = j.value("continuesAfterRegion", false);
-    req.rightOrigin = j.value("rightOrigin", false);
-    req.mirrorY = j.value("mirrorY", false);
-    req.trimStart = j.value("trimStart", int64_t{0});
-    req.physicalRollH = j.value("physicalRollH", req.rollH + req.trimStart);
-    req.kerf = j.value("kerf", int64_t{0});
-    req.pieceGap = j.value("pieceGap", int64_t{0});
+    req.schemaVersion = jsonOpt<std::string>(j, "schemaVersion", "1");
+    req.timeLimitMs = jsonOpt<int64_t>(j, "timeLimitMs", int64_t{3000});
+    req.threads = jsonOpt<int>(j, "threads", 0);
+    req.streamIncumbents = jsonOpt<bool>(j, "streamIncumbents", false);
+    req.stagnationMs = jsonOpt<int64_t>(j, "stagnationMs", int64_t{0});
+    req.rollW = jsonOpt<int64_t>(j, "rollW", int64_t{0});
+    req.rollH = jsonOpt<int64_t>(j, "rollH", int64_t{0});
+    req.horizontalFirst = jsonOpt<bool>(j, "horizontalFirst", true);
+    req.continuesAfterRegion = jsonOpt<bool>(j, "continuesAfterRegion", false);
+    req.rightOrigin = jsonOpt<bool>(j, "rightOrigin", false);
+    req.mirrorY = jsonOpt<bool>(j, "mirrorY", false);
+    req.trimStart = jsonOpt<int64_t>(j, "trimStart", int64_t{0});
+    req.physicalRollH = jsonOpt<int64_t>(j, "physicalRollH", req.rollH + req.trimStart);
+    req.trimLeft = jsonOpt<int64_t>(j, "trimLeft", int64_t{0});
+    req.trimRight = jsonOpt<int64_t>(j, "trimRight", int64_t{0});
+    req.trimTop = jsonOpt<int64_t>(j, "trimTop", int64_t{0});
+    req.trimBottom = jsonOpt<int64_t>(j, "trimBottom", int64_t{0});
+    req.kerf = jsonOpt<int64_t>(j, "kerf", int64_t{0});
+    req.pieceGap = jsonOpt<int64_t>(j, "pieceGap", int64_t{0});
+    req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
     if (j.contains("maxStages") && !j["maxStages"].is_null()) {
         req.maxStages = j["maxStages"].get<int>();
     }
-    req.minReusableW = j.value("minReusableW", int64_t{0});
-    req.minReusableH = j.value("minReusableH", int64_t{0});
+    req.minReusableW = jsonOpt<int64_t>(j, "minReusableW", int64_t{0});
+    req.minReusableH = jsonOpt<int64_t>(j, "minReusableH", int64_t{0});
 
     if (j.contains("defects") && j["defects"].is_array()) {
         for (const auto& jd : j["defects"]) {
             cutkernel::DefectBox d;
-            d.id = jd.value("id", 0);
-            d.x = jd.value("x", int64_t{0});
-            d.y = jd.value("y", int64_t{0});
-            d.w = jd.value("w", int64_t{0});
-            d.h = jd.value("h", int64_t{0});
+            d.id = jsonOpt<int>(jd, "id", 0);
+            d.x = jsonOpt<int64_t>(jd, "x", int64_t{0});
+            d.y = jsonOpt<int64_t>(jd, "y", int64_t{0});
+            d.w = jsonOpt<int64_t>(jd, "w", int64_t{0});
+            d.h = jsonOpt<int64_t>(jd, "h", int64_t{0});
             req.defects.push_back(d);
         }
     }
@@ -46,30 +56,33 @@ cutkernel::SolveRequest parseRequest(const json& j) {
     if (j.contains("itemTypes") && j["itemTypes"].is_array()) {
         for (const auto& ji : j["itemTypes"]) {
             cutkernel::ItemTypeSpec it;
-            it.typeId = ji.value("typeId", 0);
-            it.w = ji.value("w", int64_t{0});
-            it.h = ji.value("h", int64_t{0});
-            it.qty = ji.value("qty", 0);
-            it.allowRotation = ji.value("allowRotation", false);
-            it.minX = ji.value("minX", int64_t{0});
-            it.maxX = ji.value("maxX", req.rollW);
-            it.useExplicitHardDefects = ji.value("useExplicitHardDefects", false);
+            it.typeId = jsonOpt<int>(ji, "typeId", 0);
+            it.w = jsonOpt<int64_t>(ji, "w", int64_t{0});
+            it.h = jsonOpt<int64_t>(ji, "h", int64_t{0});
+            it.qty = jsonOpt<int>(ji, "qty", 0);
+            it.allowRotation = jsonOpt<bool>(ji, "allowRotation", false);
+            it.minX = jsonOpt<int64_t>(ji, "minX", int64_t{0});
+            it.maxX = jsonOpt<int64_t>(ji, "maxX", req.rollW);
+            it.useExplicitHardDefects = jsonOpt<bool>(ji, "useExplicitHardDefects", false);
             if (ji.contains("hardDefectIds") && ji["hardDefectIds"].is_array()) {
                 for (const auto& hid : ji["hardDefectIds"]) {
                     it.hardDefectIds.push_back(hid.get<int>());
                 }
             }
-            it.patternMatchX = ji.value("patternMatchX", false);
-            it.patternMatchY = ji.value("patternMatchY", false);
-            it.patternPeriodX = ji.value("patternPeriodX", int64_t{0});
-            it.patternPeriodY = ji.value("patternPeriodY", int64_t{0});
-            it.patternPhaseX = ji.value("patternPhaseX", int64_t{0});
-            it.patternPhaseY = ji.value("patternPhaseY", int64_t{0});
-            it.patternAnchorX0 = ji.value("patternAnchorX0", int64_t{0});
-            it.patternAnchorY0 = ji.value("patternAnchorY0", int64_t{0});
-            it.patternAnchorX90 = ji.value("patternAnchorX90", int64_t{0});
-            it.patternAnchorY90 = ji.value("patternAnchorY90", int64_t{0});
-            it.patternTolerance = ji.value("patternTolerance", int64_t{10});
+            it.patternMatchX = jsonOpt<bool>(ji, "patternMatchX", false);
+            it.patternMatchY = jsonOpt<bool>(ji, "patternMatchY", false);
+            it.patternPeriodX = jsonOpt<int64_t>(ji, "patternPeriodX", int64_t{0});
+            it.patternPeriodY = jsonOpt<int64_t>(ji, "patternPeriodY", int64_t{0});
+            it.patternPhaseX = jsonOpt<int64_t>(ji, "patternPhaseX", int64_t{0});
+            it.patternPhaseY = jsonOpt<int64_t>(ji, "patternPhaseY", int64_t{0});
+            it.patternAnchorX0 = jsonOpt<int64_t>(ji, "patternAnchorX0", int64_t{0});
+            it.patternAnchorY0 = jsonOpt<int64_t>(ji, "patternAnchorY0", int64_t{0});
+            it.patternAnchorX90 = jsonOpt<int64_t>(ji, "patternAnchorX90", int64_t{0});
+            it.patternAnchorY90 = jsonOpt<int64_t>(ji, "patternAnchorY90", int64_t{0});
+            it.patternTolerance = jsonOpt<int64_t>(ji, "patternTolerance", int64_t{10});
+            it.orientationGroupId = jsonOpt<std::string>(ji, "orientationGroupId", "");
+            it.kitGroupId = jsonOpt<std::string>(ji, "kitGroupId", "");
+            it.kitRatio = std::max(1, jsonOpt<int>(ji, "kitRatio", 1));
             req.itemTypes.push_back(std::move(it));
         }
     }
@@ -125,21 +138,49 @@ json serializeResponse(const cutkernel::SolveResponse& res) {
     return j;
 }
 
+json makeErrorResponse(const std::string& message) {
+    return {
+        {"schemaVersion", "1"},
+        {"status", "NO_SOLUTION"},
+        {"elapsedMs", 0},
+        {"exploredNodes", 0},
+        {"beamWidthReached", 0},
+        {"message", message},
+        {"pieces", json::array()},
+        {"cuts", json::array()},
+        {"remnants", json::array()}
+    };
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     std::string inputPath;
     std::string outputPath;
+    bool daemonMode = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if ((arg == "--input" || arg == "-i") && i + 1 < argc) {
             inputPath = argv[++i];
         } else if ((arg == "--output" || arg == "-o") && i + 1 < argc) {
             outputPath = argv[++i];
+        } else if (arg == "--daemon") {
+            daemonMode = true;
         } else if (arg == "--version") {
             std::cout << "cutkernel_guillotine 1.0.0\n";
             return 0;
         }
+    }
+
+    if (daemonMode) {
+        return cutkernel::runDaemonLoop(
+            parseRequest,
+            [](const cutkernel::SolveRequest& req, const cutkernel::IncumbentCallback& cb) {
+                return cutkernel::guillotine::solve(req, cb);
+            },
+            serializeResponse,
+            makeErrorResponse
+        );
     }
 
     try {
@@ -161,8 +202,12 @@ int main(int argc, char** argv) {
 
         auto jReq = json::parse(rawInput);
         auto req = parseRequest(jReq);
-        auto res = cutkernel::guillotine::solve(req);
-        std::string rawOut = serializeResponse(res).dump();
+        std::mutex outMtx;
+        auto cb = (req.streamIncumbents && outputPath.empty())
+            ? cutkernel::makeStdoutIncumbentEmitter(outMtx)
+            : cutkernel::IncumbentCallback{};
+        auto res = cutkernel::guillotine::solve(req, cb);
+        auto respJson = serializeResponse(res);
 
         if (!outputPath.empty()) {
             std::ofstream ofs(outputPath, std::ios::binary | std::ios::trunc);
@@ -170,28 +215,20 @@ int main(int argc, char** argv) {
                 std::cerr << "Cannot write output file: " << outputPath << "\n";
                 return 3;
             }
-            ofs << rawOut << "\n";
+            ofs << respJson.dump() << "\n";
+        } else if (req.streamIncumbents) {
+            cutkernel::writeNdjsonLine(outMtx, {{"event", "final"}, {"response", std::move(respJson)}});
         } else {
-            std::cout << rawOut << "\n";
+            cutkernel::writeNdjsonLine(outMtx, respJson);
         }
         return 0;
     } catch (const std::exception& ex) {
-        json err = {
-            {"schemaVersion", "1"},
-            {"status", "NO_SOLUTION"},
-            {"elapsedMs", 0},
-            {"exploredNodes", 0},
-            {"beamWidthReached", 0},
-            {"message", std::string("Protocol error: ") + ex.what()},
-            {"pieces", json::array()},
-            {"cuts", json::array()},
-            {"remnants", json::array()}
-        };
+        json err = makeErrorResponse(std::string("Protocol error: ") + ex.what());
         if (!outputPath.empty()) {
             std::ofstream ofs(outputPath, std::ios::binary | std::ios::trunc);
             if (ofs) ofs << err.dump() << "\n";
         } else {
-            std::cout << err.dump() << "\n";
+            std::cout << err.dump() << "\n" << std::flush;
         }
         return 1;
     }

@@ -144,6 +144,7 @@ std::vector<PieceOrderEntry> buildStrategyOrder(const PreparedContext& ctx, int 
             list[i].preferredOri = static_cast<int>(rng() % ctx.itemTypes[list[i].typeIdx].orientations.size());
         }
     }
+    if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, list, nullptr);
     return list;
 }
 
@@ -175,7 +176,7 @@ bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
     for (int y = 0; y < gh; ++y) for (int x = 0; x < gw; ++x) for (int q = 0; q < 4; ++q) {
         Clipper2Lib::Point64 pt(static_cast<int64_t>(std::llround((x + PX[q]) * g)),
                                 static_cast<int64_t>(std::llround((y + PY[q]) * g)));
-        if (pt.x < 0 || pt.x > ctx.matW64 || pt.y < 0 || pt.y > ctx.matH64) continue;
+        if (pt.x < ctx.trimLeft64 || pt.x > ctx.trimRightX64 || pt.y < ctx.minY64 || pt.y > ctx.maxY64) continue;
         if (!ctx.isRectMaterial && Clipper2Lib::PointInPolygon(pt, ctx.matOuter) == Clipper2Lib::PointInPolygonResult::IsOutside) continue;
         bool inHard = false;
         for (const auto& mh : ctx.matHoles) if (Clipper2Lib::PointInPolygon(pt, mh) != Clipper2Lib::PointInPolygonResult::IsOutside) { inHard = true; break; }
@@ -226,6 +227,7 @@ bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
     if (spareQ < 0) return false;
 
     std::vector<int> chosen;
+    std::vector<int> groupAngle(ctx.numOrientGroups, -1);
     int64_t nodes = 0; bool aborted = false;
     auto dfs = [&](auto& self, Bits& occ, int remLeft, int spQ) -> bool {
         if (remLeft == 0) {
@@ -243,7 +245,7 @@ bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
             }
             return false;
         }
-        if ((++nodes & 1023) == 0 && (nodes > 400000 || std::chrono::steady_clock::now() >= deadline)) { aborted = true; return false; }
+        if ((++nodes & 1023) == 0 && (nodes > 400000 || ctx.shouldStopAt(deadline))) { aborted = true; return false; }
         int b = -1;
         for (int i = 0; i < NW && b < 0; ++i) {
             uint64_t avail = validMask.w[i] & ~occ.w[i];
@@ -253,9 +255,15 @@ bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
         for (int idx : byFirstQ[b]) {
             const auto& t = tmpls[idx];
             if (rem[t.ti] <= 0 || occ.overlaps(t.b)) continue;
+            int og = ctx.itemTypes[t.ti].orientGroupIdx;
+            int deg = (og >= 0) ? normAngleDeg(ctx.itemTypes[t.ti].orientations[t.oi].angleDeg) : -1;
+            if (og >= 0 && groupAngle[og] >= 0 && groupAngle[og] != deg) continue;
+            int prevDeg = (og >= 0) ? groupAngle[og] : -1;
+            if (og >= 0) groupAngle[og] = deg;
             occ.orWith(t.b); rem[t.ti]--; chosen.push_back(idx);
             if (self(self, occ, remLeft - 1, spQ)) return true;
             chosen.pop_back(); rem[t.ti]++; occ.xorWith(t.b);
+            if (og >= 0) groupAngle[og] = prevDeg;
             if (aborted) return false;
         }
         if (spQ > 0) {
@@ -274,15 +282,17 @@ bool beamSearchNfp(const PreparedContext& ctx, NfpCache& nfp, SolutionState& out
     struct BeamNode { std::vector<PlacementState> placed; std::vector<int> rem; double score = 0.0; int64_t minX, maxX, minY, maxY; };
     std::vector<int> initRem(ctx.itemTypes.size());
     for (size_t i = 0; i < ctx.itemTypes.size(); ++i) initRem[i] = ctx.itemTypes[i].qty;
-    std::vector<BeamNode> beam = {{{}, initRem, 0.0, ctx.matW64, 0, ctx.matH64, 0}};
-    for (int step = 0; step < ctx.totalRequested && !beam.empty() && std::chrono::steady_clock::now() < deadline; ++step) {
+    std::vector<BeamNode> beam = {{{}, initRem, 0.0, ctx.trimRightX64, 0, ctx.maxY64, 0}};
+    for (int step = 0; step < ctx.totalRequested && !beam.empty() && !ctx.shouldStopAt(deadline); ++step) {
         std::vector<BeamNode> next;
         for (const auto& nd : beam) {
-            for (int ti = 0; ti < static_cast<int>(ctx.itemTypes.size()) && std::chrono::steady_clock::now() < deadline; ++ti) {
+            for (int ti = 0; ti < static_cast<int>(ctx.itemTypes.size()) && !ctx.shouldStopAt(deadline); ++ti) {
                 if (nd.rem[ti] <= 0) continue;
                 const auto& item = ctx.itemTypes[ti];
+                int fixedDeg = resolveGroupFixedAngle(ctx, nd.placed, nd.placed.size(), ti);
                 std::vector<BeamNode> typeKids;
                 for (int oi = 0; oi < static_cast<int>(item.orientations.size()); ++oi) {
+                    if (fixedDeg >= 0 && normAngleDeg(item.orientations[oi].angleDeg) != fixedDeg) continue;
                     auto feasible = nfp.getStaticIfp(ti, oi, true);
                     if (feasible.empty()) continue;
                     if (!nd.placed.empty()) {
@@ -351,18 +361,19 @@ bool runWindowGaSearch(const PreparedContext& ctx, NfpCache& nfp, SolutionState&
     auto totalWin = deadline - std::chrono::steady_clock::now();
     auto gaSlice = (ctx.totalRequested <= 18 && !ctx.isStripMode) ? (std::chrono::steady_clock::now() + totalWin * 25 / 100) : deadline;
     gaEngineLoop(ctx, nfp, candBest, nullptr, seed, ctx.isStripMode ? 12 : 20, true, gaSlice, 1);
-    if (!candBest.complete && ctx.totalRequested <= 18 && !ctx.isStripMode && std::chrono::steady_clock::now() < deadline) {
+    if (!candBest.complete && ctx.totalRequested <= 18 && !ctx.isStripMode && !ctx.shouldStopAt(deadline)) {
         if (!exactGridBacktrack(ctx, candBest, std::chrono::steady_clock::now() + (deadline - std::chrono::steady_clock::now()) * 55 / 100))
             beamSearchNfp(ctx, nfp, candBest, std::chrono::steady_clock::now() + (deadline - std::chrono::steady_clock::now()) * 75 / 100);
     }
-    if (!candBest.complete && ctx.totalRequested <= 20 && std::chrono::steady_clock::now() < deadline) {
+    if (!candBest.complete && ctx.totalRequested <= 20 && !ctx.shouldStopAt(deadline)) {
         std::mt19937_64 rng(seed + 999);
         static constexpr PlacementMode PM[6] = {PlacementMode::COMPACT_GRAVITY, PlacementMode::MIN_BBOX, PlacementMode::CONTACT_CLUSTER,
                                                 PlacementMode::LEFT_BOTTOM, PlacementMode::MAX_CONTACT_LOCAL, PlacementMode::BOTTOM_LEFT};
         auto seq = buildStrategyOrder(ctx, 0, rng);
-        for (int k = 0; k < 60 && !candBest.complete && std::chrono::steady_clock::now() < deadline; ++k) {
+        for (int k = 0; k < 60 && !candBest.complete && !ctx.shouldStopAt(deadline); ++k) {
             if (k % 2 == 0) std::shuffle(seq.begin(), seq.end(), rng);
             else if (seq.size() >= 6) std::shuffle(seq.begin() + 3, seq.end(), rng);
+            if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, seq, nullptr);
             auto s = constructNfpPartial(ctx, nfp, {}, seq, PM[k % 6], true, true, deadline, seed + k * 73ULL + 1);
             if (s.complete && validateSolutionExact(ctx, s.placements)) candBest = std::move(s);
         }
@@ -500,14 +511,25 @@ SolutionState runOneLnsAttempt(const PreparedContext& ctx, NfpCache& nfp,
         }
     }
     bool addedInPass = true;
+    std::vector<size_t> tiOrder(rem.size());
+    std::iota(tiOrder.begin(), tiOrder.end(), 0);
+    if (ctx.numKitGroups > 0) {
+        std::vector<int> placedInBase(rem.size(), 0);
+        for (const auto& bp : base) placedInBase[bp.typeIdx]++;
+        std::sort(tiOrder.begin(), tiOrder.end(), [&](size_t a, size_t b) {
+            double pa = (ctx.itemTypes[a].kitGroupIdx >= 0) ? static_cast<double>(placedInBase[a]) / std::max(1, ctx.itemTypes[a].kitRatio) : 1e9;
+            double pb = (ctx.itemTypes[b].kitGroupIdx >= 0) ? static_cast<double>(placedInBase[b]) / std::max(1, ctx.itemTypes[b].kitRatio) : 1e9;
+            return pa < pb;
+        });
+    }
     while (extraAdded < extraCap && addedInPass) {
         addedInPass = false;
-        for (size_t ti = 0; ti < rem.size() && extraAdded < extraCap; ++ti) {
+        for (size_t ti : tiOrder) {
+            if (extraAdded >= extraCap) break;
             if (rem[ti] > 0) {
                 int ori = static_cast<int>(rng() % ctx.itemTypes[ti].orientations.size());
                 rem[ti]--; todo.push_back({static_cast<int>(ti), ori}); ++extraAdded; addedInPass = true;
                 if (opKind == 3 && rem[ti] > 0 && extraAdded < extraCap) {
-                    // 2-piece complementary macro pair
                     rem[ti]--;
                     todo.push_back({static_cast<int>(ti), findOppositeOriIdx(ctx.itemTypes[ti], ori)});
                     ++extraAdded;
@@ -517,7 +539,16 @@ SolutionState runOneLnsAttempt(const PreparedContext& ctx, NfpCache& nfp,
     }
     if (todo.empty()) return {};
 
-    if (opKind == 3) {
+    if (ctx.numKitGroups > 0) {
+        std::vector<int> simPlaced(rem.size(), 0);
+        for (const auto& bp : base) simPlaced[bp.typeIdx]++;
+        std::stable_sort(todo.begin(), todo.end(), [&](const auto& a, const auto& b) {
+            double pa = (ctx.itemTypes[a.typeIdx].kitGroupIdx >= 0) ? static_cast<double>(simPlaced[a.typeIdx]) / std::max(1, ctx.itemTypes[a.typeIdx].kitRatio) : 1e9;
+            double pb = (ctx.itemTypes[b.typeIdx].kitGroupIdx >= 0) ? static_cast<double>(simPlaced[b.typeIdx]) / std::max(1, ctx.itemTypes[b.typeIdx].kitRatio) : 1e9;
+            if (std::abs(pa - pb) > 1e-6) return pa < pb;
+            return ctx.itemTypes[a.typeIdx].netArea > ctx.itemTypes[b.typeIdx].netArea;
+        });
+    } else if (opKind == 3) {
         // Group same type complementary pairs together by area descending
         std::stable_sort(todo.begin(), todo.end(), [&](const auto& a, const auto& b) {
             return ctx.itemTypes[a.typeIdx].netArea > ctx.itemTypes[b.typeIdx].netArea;
@@ -533,6 +564,7 @@ SolutionState runOneLnsAttempt(const PreparedContext& ctx, NfpCache& nfp,
     } else {
         std::shuffle(todo.begin(), todo.end(), rng);
     }
+    if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, todo, &base);
 
     PlacementMode pm = (opKind == 3) ? PlacementMode::MAX_CONTACT_LOCAL : MODES[(round + opKind) % 4];
     bool greedyAng = (opKind != 3);
@@ -540,7 +572,7 @@ SolutionState runOneLnsAttempt(const PreparedContext& ctx, NfpCache& nfp,
         std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(300)),
         ctx.totalRequested <= 32 ? (500001ULL + round * 313ULL + opKind) : 0ULL);
     if (!cand.placements.empty()) {
-        compactDirectional(ctx, cand.placements, ctx.matH64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(40)));
+        compactDirectional(ctx, cand.placements, ctx.maxY64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(40)));
         cand.usedLength64 = computeUsedLength64(ctx, cand.placements);
         cand.placedCount = static_cast<int>(cand.placements.size());
         cand.complete = (cand.placedCount == ctx.totalRequested);
@@ -548,8 +580,11 @@ SolutionState runOneLnsAttempt(const PreparedContext& ctx, NfpCache& nfp,
     return cand;
 }
 
-bool isBetterKnapsack(const SolutionState& cand, const SolutionState& best) {
+bool isBetterKnapsack(const PreparedContext& ctx, const SolutionState& cand, const SolutionState& best) {
     if (cand.placements.empty()) return false;
+    if (ctx.numKitGroups > 0) {
+        return computeFitness(ctx, cand) < computeFitness(ctx, best) - 1e-3;
+    }
     if (cand.placedAreaMm2 > best.placedAreaMm2 + 1e-4) return true;
     return std::abs(cand.placedAreaMm2 - best.placedAreaMm2) <= 1e-4
         && (cand.placedCount > best.placedCount || cand.usedLength64 < best.usedLength64);
@@ -563,7 +598,7 @@ bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState&
     bool improved = false;
     const bool parallelOk = (workerThreads > 1 && nfp.isFullyPrewarmed());
 
-    for (int round = 0; std::chrono::steady_clock::now() < deadline && !bestSol.complete; ++round) {
+    for (int round = 0; !ctx.shouldStopAt(deadline) && !bestSol.complete; ++round) {
         if (parallelOk) {
             int nThr = std::min(workerThreads, 6);
             std::vector<SolutionState> cands(nThr);
@@ -577,14 +612,16 @@ bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState&
             }
             for (auto& th : threads) th.join();
             for (auto& cand : cands) {
-                if (isBetterKnapsack(cand, bestSol) && validateSolutionExact(ctx, cand.placements)) {
+                if (isBetterKnapsack(ctx, cand, bestSol) && validateSolutionExact(ctx, cand.placements)) {
                     bestSol = std::move(cand); improved = true;
+                    reportIrregularProgress(ctx, bestSol);
                 }
             }
         } else {
             auto cand = runOneLnsAttempt(ctx, nfp, bestSol, round % 4, round, deadline);
-            if (isBetterKnapsack(cand, bestSol) && validateSolutionExact(ctx, cand.placements)) {
+            if (isBetterKnapsack(ctx, cand, bestSol) && validateSolutionExact(ctx, cand.placements)) {
                 bestSol = std::move(cand); improved = true;
+                reportIrregularProgress(ctx, bestSol);
             }
         }
     }

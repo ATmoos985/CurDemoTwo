@@ -377,7 +377,7 @@ const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool
     const auto& item = ctx_.itemTypes[typeIdx];
     const auto& ori = item.orientations[rotIdx];
     int64_t domMinX = item.minX64 - ori.exactBbox.minX, domMaxX = item.maxX64 - ori.exactBbox.maxX;
-    int64_t domMinY = -ori.exactBbox.minY, domMaxY = ctx_.matH64 - ori.exactBbox.maxY;
+    int64_t domMinY = ctx_.minY64 - ori.exactBbox.minY, domMaxY = ctx_.maxY64 - ori.exactBbox.maxY;
     int64_t chPad = (ctx_.effectiveGapMm <= 1e-6) ? 2 : 0;
 
     Clipper2Lib::Paths64 ifp;

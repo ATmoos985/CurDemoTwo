@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cutkernel/irregular_protocol.hpp"
+#include "cutkernel/solve_progress.hpp"
 #include "clipper2/clipper.h"
 
 #include <algorithm>
@@ -138,6 +139,9 @@ struct PreparedItemType {
     double patternPeriodX = 0.0, patternPeriodY = 0.0;
     double patternPhaseX = 0.0, patternPhaseY = 0.0;
     double patternTolerance = 1.0;
+    int orientGroupIdx = -1;
+    int kitGroupIdx = -1;
+    int kitRatio = 1;
     std::vector<PreparedOri> orientations;
 };
 
@@ -148,11 +152,21 @@ struct PreparedExclusion {
     std::vector<ConvexPoly> convex;
 };
 
+struct IrregularKitGroup {
+    std::vector<int> itemIndices;
+    double unitKitAreaMm2 = 0.0;
+};
+
 struct PreparedContext {
     IrregularRequest req;
     bool isStripMode = false, isRectMaterial = true;
     double matWMm = 0.0, matHMm = 0.0;
     int64_t matW64 = 0, matH64 = 0;
+    double trimLeftMm = 0.0, trimRightMm = 0.0, trimTopMm = 0.0, trimBottomMm = 0.0;
+    int64_t trimLeft64 = 0, trimRightX64 = 0, minY64 = 0, maxY64 = 0;
+    int numOrientGroups = 0;
+    int numKitGroups = 0;
+    std::vector<IrregularKitGroup> kitGroups;
     Clipper2Lib::Path64 matOuter, matHull;
     Clipper2Lib::Paths64 matHoles, matConcavities;
     double matAreaMm2 = 0.0;
@@ -163,6 +177,14 @@ struct PreparedContext {
     int totalRequested = 0, sanitizedCount = 0;
     double totalRequestedAreaMm2 = 0.0;
     std::chrono::steady_clock::time_point startTime, deadline;
+    std::shared_ptr<SolveProgressMonitor> progress;
+
+    bool shouldStop() const {
+        return progress ? progress->shouldStop() : (std::chrono::steady_clock::now() >= deadline);
+    }
+    bool shouldStopAt(std::chrono::steady_clock::time_point phaseDeadline) const {
+        return progress ? progress->shouldStopAt(phaseDeadline) : (std::chrono::steady_clock::now() >= phaseDeadline);
+    }
 };
 
 struct PlacementState {
@@ -361,8 +383,8 @@ bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
 // gls_compactor.cpp
 int64_t snapCoordI64(const PreparedItemType& item, const PreparedOri& ori,
                      int64_t raw64, bool isX, int64_t minBound, int64_t maxBound);
-bool oriDomainBounds(const PreparedItemType& item, const PreparedOri& ori, int64_t maxLen64,
-                     int64_t& minX, int64_t& maxX, int64_t& minY, int64_t& maxY);
+bool oriDomainBounds(const PreparedContext& ctx, const PreparedItemType& item, const PreparedOri& ori,
+                     int64_t maxLen64, int64_t& minX, int64_t& maxX, int64_t& minY, int64_t& maxY);
 bool isValidMoveInState(const PreparedContext& ctx, const std::vector<PlacementState>& ps,
                         size_t idx, int oriIdx, int64_t nx, int64_t ny,
                         int64_t maxLen64, double maxSoftPen);
@@ -396,5 +418,20 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
 bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                        std::chrono::steady_clock::time_point deadline,
                        int workerThreads = 1);
+
+// irregular_primitives.cpp
+inline int normAngleDeg(int deg) {
+    int r = deg % 360;
+    return r < 0 ? r + 360 : r;
+}
+int resolveGroupFixedAngle(const PreparedContext& ctx, const std::vector<PlacementState>& ps,
+                           size_t skipIdx, int typeIdx);
+void enforceOrderGroupConsistency(const PreparedContext& ctx, std::vector<PieceOrderEntry>& order,
+                                  const std::vector<PlacementState>* fixedPrefix = nullptr);
+std::vector<int> pickGroupCommonAngles(const PreparedContext& ctx, int groupIdx);
+double computeKitPenalty(const PreparedContext& ctx, const std::vector<PlacementState>& ps);
+std::vector<PieceOrderEntry> buildKitBalancedOrder(const PreparedContext& ctx, std::mt19937_64& rng);
+void reportIrregularProgress(const PreparedContext& ctx, const SolutionState& sol);
+Clipper2Lib::Paths64 buildWorldExactPaths(const PreparedOri& ori, int64_t x64, int64_t y64);
 
 } // namespace cutkernel::irregular

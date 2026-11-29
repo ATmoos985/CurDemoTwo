@@ -19,10 +19,10 @@ int64_t snapCoordI64(const PreparedItemType& item, const PreparedOri& ori,
     return std::clamp(toI64(snapped), minBound, maxBound);
 }
 
-bool oriDomainBounds(const PreparedItemType& item, const PreparedOri& ori, int64_t maxLen64,
-                     int64_t& minX, int64_t& maxX, int64_t& minY, int64_t& maxY) {
+bool oriDomainBounds(const PreparedContext& ctx, const PreparedItemType& item, const PreparedOri& ori,
+                     int64_t maxLen64, int64_t& minX, int64_t& maxX, int64_t& minY, int64_t& maxY) {
     minX = item.minX64 - ori.exactBbox.minX; maxX = item.maxX64 - ori.exactBbox.maxX;
-    minY = -ori.exactBbox.minY; maxY = maxLen64 - ori.exactBbox.maxY;
+    minY = ctx.minY64 - ori.exactBbox.minY; maxY = std::min(maxLen64, ctx.maxY64) - ori.exactBbox.maxY;
     return maxX >= minX && maxY >= minY;
 }
 
@@ -32,7 +32,7 @@ bool isValidMoveInState(const PreparedContext& ctx, const std::vector<PlacementS
     const auto& item = ctx.itemTypes[ps[idx].typeIdx];
     const auto& ori = item.orientations[oriIdx];
     if (nx + ori.exactBbox.minX < item.minX64 || nx + ori.exactBbox.maxX > item.maxX64 ||
-        ny + ori.exactBbox.minY < 0 || ny + ori.exactBbox.maxY > maxLen64 ||
+        ny + ori.exactBbox.minY < ctx.minY64 || ny + ori.exactBbox.maxY > std::min(maxLen64, ctx.maxY64) ||
         !isPlacementDomainFeasible(ctx, item, ori, nx, ny)) return false;
 
     double softPen = 0.0;
@@ -68,10 +68,10 @@ bool binarySlideOne(const PreparedContext& ctx, std::vector<PlacementState>& ps,
     if (dxDir < 0) maxStep = (ps[idx].x64 + ori.exactBbox.minX) - item.minX64;
     else if (dxDir > 0) maxStep = item.maxX64 - (ps[idx].x64 + ori.exactBbox.maxX);
     if (dyDir < 0) {
-        int64_t my = ps[idx].y64 + ori.exactBbox.minY;
+        int64_t my = (ps[idx].y64 + ori.exactBbox.minY) - ctx.minY64;
         maxStep = (dxDir == 0) ? my : std::min(maxStep, my);
     } else if (dyDir > 0) {
-        int64_t my = maxLen64 - (ps[idx].y64 + ori.exactBbox.maxY);
+        int64_t my = std::min(maxLen64, ctx.maxY64) - (ps[idx].y64 + ori.exactBbox.maxY);
         maxStep = (dxDir == 0) ? my : std::min(maxStep, my);
     }
     if (maxStep <= 1) return false;
@@ -277,11 +277,13 @@ bool tryNfpEscapeMove(const PreparedContext& ctx, GlsState& gls, size_t idx,
     int64_t bestX = gls.ps[idx].x64, bestY = gls.ps[idx].y64;
     double bestCost = gls.evalMoveWeightedCost(idx, bestO, bestX, bestY);
 
+    int fixedDeg = resolveGroupFixedAngle(ctx, gls.ps, idx, ti);
     for (int rOff = 0; rOff < numOri; ++rOff) {
         int oi = (startRot + rOff) % numOri;
         const auto& ori = item.orientations[oi];
+        if (fixedDeg >= 0 && normAngleDeg(ori.angleDeg) != fixedDeg) continue;
         int64_t minX, maxX, minY, maxY;
-        if (!oriDomainBounds(item, ori, targetLen64, minX, maxX, minY, maxY)) continue;
+        if (!oriDomainBounds(ctx, item, ori, targetLen64, minX, maxX, minY, maxY)) continue;
 
         auto feasible = nfp.getStaticIfp(ti, oi, true);
         if (feasible.empty()) continue;
@@ -340,13 +342,13 @@ void compactDirectionalCorner(const PreparedContext& ctx, std::vector<PlacementS
     std::vector<size_t> order(placements.size());
     std::iota(order.begin(), order.end(), 0);
     const int64_t dirs[4][2] = {{0, dyMain}, {dxMain, 0}, {dxMain, dyMain}, {-dxMain, dyMain}};
-    for (int pass = 0; pass < 8 && std::chrono::steady_clock::now() < deadline; ++pass) {
+    for (int pass = 0; pass < 8 && !ctx.shouldStopAt(deadline); ++pass) {
         bool anyMoved = false;
         std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
             return (pass % 2 == 0) ? (dyMain < 0 ? placements[a].y64 < placements[b].y64 : placements[a].y64 > placements[b].y64)
                                    : (dxMain < 0 ? placements[a].x64 < placements[b].x64 : placements[a].x64 > placements[b].x64);
         });
-        for (int d = 0; d < 4 && std::chrono::steady_clock::now() < deadline; ++d)
+        for (int d = 0; d < 4 && !ctx.shouldStopAt(deadline); ++d)
             for (size_t idx : order) {
                 const auto& item = ctx.itemTypes[placements[idx].typeIdx]; double sp = 0.0;
                 obstacleCollisionPenalty(ctx, item, item.orientations[placements[idx].oriIdx], placements[idx].x64, placements[idx].y64, &sp);
@@ -370,7 +372,7 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
     int stagnant = 0;
     double bestRawPen = gls.totalRawPen;
 
-    for (int iter = 0; iter < 30000 && std::chrono::steady_clock::now() < deadline; ++iter) {
+    for (int iter = 0; iter < 30000 && !ctx.shouldStopAt(deadline); ++iter) {
         if (gls.totalRawPen <= 0.0) { ioPlacements = std::move(gls.ps); return true; }
         auto& colliding = gls.collidingBuf;
         colliding.clear();
@@ -382,6 +384,7 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
             : colliding[rng() % colliding.size()];
 
         const auto& item = ctx.itemTypes[gls.ps[idx].typeIdx];
+        int fixedDeg = resolveGroupFixedAngle(ctx, gls.ps, idx, gls.ps[idx].typeIdx);
         int curOri = gls.ps[idx].oriIdx, bestOri = curOri;
         int64_t curX = gls.ps[idx].x64, curY = gls.ps[idx].y64, bestX = curX, bestY = curY;
         int64_t pushX = 0, pushY = 0;
@@ -389,8 +392,9 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
 
         auto testCand = [&](int oIdx, int64_t cx, int64_t cy) {
             const auto& ori = item.orientations[oIdx];
+            if (fixedDeg >= 0 && normAngleDeg(ori.angleDeg) != fixedDeg) return;
             int64_t minX, maxX, minY, maxY;
-            if (!oriDomainBounds(item, ori, targetLen64, minX, maxX, minY, maxY)) return;
+            if (!oriDomainBounds(ctx, item, ori, targetLen64, minX, maxX, minY, maxY)) return;
             int64_t sx = snapCoordI64(item, ori, cx, true, minX, maxX);
             int64_t sy = snapCoordI64(item, ori, cy, false, minY, maxY);
             if (!isPlacementDomainFeasible(ctx, item, ori, sx, sy)) return;
@@ -414,6 +418,7 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
                 const auto& pj = gls.ps[j];
                 for (int rStep = 0; rStep < std::min(numRot, 2); ++rStep) {
                     int tryOri = (curOri + rStep) % numRot;
+                    if (fixedDeg >= 0 && normAngleDeg(item.orientations[tryOri].angleDeg) != fixedDeg) continue;
                     const auto& entry = nfpOpt->getOuterNfpEntry(pj.typeIdx, pj.oriIdx, gls.ps[idx].typeIdx, tryOri);
                     forEachNfpClosestPoint(entry, pj.x64, pj.y64, curX, curY, [&](int64_t sx, int64_t sy) {
                         testCand(tryOri, sx, sy);
@@ -432,9 +437,9 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
 
         int samples = (stagnant > 8) ? 28 : 16;
         for (int k = 0; k < samples; ++k) {
-            int ro = static_cast<int>(rng() % numRot);
+            int ro = (fixedDeg >= 0) ? curOri : static_cast<int>(rng() % numRot);
             int64_t minX, maxX, minY, maxY;
-            if (!oriDomainBounds(item, item.orientations[ro], targetLen64, minX, maxX, minY, maxY)) continue;
+            if (!oriDomainBounds(ctx, item, item.orientations[ro], targetLen64, minX, maxX, minY, maxY)) continue;
             if (k < samples * 3 / 4) {
                 int64_t rad = 35000;
                 testCand(ro, curX + static_cast<int64_t>(rng() % static_cast<uint64_t>(2 * rad + 1)) - rad,
@@ -457,8 +462,8 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
                     const auto& itemJ = ctx.itemTypes[gls.ps[j].typeIdx];
                     const auto& oriI = item.orientations[curOri], &oriJ = itemJ.orientations[gls.ps[j].oriIdx];
                     int64_t minXI, maxXI, minYI, maxYI, minXJ, maxXJ, minYJ, maxYJ;
-                    if (oriDomainBounds(item, oriI, targetLen64, minXI, maxXI, minYI, maxYI) &&
-                        oriDomainBounds(itemJ, oriJ, targetLen64, minXJ, maxXJ, minYJ, maxYJ)) {
+                    if (oriDomainBounds(ctx, item, oriI, targetLen64, minXI, maxXI, minYI, maxYI) &&
+                        oriDomainBounds(ctx, itemJ, oriJ, targetLen64, minXJ, maxXJ, minYJ, maxYJ)) {
                         int64_t jx = gls.ps[j].x64, jy = gls.ps[j].y64;
                         int64_t nxI = snapCoordI64(item, oriI, jx, true, minXI, maxXI), nyI = snapCoordI64(item, oriI, jy, false, minYI, maxYI);
                         int64_t nxJ = snapCoordI64(itemJ, oriJ, curX, true, minXJ, maxXJ), nyJ = snapCoordI64(itemJ, oriJ, curY, false, minYJ, maxYJ);
@@ -487,10 +492,11 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
             gls.updateGlsWeights();
             size_t pIdx = colliding[rng() % colliding.size()];
             const auto& pItem = ctx.itemTypes[gls.ps[pIdx].typeIdx];
-            int ro = static_cast<int>(rng() % pItem.orientations.size());
+            int fixedP = resolveGroupFixedAngle(ctx, gls.ps, pIdx, gls.ps[pIdx].typeIdx);
+            int ro = (fixedP >= 0) ? gls.ps[pIdx].oriIdx : static_cast<int>(rng() % pItem.orientations.size());
             const auto& ori = pItem.orientations[ro];
             int64_t minX, maxX, minY, maxY;
-            if (oriDomainBounds(pItem, ori, targetLen64, minX, maxX, minY, maxY)) {
+            if (oriDomainBounds(ctx, pItem, ori, targetLen64, minX, maxX, minY, maxY)) {
                 int64_t rx = snapCoordI64(pItem, ori, minX + static_cast<int64_t>(rng() % static_cast<uint64_t>(maxX - minX + 1)), true, minX, maxX);
                 int64_t ry = snapCoordI64(pItem, ori, minY + static_cast<int64_t>(rng() % static_cast<uint64_t>(maxY - minY + 1)), false, minY, maxY);
                 if (isPlacementDomainFeasible(ctx, pItem, ori, rx, ry)) gls.commitMove(pIdx, ro, rx, ry);
