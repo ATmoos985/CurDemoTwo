@@ -5,22 +5,20 @@ import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingResult;
 import com.example.cutdemotwo.contracts.slitting.SlittingValidation;
-import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
 
+import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 基于 HiGHS 的第一性原理规模自适应一维搭切求解引擎（{@code highs-1d}）。
+ * 基于 HiGHS 的第一性原理规模自适应一维搭切求解引擎（{@code highs-1d}，零 Spring 依赖）。
  * <p>
- * 遵循 SPI 契约 {@link ISlittingSolverEngine}，不标注 {@code @Primary} 以避免与默认 {@code ortools-1d} 注入歧义。
+ * 遵循 SPI 契约 {@link ISlittingSolverEngine}，主工程通过独立配置类装配并确保默认主引擎仍为 {@code ortools-1d}。
  * 当输入包含多规格母卷宽幅池、物理刀架硬约束或超过全量枚举安全上限时，自动安全委托
  * {@link ConstrainedSlittingSolver} 兜底，确保任意合法 {@link SlittingProblem} 均严格通过
  * {@link SlittingValidation#validateResult} 独立验真。
  */
-@Service
 public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(HighsSlittingSolverEngine.class);
     public static final String ENGINE_TYPE = "highs-1d";
@@ -48,6 +46,11 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
         this(new HighsProcessBridge());
     }
 
+    /** 显式指定原生 {@code highs} 二进制路径（面向裸跑 Ubuntu，不依赖全局系统属性）。 */
+    public HighsSlittingSolverEngine(Path highsBinaryPath) {
+        this(new HighsProcessBridge(highsBinaryPath == null ? null : highsBinaryPath.toString(), null, true));
+    }
+
     HighsSlittingSolverEngine(HighsProcessBridge bridge) {
         this.bridge = bridge;
     }
@@ -67,7 +70,6 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
     }
 
     @Override
-    @PreDestroy
     public void close() {
         bridge.close();
     }

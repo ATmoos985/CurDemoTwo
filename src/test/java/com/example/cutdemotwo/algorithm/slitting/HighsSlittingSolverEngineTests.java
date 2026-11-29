@@ -1,14 +1,13 @@
 package com.example.cutdemotwo.algorithm.slitting;
 
 import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
+import com.example.cutdemotwo.business.optimization.SlittingEngineAutoConfiguration;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingResult;
 import com.example.cutdemotwo.contracts.slitting.SlittingValidation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 
@@ -366,12 +365,16 @@ class HighsSlittingSolverEngineTests {
 
     @Test
     void springContextCoexistenceWithoutPrimaryConflict() {
-        assertNotNull(HighsSlittingSolverEngine.class.getAnnotation(Service.class),
-                "HighsSlittingSolverEngine 必须标注 @Service");
+        assertNull(HighsSlittingSolverEngine.class.getAnnotation(Service.class),
+                "HighsSlittingSolverEngine 须保持零 Spring 注解，由独立配置类装配");
         assertNull(HighsSlittingSolverEngine.class.getAnnotation(Primary.class),
                 "HighsSlittingSolverEngine 不得标注 @Primary，避免与默认引擎产生注入歧义");
+        assertNull(LinearSlittingSolverEngine.class.getAnnotation(Service.class),
+                "LinearSlittingSolverEngine 须保持零 Spring 注解，由独立配置类装配");
+        assertNull(LinearSlittingSolverEngine.class.getAnnotation(Primary.class),
+                "LinearSlittingSolverEngine 须保持零 Spring 注解，由独立配置类标注 @Primary");
 
-        try (var ctx = new AnnotationConfigApplicationContext(CoexistenceConfig.class)) {
+        try (var ctx = new AnnotationConfigApplicationContext(SlittingEngineAutoConfiguration.class)) {
             ISlittingSolverEngine primary = ctx.getBean(ISlittingSolverEngine.class);
             assertEquals("ortools-1d", primary.getEngineType());
             Map<String, ISlittingSolverEngine> all = ctx.getBeansOfType(ISlittingSolverEngine.class);
@@ -379,26 +382,17 @@ class HighsSlittingSolverEngineTests {
             assertTrue(all.values().stream().anyMatch(e -> "highs-1d".equals(e.getEngineType())));
             assertTrue(all.values().stream().anyMatch(e -> "ortools-1d".equals(e.getEngineType())));
         }
-    }
 
-    @Configuration
-    static class CoexistenceConfig {
-        @Bean
-        @Primary
-        ISlittingSolverEngine primaryOrtoolsStub() {
-            return new ISlittingSolverEngine() {
-                @Override public String getEngineType() { return "ortools-1d"; }
-                @Override public boolean isAvailable() { return true; }
-                @Override public SlittingResult solve(SlittingProblem problem) {
-                    throw new UnsupportedOperationException();
-                }
-            };
-        }
-
-        @Bean
-        HighsSlittingSolverEngine highsSlittingSolverEngine() {
-            return new HighsSlittingSolverEngine();
-        }
+        // 纯 Java 显式门面 SlittingSolverFacade 进程内直算冒烟验证
+        SlittingProblem smoke = new SlittingProblem(
+                "1", "mm", 1360, 20, 20, 1200, 1320, 10, 0, "FAST",
+                List.of(order("S1", 430, 6_000_000L, 6, "素色"), order("S2", 440, 6_000_000L, 6, "素色")),
+                15);
+        SlittingSolverFacade.validateProblem(smoke);
+        var inProc = SlittingSolverFacade.solveInProcess(smoke);
+        SlittingSolverFacade.validateResult(smoke, inProc.result());
+        assertEquals("ortools-1d", inProc.result().engine());
+        assertEquals("FEASIBLE", inProc.result().status());
     }
 
     private static SlittingProblem.Order order(String id, int widthMm, long lengthMm, int qty, String surface) {

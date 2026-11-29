@@ -11,14 +11,8 @@ import changyang.cut.apsmodule.service.*;
 import changyang.cut.apsmodule.solver.kernel.*;
 import changyang.cut.apsmodule.solver.kernel.execution.SolverExecutionContext;
 import com.example.cutdemotwo.contracts.slitting.*;
-import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Primary;
-import org.springframework.stereotype.Service;
-import tools.jackson.databind.json.JsonMapper;
 import java.io.*;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
@@ -28,9 +22,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Pure legacy-kernel adapter. Reuses warm isolated JVMs while enforcing hard kill on timeout/cancel. */
-@Primary
-@Service
+/** Pure legacy-kernel adapter (zero Spring/Jackson dependencies). Reuses warm isolated JVMs while enforcing hard kill on timeout/cancel. */
 public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(LinearSlittingSolverEngine.class);
     static final String DEFAULT_CHILD_XMX = "768m";
@@ -43,7 +35,6 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     private static final String WORKER_FLAG = "--worker";
     private static final String WARM_WORKER_PROP = "cutdemo.slitting.warmWorker";
     private static final long WORKER_READY_TIMEOUT_MS = 15_000L;
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final String childXmx;
     private final int childThreads;
@@ -81,13 +72,12 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         registerShutdownCleanup(this);
     }
 
-    @Autowired
     public LinearSlittingSolverEngine(
-            @Value("${cutdemo.slitting.child-xmx:" + DEFAULT_CHILD_XMX + "}") String childXmx,
-            @Value("${cutdemo.slitting.child-threads:auto}") String childThreads,
-            @Value("${cutdemo.slitting.max-idle-workers:" + DEFAULT_MAX_IDLE_WORKERS + "}") int maxIdleWorkers,
-            @Value("${cutdemo.slitting.idle-ttl-seconds:" + DEFAULT_IDLE_TTL_SECONDS + "}") long idleTtlSeconds,
-            @Value("${cutdemo.slitting.max-active-workers:" + DEFAULT_MAX_ACTIVE_WORKERS + "}") int maxActiveWorkers) {
+            String childXmx,
+            String childThreads,
+            int maxIdleWorkers,
+            long idleTtlSeconds,
+            int maxActiveWorkers) {
         this(childXmx, normalizeChildThreads(childThreads), maxIdleWorkers, idleTtlSeconds, maxActiveWorkers);
     }
 
@@ -205,7 +195,6 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     }
 
     @Override
-    @PreDestroy
     public void close() {
         if (!closed.compareAndSet(false, true)) {
             return;
@@ -259,7 +248,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
             directory = Files.createTempDirectory("cutdemo-slitting-");
             Path input = directory.resolve("input.json"), output = directory.resolve("output.json");
             Path diagPath = directory.resolve("diagnostics.json");
-            Files.write(input, JSON.writeValueAsBytes(problem));
+            Files.write(input, SlittingInternalJson.writeProblem(problem));
 
             long totalTimeoutNanos = TimeUnit.SECONDS.toNanos(Math.max(1, problem.timeLimitSeconds()));
             long deadlineNanos = System.nanoTime() + totalTimeoutNanos;
@@ -271,10 +260,10 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
             if (!"OK".equals(response) || !Files.isRegularFile(output) || Files.size(output) > 8_388_608) {
                 throw new IllegalStateException("一维计算进程失败或输出超限，response=" + response);
             }
-            var result = JSON.readValue(Files.readAllBytes(output), SlittingResult.class);
+            var result = SlittingInternalJson.readResult(Files.readAllBytes(output));
             SlittingValidation.validateResult(problem, result);
             OrToolsSlittingDiagnostics diag = Files.isRegularFile(diagPath)
-                    ? JSON.readValue(Files.readAllBytes(diagPath), OrToolsSlittingDiagnostics.class)
+                    ? SlittingInternalJson.readDiagnostics(Files.readAllBytes(diagPath))
                     : OrToolsSlittingDiagnostics.none("UNKNOWN", System.currentTimeMillis() - startedAt);
             return new OrToolsSlittingDiagnostics.DetailedResult(result, diag);
         } catch (IOException error) {
@@ -496,7 +485,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
             runWorkerLoop(Long.parseLong(args[1]));
             return;
         }
-        var p = JSON.readValue(Files.readAllBytes(Path.of(args[0])), SlittingProblem.class);
+        var p = SlittingInternalJson.readProblem(Files.readAllBytes(Path.of(args[0])));
         SlittingValidation.validateProblem(p);
         long parent = Long.parseLong(args[2]), deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(p.timeLimitSeconds());
         var watchdog = new Thread(() -> {
@@ -511,7 +500,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         watchdog.start();
         try {
             var result = solveKernel(p);
-            Files.write(Path.of(args[1]), JSON.writeValueAsBytes(result));
+            Files.write(Path.of(args[1]), SlittingInternalJson.writeResult(result));
         } catch (SlittingValidation.ValidationException rejected) {
             System.exit(2);
         }
@@ -569,11 +558,12 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                 int timeLimitSeconds = Integer.parseInt(parts[3]);
                 requestDeadlineNanos.set(System.nanoTime() + TimeUnit.SECONDS.toNanos(Math.max(1, timeLimitSeconds)));
                 try {
-                    SlittingProblem problem = JSON.readValue(Files.readAllBytes(inputPath), SlittingProblem.class);
+                    SlittingProblem problem = SlittingInternalJson.readProblem(Files.readAllBytes(inputPath));
                     SlittingValidation.validateProblem(problem);
                     var detailed = solveKernelWithDiagnostics(problem);
-                    Files.write(outputPath, JSON.writeValueAsBytes(detailed.result()));
-                    Files.write(outputPath.resolveSibling("diagnostics.json"), JSON.writeValueAsBytes(detailed.diagnostics()));
+                    Files.write(outputPath, SlittingInternalJson.writeResult(detailed.result()));
+                    Files.write(outputPath.resolveSibling("diagnostics.json"),
+                            SlittingInternalJson.writeDiagnostics(detailed.diagnostics()));
                     protocolOut.println("OK");
                 } catch (SlittingValidation.ValidationException rejected) {
                     protocolOut.println("INVALID");
@@ -818,8 +808,22 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                 || p.hasCandidateRollWidths();
         if (requiresConstrainedSolver) {
             SlittingResult constrained = ConstrainedSlittingSolver.solve(p, internalBudgetMs);
+            constrained = OrToolsBatchRegularizationAdapter.withFallbackSummary(
+                    p, constrained, "多宽母卷或物理刀架硬约束，已自动回退标准约束求解");
             return new OrToolsSlittingDiagnostics.DetailedResult(
                     constrained, OrToolsSlittingDiagnostics.none("CONSTRAINED", System.currentTimeMillis() - kernelStartedAt));
+        }
+
+        String batchRegFallbackReason = null;
+        if (p.isBatchRegularizationEnabled()) {
+            OrToolsBatchRegularizationAdapter.AttemptOutcome regOutcome =
+                    OrToolsBatchRegularizationAdapter.trySolve(p, internalBudgetMs, kernelStartedAt);
+            if (regOutcome.detailed() != null) {
+                return regOutcome.detailed();
+            }
+            batchRegFallbackReason = regOutcome.fallbackReason();
+            long elapsedSoFar = System.currentTimeMillis() - kernelStartedAt;
+            internalBudgetMs = Math.max(1_000L, internalBudgetMs - elapsedSoFar);
         }
 
         boolean fast = "FAST".equals(p.profile());
@@ -882,6 +886,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         if (!Set.of(SolverKernelStatus.SUCCEEDED, SolverKernelStatus.FEASIBLE, SolverKernelStatus.OPTIMAL).contains(raw.status()))
             throw new IllegalStateException("内核未返回候选结果：" + raw.status());
         SlittingResult result = convert(p, raw.instructions());
+        result = OrToolsBatchRegularizationAdapter.withFallbackSummary(p, result, batchRegFallbackReason);
         OrToolsSlittingDiagnostics diag = OrToolsSlittingDiagnostics.fromKernel(
                 cuttingSolver.getLastSolveDiagnostics(), System.currentTimeMillis() - kernelStartedAt);
         return new OrToolsSlittingDiagnostics.DetailedResult(result, diag);

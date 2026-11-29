@@ -82,4 +82,56 @@
         </plugins>
     </build>
 
+    <profiles>
+        <!-- 可选一维纯 Java SDK 打包 Profile（默认不激活，0 影响常规构建、Dockerfile 与 CI 门禁）。
+             激活命令：./mvnw -Pslitting-sdk -DskipTests package
+             产物：target/cutdemotwo-slitting-sdk-${project.version}.jar（零 Spring/Jakarta/Jackson3 依赖） -->
+        <profile>
+            <id>slitting-sdk</id>
+            <build>
+                <finalName>cutdemotwo-slitting-sdk-${project.version}</finalName>
+                <plugins>
+                    <plugin>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-maven-plugin</artifactId>
+                        <configuration>
+                            <skip>true</skip>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>default-jar</id>
+                                <phase>none</phase>
+                            </execution>
+                            <execution>
+                                <id>package-slitting-sdk</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <includes>
+                                        <include>com/example/cutdemotwo/algorithm/slitting/**</include>
+                                        <include>com/example/cutdemotwo/contracts/slitting/**</include>
+                                        <include>com/example/cutdemotwo/contracts/common/OptimizationProblem.class</include>
+                                        <include>com/example/cutdemotwo/algorithm/ComputationCancellation.class</include>
+                                        <include>com/example/cutdemotwo/algorithm/api/ISlittingSolverEngine.class</include>
+                                        <include>com/example/cutdemotwo/algorithm/api/SlittingSolverProvider.class</include>
+                                        <include>com/example/cutdemotwo/algorithm/api/ComputationTimeout.class</include>
+                                        <include>com/example/cutdemotwo/algorithm/runtime/IsolatedProcessRunner*.class</include>
+                                        <include>changyang/cut/apsmodule/**</include>
+                                        <include>META-INF/services/com.example.cutdemotwo.algorithm.api.SlittingSolverProvider</include>
+                                    </includes>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

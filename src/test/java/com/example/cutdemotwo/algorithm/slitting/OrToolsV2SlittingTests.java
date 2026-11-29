@@ -5,10 +5,13 @@ import changyang.cut.apsmodule.generator.NewSolver.mip.FullSpaceL1LowerBoundProv
 import changyang.cut.apsmodule.generator.NewSolver.model.PatternCandidate;
 import changyang.cut.apsmodule.generator.NewSolver.pattern.CompactPatternSpace;
 import changyang.cut.apsmodule.generator.NewSolver.pattern.CompletePatternEnumerator;
+import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
+import com.example.cutdemotwo.business.optimization.SlittingEngineAutoConfiguration;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingResult;
 import com.example.cutdemotwo.contracts.slitting.SlittingValidation;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Primary;
 
 import java.util.LinkedHashMap;
@@ -25,9 +28,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class OrToolsV2SlittingTests {
 
     @Test
-    void linearEngineCarriesPrimaryAnnotationForDualEngineCoexistence() {
-        assertTrue(LinearSlittingSolverEngine.class.isAnnotationPresent(Primary.class),
-                "LinearSlittingSolverEngine 必须标注 @Primary 以确保双引擎并存时默认注入 ortools-1d");
+    void linearEngineCarriesPrimaryAnnotationForDualEngineCoexistence() throws Exception {
+        assertFalse(LinearSlittingSolverEngine.class.isAnnotationPresent(Primary.class),
+                "LinearSlittingSolverEngine 内核类本身须保持零 Spring 注解");
+        var beanMethod = SlittingEngineAutoConfiguration.class.getMethod(
+                "linearSlittingSolverEngine", String.class, String.class, int.class, long.class, int.class);
+        assertTrue(beanMethod.isAnnotationPresent(Primary.class),
+                "SlittingEngineAutoConfiguration.linearSlittingSolverEngine 必须标注 @Primary 以确保默认注入 ortools-1d");
+        try (var ctx = new AnnotationConfigApplicationContext(SlittingEngineAutoConfiguration.class)) {
+            assertEquals("ortools-1d", ctx.getBean(ISlittingSolverEngine.class).getEngineType());
+        }
     }
 
     @Test

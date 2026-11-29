@@ -5,7 +5,6 @@ import com.example.cutdemotwo.algorithm.api.ComputationTimeout;
 import com.example.cutdemotwo.algorithm.runtime.IsolatedProcessRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -54,7 +53,6 @@ final class HighsProcessBridge implements AutoCloseable {
     private static final long KILL_GRACE_MS = 2_000L;
     private static final long WARM_READY_TIMEOUT_MS = 12_000L;
     private static final long WARM_IDLE_TTL_NANOS = TimeUnit.SECONDS.toNanos(120L);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     enum Backend {
         NATIVE_HIGHS("highs-native"),
@@ -685,7 +683,7 @@ final class HighsProcessBridge implements AutoCloseable {
             reqDir = Files.createTempDirectory("cutdemo-highs-req-");
             Path reqFile = reqDir.resolve("request.json");
             Path respFile = reqDir.resolve("response.json");
-            Files.write(reqFile, JSON.writeValueAsBytes(request));
+            Files.write(reqFile, SlittingInternalJson.writeHighsRequest(request));
 
             worker.writer.write(reqFile.toAbsolutePath() + "\t" + respFile.toAbsolutePath() + "\n");
             worker.writer.flush();
@@ -697,7 +695,7 @@ final class HighsProcessBridge implements AutoCloseable {
                 throw new IllegalStateException("SciPy HiGHS 温热求解失败 ack=" + ack + ", log=" + errTail);
             }
             worker.lastUsedNanos = System.nanoTime();
-            return JSON.readValue(Files.readAllBytes(respFile), GroupSolveResponse.class);
+            return SlittingInternalJson.readHighsResponse(Files.readAllBytes(respFile));
         } catch (CancellationException | ComputationTimeout e) {
             evictWarmWorker(true);
             throw e;

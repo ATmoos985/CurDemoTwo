@@ -141,6 +141,41 @@ class ModuleBoundaryTests {
                         + String.join("\n", errors));
     }
 
+    private static final Pattern SLITTING_SDK_FORBIDDEN_DEP = Pattern.compile(
+            "\\b((?:org\\.springframework|jakarta|tools\\.jackson)\\.[A-Za-z0-9_.*]+)");
+
+    @Test void slittingSdkClosureStaysZeroSpringZeroJakartaAndZeroJackson3() throws IOException {
+        List<Path> sdkFiles = new ArrayList<>();
+        sdkFiles.addAll(javaFiles(ROOT.resolve("algorithm/slitting")));
+        sdkFiles.addAll(javaFiles(ROOT.resolve("contracts/slitting")));
+        sdkFiles.addAll(javaFiles(CHANGYANG_ROOT.resolve("cut/apsmodule")));
+        for (String shared : List.of(
+                "contracts/common/OptimizationProblem.java",
+                "algorithm/ComputationCancellation.java",
+                "algorithm/api/ISlittingSolverEngine.java",
+                "algorithm/api/SlittingSolverProvider.java",
+                "algorithm/api/ComputationTimeout.java",
+                "algorithm/runtime/IsolatedProcessRunner.java")) {
+            Path p = ROOT.resolve(shared);
+            assertTrue(Files.isRegularFile(p), "一维 SDK 共享基础文件缺失：" + shared);
+            sdkFiles.add(p);
+        }
+        assertTrue(sdkFiles.size() >= 40, "一维 SDK 闭包扫描文件数异常偏少：" + sdkFiles.size());
+
+        var errors = new ArrayList<String>();
+        for (Path file : sdkFiles) {
+            String sanitized = stripCommentsAndStrings(Files.readString(file));
+            var matcher = SLITTING_SDK_FORBIDDEN_DEP.matcher(sanitized);
+            while (matcher.find()) {
+                errors.add(file + " -> " + matcher.group(1));
+            }
+        }
+        assertTrue(errors.isEmpty(),
+                "一维纯 Java SDK 闭包（algorithm/slitting、contracts/slitting、changyang/cut/apsmodule 及共享基类）"
+                        + "永久禁止引入 org.springframework.*、jakarta.* 与 tools.jackson.*：\n"
+                        + String.join("\n", errors));
+    }
+
     private static final Pattern PERSISTENCE_MEMBER_REF = Pattern.compile(
             "\\bcom\\.example\\.cutdemotwo\\.persistence\\.([A-Za-z0-9_*]+)");
     private static final Pattern BUSINESS_SUB_REF = Pattern.compile(
