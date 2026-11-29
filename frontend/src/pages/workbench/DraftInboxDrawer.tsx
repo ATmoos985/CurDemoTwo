@@ -97,7 +97,7 @@ export const DraftInboxDrawer: React.FC<DraftInboxDrawerProps> = ({
       }}
     >
       <aside
-        className="wb-draft-drawer"
+        className="wb-draft-drawer cp-drawer"
         role="dialog"
         aria-label="待确认草案收件箱"
         data-testid="draft-inbox-drawer"
@@ -162,19 +162,44 @@ export const DraftInboxDrawer: React.FC<DraftInboxDrawerProps> = ({
 
           {!loading && groups.length === 0 && !error && (
             <div className="wb-draft-empty">
-              <b>暂无符合条件的排料草案</b>
+              <b>
+                {statusFilter === 'PENDING_CONFIRMATION'
+                  ? '暂无待确认的排料草案'
+                  : '当前筛选状态下暂无排料草案'}
+              </b>
               <p>
-                可由 AI 排产助手通过 MCP 创建草案，或在「多料联排」试排后点击「生成联排草案组」。
+                {statusFilter === 'PENDING_CONFIRMATION' || statusFilter === 'ALL'
+                  ? '可由 AI 排产助手通过 MCP 生成预览草案，或在工作台「多料联排」试排后点击「生成联排草案组」；所有草案均不自动扣减库存。'
+                  : '可切换至「全部」或「待确认」查看其他排料草案，或前往 AI 协作中心连接智能体生成新草案。'}
               </p>
-              <a
-                className="btn sm soft-accent"
-                href="#/ai-hub"
-                onClick={onClose}
-                data-testid="draft-empty-ai-hub-link"
-                style={{ marginTop: 6 }}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginTop: 8
+                }}
               >
-                前往 AI 协作中心接入智能体 →
-              </a>
+                {statusFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => onChangeStatusFilter('ALL')}
+                  >
+                    查看全部草案
+                  </button>
+                )}
+                <a
+                  className="btn sm soft-accent"
+                  href="#/ai-hub"
+                  onClick={onClose}
+                  data-testid="draft-empty-ai-hub-link"
+                >
+                  前往 AI 协作中心接入智能体 →
+                </a>
+              </div>
             </div>
           )}
 

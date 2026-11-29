@@ -3,6 +3,7 @@ import { useStudioStore } from '../store/useStudioStore';
 import type { StudioSettings } from '../store/studioSettings';
 import type { WorkbenchBoardHandle } from '../components/canvas/canvasTypes';
 import type { AuthSession } from '../utils/authClient';
+import { toast } from '../lib/core/util.js';
 import '../styles/theme-workbench-v2.css';
 import './workbench/multiMaterialWorkbench.css';
 import './workbench/draftInbox.css';
@@ -43,6 +44,7 @@ import { useWorkbenchLocalDraft } from './workbench/useWorkbenchLocalDraft';
 import { useWorkbenchDataAndDeeplink } from './workbench/useWorkbenchDataAndDeeplink';
 import { useWorkbenchGuardActions } from './workbench/useWorkbenchGuardActions';
 import { WorkbenchWorkspaceView } from './workbench/WorkbenchWorkspaceView';
+import type { WorkbenchFlowStep } from './workbench/WorkbenchTopBar';
 
 export { SlittingStripBar } from './workbench/SlittingStripBar';
 export {
@@ -53,13 +55,60 @@ export {
   type TaskExecutionProjection
 } from './workbench/workbenchProjectionUtils';
 
-export const CuttingWorkbenchPage: React.FC<{
+export interface CuttingWorkbenchPageProps {
   taskId?: string;
   resultId?: string;
   draftId?: string;
   forceDimension?: '2D' | '1D';
   auth?: AuthSession;
-}> = ({ taskId, resultId, draftId, forceDimension, auth }) => {
+  initialOpenDrafts?: boolean;
+  initialRollId?: string | null;
+  initialDim?: '2D' | '1D' | null;
+}
+
+function flashLocateTarget(el: HTMLElement | null, focusableSelector?: string) {
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  el.removeAttribute('data-locate');
+  void el.offsetWidth;
+  el.setAttribute('data-locate', '1');
+  window.setTimeout(() => el.removeAttribute('data-locate'), 1260);
+  const focusEl = focusableSelector
+    ? (el.querySelector(focusableSelector) as HTMLElement | null) || el
+    : el;
+  if (typeof focusEl.focus === 'function') {
+    try {
+      focusEl.focus({ preventScroll: true });
+    } catch {
+      // 忽略不可聚焦节点
+    }
+  }
+}
+
+function stripTransientDraftQueryFromHash() {
+  if (typeof window === 'undefined') return;
+  const hash = window.location.hash || '';
+  const qIdx = hash.indexOf('?');
+  if (qIdx < 0) return;
+  const pathPart = hash.slice(0, qIdx);
+  const sp = new URLSearchParams(hash.slice(qIdx + 1));
+  if (!sp.has('openDrafts') && !sp.has('drafts')) return;
+  sp.delete('openDrafts');
+  sp.delete('drafts');
+  const nextQuery = sp.toString();
+  window.history.replaceState(null, '', nextQuery ? `${pathPart}?${nextQuery}` : pathPart);
+}
+
+export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
+  taskId,
+  resultId,
+  draftId,
+  forceDimension,
+  auth,
+  initialOpenDrafts,
+  initialRollId,
+  initialDim
+}) => {
   const s = useStudioStore();
   const extSettings = s.settings as StudioSettings & {
     showWorkflowGuide?: boolean;
@@ -76,9 +125,7 @@ export const CuttingWorkbenchPage: React.FC<{
         : DEFAULT_ENABLED_STRATEGIES;
     const normalized = new Set(rawList.map((id) => LEGACY_STRATEGY_ALIAS[id] || id));
     const matched = STRATEGIES_2D.filter((item) => normalized.has(item.id));
-    return matched.length > 0
-      ? matched
-      : STRATEGIES_2D.filter((item) => DEFAULT_ENABLED_STRATEGIES.includes(item.id));
+    return matched.length > 0 ? matched : [STRATEGIES_2D[4]];
   }, [extSettings.enabledStrategies2D, s.selectedStrategies2D]);
 
   const [demandSourceTab, setDemandSourceTab] = useState<'POOL' | 'TEMPLATE'>('TEMPLATE');
@@ -95,21 +142,17 @@ export const CuttingWorkbenchPage: React.FC<{
   const [selectedLeftoverId, setSelectedLeftoverId] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState<boolean>(false);
   const [rightCollapsed, setRightCollapsed] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.innerWidth <= 1120
+    () => typeof window !== 'undefined' && window.innerWidth < 960
   );
-  const preFocusPanesRef = useRef<{ left: boolean; right: boolean }>({
-    left: false,
-    right: false
-  });
+  const preFocusPanesRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
   const isCanvasFocused = leftCollapsed && rightCollapsed;
 
   const handleToggleFocusCanvas = () => {
     if (isCanvasFocused) {
       const prev = preFocusPanesRef.current;
-      const restoreLeft = prev.left && prev.right ? false : prev.left;
-      const restoreRight = prev.left && prev.right ? false : prev.right;
-      setLeftCollapsed(restoreLeft);
-      setRightCollapsed(restoreRight);
+      const restoreBoth = prev.left && prev.right;
+      setLeftCollapsed(restoreBoth ? false : prev.left);
+      setRightCollapsed(restoreBoth ? false : prev.right);
       return;
     }
     preFocusPanesRef.current = { left: leftCollapsed, right: rightCollapsed };
@@ -138,15 +181,7 @@ export const CuttingWorkbenchPage: React.FC<{
         setRightCollapsed((v) => !v);
       } else if (e.code === 'Backslash') {
         e.preventDefault();
-        if (leftCollapsed && rightCollapsed) {
-          const prev = preFocusPanesRef.current;
-          setLeftCollapsed(prev.left && prev.right ? false : prev.left);
-          setRightCollapsed(prev.left && prev.right ? false : prev.right);
-        } else {
-          preFocusPanesRef.current = { left: leftCollapsed, right: rightCollapsed };
-          setLeftCollapsed(true);
-          setRightCollapsed(true);
-        }
+        handleToggleFocusCanvas();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -158,13 +193,20 @@ export const CuttingWorkbenchPage: React.FC<{
     setShowDimensions(s.settings.showDimensions);
   }, [s.settings.showPath, s.settings.showDimensions]);
 
+  const appliedDimKeyRef = useRef<string>('');
   useEffect(() => {
-    if (forceDimension) s.setActiveDimension(forceDimension);
-  }, [forceDimension]);
+    const targetDim = forceDimension || initialDim || null;
+    if (!targetDim) return;
+    const key = `${forceDimension || ''}|${initialDim || ''}`;
+    if (appliedDimKeyRef.current === key) return;
+    appliedDimKeyRef.current = key;
+    s.setActiveDimension(targetDim);
+  }, [forceDimension, initialDim]);
 
   const leftPaneRef = useRef<HTMLElement | null>(null);
   const rightPaneRef = useRef<HTMLElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const materialControlRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<WorkbenchBoardHandle | null>(null);
 
   const is2D = s.activeDimension === '2D';
@@ -185,8 +227,11 @@ export const CuttingWorkbenchPage: React.FC<{
   }, [s.activeSchemeId2D]);
 
   const {
-    recoverableDraft, markDraftHydratedClean, clearLocalDraftForTask,
-    handleRestoreLocalDraft, handleIgnoreLocalDraft
+    recoverableDraft,
+    markDraftHydratedClean,
+    clearLocalDraftForTask,
+    handleRestoreLocalDraft,
+    handleIgnoreLocalDraft
   } = useWorkbenchLocalDraft({
     activeDraftTaskKey, activeDimension: s.activeDimension, scenario2D: s.scenario2D,
     multiWidthsText2D: s.multiWidthsText2D, canvasMode: s.canvasMode,
@@ -227,8 +272,57 @@ export const CuttingWorkbenchPage: React.FC<{
     onDemandPoolLoaded: () => setDemandSourceTab('POOL')
   });
 
+  // 透传深链：自动打开待审草案抽屉（一次性消费防死循环）
+  const openedDraftsOnceRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!initialOpenDrafts) {
+      openedDraftsOnceRef.current = false;
+      return;
+    }
+    if (openedDraftsOnceRef.current) return;
+    openedDraftsOnceRef.current = true;
+    draftInbox.openDrawer();
+    stripTransientDraftQueryFromHash();
+  }, [initialOpenDrafts, draftInbox.openDrawer]);
+
   const passedRolls = useMemo(() => rolls.filter((r) => r.inspectionStatus === 'PASSED'), [rolls]);
   const availableRemnants = useMemo(() => remnants.filter((rm) => rm.status === 'AVAILABLE'), [remnants]);
+
+  // 透传深链：按 initialRollId 自动选中指定真实库存母卷
+  const appliedInitialRollRef = useRef<string>('');
+  useEffect(() => {
+    const cleanRollId = String(initialRollId || '').trim();
+    if (!cleanRollId) {
+      appliedInitialRollRef.current = '';
+      return;
+    }
+    const targetDim = forceDimension || initialDim || s.activeDimension;
+    const matched = passedRolls.find((r) => r.rollId === cleanRollId) || null;
+    const applyKey = `${targetDim}|${cleanRollId}|${matched ? 'matched' : 'id'}`;
+    if (
+      appliedInitialRollRef.current === applyKey ||
+      appliedInitialRollRef.current === `${targetDim}|${cleanRollId}|matched`
+    ) {
+      return;
+    }
+    appliedInitialRollRef.current = applyKey;
+    if (targetDim === '1D') {
+      s.setSlitSpec({
+        slitMaterialMode: 'STOCK_ROLL',
+        slitRollId: cleanRollId,
+        slitAvoidDefects: true,
+        ...(matched ? { slitMotherWidthMm: matched.width, slitMaterialModel: matched.rollModel } : {})
+      });
+    } else {
+      s.setCanvasSpec({
+        canvasMode: 'STOCK_ROLL',
+        selectedRollId: cleanRollId,
+        windowStartY2D: null,
+        ...(matched ? { canvasWidthMm: matched.width, materialModel2D: matched.rollModel } : {})
+      });
+    }
+  }, [initialRollId, forceDimension, initialDim, passedRolls]);
+
   const currentRoll2D = useMemo(
     () => passedRolls.find((r) => r.rollId === s.selectedRollId) || passedRolls[0] || null,
     [passedRolls, s.selectedRollId]
@@ -247,7 +341,6 @@ export const CuttingWorkbenchPage: React.FC<{
     () => (activeTaskId ? poolFamilies.find((f) => f.id === activeTaskId) || null : null),
     [activeTaskId, poolFamilies]
   );
-
   const multiFilterContext = useMemo(
     () => ({
       materialModel: activePoolFamily?.materialModel || s.materialModel2D || undefined,
@@ -263,33 +356,21 @@ export const CuttingWorkbenchPage: React.FC<{
   );
 
   const effectiveWindowStartY = useMemo(
-    () =>
-      computeEffectiveWindowStartY({
-        canvasMode: s.canvasMode,
-        currentRoll2D,
-        windowStartY2D: s.windowStartY2D
-      }),
+    () => computeEffectiveWindowStartY({ canvasMode: s.canvasMode, currentRoll2D, windowStartY2D: s.windowStartY2D }),
     [s.canvasMode, currentRoll2D, s.windowStartY2D]
   );
   const effectiveRollWidthMm = useMemo(
     () =>
       computeEffectiveRollWidthMm({
-        activeScheme2D,
-        canvasMode: s.canvasMode,
-        currentRoll2D,
-        currentRemnant2D,
-        multiCandidateRollOptions,
-        canvasWidthMm: s.canvasWidthMm
+        activeScheme2D, canvasMode: s.canvasMode, currentRoll2D, currentRemnant2D,
+        multiCandidateRollOptions, canvasWidthMm: s.canvasWidthMm
       }),
     [activeScheme2D, s.canvasMode, currentRoll2D, currentRemnant2D, multiCandidateRollOptions, s.canvasWidthMm]
   );
   const effectiveRollLengthMm = useMemo(
     () =>
       computeEffectiveRollLengthMm({
-        activeScheme2D,
-        canvasMode: s.canvasMode,
-        currentRemnant2D,
-        canvasLengthMm: s.canvasLengthMm
+        activeScheme2D, canvasMode: s.canvasMode, currentRemnant2D, canvasLengthMm: s.canvasLengthMm
       }),
     [activeScheme2D, s.canvasMode, currentRemnant2D, s.canvasLengthMm]
   );
@@ -298,40 +379,18 @@ export const CuttingWorkbenchPage: React.FC<{
     [activeScheme2D, s.canvasMode, s.trimStartMm]
   );
   const effectiveRollTitle = useMemo(
-    () =>
-      computeEffectiveRollTitle({
-        activeScheme2D,
-        canvasMode: s.canvasMode,
-        currentRoll2D,
-        currentRemnant2D
-      }),
+    () => computeEffectiveRollTitle({ activeScheme2D, canvasMode: s.canvasMode, currentRoll2D, currentRemnant2D }),
     [activeScheme2D, s.canvasMode, currentRoll2D, currentRemnant2D]
   );
   const windowDefects2D = useMemo(
     () =>
       computeWindowDefects2D({
-        activeScheme2D,
-        canvasMode: s.canvasMode,
-        rolls,
-        remnants,
-        currentRoll2D,
-        currentRemnant2D,
-        effectiveWindowStartY,
-        effectiveRollWidthMm,
-        effectiveRollLengthMm,
-        defectMarginMm: s.settings.defectMarginMm
+        activeScheme2D, canvasMode: s.canvasMode, rolls, remnants, currentRoll2D, currentRemnant2D,
+        effectiveWindowStartY, effectiveRollWidthMm, effectiveRollLengthMm, defectMarginMm: s.settings.defectMarginMm
       }),
     [
-      activeScheme2D,
-      s.canvasMode,
-      rolls,
-      remnants,
-      currentRoll2D,
-      currentRemnant2D,
-      effectiveWindowStartY,
-      effectiveRollWidthMm,
-      effectiveRollLengthMm,
-      s.settings.defectMarginMm
+      activeScheme2D, s.canvasMode, rolls, remnants, currentRoll2D, currentRemnant2D,
+      effectiveWindowStartY, effectiveRollWidthMm, effectiveRollLengthMm, s.settings.defectMarginMm
     ]
   );
 
@@ -347,17 +406,15 @@ export const CuttingWorkbenchPage: React.FC<{
   const taskExecutionProjection = useMemo(
     () =>
       computeTaskExecutionProjection({
-        taskId: activeTaskId,
-        rawReports: taskReports,
-        taskSchemes,
-        openRemainingCount: activeOpenRemainingFallback
+        taskId: activeTaskId, rawReports: taskReports, taskSchemes, openRemainingCount: activeOpenRemainingFallback
       }),
     [activeTaskId, taskReports, taskSchemes, activeOpenRemainingFallback]
   );
   const activeSchemeExecution = useMemo(() => {
     const confirmedId = activeScheme2D?.confirmedSchemeId;
-    if (!confirmedId || !taskExecutionProjection) return null;
-    return taskExecutionProjection.bySchemeId.get(confirmedId) || null;
+    return confirmedId && taskExecutionProjection
+      ? taskExecutionProjection.bySchemeId.get(confirmedId) || null
+      : null;
   }, [activeScheme2D?.confirmedSchemeId, taskExecutionProjection]);
 
   const boardPlacedPieces = useMemo(
@@ -374,89 +431,41 @@ export const CuttingWorkbenchPage: React.FC<{
   const batchGuardWarning = useMemo(
     () =>
       computeBatchGuardWarning({
-        activePoolFamily,
-        is2D,
-        canvasMode: s.canvasMode,
-        currentRoll2D,
-        currentRemnant2D,
-        multiCandidateRollIds: s.multiCandidateRollIds,
-        slitMaterialMode: s.slitMaterialMode,
-        currentRoll1D,
-        passedRolls
+        activePoolFamily, is2D, canvasMode: s.canvasMode, currentRoll2D, currentRemnant2D,
+        multiCandidateRollIds: s.multiCandidateRollIds, slitMaterialMode: s.slitMaterialMode,
+        currentRoll1D, passedRolls
       }),
     [
-      activePoolFamily,
-      is2D,
-      s.canvasMode,
-      currentRoll2D,
-      currentRemnant2D,
-      s.multiCandidateRollIds,
-      s.slitMaterialMode,
-      currentRoll1D,
-      passedRolls
+      activePoolFamily, is2D, s.canvasMode, currentRoll2D, currentRemnant2D,
+      s.multiCandidateRollIds, s.slitMaterialMode, currentRoll1D, passedRolls
     ]
   );
 
   const solver = useWorkbenchSolver({
-    activeDemands2D: s.activeDemands2D,
-    activeAlgos,
-    canvasMode: s.canvasMode,
-    scenario2D: s.scenario2D,
-    multiWidthsText2D: s.multiWidthsText2D,
-    canvasWidthMm: s.canvasWidthMm,
-    canvasLengthMm: s.canvasLengthMm,
-    windowStartY2D: effectiveWindowStartY,
-    pieceGapMm: s.pieceGapMm,
-    trimStartMm: s.trimStartMm,
-    materialModel2D: s.materialModel2D,
-    requiredBatchNo: activePoolFamily?.requiredBatchNo || null,
-    requiredColor: activePoolFamily?.requiredColor || null,
-    multiPreferRemnants: s.multiPreferRemnants,
-    multiMaxRemnants: s.multiMaxRemnants,
-    multiCandidateRollIds: s.multiCandidateRollIds,
-    loadedTaskId: s.loadedTaskId,
-    loadedTaskName: s.loadedTaskName || '',
-    loadedExternalRef: s.loadedExternalRef || '',
-    currentRoll2D,
-    currentRemnant2D,
-    activeScheme2D,
-    setStrategyRuns2D: s.setStrategyRuns2D,
-    addSchemes2D: s.addSchemes2D,
-    setSchemes2D: s.setSchemes2D,
-    setMultiMaterialSummary: s.setMultiMaterialSummary,
-    markSchemeDispatched: s.markSchemeDispatched,
-    slitOrders: s.slitOrders,
-    slitMaterialMode: s.slitMaterialMode,
-    slitWidthMode: s.slitWidthMode,
-    slitProfile: s.slitProfile,
-    slitMotherWidthMm: s.slitMotherWidthMm,
-    slitLeftTrimMm: s.slitLeftTrimMm,
-    slitRightTrimMm: s.slitRightTrimMm,
-    slitMinWidthMm: s.slitMinWidthMm,
-    slitMaxWidthMm: s.slitMaxWidthMm,
-    slitWidthStepMm: s.slitWidthStepMm,
-    slitOverCap: s.slitOverCap,
-    slitMaxKnives: s.slitMaxKnives,
-    slitMinBladeSpacingMm: s.slitMinBladeSpacingMm,
-    slitKerfMm: s.slitKerfMm,
+    activeDemands2D: s.activeDemands2D, activeAlgos, canvasMode: s.canvasMode, scenario2D: s.scenario2D,
+    multiWidthsText2D: s.multiWidthsText2D, canvasWidthMm: s.canvasWidthMm, canvasLengthMm: s.canvasLengthMm,
+    windowStartY2D: effectiveWindowStartY, pieceGapMm: s.pieceGapMm, trimStartMm: s.trimStartMm,
+    materialModel2D: s.materialModel2D, requiredBatchNo: activePoolFamily?.requiredBatchNo || null,
+    requiredColor: activePoolFamily?.requiredColor || null, multiPreferRemnants: s.multiPreferRemnants,
+    multiMaxRemnants: s.multiMaxRemnants, multiCandidateRollIds: s.multiCandidateRollIds,
+    loadedTaskId: s.loadedTaskId, loadedTaskName: s.loadedTaskName || '',
+    loadedExternalRef: s.loadedExternalRef || '', currentRoll2D, currentRemnant2D, activeScheme2D,
+    setStrategyRuns2D: s.setStrategyRuns2D, addSchemes2D: s.addSchemes2D, setSchemes2D: s.setSchemes2D,
+    setMultiMaterialSummary: s.setMultiMaterialSummary, markSchemeDispatched: s.markSchemeDispatched,
+    slitOrders: s.slitOrders, slitMaterialMode: s.slitMaterialMode, slitWidthMode: s.slitWidthMode,
+    slitProfile: s.slitProfile, slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
+    slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm, slitMaxWidthMm: s.slitMaxWidthMm,
+    slitWidthStepMm: s.slitWidthStepMm, slitOverCap: s.slitOverCap, slitMaxKnives: s.slitMaxKnives,
+    slitMinBladeSpacingMm: s.slitMinBladeSpacingMm, slitKerfMm: s.slitKerfMm,
     slitForbiddenNarrowEdgeMinMm: s.slitForbiddenNarrowEdgeMinMm,
     slitForbiddenNarrowEdgeMaxMm: s.slitForbiddenNarrowEdgeMaxMm,
     slitBatchRegularizationMode: s.slitBatchRegularizationMode,
-    slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern,
-    slitMaxExtraRolls: s.slitMaxExtraRolls,
-    slitFixedLengthMm: s.slitFixedLengthMm,
-    slitAvoidDefects: s.slitAvoidDefects,
-    slitMaterialModel: s.slitMaterialModel,
-    slitLoadedTaskId: s.slitLoadedTaskId,
-    slitLoadedTaskName: s.slitLoadedTaskName,
-    scenario1D: s.scenario1D,
-    currentRoll1D,
-    activeScheme1D,
-    setSlitSchemes: s.setSlitSchemes,
-    markSlitSchemeDispatched: s.markSlitSchemeDispatched,
-    settings: s.settings,
-    batchGuardWarning,
-    reloadReferenceData,
+    slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern, slitMaxExtraRolls: s.slitMaxExtraRolls,
+    slitFixedLengthMm: s.slitFixedLengthMm, slitAvoidDefects: s.slitAvoidDefects,
+    slitMaterialModel: s.slitMaterialModel, slitLoadedTaskId: s.slitLoadedTaskId,
+    slitLoadedTaskName: s.slitLoadedTaskName, scenario1D: s.scenario1D, currentRoll1D, activeScheme1D,
+    setSlitSchemes: s.setSlitSchemes, markSlitSchemeDispatched: s.markSlitSchemeDispatched,
+    settings: s.settings, batchGuardWarning, reloadReferenceData,
     syncDemandFamilyProgress: s.syncDemandFamilyProgress,
     syncMergedDemandFamiliesProgress: s.syncMergedDemandFamiliesProgress,
     onDraftConfirmed: (confirmedDraftId, schemeId) => {
@@ -478,52 +487,24 @@ export const CuttingWorkbenchPage: React.FC<{
   }, [solver.lastConfirmSummary?.schemeId, clearLocalDraftForTask]);
 
   const boardEdit = useWorkbenchBoardEdit({
-    activeScheme2D,
-    activeDemands2D: s.activeDemands2D,
-    canvasMode: s.canvasMode,
-    scenario2D: s.scenario2D,
-    currentRoll2D,
-    currentRemnant2D,
-    materialModel2D: s.materialModel2D,
-    effectiveRollWidthMm,
-    effectiveRollLengthMm,
-    effectiveWindowStartY,
-    pieceGapMm: s.pieceGapMm,
-    trimStartMm: effectiveTrimStartMm,
-    windowDefects2D,
-    settings: s.settings,
-    removeScheme2D: s.removeScheme2D,
-    setSelectedPieceIndex,
-    setSelectedLeftoverId,
+    activeScheme2D, activeDemands2D: s.activeDemands2D, canvasMode: s.canvasMode, scenario2D: s.scenario2D,
+    currentRoll2D, currentRemnant2D, materialModel2D: s.materialModel2D,
+    effectiveRollWidthMm, effectiveRollLengthMm, effectiveWindowStartY,
+    pieceGapMm: s.pieceGapMm, trimStartMm: effectiveTrimStartMm, windowDefects2D, settings: s.settings,
+    removeScheme2D: s.removeScheme2D, setSelectedPieceIndex, setSelectedLeftoverId,
     setLastConfirmSummary: solver.setLastConfirmSummary
   });
 
   const guards = useWorkbenchGuardActions({
-    is2D,
-    schemes2D: s.schemes2D,
-    activeScheme2D,
-    slitSchemes: s.slitSchemes,
-    canvasMode: s.canvasMode,
-    currentRoll2D,
-    activeDemands2D: s.activeDemands2D,
-    effectiveWindowStartY,
-    trimStartMm: s.trimStartMm,
-    pieceGapMm: s.pieceGapMm,
-    defectMarginMm: s.settings.defectMarginMm,
-    loadedTaskId: s.loadedTaskId,
-    materialModel2D: s.materialModel2D,
-    activePoolFamily,
-    multiPreferRemnants: s.multiPreferRemnants,
-    multiMaxRemnants: s.multiMaxRemnants,
-    multiCandidateRollIds: s.multiCandidateRollIds,
-    clearSchemes2D: s.clearSchemes2D,
-    setLastConfirmSummary: solver.setLastConfirmSummary,
-    setCanvasSpec: s.setCanvasSpec,
-    setSlitSchemes: s.setSlitSchemes,
-    setSlitSpec: s.setSlitSpec,
+    is2D, schemes2D: s.schemes2D, activeScheme2D, slitSchemes: s.slitSchemes, canvasMode: s.canvasMode,
+    currentRoll2D, activeDemands2D: s.activeDemands2D, effectiveWindowStartY, trimStartMm: s.trimStartMm,
+    pieceGapMm: s.pieceGapMm, defectMarginMm: s.settings.defectMarginMm, loadedTaskId: s.loadedTaskId,
+    materialModel2D: s.materialModel2D, activePoolFamily, multiPreferRemnants: s.multiPreferRemnants,
+    multiMaxRemnants: s.multiMaxRemnants, multiCandidateRollIds: s.multiCandidateRollIds,
+    clearSchemes2D: s.clearSchemes2D, setLastConfirmSummary: solver.setLastConfirmSummary,
+    setCanvasSpec: s.setCanvasSpec, setSlitSchemes: s.setSlitSchemes, setSlitSpec: s.setSlitSpec,
     loadDemandFamilyIntoWorkbench: s.loadDemandFamilyIntoWorkbench,
-    loadClusterInto2D: s.loadClusterInto2D,
-    loadClusterInto1D: s.loadClusterInto1D,
+    loadClusterInto2D: s.loadClusterInto2D, loadClusterInto1D: s.loadClusterInto1D,
     triggerMultiMaterialDraftBatch: draftInbox.triggerMultiMaterialDraftBatch
   });
 
@@ -538,12 +519,8 @@ export const CuttingWorkbenchPage: React.FC<{
   const demandRowsView = useMemo(
     () =>
       computeDemandRowsView({
-        is2D,
-        activeDemands2D: s.activeDemands2D,
-        activeScheme2D,
-        slitOrders: s.slitOrders,
-        activeScheme1D,
-        slitFixedLengthMm: s.slitFixedLengthMm
+        is2D, activeDemands2D: s.activeDemands2D, activeScheme2D, slitOrders: s.slitOrders,
+        activeScheme1D, slitFixedLengthMm: s.slitFixedLengthMm
       }),
     [is2D, s.activeDemands2D, activeScheme2D, s.slitOrders, activeScheme1D, s.slitFixedLengthMm]
   );
@@ -551,7 +528,82 @@ export const CuttingWorkbenchPage: React.FC<{
   const hasCandidateResult = is2D
     ? Boolean(activeScheme2D)
     : Boolean(activeScheme1D && activeScheme1D.state === 'SUCCEEDED');
-  const currentStage: 1 | 2 | 3 = solver.runningSolve ? 2 : hasCandidateResult ? 3 : 1;
+  const hasConfirmedScheme = Boolean(
+    (is2D ? activeScheme2D?.confirmedSchemeId : activeScheme1D?.confirmedSchemeId) ||
+      (!hasCandidateResult && solver.lastConfirmSummary)
+  );
+  const currentStage: WorkbenchFlowStep = hasConfirmedScheme
+    ? 4
+    : solver.runningSolve || hasCandidateResult
+    ? 3
+    : activeTaskId
+    ? 2
+    : 1;
+  const stageHintText =
+    currentStage === 1
+      ? '先在左侧核对需求或切换真实订单，再点右侧「开始排版」'
+      : currentStage === 2
+      ? '核对顶部母卷门幅与工艺参数，点击右侧「开始排版」'
+      : currentStage === 3
+      ? solver.runningSolve
+        ? '正在自动排料计算中，请稍候…'
+        : is2D && activeScheme2D?.layoutDirty
+        ? '已手调排布，请点击右下角「校验并重建刀路」'
+        : '比选满意方案后，点击右下角「选定当前方案并落库」'
+      : '方案已落库，点击右下角前往结果页导出或打印工单';
+
+  const handleSelectWorkflowStep = (step: WorkbenchFlowStep) => {
+    if (step === 1) {
+      if (leftCollapsed) setLeftCollapsed(false);
+      window.setTimeout(() => {
+        const target =
+          (leftPaneRef.current?.querySelector('.wb-source-box') as HTMLElement | null) ||
+          leftPaneRef.current;
+        flashLocateTarget(target, 'select, button');
+      }, 60);
+      return;
+    }
+    if (step === 2) {
+      if (leftCollapsed) setLeftCollapsed(false);
+      window.setTimeout(() => flashLocateTarget(materialControlRef.current, 'input, select, button'), 60);
+      return;
+    }
+    if (step === 3) {
+      if (!hasCandidateResult) {
+        if (rightCollapsed) setRightCollapsed(false);
+        window.setTimeout(() => {
+          const btn =
+            (rightPaneRef.current?.querySelector(
+              '[data-wb-primary-cta="1"], button.studio-solve-btn'
+            ) as HTMLElement | null) || rightPaneRef.current;
+          flashLocateTarget(btn);
+        }, 60);
+      } else {
+        flashLocateTarget(stripRef.current);
+      }
+      return;
+    }
+    if (rightCollapsed) setRightCollapsed(false);
+    window.setTimeout(() => {
+      const target =
+        (rightPaneRef.current?.querySelector(
+          '.wb-next-card, [data-wb-primary-cta="1"], .studio-right-foot'
+        ) as HTMLElement | null) || rightPaneRef.current;
+      flashLocateTarget(target, 'a, button');
+    }, 60);
+  };
+
+  const handleSwitchRealOrder = () => {
+    setLeftCollapsed(false);
+    setDemandSourceTab('POOL');
+    window.setTimeout(() => {
+      const box =
+        (leftPaneRef.current?.querySelector('.wb-source-box') as HTMLElement | null) ||
+        leftPaneRef.current;
+      flashLocateTarget(box, 'select, a');
+    }, 60);
+  };
+
   const bestUtil2D = useMemo(
     () => (s.schemes2D.length ? Math.max(...s.schemes2D.map((x) => x.utilizationPct)) : 0),
     [s.schemes2D]
@@ -559,23 +611,18 @@ export const CuttingWorkbenchPage: React.FC<{
   const defectSchedules1D = useMemo(
     () =>
       computeDefectSchedules1D({
-        slitAvoidDefects: s.slitAvoidDefects,
-        slitMaterialMode: s.slitMaterialMode,
-        currentRoll1D,
-        activeScheme1D,
-        slitOrders: s.slitOrders,
-        slitFixedLengthMm: s.slitFixedLengthMm,
+        slitAvoidDefects: s.slitAvoidDefects, slitMaterialMode: s.slitMaterialMode, currentRoll1D,
+        activeScheme1D, slitOrders: s.slitOrders, slitFixedLengthMm: s.slitFixedLengthMm,
         slitLeftTrimMm: s.slitLeftTrimMm
       }),
-    [s.slitAvoidDefects, s.slitMaterialMode, currentRoll1D, activeScheme1D, s.slitOrders, s.slitFixedLengthMm, s.slitLeftTrimMm]
+    [
+      s.slitAvoidDefects, s.slitMaterialMode, currentRoll1D, activeScheme1D,
+      s.slitOrders, s.slitFixedLengthMm, s.slitLeftTrimMm
+    ]
   );
 
   const activeHighlightKey = hoveredDemandKey || pinnedDemandKey;
-  const splitCls = [
-    'studio-split',
-    leftCollapsed ? 'is-left-collapsed' : '',
-    rightCollapsed ? 'is-right-collapsed' : ''
-  ]
+  const splitCls = ['studio-split', leftCollapsed ? 'is-left-collapsed' : '', rightCollapsed ? 'is-right-collapsed' : '']
     .filter(Boolean)
     .join(' ');
 
@@ -607,76 +654,35 @@ export const CuttingWorkbenchPage: React.FC<{
       pendingConfirm={guards.pendingConfirm}
       onClearPendingConfirm={() => guards.setPendingConfirm(null)}
       topBarProps={{
-        is2D,
-        setActiveDimension: s.setActiveDimension,
-        showWorkflowGuide,
-        currentStage,
-        leftPaneRef,
-        rightPaneRef,
-        stripRef,
-        isCanvasFocused,
-        onToggleFocusCanvas: handleToggleFocusCanvas,
-        pendingDraftCount: draftInbox.pendingCount,
-        onOpenDraftInbox: draftInbox.openDrawer,
-        canvasMode: s.canvasMode,
-        scenario2D: s.scenario2D,
-        multiWidthsText2D: s.multiWidthsText2D,
-        setMultiWidthsText2D: s.setMultiWidthsText2D,
-        canvasWidthMm: s.canvasWidthMm,
-        canvasLengthMm: s.canvasLengthMm,
-        effectiveWindowStartY,
-        pieceGapMm: s.pieceGapMm,
-        trimStartMm: s.trimStartMm,
-        setCanvasSpec: s.setCanvasSpec,
+        is2D, setActiveDimension: s.setActiveDimension, showWorkflowGuide, currentStage, stageHintText,
+        onSelectWorkflowStep: handleSelectWorkflowStep, leftPaneRef, rightPaneRef, stripRef, materialControlRef,
+        isCanvasFocused, onToggleFocusCanvas: handleToggleFocusCanvas,
+        pendingDraftCount: draftInbox.pendingCount, onOpenDraftInbox: draftInbox.openDrawer,
+        canvasMode: s.canvasMode, scenario2D: s.scenario2D, multiWidthsText2D: s.multiWidthsText2D,
+        setMultiWidthsText2D: s.setMultiWidthsText2D, canvasWidthMm: s.canvasWidthMm,
+        canvasLengthMm: s.canvasLengthMm, effectiveWindowStartY, pieceGapMm: s.pieceGapMm,
+        trimStartMm: s.trimStartMm, setCanvasSpec: s.setCanvasSpec,
         onRequestChangeMaterial2D: guards.handleRequestChangeMaterial2D,
-        onSuggestFeedWindow: guards.handleSuggestFeedWindow,
-        passedRolls,
-        availableRemnants,
-        currentRoll2D,
-        currentRemnant2D,
-        multiPreferRemnants: s.multiPreferRemnants,
-        multiMaxRemnants: s.multiMaxRemnants,
-        multiCandidateRollIds: s.multiCandidateRollIds,
-        multiCandidateRollOptions,
-        multiFilterContext,
-        slitMaterialMode: s.slitMaterialMode,
-        slitMotherWidthMm: s.slitMotherWidthMm,
-        slitFixedLengthMm: s.slitFixedLengthMm,
-        slitLeftTrimMm: s.slitLeftTrimMm,
-        slitRightTrimMm: s.slitRightTrimMm,
-        slitWidthMode: s.slitWidthMode,
-        slitMinWidthMm: s.slitMinWidthMm,
-        slitMaxWidthMm: s.slitMaxWidthMm,
-        currentRoll1D,
-        setSlitSpec: s.setSlitSpec,
-        onRequestChangeMaterial1D: guards.handleRequestChangeMaterial1D
+        onSuggestFeedWindow: guards.handleSuggestFeedWindow, passedRolls, availableRemnants,
+        currentRoll2D, currentRemnant2D, multiPreferRemnants: s.multiPreferRemnants,
+        multiMaxRemnants: s.multiMaxRemnants, multiCandidateRollIds: s.multiCandidateRollIds,
+        multiCandidateRollOptions, multiFilterContext, slitMaterialMode: s.slitMaterialMode,
+        slitMotherWidthMm: s.slitMotherWidthMm, slitFixedLengthMm: s.slitFixedLengthMm,
+        slitLeftTrimMm: s.slitLeftTrimMm, slitRightTrimMm: s.slitRightTrimMm,
+        slitWidthMode: s.slitWidthMode, slitMinWidthMm: s.slitMinWidthMm, slitMaxWidthMm: s.slitMaxWidthMm,
+        currentRoll1D, setSlitSpec: s.setSlitSpec, onRequestChangeMaterial1D: guards.handleRequestChangeMaterial1D
       }}
       sidebarProps={{
-        leftPaneRef,
-        collapsed: leftCollapsed,
-        onCollapse: () => setLeftCollapsed(true),
-        is2D,
-        demandSourceTab,
-        setDemandSourceTab,
-        filteredPoolFamilies,
-        filteredClusters,
-        loadedTaskId: s.loadedTaskId,
-        loadedTaskName: s.loadedTaskName,
-        slitLoadedTaskId: s.slitLoadedTaskId,
-        slitLoadedTaskName: s.slitLoadedTaskName,
+        leftPaneRef, collapsed: leftCollapsed, onCollapse: () => setLeftCollapsed(true), is2D,
+        demandSourceTab, setDemandSourceTab, filteredPoolFamilies, filteredClusters,
+        loadedTaskId: s.loadedTaskId, loadedTaskName: s.loadedTaskName,
+        slitLoadedTaskId: s.slitLoadedTaskId, slitLoadedTaskName: s.slitLoadedTaskName,
         loadDemandFamilyIntoWorkbench: guards.handleGuardedLoadFamily,
         onClearConfirmSummary: () => solver.setLastConfirmSummary(null),
-        quickCluster,
-        quickCounts,
-        setActiveClusterQuickId,
-        setClusterCount: s.setClusterCount,
+        quickCluster, quickCounts, setActiveClusterQuickId, setClusterCount: s.setClusterCount,
         loadClusterInto2D: guards.handleGuardedLoadCluster2D,
-        loadClusterInto1D: guards.handleGuardedLoadCluster1D,
-        overviewStats,
-        demandRowsView,
-        activeHighlightKey,
-        setHoveredDemandKey,
-        setPinnedDemandKey,
+        loadClusterInto1D: guards.handleGuardedLoadCluster1D, overviewStats, demandRowsView,
+        activeHighlightKey, setHoveredDemandKey, setPinnedDemandKey,
         onOpenOverview: (tab) => {
           setOverviewTab(tab);
           setOverviewModalOpen(true);
@@ -689,92 +695,49 @@ export const CuttingWorkbenchPage: React.FC<{
         }
       }}
       centerProps={{
-        is2D,
-        stripRef,
-        boardRef,
-        leftCollapsed,
-        rightCollapsed,
-        onExpandLeftPane: () => setLeftCollapsed(false),
-        onExpandRightPane: () => setRightCollapsed(false),
+        auth, is2D, stripRef, boardRef, leftCollapsed, rightCollapsed,
+        onExpandLeftPane: () => setLeftCollapsed(false), onExpandRightPane: () => setRightCollapsed(false),
+        runningSolve: solver.runningSolve, hasExternalPlan: Boolean(externalPlanLoading || externalPlanBanner),
+        hasConfirmedScheme, canvasMode: s.canvasMode, loadedTaskId: s.loadedTaskId,
+        loadedTaskName: s.loadedTaskName, demandItemCount: s.activeDemands2D.length,
+        demandPieceCount: overviewStats.uncut > 0 ? overviewStats.uncut : overviewStats.ordered,
+        onRunSolve2D: solver.handleRunSolve2D, onSwitchRealOrder: handleSwitchRealOrder,
+        onFocusMaterialStep: () => handleSelectWorkflowStep(2),
+        onFocusDemandStep: () => handleSelectWorkflowStep(1),
         vertical: s.settings.vertical,
         onToggleVertical: () => s.updateStudioSettings({ ...s.settings, vertical: !s.settings.vertical }),
-        startCorner: s.settings.startCorner,
-        showDimensions,
-        setShowDimensions,
-        showPath,
-        setShowPath,
-        selectedPieceIndex,
-        setSelectedPieceIndex,
-        selectedLeftoverId,
-        setSelectedLeftoverId,
-        cursor,
-        setCursor,
-        activeScheme2D,
-        schemes2D: s.schemes2D,
-        bestUtil2D,
-        setActiveScheme2D: s.setActiveScheme2D,
-        removeScheme2D: s.removeScheme2D,
-        clearSchemes2D: s.clearSchemes2D,
-        effectiveRollTitle,
-        effectiveRollWidthMm,
-        effectiveRollLengthMm,
-        trimStartMm: effectiveTrimStartMm,
-        pieceGapMm: s.pieceGapMm,
-        windowDefects2D,
-        boardStagingDemands,
-        boardPlacedPieces,
-        boardLeftovers,
-        boardCuts,
-        activeHighlightKey,
-        setHoveredDemandKey,
-        canUndo: boardEdit.canUndo,
-        canRedo: boardEdit.canRedo,
-        canRestoreOriginal: boardEdit.canRestoreOriginal,
-        onUndo: boardEdit.handleUndoBoardEdit,
-        onRedo: boardEdit.handleRedoBoardEdit,
-        onRestoreOriginalPreview: boardEdit.handleRestoreOriginalPreview,
-        onDropStagingPiece: boardEdit.handleDropStagingPiece,
-        onMovePlacedPiece: boardEdit.handleMovePlacedPiece,
-        onNudgePlacedPiece: boardEdit.handleNudgePlacedPiece,
-        onRotatePlacedPiece: boardEdit.handleRotatePlacedPiece,
-        onRemovePlacedPiece: boardEdit.handleRemovePlacedPiece,
-        onDiscardLeftover: boardEdit.handleDiscardLeftover,
+        startCorner: s.settings.startCorner, showDimensions, setShowDimensions, showPath, setShowPath,
+        selectedPieceIndex, setSelectedPieceIndex, selectedLeftoverId, setSelectedLeftoverId,
+        cursor, setCursor, activeScheme2D, schemes2D: s.schemes2D, bestUtil2D,
+        setActiveScheme2D: s.setActiveScheme2D, removeScheme2D: s.removeScheme2D,
+        clearSchemes2D: s.clearSchemes2D, effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm,
+        trimStartMm: effectiveTrimStartMm, pieceGapMm: s.pieceGapMm, windowDefects2D,
+        boardStagingDemands, boardPlacedPieces, boardLeftovers, boardCuts,
+        activeHighlightKey, setHoveredDemandKey, canUndo: boardEdit.canUndo, canRedo: boardEdit.canRedo,
+        canRestoreOriginal: boardEdit.canRestoreOriginal, onUndo: boardEdit.handleUndoBoardEdit,
+        onRedo: boardEdit.handleRedoBoardEdit, onRestoreOriginalPreview: boardEdit.handleRestoreOriginalPreview,
+        onDropStagingPiece: boardEdit.handleDropStagingPiece, onMovePlacedPiece: boardEdit.handleMovePlacedPiece,
+        onNudgePlacedPiece: boardEdit.handleNudgePlacedPiece, onRotatePlacedPiece: boardEdit.handleRotatePlacedPiece,
+        onRemovePlacedPiece: boardEdit.handleRemovePlacedPiece, onDiscardLeftover: boardEdit.handleDiscardLeftover,
         validatingLayout: boardEdit.validatingLayout,
         onValidateAndRebuildLayout: boardEdit.handleValidateAndRebuildLayout,
-        slitSchemes: s.slitSchemes,
-        activeScheme1D,
-        setActiveSlitScheme: s.setActiveSlitScheme,
-        solveElapsedMs: solver.solveElapsedMs,
-        slitMaterialMode: s.slitMaterialMode,
-        slitMotherWidthMm: s.slitMotherWidthMm,
-        slitFixedLengthMm: s.slitFixedLengthMm,
-        currentRoll1D,
-        slitOrders: s.slitOrders,
-        totalRolls1D,
-        defectSchedules1D,
-        onRunSolve1D: solver.handleRunSolve1D,
-        onQuickExportExcel1D: () => exportExcel1D(activeScheme1D)
+        slitSchemes: s.slitSchemes, activeScheme1D, setActiveSlitScheme: s.setActiveSlitScheme,
+        solveElapsedMs: solver.solveElapsedMs, slitMaterialMode: s.slitMaterialMode,
+        slitMotherWidthMm: s.slitMotherWidthMm, slitFixedLengthMm: s.slitFixedLengthMm,
+        currentRoll1D, slitOrders: s.slitOrders, totalRolls1D, defectSchedules1D,
+        onRunSolve1D: solver.handleRunSolve1D, onQuickExportExcel1D: () => exportExcel1D(activeScheme1D)
       }}
       rightProps={{
-        auth,
-        rightPaneRef,
-        collapsed: rightCollapsed,
-        onCollapse: () => setRightCollapsed(true),
-        is2D,
-        schemes2D: s.schemes2D,
-        activeScheme2D,
-        activeScheme1D,
-        setActiveScheme2D: s.setActiveScheme2D,
-        strategyRuns2D: s.strategyRuns2D,
-        runningSolve: solver.runningSolve,
-        solveElapsedMs: solver.solveElapsedMs,
-        confirmingScheme: solver.confirmingScheme,
-        validatingLayout: boardEdit.validatingLayout,
-        lastConfirmSummary: solver.lastConfirmSummary,
+        auth, rightPaneRef, collapsed: rightCollapsed, onCollapse: () => setRightCollapsed(true), is2D,
+        schemes2D: s.schemes2D, activeScheme2D, activeScheme1D, setActiveScheme2D: s.setActiveScheme2D,
+        strategyRuns2D: s.strategyRuns2D, runningSolve: solver.runningSolve,
+        solveElapsedMs: solver.solveElapsedMs, confirmingScheme: solver.confirmingScheme,
+        validatingLayout: boardEdit.validatingLayout, lastConfirmSummary: solver.lastConfirmSummary,
         onContinueAfterConfirm: () => {
           solver.setLastConfirmSummary(null);
           if (is2D) s.clearSchemes2D();
           else s.setSlitSchemes([]);
+          toast('已切回待排状态，可核对参数后继续排剩余需求');
         },
         onValidateAndRebuildLayout: boardEdit.handleValidateAndRebuildLayout,
         onConfirmSelectedScheme2D: solver.handleConfirmSelectedScheme2D,
@@ -782,70 +745,35 @@ export const CuttingWorkbenchPage: React.FC<{
         onQuickExportCam: (kind) => exportCam2D(activeScheme2D, s.settings, kind, windowDefects2D),
         onExportMultiMaterialCsv: () => exportMultiMaterialCsv(s.multiMaterialSummary?.rawResponse),
         onGenerateMultiMaterialDrafts: guards.handleGenerateMultiMaterialDrafts,
-        generatingMultiMaterialDrafts: draftInbox.generatingBatch,
-        activeDraftBlockedReason,
-        onStopSolve: solver.handleStopSolve,
-        onRunSolve2D: solver.handleRunSolve2D,
-        onRunSolve1D: solver.handleRunSolve1D,
-        canvasMode: s.canvasMode,
-        multiPreferRemnants: s.multiPreferRemnants,
-        multiMaxRemnants: s.multiMaxRemnants,
-        multiCandidateRollCount: s.multiCandidateRollIds.length,
-        multiMaterialSummary: s.multiMaterialSummary,
-        scenario2D: s.scenario2D,
-        setScenario2D: s.setScenario2D,
-        scenario1D: s.scenario1D,
-        setScenario1D: s.setScenario1D,
-        overviewStats,
-        effectiveRollWidthMm,
-        activeAlgos,
-        slitMaterialMode: s.slitMaterialMode,
-        slitProfile: s.slitProfile,
-        slitWidthMode: s.slitWidthMode,
-        slitMotherWidthMm: s.slitMotherWidthMm,
-        slitLeftTrimMm: s.slitLeftTrimMm,
-        slitRightTrimMm: s.slitRightTrimMm,
-        slitMinWidthMm: s.slitMinWidthMm,
-        slitMaxWidthMm: s.slitMaxWidthMm,
-        slitWidthStepMm: s.slitWidthStepMm,
-        slitOverCap: s.slitOverCap,
-        slitMaxKnives: s.slitMaxKnives,
-        slitMinBladeSpacingMm: s.slitMinBladeSpacingMm,
-        slitKerfMm: s.slitKerfMm,
+        generatingMultiMaterialDrafts: draftInbox.generatingBatch, activeDraftBlockedReason,
+        onStopSolve: solver.handleStopSolve, onRunSolve2D: solver.handleRunSolve2D,
+        onRunSolve1D: solver.handleRunSolve1D, canvasMode: s.canvasMode,
+        multiPreferRemnants: s.multiPreferRemnants, multiMaxRemnants: s.multiMaxRemnants,
+        multiCandidateRollCount: s.multiCandidateRollIds.length, multiMaterialSummary: s.multiMaterialSummary,
+        scenario2D: s.scenario2D, setScenario2D: s.setScenario2D, scenario1D: s.scenario1D,
+        setScenario1D: s.setScenario1D, overviewStats, effectiveRollWidthMm, activeAlgos,
+        slitMaterialMode: s.slitMaterialMode, slitProfile: s.slitProfile, slitWidthMode: s.slitWidthMode,
+        slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
+        slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm,
+        slitMaxWidthMm: s.slitMaxWidthMm, slitWidthStepMm: s.slitWidthStepMm,
+        slitOverCap: s.slitOverCap, slitMaxKnives: s.slitMaxKnives,
+        slitMinBladeSpacingMm: s.slitMinBladeSpacingMm, slitKerfMm: s.slitKerfMm,
         slitForbiddenNarrowEdgeMinMm: s.slitForbiddenNarrowEdgeMinMm,
         slitForbiddenNarrowEdgeMaxMm: s.slitForbiddenNarrowEdgeMaxMm,
         slitBatchRegularizationMode: s.slitBatchRegularizationMode,
-        slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern,
-        slitMaxExtraRolls: s.slitMaxExtraRolls,
-        slitOrders: s.slitOrders,
-        slitFixedLengthMm: s.slitFixedLengthMm,
-        currentRoll1D,
-        setSlitSpec: s.setSlitSpec,
-        settings: s.settings,
-        updateStudioSettings: s.updateStudioSettings,
-        activeSchemeExecutionSummary: activeSchemeExecution
+        slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern, slitMaxExtraRolls: s.slitMaxExtraRolls,
+        slitOrders: s.slitOrders, slitFixedLengthMm: s.slitFixedLengthMm, currentRoll1D,
+        setSlitSpec: s.setSlitSpec, settings: s.settings, updateStudioSettings: s.updateStudioSettings,
+        activeSchemeExecutionSummary: activeSchemeExecution, activeTaskId
       }}
       overviewModalProps={{
-        open: overviewModalOpen,
-        onClose: () => setOverviewModalOpen(false),
-        overviewTab,
-        setOverviewTab,
-        is2D,
-        loadedTaskName: s.loadedTaskName,
-        slitLoadedTaskName: s.slitLoadedTaskName,
-        materialModel2D: s.materialModel2D,
-        slitMaterialModel: s.slitMaterialModel,
-        overviewStats,
-        demandRowsView,
-        taskSchemes,
-        activeDemands2D: s.activeDemands2D,
-        updateDemand2D: s.updateDemand2D,
-        removeDemand2D: s.removeDemand2D,
-        addBlankDemand2D: s.addBlankDemand2D,
-        slitOrders: s.slitOrders,
-        updateSlitOrder: s.updateSlitOrder,
-        removeSlitOrder: s.removeSlitOrder,
-        addSlitOrder: s.addSlitOrder
+        open: overviewModalOpen, onClose: () => setOverviewModalOpen(false), overviewTab, setOverviewTab,
+        is2D, loadedTaskName: s.loadedTaskName, slitLoadedTaskName: s.slitLoadedTaskName,
+        materialModel2D: s.materialModel2D, slitMaterialModel: s.slitMaterialModel,
+        overviewStats, demandRowsView, taskSchemes, activeDemands2D: s.activeDemands2D,
+        updateDemand2D: s.updateDemand2D, removeDemand2D: s.removeDemand2D,
+        addBlankDemand2D: s.addBlankDemand2D, slitOrders: s.slitOrders,
+        updateSlitOrder: s.updateSlitOrder, removeSlitOrder: s.removeSlitOrder, addSlitOrder: s.addSlitOrder
       }}
     />
   );

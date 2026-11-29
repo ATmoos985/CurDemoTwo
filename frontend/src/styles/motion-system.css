@@ -1,68 +1,77 @@
 /* ==========================================================================
-   CutPlan Unified Motion System
-   Precision Desktop Micro-interactions & Fixed-Axis Sidebar Choreography
-   风格基准：Linear / Vercel / 60fps.design —— 克制、快速、精密、零花哨
+   CutPlan 统一 GPU 合成层引导型动效内核（全站唯一动效真相源）
+   1. 严格限定 GPU 合成层（transform / opacity），严禁循环动画 box-shadow /
+      backdrop-filter / width / height / inset / background-position。
+   2. 全部时长与延迟乘以 var(--cp-motion-scale, 1)，与 Theme Studio 及
+      prefers-reduced-motion: reduce / :root[data-motion="off"] 100% 联动归零。
+   3. 全部强调衍生色采用 color-mix() 跟随 --cp-accent，支持自由换色与暗色主题。
    ========================================================================== */
 
 :root {
+  --cp-motion-scale: 1;
   --cp-ease-micro: cubic-bezier(0.2, 0, 0, 1);
+  --cp-ease-guide: cubic-bezier(0.16, 1, 0.3, 1);
   --cp-ease-popover: cubic-bezier(0.16, 1, 0.3, 1);
   --cp-ease-panel: cubic-bezier(0.22, 1, 0.36, 1);
-  --cp-dur-micro: 140ms;
-  --cp-dur-popover: 175ms;
-  --cp-dur-panel: 250ms;
+  --cp-ease-out-expo: var(--cp-ease-panel); /* 向后兼容旧样式变量 */
+  --cp-dur-instant: calc(85ms * var(--cp-motion-scale, 1));
+  --cp-dur-micro: calc(130ms * var(--cp-motion-scale, 1));
+  --cp-dur-popover: calc(170ms * var(--cp-motion-scale, 1));
+  --cp-dur-panel: calc(240ms * var(--cp-motion-scale, 1));
+  --cp-dur-guide: calc(1200ms * var(--cp-motion-scale, 1));
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --cp-dur-micro: 0ms;
-    --cp-dur-popover: 0ms;
-    --cp-dur-panel: 0ms;
-  }
-}
+/* ---------- 1. 路由切换、View Transitions 渐进增强与页签滑块指示条 ---------- */
 
-/* 1. 主视口路由切换轻柔落位（动画结束不保留 transform 合成层，避免影响 fixed 弹窗） */
+/* 路由入场结束后不保留 transform 合成层，避免影响子级 fixed 弹窗定位 */
 .mp-route-stage {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  animation: mp-page-enter var(--cp-dur-popover) var(--cp-ease-popover);
+  animation: mp-page-enter var(--cp-dur-popover) var(--cp-ease-guide);
 }
 
 @keyframes mp-page-enter {
-  0% {
-    opacity: 0.72;
-    transform: translateY(4px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  0% { opacity: 0.72; transform: translateY(5px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 
-/* 2. 顶部下拉浮层统一弹性入场（账号菜单、页签管理菜单） */
-.mp-account-popover,
-.mp-tabs-more-menu {
-  transform-origin: top right;
-  animation: mp-popover-in var(--cp-dur-popover) var(--cp-ease-popover);
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--cp-dur-popover);
+  animation-timing-function: var(--cp-ease-guide);
+}
+::view-transition-old(root) { animation-name: cp-vt-out; }
+::view-transition-new(root) { animation-name: cp-vt-in; }
+
+@keyframes cp-vt-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes cp-vt-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+.mp-tabs-strip { position: relative; }
+
+.cp-tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 2px;
+  background: var(--cp-accent);
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transform-origin: left center;
+  transform: translate3d(var(--cp-tab-x, 0px), 0, 0) scaleX(var(--cp-tab-sx, 0));
+  transition: transform var(--cp-dur-panel) var(--cp-ease-guide), opacity var(--cp-dur-micro) var(--cp-ease-micro);
+  will-change: transform;
 }
 
-@keyframes mp-popover-in {
-  0% {
-    opacity: 0;
-    transform: translateY(-5px) scale(0.97);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+.mp-tabs-strip[data-tab-ready="1"] .cp-tab-indicator { opacity: 1; }
+.mp-tabs-strip[data-tab-instant="1"] .cp-tab-indicator { transition: none; }
 
-/* 3. 工作页签新增入场与微按压反馈 */
 .mp-tab-item {
-  animation: mp-tab-in var(--cp-dur-popover) var(--cp-ease-popover);
+  animation: mp-tab-in var(--cp-dur-popover) var(--cp-ease-guide);
   transition:
     background-color var(--cp-dur-micro) var(--cp-ease-micro),
     border-color var(--cp-dur-micro) var(--cp-ease-micro),
@@ -72,33 +81,254 @@
 }
 
 @keyframes mp-tab-in {
-  0% {
+  0% { opacity: 0; transform: translateY(3px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---------- 2. 下一步行动柔光呼吸引导（全屏唯一主动作按钮） ---------- */
+
+.cp-cta-guide {
+  position: relative;
+  overflow: visible;
+}
+
+.cp-cta-guide::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid color-mix(in srgb, var(--cp-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--cp-accent) 10%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(1);
+  animation: cp-cta-breathe calc(2100ms * var(--cp-motion-scale, 1)) ease-in-out 3;
+  transition: opacity var(--cp-dur-micro) var(--cp-ease-micro);
+}
+
+.cp-cta-guide:is(:hover, :focus-visible, :active, [disabled])::after {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes cp-cta-breathe {
+  0%, 100% { opacity: 0; transform: scale(1); }
+  45% { opacity: 0.92; transform: scale(1.07); }
+}
+
+/* ---------- 3. 三栏抽屉、边缘把手与起步/接力引导卡 ---------- */
+
+.cp-drawer {
+  animation: cp-drawer-in var(--cp-dur-panel) var(--cp-ease-panel) both;
+  transition: transform var(--cp-dur-panel) var(--cp-ease-panel), opacity var(--cp-dur-popover) var(--cp-ease-micro);
+  will-change: transform, opacity;
+}
+
+.cp-drawer[data-open="0"] { animation: none; opacity: 0; transform: translate3d(100%, 0, 0); pointer-events: none; }
+.cp-drawer.is-left[data-open="0"] { transform: translate3d(-100%, 0, 0); }
+.cp-drawer[data-open="1"] { animation: none; opacity: 1; transform: translate3d(0, 0, 0); pointer-events: auto; }
+
+@keyframes cp-drawer-in {
+  0% { opacity: 0; transform: translate3d(24px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 边缘把手：纯 GPU translateX(±3px) 轻推反馈替代改 width，消除布局回流 */
+.studio-2d-page.wb-v2 .wb-edge-handle,
+.wb-edge-handle,
+.cp-edge-handle {
+  transition:
+    transform var(--cp-dur-micro) var(--cp-ease-guide),
+    background-color var(--cp-dur-micro) var(--cp-ease-micro),
+    border-color var(--cp-dur-micro) var(--cp-ease-micro),
+    color var(--cp-dur-micro) var(--cp-ease-micro);
+}
+
+.studio-2d-page.wb-v2 .wb-edge-handle:is(:hover, :focus-visible),
+.wb-edge-handle:is(:hover, :focus-visible) { width: 18px; }
+
+.studio-2d-page.wb-v2 .wb-edge-handle.is-left:is(:hover, :focus-visible),
+.wb-edge-handle.is-left:is(:hover, :focus-visible) { transform: translateY(-50%) translateX(3px); }
+
+.studio-2d-page.wb-v2 .wb-edge-handle.is-right:is(:hover, :focus-visible),
+.wb-edge-handle.is-right:is(:hover, :focus-visible) { transform: translateY(-50%) translateX(-3px); }
+
+.cp-edge-handle.is-left:is(:hover, :focus-visible) { transform: translateX(3px); }
+.cp-edge-handle.is-right:is(:hover, :focus-visible) { transform: translateX(-3px); }
+
+.wb-edge-handle::after {
+  transition: opacity var(--cp-dur-micro) var(--cp-ease-micro), transform var(--cp-dur-micro) var(--cp-ease-guide);
+}
+
+.wb-empty-guide,
+.wb-next-card,
+.cp-next-banner {
+  animation: cp-card-rise var(--cp-dur-panel) var(--cp-ease-guide) both;
+}
+
+@keyframes cp-card-rise {
+  0% { opacity: 0; transform: translateY(8px) scale(0.99); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---------- 4. 三类原生 <dialog>、下拉浮层与 .toast 对称进退场 ---------- */
+
+dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog) {
+  opacity: 0;
+  transform: translateY(6px) scale(0.975);
+  transition:
+    opacity var(--cp-dur-popover) var(--cp-ease-popover),
+    transform var(--cp-dur-popover) var(--cp-ease-popover),
+    display var(--cp-dur-popover) allow-discrete,
+    overlay var(--cp-dur-popover) allow-discrete;
+}
+
+dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open] {
     opacity: 0;
-    transform: translateY(3px) scale(0.97);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(6px) scale(0.975);
   }
 }
 
-.mp-tab-item:active {
-  transform: scale(0.98);
+/* 遮罩去除 backdrop-filter 与其过渡，保护大画布 60fps 流畅度与工业规范 */
+dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)::backdrop {
+  opacity: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition:
+    opacity var(--cp-dur-popover) var(--cp-ease-popover),
+    background-color var(--cp-dur-popover) var(--cp-ease-popover),
+    display var(--cp-dur-popover) allow-discrete,
+    overlay var(--cp-dur-popover) allow-discrete;
 }
 
-.mp-tab-close:active {
-  transform: scale(0.88);
+dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open]::backdrop { opacity: 1; }
+
+@starting-style {
+  dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open]::backdrop { opacity: 0; }
 }
 
-/* 4. 全局按钮 / 分段胶囊 / 切换器微触感反馈 */
-.btn,
-.mp-cfg-seg-btn,
-.mp-topbar-nav-toggle,
-.mp-account-trigger,
-.mp-tabs-more-btn,
-.mp-foot-action,
-.mp-account-rail-btn,
-.sc-tab {
+.mp-account-popover,
+.mp-tabs-more-menu,
+.cp-popover {
+  transform-origin: top right;
+  animation: mp-popover-in var(--cp-dur-popover) var(--cp-ease-popover);
+}
+.cp-popover { transform-origin: top center; }
+
+@keyframes mp-popover-in {
+  0% { opacity: 0; transform: translateY(-5px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 兼容 app-base.css 中 top: 52px; left: 50% 居中定位，保持 X 轴 -50% 不偏移 */
+.toast {
+  opacity: 0;
+  transform: translate(-50%, 8px) scale(0.97);
+  transition: opacity var(--cp-dur-popover) var(--cp-ease-popover), transform var(--cp-dur-popover) var(--cp-ease-popover);
+  will-change: transform, opacity;
+}
+
+.toast[data-open="1"] {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+/* ---------- 5. 错峰微落位（前 6 项封顶阶梯入场） ---------- */
+
+.cp-stagger-item {
+  animation: cp-stagger-in var(--cp-dur-popover) var(--cp-ease-guide) both;
+  animation-delay: calc(min(var(--cp-i, 0), 5) * 30ms * var(--cp-motion-scale, 1));
+}
+
+@keyframes cp-stagger-in {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- 6. 求解态 → 结果就绪强调（脉冲环、扫光、指标轻弹） ---------- */
+
+.cp-pulse-ring { position: relative; }
+
+.cp-pulse-ring::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--cp-accent) 45%, transparent);
+  pointer-events: none;
+  opacity: 0.65;
+  transform: scale(1);
+  animation: cp-pulse-ring calc(1400ms * var(--cp-motion-scale, 1)) var(--cp-ease-guide) infinite;
+}
+
+@keyframes cp-pulse-ring {
+  0% { transform: scale(1); opacity: 0.65; }
+  75%, 100% { transform: scale(2.2); opacity: 0; }
+}
+
+.cp-shimmer { position: relative; overflow: hidden; }
+
+.cp-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--cp-accent) 18%, transparent) 50%, transparent 100%);
+  transform: translate3d(-100%, 0, 0);
+  animation: cp-shimmer-sweep calc(1400ms * var(--cp-motion-scale, 1)) linear infinite;
+}
+
+@keyframes cp-shimmer-sweep {
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+
+.cp-metric-pop { transform-origin: left center; animation: cp-metric-pop var(--cp-dur-panel) var(--cp-ease-guide); }
+:is(span, b, strong).cp-metric-pop { display: inline-block; }
+
+@keyframes cp-metric-pop {
+  0% { transform: scale(1.06); opacity: 0.78; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* ---------- 7. 异常 / 搜索定位脉冲圈（1200ms 闪烁 2 次后淡出） ---------- */
+
+.cp-locate-ring,
+[data-locate="1"],
+.mp-cfg-row.is-highlighted { position: relative; }
+
+:is(.cp-locate-ring, [data-locate="1"], .mp-cfg-row.is-highlighted)::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  border: 2px solid color-mix(in srgb, var(--cp-accent) 72%, transparent);
+  background: color-mix(in srgb, var(--cp-accent) 8%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(1);
+  animation: cp-locate-flash var(--cp-dur-guide) var(--cp-ease-guide) 1 both;
+}
+
+@keyframes cp-locate-flash {
+  0% { opacity: 0; transform: scale(0.99); }
+  18% { opacity: 1; transform: scale(1); }
+  40% { opacity: 0.18; transform: scale(1.005); }
+  62% { opacity: 0.92; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.01); }
+}
+
+/* ---------- 8. 全量微触感反馈与 100% 无障碍/关闭动效归零 ---------- */
+
+:is(.btn, .mp-cfg-seg-btn, .mp-seg-btn, .mp-topbar-nav-toggle, .mp-account-trigger,
+    .mp-tabs-more-btn, .mp-foot-action, .mp-account-rail-btn, .sc-tab,
+    .wb-goal-pill, .wb-pane-collapse-btn, .mp-icon-btn) {
   transition:
     background-color var(--cp-dur-micro) var(--cp-ease-micro),
     border-color var(--cp-dur-micro) var(--cp-ease-micro),
@@ -107,84 +337,109 @@
     transform var(--cp-dur-micro) var(--cp-ease-micro);
 }
 
-.btn:active:not([disabled]),
-.mp-cfg-seg-btn:active,
-.mp-topbar-nav-toggle:active,
-.mp-account-trigger:active,
-.mp-tabs-more-btn:active,
-.mp-foot-action:active,
-.mp-account-rail-btn:active,
-.sc-tab:active {
+:is(.btn, .wb-goal-pill):active:not([disabled]),
+:is(.mp-cfg-seg-btn, .mp-seg-btn, .mp-topbar-nav-toggle, .mp-account-trigger,
+    .mp-tabs-more-btn, .mp-foot-action, .mp-account-rail-btn, .sc-tab,
+    .wb-pane-collapse-btn, .mp-icon-btn):active {
   transform: scale(0.975);
 }
 
-.mp-topbar-nav-toggle svg {
-  transition: transform var(--cp-dur-popover) var(--cp-ease-popover);
+.mp-tab-item:active { transform: scale(0.98); }
+.mp-tab-close:active { transform: scale(0.88); }
+
+input.ux-switch { transition: background-color var(--cp-dur-micro) var(--cp-ease-micro), border-color var(--cp-dur-micro) var(--cp-ease-micro); }
+input.ux-switch::after { transition: translate var(--cp-dur-micro) var(--cp-ease-guide), transform var(--cp-dur-instant) var(--cp-ease-micro); }
+input.ux-switch:active:not(:disabled)::after { transform: scaleX(1.1); }
+
+.nav-group-trigger::after,
+.craft-disclosure > summary::before { transition: rotate var(--cp-dur-micro) var(--cp-ease-micro); }
+
+.mp-account-caret,
+.studio-2d-page.wb-v2 .wb-param-fold > summary::after { transition: transform var(--cp-dur-micro) var(--cp-ease-micro); }
+
+.mp-topbar-nav-toggle svg { transition: transform var(--cp-dur-popover) var(--cp-ease-popover); }
+.mp-topbar-nav-toggle.is-collapsed svg { transform: scaleX(0.92); }
+
+/* 手动关闭动效（Theme Studio 写入 data-motion="off"）强制全站归零 */
+:root[data-motion="off"] {
+  --cp-motion-scale: 0;
+  --cp-dur-instant: 0ms;
+  --cp-dur-micro: 0ms;
+  --cp-dur-popover: 0ms;
+  --cp-dur-panel: 0ms;
+  --cp-dur-guide: 0ms;
 }
 
-.mp-topbar-nav-toggle.is-collapsed svg {
-  transform: scaleX(0.92);
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after { scroll-behavior: auto !important; }
+
+:root[data-motion="off"] :is(.mp-route-stage, .mp-account-popover, .mp-tabs-more-menu, .cp-popover, .mp-tab-item,
+  .cp-drawer, .wb-empty-guide, .wb-next-card, .cp-next-banner, .cp-stagger-item, .cp-metric-pop,
+  .wb-status-dot.is-running, .studio-2d-page.wb-v2 .slit-progress-line,
+  .studio-2d-page.wb-v2 .slit-skeleton-num, .studio-2d-page.wb-v2 .slit-skeleton-sub,
+  .mp-foot-refresh.is-spinning svg),
+:root[data-motion="off"] :is(.cp-cta-guide, .cp-pulse-ring, .cp-shimmer, .cp-locate-ring, [data-locate="1"], .mp-cfg-row.is-highlighted)::after {
+  animation: none !important;
 }
 
-/* 5. 原生 <dialog> 弹窗统一入场与背景磨砂渐变 */
-dialog.settings-center-dialog,
-dialog.mp-account-dialog,
-dialog.native-modal-dialog {
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 200ms;
-  transition-timing-function: var(--cp-ease-popover);
-  transition-behavior: allow-discrete;
+:root[data-motion="off"] :is(dialog.settings-center-dialog, dialog.mp-account-dialog, dialog.native-modal-dialog,
+  .toast, .cp-tab-indicator, .cp-drawer, .wb-edge-handle, .cp-edge-handle),
+:root[data-motion="off"] dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)::backdrop,
+:root[data-motion="off"] .wb-edge-handle::after {
+  transition: none !important;
 }
 
-dialog.settings-center-dialog::backdrop,
-dialog.mp-account-dialog::backdrop,
-dialog.native-modal-dialog::backdrop {
-  transition:
-    background-color 200ms var(--cp-ease-popover),
-    backdrop-filter 200ms var(--cp-ease-popover),
-    display 200ms allow-discrete,
-    overlay 200ms allow-discrete;
+:root[data-motion="off"] :is(dialog.settings-center-dialog[open], dialog.mp-account-dialog[open], dialog.native-modal-dialog[open],
+  .btn:active:not([disabled]), .wb-goal-pill:active:not([disabled]), .mp-cfg-seg-btn:active, .mp-seg-btn:active,
+  .mp-topbar-nav-toggle:active, .mp-account-trigger:active, .mp-tabs-more-btn:active, .mp-foot-action:active,
+  .mp-account-rail-btn:active, .sc-tab:active, .wb-pane-collapse-btn:active, .mp-icon-btn:active,
+  .mp-tab-item:active, .mp-tab-close:active, .cp-edge-handle:hover, .cp-edge-handle:focus-visible),
+:root[data-motion="off"] input.ux-switch:active:not(:disabled)::after {
+  transform: none !important;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  dialog.settings-center-dialog,
-  dialog.mp-account-dialog,
-  dialog.native-modal-dialog {
-    transform: translateY(6px) scale(0.975);
-  }
-  dialog.settings-center-dialog[open],
-  dialog.mp-account-dialog[open],
-  dialog.native-modal-dialog[open] {
-    transform: translateY(0) scale(1);
-  }
-  @starting-style {
-    dialog.settings-center-dialog[open],
-    dialog.mp-account-dialog[open],
-    dialog.native-modal-dialog[open] {
-      opacity: 0;
-      transform: translateY(6px) scale(0.975);
-    }
-  }
-}
+:root[data-motion="off"] .wb-edge-handle:is(:hover, :focus-visible) { transform: translateY(-50%) !important; }
+:root[data-motion="off"] .toast[data-open="1"] { transform: translateX(-50%) !important; }
 
-/* 6. 无障碍降级：禁用系统减弱动态效果偏好下的关键帧与缩放位移 */
+/* 系统无障碍减弱动态偏好强制全站归零 */
 @media (prefers-reduced-motion: reduce) {
-  .mp-route-stage,
-  .mp-account-popover,
-  .mp-tabs-more-menu,
-  .mp-tab-item {
+  :root {
+    --cp-motion-scale: 0 !important;
+    --cp-dur-instant: 0ms;
+    --cp-dur-micro: 0ms;
+    --cp-dur-popover: 0ms;
+    --cp-dur-panel: 0ms;
+    --cp-dur-guide: 0ms;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  :is(.mp-route-stage, .mp-account-popover, .mp-tabs-more-menu, .cp-popover, .mp-tab-item,
+    .cp-drawer, .wb-empty-guide, .wb-next-card, .cp-next-banner, .cp-stagger-item, .cp-metric-pop,
+    .wb-status-dot.is-running, .studio-2d-page.wb-v2 .slit-progress-line,
+    .studio-2d-page.wb-v2 .slit-skeleton-num, .studio-2d-page.wb-v2 .slit-skeleton-sub,
+    .mp-foot-refresh.is-spinning svg),
+  :is(.cp-cta-guide, .cp-pulse-ring, .cp-shimmer, .cp-locate-ring, [data-locate="1"], .mp-cfg-row.is-highlighted)::after {
     animation: none !important;
   }
-  .btn:active:not([disabled]),
-  .mp-cfg-seg-btn:active,
-  .mp-topbar-nav-toggle:active,
-  .mp-account-trigger:active,
-  .mp-tabs-more-btn:active,
-  .mp-foot-action:active,
-  .mp-account-rail-btn:active,
-  .sc-tab:active,
-  .mp-tab-item:active,
-  .mp-tab-close:active {
+
+  :is(dialog.settings-center-dialog, dialog.mp-account-dialog, dialog.native-modal-dialog,
+    .toast, .cp-tab-indicator, .cp-drawer, .wb-edge-handle, .cp-edge-handle),
+  dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)::backdrop,
+  .wb-edge-handle::after {
+    transition: none !important;
+  }
+
+  :is(dialog.settings-center-dialog[open], dialog.mp-account-dialog[open], dialog.native-modal-dialog[open],
+    .btn:active:not([disabled]), .wb-goal-pill:active:not([disabled]), .mp-cfg-seg-btn:active, .mp-seg-btn:active,
+    .mp-topbar-nav-toggle:active, .mp-account-trigger:active, .mp-tabs-more-btn:active, .mp-foot-action:active,
+    .mp-account-rail-btn:active, .sc-tab:active, .wb-pane-collapse-btn:active, .mp-icon-btn:active,
+    .mp-tab-item:active, .mp-tab-close:active, .cp-edge-handle:hover, .cp-edge-handle:focus-visible),
+  input.ux-switch:active:not(:disabled)::after {
     transform: none !important;
   }
+
+  .wb-edge-handle:is(:hover, :focus-visible) { transform: translateY(-50%) !important; }
+  .toast[data-open="1"] { transform: translateX(-50%) !important; }
 }

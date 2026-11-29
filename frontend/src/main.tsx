@@ -1,3 +1,4 @@
+import './styles/tokens.css';
 import './styles/app-base.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -13,15 +14,10 @@ import './styles/theme-ai-hub.css';
 import './styles/tokens-dark.css';
 import './styles/theme-magpie-settings.css';
 import './styles/motion-system.css';
-import {
-  applyAccentToDocument,
-  applyThemeToDocument,
-  loadStudioSettings
-} from './store/studioSettings';
+import { applyAppearanceToDocument, loadStudioSettings } from './store/studioSettings';
 
 const initialSettings = loadStudioSettings();
-applyThemeToDocument(initialSettings.theme);
-applyAccentToDocument(initialSettings.accentColor);
+applyAppearanceToDocument(initialSettings.appearance, initialSettings.accentColor);
 
 const container = document.getElementById('root');
 if (container) {

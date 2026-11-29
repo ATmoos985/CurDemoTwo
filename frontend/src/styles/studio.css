@@ -26,7 +26,7 @@
 }
 
 .nav-group-trigger:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--cp-accent);
   outline-offset: -1px;
 }
 
@@ -102,16 +102,16 @@
   position: absolute;
   inset-inline-start: -9.5px;
   inset-block: 5px;
-  border-inline-start: 2.5px solid #38bdf8;
+  border-inline-start: 2.5px solid var(--cp-accent);
   border-radius: 2px;
 }
 
 .nav .nav-settings-link[aria-current="page"],
 .nav .nav-settings-link.on {
-  background: rgba(56, 189, 248, 0.16);
+  background: var(--cp-accent-soft);
   color: #ffffff;
   font-weight: 600;
-  box-shadow: inset 3px 0 0 #38bdf8;
+  box-shadow: inset 3px 0 0 var(--cp-accent);
 }
 
 /* 2. Studio 2D Top Header Bar & Progressive Craft Disclosure */
@@ -354,7 +354,7 @@
 }
 
 .ctool button:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--cp-accent);
   outline-offset: 1px;
 }
 
@@ -367,10 +367,10 @@
 
 /* Style toggled state directly from ARIA [aria-pressed="true"] */
 .ctool button[aria-pressed="true"] {
-  background: #0369a1;
-  border-color: #38bdf8;
+  background: var(--cp-accent);
+  border-color: var(--cp-accent);
   color: #ffffff;
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+  box-shadow: inset 0 0 0 1px var(--cp-accent-ring);
 }
 
 .ctool .div {
@@ -392,7 +392,7 @@
   padding: 12px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--cp-radius-ctrl, 6px);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -421,21 +421,21 @@
   padding: 8px 10px;
   background: var(--panel-2);
   border: 1px solid var(--line-2);
-  border-radius: 5px;
+  border-radius: var(--cp-radius-sm, 5px);
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .value-kpi-cell.highlight {
-  background: #f0fdf4;
-  border-color: #86efac;
+  background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 36%, transparent);
 }
 
 .value-kpi-cell small {
   font-size: 11px;
   color: var(--text-3);
-  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--cp-font-sans, "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif);
 }
 
 .value-kpi-cell b {
@@ -445,7 +445,7 @@
 }
 
 .value-kpi-cell.highlight b {
-  color: #047857;
+  color: var(--ok);
 }
 
 .value-kpi-cell b em {
@@ -476,7 +476,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .craft-disclosure > summary::before {
-    transition: rotate 0.18s;
+    transition: rotate var(--cp-dur-micro, 140ms);
   }
 }
 
@@ -494,8 +494,8 @@
   gap: 4px;
   padding: 2px 6px;
   border: 1px solid var(--line);
-  border-radius: 3px;
-  background: #ffffff;
+  border-radius: var(--cp-radius-sm, 3px);
+  background: var(--cp-surface);
   font-size: 11px;
 }
 
@@ -575,10 +575,10 @@
   gap: 8px;
   margin-bottom: 10px;
   padding: 8px 12px;
-  background: #f0fdf4;
-  border: 1px solid #86efac;
-  border-radius: 6px;
-  color: #065f46;
+  background: var(--ok-bg);
+  border: 1px solid color-mix(in srgb, var(--ok) 36%, transparent);
+  border-radius: var(--cp-radius-ctrl, 6px);
+  color: var(--ok);
   font-size: 12.5px;
 }
 
@@ -600,15 +600,15 @@
 
 .slit-pattern-row {
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--cp-radius-ctrl, 6px);
   padding: 8px 10px;
   background: var(--panel-2);
-  transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+  transition: border-color var(--cp-dur-micro) ease, background-color var(--cp-dur-micro) ease, opacity var(--cp-dur-micro) ease;
 }
 
 .slit-pattern-row.is-matched {
-  border-color: rgba(91, 97, 246, 0.45);
-  background: #f8f9ff;
+  border-color: var(--cp-accent-border);
+  background: color-mix(in srgb, var(--cp-accent) 7%, var(--cp-surface));
 }
 
 .slit-pattern-row.is-dimmed {
@@ -630,7 +630,7 @@
   margin-right: 10px;
   font-size: 11px;
   font-weight: 400;
-  color: var(--muted, #71717a);
+  color: var(--cp-ink-3, #71717a);
 }
 
 .slit-legend-item {
@@ -647,11 +647,11 @@
   width: 14px;
   height: 8px;
   border-radius: 2px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--cp-border);
 }
 
 .slit-swatch-scale {
-  background: linear-gradient(90deg, hsl(222, 48%, 92%), hsl(230, 62%, 71%));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cp-accent) 18%, var(--cp-surface)), color-mix(in srgb, var(--cp-accent) 55%, var(--cp-surface)));
 }
 
 .slit-swatch-trim {
@@ -660,14 +660,14 @@
 }
 
 .slit-swatch-spare {
-  background: repeating-linear-gradient(45deg, #cbd5e1 0 3px, #f1f5f9 3px 6px);
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--cp-ink) 16%, transparent) 0 3px, var(--cp-surface-subtle) 3px 6px);
 }
 
 .slit-alloc-pill {
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(91, 97, 246, 0.1);
-  color: #4338ca;
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
   font-size: 11px;
   font-weight: 600;
 }
@@ -676,10 +676,10 @@
   display: flex;
   min-block-size: 28px;
   width: 100%;
-  border-radius: 4px;
+  border-radius: var(--cp-radius-sm, 4px);
   overflow: hidden;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  background: #f1f5f9;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-surface-subtle);
 }
 
 .slit-seg {
@@ -692,7 +692,7 @@
   border-right: 1px solid rgba(15, 23, 42, 0.18);
   overflow: hidden;
   white-space: nowrap;
-  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+  transition: background-color var(--cp-dur-micro) ease, color var(--cp-dur-micro) ease, opacity var(--cp-dur-micro) ease;
 }
 
 .slit-seg:last-child {
@@ -704,7 +704,7 @@
 }
 
 .slit-strip.is-hit {
-  background-color: #5b61f6;
+  background-color: var(--cp-accent);
   color: #ffffff;
   border-right-color: rgba(255, 255, 255, 0.45);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
@@ -723,8 +723,8 @@
 }
 
 .slit-spare {
-  background: repeating-linear-gradient(45deg, #cbd5e1 0 4px, #f1f5f9 4px 8px);
-  color: #475569;
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--cp-ink) 14%, transparent) 0 4px, var(--cp-surface-subtle) 4px 8px);
+  color: var(--cp-ink-2);
   font-weight: 500;
 }
 
@@ -732,7 +732,7 @@
 dialog.native-modal-dialog {
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--cp-radius-card, 8px);
   background: var(--panel);
   color: var(--text);
   inline-size: 100%;
@@ -754,7 +754,6 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
   background-color: rgba(15, 23, 42, 0.52);
-  backdrop-filter: blur(2px);
 }
 
 .native-modal-head {
@@ -1005,7 +1004,7 @@ dialog::backdrop {
 .demand-dual-bar .seg-plan {
   display: block;
   block-size: 100%;
-  background: #0284c7;
+  background: var(--cp-accent);
 }
 
 /* 13. Mother Roll Spatial Cut-Zone & Planned-Zone Strip ("看已切割区域") */
@@ -1051,13 +1050,13 @@ dialog::backdrop {
 }
 
 .spatial-dot.planned {
-  background: #0284c7;
-  border: 1px solid #38bdf8;
+  background: var(--cp-accent);
+  border: 1px solid var(--cp-accent-border);
 }
 
 .spatial-dot.clean {
-  background: #059669;
-  border: 1px solid #34d399;
+  background: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 65%, #ffffff);
 }
 
 .spatial-dot.defect {
@@ -1104,8 +1103,8 @@ dialog::backdrop {
 }
 
 .spatial-seg.planned {
-  background: rgba(2, 132, 199, 0.85);
-  border-inline: 1px solid #38bdf8;
+  background: color-mix(in srgb, var(--cp-accent) 85%, transparent);
+  border-inline: 1px solid var(--cp-accent);
 }
 
 @media (hover: hover) {
@@ -1262,13 +1261,13 @@ dialog::backdrop {
 .wb-mini-prog .seg-done {
   display: block;
   block-size: 100%;
-  background: #059669;
+  background: var(--ok);
 }
 
 .wb-mini-prog .seg-plan {
   display: block;
   block-size: 100%;
-  background: #0284c7;
+  background: var(--cp-accent);
 }
 
 .wb-mini-prog .seg-cand {
@@ -1276,8 +1275,8 @@ dialog::backdrop {
   block-size: 100%;
   background: repeating-linear-gradient(
     -45deg,
-    #38bdf8 0 4px,
-    #7dd3fc 4px 8px
+    var(--cp-accent) 0 4px,
+    color-mix(in srgb, var(--cp-accent) 55%, #ffffff) 4px 8px
   );
 }
 
@@ -1299,12 +1298,12 @@ dialog::backdrop {
 }
 
 .wb-demand-prog-row.is-cand {
-  border-color: #7dd3fc;
-  background: #f8fdff;
+  border-color: var(--cp-accent-border);
+  background: color-mix(in srgb, var(--cp-accent) 6%, var(--cp-surface));
 }
 
 .wb-demand-prog-row.is-open {
-  border-inline-start: 3px solid #f59e0b;
+  border-inline-start: 3px solid var(--warn);
 }
 
 .wb-overview-kpis {
@@ -1323,7 +1322,7 @@ dialog::backdrop {
 .wb-ov-kpi {
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm, 6px);
   background: var(--panel-2);
 }
 
@@ -1347,86 +1346,48 @@ dialog::backdrop {
 }
 
 .wb-ov-kpi.ok {
-  background: #f0fdf4;
-  border-color: #86efac;
+  background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 36%, transparent);
 }
 
 .wb-ov-kpi.ok b {
-  color: #047857;
+  color: var(--ok);
 }
 
 .wb-ov-kpi.plan {
-  background: #f0f9ff;
-  border-color: #7dd3fc;
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
 }
 
 .wb-ov-kpi.plan b {
-  color: #0369a1;
+  color: var(--cp-accent-ink);
 }
 
 .wb-ov-kpi.cand {
-  background: #f8fafc;
-  border-color: #94a3b8;
+  background: var(--cp-surface-subtle);
+  border-color: var(--cp-border-strong);
 }
 
 .wb-ov-kpi.warn {
-  background: #fffbeb;
-  border-color: #fcd34d;
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
 }
 
 .wb-ov-kpi.warn b {
-  color: #b45309;
+  color: var(--warn);
 }
 
-/* 17. Spacious Studio Settings Center Modal (Modern Web Guidance + Industrial Workbench UI) */
+/* 17. Spacious Studio Settings Center Modal（进退场过渡已统一收归 motion-system.css） */
 dialog.settings-center-dialog {
   inline-size: min(1280px, calc(100dvw - 40px));
   max-inline-size: min(1280px, calc(100dvw - 40px));
   block-size: min(820px, calc(100dvh - 36px));
   max-block-size: min(820px, calc(100dvh - 36px));
-  border-radius: 12px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
+  border-radius: var(--cp-radius-card, 12px);
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface);
   box-shadow: 0 28px 68px rgba(15, 23, 42, 0.36), 0 4px 16px rgba(15, 23, 42, 0.12);
   overflow: hidden;
-  opacity: 0;
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  transition-behavior: allow-discrete;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  dialog.settings-center-dialog {
-    transform: scale(0.97);
-  }
-}
-
-dialog.settings-center-dialog[open] {
-  opacity: 1;
-}
-
-@starting-style {
-  dialog.settings-center-dialog[open] {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  dialog.settings-center-dialog[open] {
-    transform: scale(1);
-  }
-  @starting-style {
-    dialog.settings-center-dialog[open] {
-      transform: scale(0.97);
-    }
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  dialog.settings-center-dialog {
-    transition-duration: 0.1s;
-  }
 }
 
 /* Slim Architectural Header */
@@ -1455,10 +1416,10 @@ dialog.settings-center-dialog[open] {
   justify-content: center;
   inline-size: 28px;
   block-size: 28px;
-  border-radius: 7px;
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.36);
-  color: #38bdf8;
+  border-radius: var(--cp-radius-ctrl, 7px);
+  background: color-mix(in srgb, var(--cp-accent) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cp-accent) 44%, transparent);
+  color: color-mix(in srgb, var(--cp-accent) 76%, #ffffff);
 }
 
 .sc-head h1 {
@@ -1523,8 +1484,8 @@ dialog.settings-center-dialog[open] {
 
 /* Sculpted Left Vertical Tab Rail */
 .sc-rail {
-  background: #f8fafc;
-  border-inline-end: 1px solid #e2e8f0;
+  background: var(--cp-surface-subtle);
+  border-inline-end: 1px solid var(--cp-border);
   padding: 18px 12px;
   overflow-y: auto;
   display: flex;
@@ -1544,16 +1505,16 @@ dialog.settings-center-dialog[open] {
   min-block-size: 44px;
   padding: 0 14px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl, 8px);
   background: transparent;
-  color: #475569;
+  color: var(--cp-ink-2);
   font-size: 13.5px;
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 11px;
   text-align: start;
-  transition: background 0.14s, color 0.14s, border-color 0.14s;
+  transition: background var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), border-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 .sc-tab strong {
@@ -1569,31 +1530,31 @@ dialog.settings-center-dialog[open] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #64748b;
+  color: var(--cp-ink-3);
   flex: none;
 }
 
 @media (hover: hover) {
   .sc-tab:hover {
-    background: rgba(226, 232, 240, 0.65);
-    color: #0f172a;
+    background: var(--cp-surface-hover);
+    color: var(--cp-ink);
   }
 }
 
 /* Style directly from aria-selected without altering dimensions */
 .sc-tab[aria-selected="true"] {
   anchor-name: --sc-active-tab;
-  background: #ffffff;
-  border-color: #cbd5e1;
-  color: #0369a1;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  background: var(--cp-surface);
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent-ink);
+  box-shadow: var(--cp-shadow-pill);
 }
 
 .sc-tab[aria-selected="true"] .sc-tab-ico {
-  color: #0284c7;
+  color: var(--cp-accent);
 }
 
-/* Smooth CSS Anchor-Positioned Active Bar + Fallback Border */
+/* Smooth CSS Anchor-Positioned Active Bar + Fallback Border（仅使用合成层 transform/opacity 过渡） */
 @supports (position-anchor: --sc-active-tab) {
   .sc-rail-tabs::before {
     content: "";
@@ -1602,14 +1563,15 @@ dialog.settings-center-dialog[open] {
     inset-block-start: calc(anchor(top) + 10px);
     inset-block-end: calc(anchor(bottom) + 10px);
     inset-inline-start: calc(anchor(left) + 4px);
-    border-inline-start: 3px solid #0284c7;
+    border-inline-start: 3px solid var(--cp-accent);
     border-radius: 99px;
     z-index: 2;
     pointer-events: none;
+    will-change: transform;
   }
   @media (prefers-reduced-motion: no-preference) {
     .sc-rail-tabs::before {
-      transition: inset 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform var(--cp-dur-popover, 180ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)), opacity var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
     }
   }
 }
@@ -1620,7 +1582,7 @@ dialog.settings-center-dialog[open] {
     position: absolute;
     inset-inline-start: 4px;
     inset-block: 10px;
-    border-inline-start: 3px solid #0284c7;
+    border-inline-start: 3px solid var(--cp-accent);
     border-radius: 99px;
   }
 }
@@ -1631,8 +1593,8 @@ dialog.settings-center-dialog[open] {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  background: #d1fae5;
-  color: #047857;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 
 /* Right Tab Panels Host (Zero padding/border on [role="tabpanel"] itself for hidden="until-found") */
@@ -1640,7 +1602,7 @@ dialog.settings-center-dialog[open] {
   display: grid;
   min-height: 0;
   min-width: 0;
-  background: #ffffff;
+  background: var(--cp-surface);
 }
 
 .sc-panel {
@@ -1675,13 +1637,13 @@ dialog.settings-center-dialog[open] {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--cp-ink-3, #64748b);
+  color: var(--cp-ink-3);
 }
 
 .sc-rail-group-label.is-spaced {
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid var(--cp-divider, #e2e8f0);
+  border-top: 1px solid var(--cp-divider);
 }
 
 .sc-dev-badge {
@@ -1693,9 +1655,9 @@ dialog.settings-center-dialog[open] {
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  background: rgba(91, 97, 246, 0.12);
-  color: var(--cp-accent, #4f46e5);
-  border: 1px solid rgba(91, 97, 246, 0.28);
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
+  border: 1px solid var(--cp-accent-border);
 }
 
 .sc-dev-gate-card {
@@ -1704,9 +1666,9 @@ dialog.settings-center-dialog[open] {
   justify-content: space-between;
   gap: 14px;
   padding: 12px 16px;
-  border-radius: 10px;
-  border: 1px dashed var(--cp-border-strong, #cbd5e1);
-  background: var(--cp-surface-subtle, #f8fafc);
+  border-radius: var(--cp-radius-card, 10px);
+  border: 1px dashed var(--cp-border-strong);
+  background: var(--cp-surface-subtle);
 }
 
 .sc-dev-gate-text {
@@ -1719,12 +1681,12 @@ dialog.settings-center-dialog[open] {
 .sc-dev-gate-text strong {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--cp-ink, #0f172a);
+  color: var(--cp-ink);
 }
 
 .sc-dev-gate-text span {
   font-size: 11.5px;
-  color: var(--cp-ink-3, #64748b);
+  color: var(--cp-ink-3);
 }
 
 .mp-page-shell.is-embedded {
@@ -1737,18 +1699,19 @@ dialog.settings-center-dialog[open] {
   height: 24px;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid rgba(91, 97, 246, 0.28);
-  background: rgba(91, 97, 246, 0.1);
-  color: var(--cp-accent-ink, #4338ca);
+  border: 1px solid var(--cp-accent-border);
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   cursor: pointer;
   flex: none;
+  transition: background var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 .mp-topbar-dev-pill:hover {
-  background: rgba(91, 97, 246, 0.18);
+  background: color-mix(in srgb, var(--cp-accent) 18%, transparent);
 }
 
 .sc-pane-bar {
@@ -1757,7 +1720,7 @@ dialog.settings-center-dialog[open] {
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--cp-divider);
 }
 
 .sc-pane-bar h2 {
@@ -1765,7 +1728,7 @@ dialog.settings-center-dialog[open] {
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-state-chip {
@@ -1776,15 +1739,15 @@ dialog.settings-center-dialog[open] {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  color: #334155;
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
+  color: var(--cp-ink-2);
 }
 
 .sc-state-chip.ok {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #047857;
+  background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 36%, transparent);
+  color: var(--ok);
 }
 
 .sc-two-col {
@@ -1801,9 +1764,9 @@ dialog.settings-center-dialog[open] {
 }
 
 .sc-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f8fafc;
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-card, 10px);
+  background: var(--cp-surface-subtle);
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
@@ -1817,29 +1780,29 @@ dialog.settings-center-dialog[open] {
   gap: 8px;
   font-size: 13px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-code-pill {
   padding: 2px 9px;
-  border-radius: 5px;
+  border-radius: var(--cp-radius-sm, 5px);
   font-size: 11.5px;
   font-weight: 600;
-  background: #e0f2fe;
-  color: #0369a1;
-  border: 1px solid #bae6fd;
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
+  border: 1px solid var(--cp-accent-border);
 }
 
 .sc-code-pill.amber {
-  background: #fef3c7;
-  color: #b45309;
-  border-color: #fde68a;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
 }
 
 /* Interactive CNC Bed Origin Pad (Tab 1 Signature Control) */
 .sc-bed-pad {
   position: relative;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl, 8px);
   background: #0b1120;
   border: 1px solid #1e293b;
   padding: 14px;
@@ -1862,14 +1825,14 @@ dialog.settings-center-dialog[open] {
   gap: 6px;
   height: 28px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm, 6px);
   border: 1px solid #334155;
   background: rgba(30, 41, 59, 0.92);
   color: #cbd5e1;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.14s, background 0.14s, color 0.14s;
+  transition: border-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), background var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 .sc-corner-node.pos-left-top {
@@ -1898,16 +1861,16 @@ dialog.settings-center-dialog[open] {
 
 @media (hover: hover) {
   .sc-corner-node:hover {
-    border-color: #38bdf8;
+    border-color: var(--cp-accent);
     color: #ffffff;
   }
 }
 
 .sc-corner-node.on {
-  background: #0369a1;
-  border-color: #38bdf8;
+  background: var(--cp-accent);
+  border-color: color-mix(in srgb, var(--cp-accent) 72%, #ffffff);
   color: #ffffff;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cp-accent) 28%, transparent);
 }
 
 .sc-corner-node.on .sc-corner-dot {
@@ -1920,12 +1883,13 @@ dialog.settings-center-dialog[open] {
   justify-content: space-between;
   gap: 12px;
   font-size: 12.5px;
+  color: var(--cp-ink-2);
 }
 
 .sc-origin-select-row select {
   flex: 1;
   height: 34px;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm, 6px);
 }
 
 /* Orientation Preview Cards */
@@ -1937,42 +1901,42 @@ dialog.settings-center-dialog[open] {
 
 .sc-orient-card {
   padding: 12px 10px;
-  border-radius: 8px;
-  border: 1.5px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  border: 1.5px solid var(--cp-border);
+  background: var(--cp-surface);
+  color: var(--cp-ink-2);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  transition: border-color 0.14s, background 0.14s, color 0.14s;
+  transition: border-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), background var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 .sc-orient-card strong {
   font-size: 13px;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-orient-card span {
   font-size: 11px;
-  color: #64748b;
+  color: var(--cp-ink-3);
 }
 
 @media (hover: hover) {
   .sc-orient-card:hover {
-    border-color: #0284c7;
+    border-color: var(--cp-accent);
   }
 }
 
 .sc-orient-card.on {
-  border-color: #0284c7;
-  background: #f0f9ff;
-  color: #0284c7;
+  border-color: var(--cp-accent);
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
 }
 
 .sc-orient-card.on strong {
-  color: #0369a1;
+  color: var(--cp-accent-ink);
 }
 
 /* Accessible Modern Pill Switch Control (`switch` guide) */
@@ -1982,9 +1946,9 @@ dialog.settings-center-dialog[open] {
   justify-content: space-between;
   gap: 14px;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
   cursor: pointer;
 }
 
@@ -1997,12 +1961,12 @@ dialog.settings-center-dialog[open] {
 .sc-switch-label strong {
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-switch-label code {
   font-size: 11px;
-  color: #64748b;
+  color: var(--cp-ink-3);
 }
 
 input.ux-switch {
@@ -2012,12 +1976,12 @@ input.ux-switch {
   inline-size: 42px;
   block-size: 24px;
   border-radius: 999px;
-  background: #cbd5e1;
-  border: 1px solid #94a3b8;
+  background: var(--cp-border-strong);
+  border: 1px solid var(--cp-border-strong);
   margin: 0;
   cursor: pointer;
   flex: none;
-  transition: background-color 0.16s, border-color 0.16s;
+  transition: background-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), border-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 input.ux-switch::after {
@@ -2030,12 +1994,12 @@ input.ux-switch::after {
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-  transition: translate 0.16s ease-out;
+  transition: translate var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 input.ux-switch:checked {
-  background: #0284c7;
-  border-color: #0369a1;
+  background: var(--cp-accent);
+  border-color: var(--cp-accent-hover);
 }
 
 input.ux-switch:checked::after {
@@ -2043,31 +2007,31 @@ input.ux-switch:checked::after {
 }
 
 input.ux-switch:focus-visible {
-  outline: 3px solid #0284c7;
+  outline: 3px solid var(--cp-accent);
   outline-offset: 3px;
 }
 
 /* Progressive Disclosure Fold (`content-first-noise-reduction`) */
 .sc-fold {
-  border: 1px dashed #cbd5e1;
-  border-radius: 8px;
-  background: #ffffff;
+  border: 1px dashed var(--cp-border-strong);
+  border-radius: var(--cp-radius-ctrl, 8px);
+  background: var(--cp-surface);
   padding: 8px 12px;
   font-size: 12px;
-  color: #475569;
+  color: var(--cp-ink-2);
 }
 
 .sc-fold > summary {
   cursor: pointer;
   font-weight: 600;
-  color: #334155;
+  color: var(--cp-ink);
   user-select: none;
 }
 
 .sc-fold > p {
   margin: 6px 0 2px;
   line-height: 1.55;
-  color: #64748b;
+  color: var(--cp-ink-3);
 }
 
 /* Tab 2: 4-Up Industry Preset Strip + Precision Steppers */
@@ -2079,28 +2043,28 @@ input.ux-switch:focus-visible {
 
 .sc-preset-tile {
   padding: 11px 12px;
-  border-radius: 9px;
-  border: 1.5px solid #e2e8f0;
-  background: #f8fafc;
+  border-radius: var(--cp-radius-card, 9px);
+  border: 1.5px solid var(--cp-border);
+  background: var(--cp-surface-subtle);
   text-align: start;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+  transition: border-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), background var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), box-shadow var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 @media (hover: hover) {
   .sc-preset-tile:hover {
-    border-color: #7dd3fc;
-    background: #ffffff;
+    border-color: var(--cp-accent-border);
+    background: var(--cp-surface);
   }
 }
 
 .sc-preset-tile.on {
-  border-color: #0284c7;
-  background: #f0f9ff;
-  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.1);
+  border-color: var(--cp-accent);
+  background: var(--cp-accent-soft);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--cp-accent) 14%, transparent);
 }
 
 .sc-preset-tile-head {
@@ -2112,14 +2076,14 @@ input.ux-switch:focus-visible {
 
 .sc-preset-tile-head strong {
   font-size: 13px;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-preset-dot {
   inline-size: 8px;
   block-size: 8px;
   border-radius: 50%;
-  background: #0284c7;
+  background: var(--cp-accent);
   flex: none;
 }
 
@@ -2131,16 +2095,16 @@ input.ux-switch:focus-visible {
 
 .sc-preset-chips span {
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--cp-radius-sm, 4px);
   font-size: 11px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  color: #334155;
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  color: var(--cp-ink-2);
 }
 
 .sc-preset-tile.on .sc-preset-chips span {
-  border-color: #bae6fd;
-  color: #0369a1;
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent-ink);
 }
 
 /* Tactile Stepper Controls */
@@ -2150,9 +2114,9 @@ input.ux-switch:focus-visible {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
 }
 
 .sc-ctrl-row.compact {
@@ -2169,34 +2133,35 @@ input.ux-switch:focus-visible {
 .sc-ctrl-row strong {
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-ctrl-row > label > span {
   font-size: 11px;
+  color: var(--cp-ink-3);
 }
 
 .sc-stepper {
   display: inline-flex;
   align-items: center;
   height: 34px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #ffffff;
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-sm, 6px);
+  background: var(--cp-surface);
   overflow: hidden;
 }
 
 .sc-stepper:focus-within {
-  border-color: #0284c7;
-  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.16);
+  border-color: var(--cp-accent);
+  box-shadow: 0 0 0 2px var(--cp-accent-ring);
 }
 
 .sc-step-btn {
   inline-size: 30px;
   block-size: 100%;
   border: 0;
-  background: #f8fafc;
-  color: #334155;
+  background: var(--cp-surface-subtle);
+  color: var(--cp-ink-2);
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
@@ -2204,8 +2169,8 @@ input.ux-switch:focus-visible {
 
 @media (hover: hover) {
   .sc-step-btn:hover:not(:disabled) {
-    background: #e2e8f0;
-    color: #0f172a;
+    background: var(--cp-surface-hover);
+    color: var(--cp-ink);
   }
 }
 
@@ -2218,11 +2183,12 @@ input.ux-switch:focus-visible {
   inline-size: 68px;
   block-size: 100%;
   border: 0;
-  border-inline: 1px solid #e2e8f0;
+  border-inline: 1px solid var(--cp-divider);
+  background: var(--cp-surface);
   text-align: center;
   font-size: 13.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--cp-ink);
   outline: none;
   padding: 0 4px;
 }
@@ -2232,9 +2198,9 @@ input.ux-switch:focus-visible {
   height: 100%;
   line-height: 32px;
   font-size: 11.5px;
-  background: #f1f5f9;
-  border-inline-start: 1px solid #e2e8f0;
-  color: #64748b;
+  background: var(--cp-surface-subtle);
+  border-inline-start: 1px solid var(--cp-divider);
+  color: var(--cp-ink-3);
 }
 
 .sc-craft-svg,
@@ -2242,7 +2208,7 @@ input.ux-switch:focus-visible {
   width: 100%;
   height: auto;
   display: block;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm, 6px);
 }
 
 /* Tab 3: Remnant Hero Area Readout */
@@ -2251,10 +2217,10 @@ input.ux-switch:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  border-radius: 8px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  color: #92400e;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  background: var(--warn-bg);
+  border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent);
+  color: var(--warn);
 }
 
 .sc-rem-kpi span {
@@ -2265,7 +2231,7 @@ input.ux-switch:focus-visible {
 .sc-rem-kpi strong {
   font-size: 20px;
   font-weight: 700;
-  color: #b45309;
+  color: var(--warn);
 }
 
 /* Tab 4: Solver Telemetry Bar + Spacious 7-Row Engine Table */
@@ -2286,9 +2252,9 @@ input.ux-switch:focus-visible {
 
 .sc-kpi {
   padding: 9px 12px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2296,18 +2262,18 @@ input.ux-switch:focus-visible {
 
 .sc-kpi span {
   font-size: 11px;
-  color: #64748b;
+  color: var(--cp-ink-3);
   font-weight: 500;
 }
 
 .sc-kpi strong {
   font-size: 18px;
   line-height: 1.2;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-kpi strong.ok {
-  color: #059669;
+  color: var(--ok);
 }
 
 .sc-engine-budget {
@@ -2315,9 +2281,9 @@ input.ux-switch:focus-visible {
   align-items: center;
   gap: 14px;
   padding: 8px 14px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
   flex-wrap: wrap;
 }
 
@@ -2327,7 +2293,7 @@ input.ux-switch:focus-visible {
   gap: 8px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #334155;
+  color: var(--cp-ink-2);
 }
 
 .sc-budget-fallback {
@@ -2335,19 +2301,19 @@ input.ux-switch:focus-visible {
   align-items: center;
   gap: 8px;
   padding-inline-start: 12px;
-  border-inline-start: 1px solid #cbd5e1;
+  border-inline-start: 1px solid var(--cp-border);
   font-size: 12.5px;
   font-weight: 600;
-  color: #334155;
+  color: var(--cp-ink-2);
   cursor: pointer;
 }
 
 .settings-unit-input {
   display: inline-flex;
   align-items: center;
-  border: 1px solid #cbd5e1;
-  border-radius: 5px;
-  background: #ffffff;
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-sm, 5px);
+  background: var(--cp-surface);
   overflow: hidden;
 }
 
@@ -2365,9 +2331,9 @@ input.ux-switch:focus-visible {
   padding: 0 7px;
   font-size: 11px;
   font-family: var(--mono);
-  background: #f1f5f9;
-  border-inline-start: 1px solid #e2e8f0;
-  color: #64748b;
+  background: var(--cp-surface-subtle);
+  border-inline-start: 1px solid var(--cp-divider);
+  color: var(--cp-ink-3);
 }
 
 .sc-alert-row {
@@ -2376,17 +2342,17 @@ input.ux-switch:focus-visible {
   justify-content: space-between;
   gap: 12px;
   padding: 9px 14px;
-  border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  background: var(--err-bg);
+  border: 1px solid color-mix(in srgb, var(--err) 36%, transparent);
+  color: var(--err);
   font-size: 12.5px;
 }
 
 .sc-table-card {
   padding: 0;
   overflow: hidden;
-  background: #ffffff;
+  background: var(--cp-surface);
 }
 
 .sc-table-scroll {
@@ -2403,9 +2369,9 @@ input.ux-switch:focus-visible {
 .sc-engine-table th {
   height: 36px;
   padding: 0 16px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-  color: #475569;
+  background: var(--cp-surface-subtle);
+  border-bottom: 1px solid var(--cp-divider);
+  color: var(--cp-ink-2);
   font-size: 12px;
   font-weight: 600;
   text-align: start;
@@ -2418,8 +2384,9 @@ input.ux-switch:focus-visible {
 .sc-engine-table td {
   height: 41px;
   padding: 0 16px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--cp-divider);
   vertical-align: middle;
+  color: var(--cp-ink);
 }
 
 .sc-engine-table tbody tr:last-child td {
@@ -2428,13 +2395,13 @@ input.ux-switch:focus-visible {
 
 @media (hover: hover) {
   .sc-engine-table tbody tr:hover td {
-    background: #f8fafc;
+    background: var(--cp-surface-hover);
   }
 }
 
 .sc-eng-id {
   font-weight: 700;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-status-pill {
@@ -2446,8 +2413,8 @@ input.ux-switch:focus-visible {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--cp-surface-subtle);
+  color: var(--cp-ink-2);
 }
 
 .sc-status-pill i {
@@ -2458,13 +2425,13 @@ input.ux-switch:focus-visible {
 }
 
 .sc-status-pill.ok {
-  background: #ecfdf5;
-  color: #047857;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 
 .sc-status-pill.err {
-  background: #fef2f2;
-  color: #dc2626;
+  background: var(--err-bg);
+  color: var(--err);
 }
 
 .sc-mode-tags {
@@ -2475,11 +2442,11 @@ input.ux-switch:focus-visible {
 
 .sc-mode-tags span {
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: var(--cp-radius-sm, 4px);
   font-size: 11px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  color: #334155;
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
+  color: var(--cp-ink-2);
 }
 
 /* Tab 5: Export Composer + 2x2 Endpoint Matrix */
@@ -2499,7 +2466,7 @@ input.ux-switch:focus-visible {
 .sc-export-input-group > label {
   font-size: 12.5px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-token-preview {
@@ -2507,7 +2474,7 @@ input.ux-switch:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl, 8px);
   background: #0b1120;
   border: 1px solid #1e293b;
   color: #94a3b8;
@@ -2518,8 +2485,8 @@ input.ux-switch:focus-visible {
   inline-size: 136px;
   height: 28px;
   padding: 0 8px;
-  border-radius: 5px;
-  border: 1px solid #38bdf8;
+  border-radius: var(--cp-radius-sm, 5px);
+  border: 1px solid var(--cp-accent);
   background: #1e293b;
   color: #ffffff;
   font-weight: 700;
@@ -2532,10 +2499,10 @@ input.ux-switch:focus-visible {
 
 .sc-ext-badge {
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--cp-radius-sm, 4px);
   font-size: 11px;
-  background: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
+  background: color-mix(in srgb, var(--cp-accent) 20%, transparent);
+  color: color-mix(in srgb, var(--cp-accent) 76%, #ffffff);
 }
 
 .sc-endpoint-grid {
@@ -2546,9 +2513,9 @@ input.ux-switch:focus-visible {
 
 .sc-ep-card {
   padding: 16px 18px;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border-radius: var(--cp-radius-card, 10px);
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-subtle);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2563,16 +2530,16 @@ input.ux-switch:focus-visible {
 
 .sc-ep-top strong {
   font-size: 13.5px;
-  color: #0f172a;
+  color: var(--cp-ink);
 }
 
 .sc-ep-card code {
   font-size: 12px;
-  color: #475569;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  color: var(--cp-ink-2);
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
   padding: 5px 9px;
-  border-radius: 5px;
+  border-radius: var(--cp-radius-sm, 5px);
 }
 
 /* Clean Single-Row Footer */
@@ -2580,8 +2547,8 @@ input.ux-switch:focus-visible {
   flex: none;
   block-size: 56px;
   padding: 0 22px;
-  background: #f8fafc;
-  border-top: 1px solid #e2e8f0;
+  background: var(--cp-surface-subtle);
+  border-top: 1px solid var(--cp-divider);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2601,9 +2568,9 @@ input.ux-switch:focus-visible {
   gap: 7px;
   padding: 4px 12px;
   border-radius: 999px;
-  background: #fef3c7;
-  border: 1px solid #fde68a;
-  color: #b45309;
+  background: var(--warn-bg);
+  border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent);
+  color: var(--warn);
   font-size: 12px;
   font-weight: 600;
 }
@@ -2612,11 +2579,11 @@ input.ux-switch:focus-visible {
   inline-size: 6px;
   block-size: 6px;
   border-radius: 50%;
-  background: #d97706;
+  background: var(--warn);
 }
 
 .sc-err-msg {
-  color: #dc2626;
+  color: var(--err);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -2630,7 +2597,7 @@ input.ux-switch:focus-visible {
 .sc-save-btn {
   min-inline-size: 112px;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm, 6px);
   font-weight: 600;
 }
 
@@ -2659,7 +2626,7 @@ input.ux-switch:focus-visible {
   .sc-rail {
     padding: 8px 10px;
     border-inline-end: 0;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--cp-border);
     overflow-x: auto;
   }
   .sc-rail-tabs {

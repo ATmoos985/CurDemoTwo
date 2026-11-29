@@ -140,7 +140,7 @@
   overflow: hidden;
 }
 
-/* Product Model Quick-Switch Pill Strip inside Top of White Ledger Card */
+/* Product Model Quick-Switch Pill Strip inside Top of Ledger Card */
 .mp-inv-model-bar {
   flex: none;
   display: flex;
@@ -148,7 +148,7 @@
   gap: 8px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--cp-divider);
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   min-width: 0;
 }
 
@@ -179,7 +179,7 @@
   gap: 6px;
   height: 30px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl, 8px);
   border: 1px solid var(--cp-border);
   background: var(--cp-surface);
   color: var(--cp-ink-2);
@@ -187,22 +187,22 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease,
-    box-shadow 0.14s ease;
+  transition: background-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), border-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out),
+    box-shadow var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 .mp-inv-model-pill:hover {
   border-color: var(--cp-border-strong);
   color: var(--cp-ink);
-  background: #ffffff;
+  background: var(--cp-surface-hover);
 }
 
 .mp-inv-model-pill[aria-selected="true"] {
   background: var(--cp-surface);
-  border-color: rgba(91, 97, 246, 0.45);
+  border-color: var(--cp-accent-border);
   color: var(--cp-ink);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(91, 97, 246, 0.14), 0 0 0 1px rgba(91, 97, 246, 0.16);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--cp-accent) 14%, transparent), 0 0 0 1px var(--cp-accent-ring);
 }
 
 .mp-inv-model-pill .mp-pill-meta {
@@ -276,10 +276,10 @@
 }
 
 .mp-inv-metric-item b.is-ok {
-  color: #059669;
+  color: var(--ok);
 }
 
-/* Scrollable Ledger Body inside Left Pure-White Card */
+/* Scrollable Ledger Body inside Left Card */
 .mp-inv-ledger-body {
   flex: 1;
   min-height: 0;
@@ -298,7 +298,7 @@
   gap: 8px;
   flex-wrap: wrap;
   padding: 9px 14px;
-  background: #fcfcfd;
+  background: var(--cp-surface-subtle);
   border-bottom: 1px solid var(--cp-divider);
   font-size: 12.5px;
   font-weight: 600;
@@ -312,7 +312,7 @@
 }
 
 .mp-inv-ledger-card table.t th {
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   height: 34px;
   padding: 0 7px;
   font-size: 11.5px;
@@ -431,16 +431,16 @@
 
 .mp-inv-remnant-link:hover {
   background: var(--cp-accent-soft);
-  border-color: rgba(91, 97, 246, 0.35);
+  border-color: var(--cp-accent-border);
 }
 
 .mp-inv-remnant-link.active {
   background: var(--cp-accent-soft);
-  border-color: rgba(91, 97, 246, 0.5);
+  border-color: var(--cp-accent);
   font-weight: 600;
 }
 
-/* Refined Narrow Drag Splitter Handle between White Card and Dark CAD Card */
+/* Refined Narrow Drag Splitter Handle between Ledger Card and CAD Card */
 .mp-inv-workspace .inv-split-handle.mp-inv-splitter {
   border: 0;
   background: transparent;
@@ -458,8 +458,8 @@
   block-size: 42px;
   translate: -50% -50%;
   border-radius: 999px;
-  background: #d4d7de;
-  transition: background-color 0.14s ease, block-size 0.14s ease;
+  background: var(--cp-border-strong);
+  transition: background-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), block-size var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 .mp-inv-workspace .inv-split-handle.mp-inv-splitter:hover {
@@ -481,9 +481,9 @@
   outline: none;
 }
 
-/* Right Unified Light-Grid Rounded 12px CAD Preview Card */
+/* Right Unified Rounded CAD Preview Card */
 .mp-inv-preview-card.inv-preview-pane {
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--cp-border);
   border-radius: var(--cp-radius-card);
   background: var(--cp-surface);
   box-shadow: var(--cp-shadow-card);
@@ -506,7 +506,7 @@
   box-shadow: none;
   transform: translateX(14px);
   transition:
-    opacity 0.18s ease,
+    opacity var(--cp-dur-popover, 180ms) ease,
     transform var(--cp-dur-panel, 260ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
     visibility 0s linear var(--cp-dur-panel, 260ms);
 }
@@ -517,7 +517,7 @@
 }
 
 .mp-inv-preview-card .mp-inv-preview-head {
-  height: 42px;
+  height: var(--cp-pane-head-h, 40px);
   padding: 0 12px;
   background: var(--cp-surface);
   border-bottom: 1px solid var(--cp-divider);
@@ -539,28 +539,28 @@
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm, 6px);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .mp-dark-pill-tag.roll {
-  background: rgba(91, 97, 246, 0.1);
-  color: #4338ca;
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
 }
 
 .mp-dark-pill-tag.remnant {
-  background: rgba(16, 185, 129, 0.12);
-  color: #047857;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 
 .mp-dark-btn {
   height: 26px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--cp-radius-ctrl, 7px);
   border: 1px solid var(--cp-border);
-  background: #ffffff;
+  background: var(--cp-surface);
   color: var(--cp-ink-2);
   font-size: 11.5px;
   font-weight: 500;
@@ -569,30 +569,30 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out), border-color var(--cp-dur-micro, 130ms) var(--cp-ease-micro, ease-out);
 }
 
 .mp-dark-btn:hover {
-  background: #f4f5f7;
+  background: var(--cp-surface-hover);
   color: var(--cp-ink);
-  border-color: rgba(15, 23, 42, 0.18);
+  border-color: var(--cp-border-strong);
 }
 
 .mp-dark-btn.accent {
-  background: rgba(91, 97, 246, 0.1);
-  border-color: rgba(91, 97, 246, 0.28);
-  color: #4338ca;
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent-ink);
   font-weight: 600;
 }
 
 .mp-dark-btn.accent:hover {
-  background: rgba(91, 97, 246, 0.16);
-  color: #312e81;
+  background: color-mix(in srgb, var(--cp-accent) 16%, transparent);
+  color: var(--cp-accent-ink);
 }
 
-/* Light CAD Toolbar inside Inventory Preview Card */
+/* CAD Toolbar inside Inventory Preview Card */
 .mp-inv-preview-card .ctool.inv-preview-toolbar {
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   border-bottom: 1px solid var(--cp-divider);
   padding: 5px 10px;
   min-height: 36px;
@@ -605,8 +605,8 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 7px;
-  background: #eef0f4;
+  border-radius: var(--cp-radius-ctrl, 7px);
+  background: var(--cp-surface-hover);
 }
 
 .mp-inv-preview-card .ctool button {
@@ -614,7 +614,7 @@
   min-height: 23px;
   padding: 0 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--cp-radius-sm, 5px);
   background: transparent;
   color: var(--cp-ink-2);
   font-size: 11.5px;
@@ -622,7 +622,7 @@
 }
 
 .mp-inv-preview-card .ctool button:hover {
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--cp-surface);
   color: var(--cp-ink);
 }
 
@@ -641,18 +641,18 @@
 .mp-inv-preview-card .inv-toolbar-select {
   height: 25px;
   min-block-size: 25px;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm, 6px);
   border: 1px solid var(--cp-border);
-  background: #ffffff;
+  background: var(--cp-surface);
   color: var(--cp-ink);
   font-size: 11.5px;
   padding: 0 7px;
 }
 
-/* Refined Spatial Cut-Zone & Planned-Zone Strip inside Light Preview Card */
+/* Refined Spatial Cut-Zone & Planned-Zone Strip inside Preview Card */
 .mp-inv-preview-card .roll-spatial-panel {
   padding: 8px 12px 9px;
-  background: #ffffff;
+  background: var(--cp-surface);
   border-bottom: 1px solid var(--cp-divider);
   color: var(--cp-ink-2);
   gap: 7px;
@@ -670,15 +670,15 @@
 }
 
 .mp-inv-preview-card .spatial-dot.planned {
-  background: #6366f1;
-  border-color: #818cf8;
+  background: var(--cp-accent);
+  border-color: var(--cp-accent-border);
 }
 
 .mp-inv-preview-card .roll-spatial-bar {
   block-size: 22px;
-  border-radius: 6px;
-  background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: var(--cp-radius-sm, 6px);
+  background: var(--ok-bg);
+  border: 1px solid var(--cp-border);
 }
 
 .mp-inv-preview-card .spatial-seg {
@@ -698,19 +698,19 @@
 }
 
 .mp-inv-preview-card .spatial-seg.planned {
-  background: rgba(91, 97, 246, 0.82);
-  border-inline: 1px solid #818cf8;
+  background: color-mix(in srgb, var(--cp-accent) 84%, transparent);
+  border-inline: 1px solid var(--cp-accent);
   color: #ffffff;
 }
 
 .mp-inv-preview-card .inv-canvas-box {
-  background: #f4f5f7;
+  background: var(--canvas);
   display: flex;
   flex-direction: column;
 }
 
 .mp-inv-preview-card .studio-canvas-hint {
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   border-top: 1px solid var(--cp-divider);
   color: var(--cp-ink-2);
   padding: 5px 12px;
@@ -778,7 +778,7 @@
   gap: 10px;
   flex-wrap: wrap;
   padding: 7px 16px;
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   border-bottom: 1px solid var(--cp-divider);
   font-size: 12px;
 }
@@ -813,7 +813,7 @@
   padding: 10px 12px 12px;
   gap: 10px;
   background: var(--cp-bg);
-  transition: grid-template-columns var(--cp-dur-panel, 260ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: grid-template-columns var(--cp-dur-panel, 250ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .mp-insp-workspace.is-panel-collapsed {
@@ -828,7 +828,7 @@
   background: var(--cp-surface);
   border-radius: var(--cp-radius-card);
   box-shadow: var(--cp-shadow-card);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--cp-border);
   min-height: 0;
   overflow: hidden;
 }
@@ -842,16 +842,16 @@
 
 .mp-insp-track-card .vtrack {
   border-radius: 4px;
-  background: #f1f5f9;
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border-strong);
 }
 
 .mp-insp-track-card .vtrack b {
-  background: rgba(16, 185, 129, 0.24);
+  background: color-mix(in srgb, var(--ok) 24%, transparent);
 }
 
 .mp-insp-track-card .vtrack em {
-  background: #10b981;
+  background: var(--ok);
 }
 
 .mp-insp-canvas-card {
@@ -862,7 +862,7 @@
   background: var(--cp-surface);
   border-radius: var(--cp-radius-card);
   box-shadow: var(--cp-shadow-card);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--cp-border);
   overflow: hidden;
 }
 
@@ -877,8 +877,8 @@
 
 .mp-insp-canvas-card .ctool .vseg {
   border: 1px solid var(--cp-border);
-  border-radius: 7px;
-  background: #f4f5f7;
+  border-radius: var(--cp-radius-sm);
+  background: var(--cp-surface-subtle);
   padding: 2px;
   gap: 2px;
 }
@@ -887,8 +887,8 @@
   height: 25px;
   min-height: 25px;
   border: 1px solid var(--cp-border);
-  border-radius: 6px;
-  background: #ffffff;
+  border-radius: var(--cp-radius-sm);
+  background: var(--cp-surface);
   color: var(--cp-ink-2);
   font-size: 11.5px;
   font-weight: 500;
@@ -899,12 +899,12 @@
   height: 22px;
   min-height: 22px;
   border: 0;
-  border-radius: 5px;
+  border-radius: calc(var(--cp-radius-sm) * 0.85);
   background: transparent;
 }
 
 .mp-insp-canvas-card .ctool button:hover:not([disabled]) {
-  background: #f4f5f7;
+  background: var(--cp-surface-hover);
   color: var(--cp-ink);
 }
 
@@ -917,7 +917,7 @@
 }
 
 .mp-insp-canvas-card .canvas-wrap {
-  background: #f4f5f7;
+  background: var(--canvas, var(--cp-surface-subtle));
 }
 
 /* Right Pure-White 12px Defect Record & Precision Form Card */
@@ -931,9 +931,9 @@
   box-shadow: var(--cp-shadow-card);
   overflow: hidden;
   transition:
-    opacity var(--cp-dur-panel, 260ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
-    transform var(--cp-dur-panel, 260ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
-    margin var(--cp-dur-panel, 260ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--cp-dur-panel, 250ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--cp-dur-panel, 250ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
+    margin var(--cp-dur-panel, 250ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
     visibility 0s linear 0s;
 }
 
@@ -950,14 +950,14 @@
   margin-left: -10px;
   transform: translateX(14px);
   transition:
-    opacity 0.18s ease,
-    transform var(--cp-dur-panel, 260ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
-    margin var(--cp-dur-panel, 260ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
-    visibility 0s linear var(--cp-dur-panel, 260ms);
+    opacity var(--cp-dur-popover, 175ms) ease,
+    transform var(--cp-dur-panel, 250ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
+    margin var(--cp-dur-panel, 250ms) var(--cp-ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s linear var(--cp-dur-panel, 250ms);
 }
 
 .mp-insp-side-card .pane-h {
-  height: 40px;
+  height: var(--cp-pane-head-h, 40px);
   padding: 0 13px;
   background: var(--cp-surface);
   border-bottom: 1px solid var(--cp-divider);
@@ -967,7 +967,7 @@
 }
 
 .mp-insp-side-card .sec {
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   border-top: 1px solid var(--cp-divider);
   border-bottom: 1px solid var(--cp-divider);
   color: var(--cp-ink-3);
@@ -997,7 +997,7 @@
 }
 
 .mp-insp-side-card table.t th {
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   height: 32px;
   padding: 0 8px;
   font-size: 11px;
@@ -1012,7 +1012,7 @@
 .mp-insp-side-foot {
   flex: none;
   padding: 9px 13px;
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   border-top: 1px solid var(--cp-divider);
   font-size: 11.5px;
   color: var(--cp-ink-3);
@@ -1087,7 +1087,7 @@
 
 .mp-ghost-btn.mp-ghost-strong {
   color: var(--cp-accent-ink);
-  border-color: rgba(91, 97, 246, 0.35);
+  border-color: var(--cp-accent-border);
 }
 
 /* Clickable table rows shared by the roll board and documents ledger */
@@ -1120,7 +1120,7 @@
 
 button.mp-kpi {
   cursor: pointer;
-  transition: box-shadow 0.14s ease, background-color 0.14s ease;
+  transition: box-shadow var(--cp-dur-micro) ease, background-color var(--cp-dur-micro) ease;
 }
 
 button.mp-kpi:hover {
@@ -1133,7 +1133,7 @@ button.mp-kpi:focus-visible {
 }
 
 .mp-kpi.on {
-  box-shadow: 0 0 0 1.5px var(--cp-accent), 0 2px 8px rgba(91, 97, 246, 0.12);
+  box-shadow: 0 0 0 1.5px var(--cp-accent), 0 2px 8px var(--cp-accent-soft);
 }
 
 .mp-kpi-label {
@@ -1207,7 +1207,7 @@ button.mp-kpi:focus-visible {
 }
 
 .mp-doc-card .mp-table-scroll > table.t th {
-  background: #fcfcfd;
+  background: var(--cp-surface-subtle);
   height: 36px;
   padding: 0 12px;
   font-size: 11.5px;
@@ -1235,7 +1235,7 @@ button.mp-kpi:focus-visible {
   flex-wrap: wrap;
   padding: 10px 14px;
   border-top: 1px solid var(--cp-divider);
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   font-size: 12px;
   color: var(--cp-ink-3);
 }
@@ -1347,12 +1347,12 @@ button.mp-kpi:focus-visible {
   display: block;
   min-height: 2px;
   border-radius: 4px 4px 1px 1px;
-  background: #d4d6de;
-  transition: background-color 0.14s ease;
+  background: var(--cp-border-strong);
+  transition: background-color var(--cp-dur-micro) ease;
 }
 
 .mp-day-col:not(:disabled):hover .mp-day-bar {
-  background: #a5a8f8;
+  background: color-mix(in srgb, var(--cp-accent) 62%, transparent);
 }
 
 .mp-day-col.on .mp-day-bar {
@@ -1392,7 +1392,7 @@ button.mp-kpi:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 5px 6px;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm);
   cursor: pointer;
   text-align: left;
   font-size: 12.5px;
@@ -1417,7 +1417,7 @@ button.mp-kpi:focus-visible {
 
 .mp-filter-chip {
   appearance: none;
-  border: 1px solid rgba(91, 97, 246, 0.3);
+  border: 1px solid var(--cp-accent-border);
   background: var(--cp-accent-soft);
   color: var(--cp-accent-ink);
   font: inherit;
@@ -1543,7 +1543,7 @@ button.mp-kpi:focus-visible {
   height: 8px;
   border-radius: 50%;
   background: var(--cp-surface);
-  border: 2px solid #b8bac4;
+  border: 2px solid var(--cp-border-strong);
 }
 
 .mp-trace-top {
@@ -1573,8 +1573,8 @@ button.mp-kpi:focus-visible {
   list-style: none;
   margin: 6px 0 0;
   padding: 6px 8px;
-  background: #fafafb;
-  border-radius: 6px;
+  background: var(--cp-surface-subtle);
+  border-radius: var(--cp-radius-sm);
   display: grid;
   gap: 2px;
   font-size: 12px;

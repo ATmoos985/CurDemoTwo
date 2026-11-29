@@ -51,7 +51,10 @@ export const SlittingResultHeroPanel: React.FC<SlittingResultHeroPanelProps> = (
     `，覆盖 ${seq.distinctOrderCount} 个订单序号`;
 
   return (
-    <div className="value-hero-panel">
+    <div
+      className="value-hero-panel cp-stagger-item"
+      style={{ '--cp-i': 0 } as React.CSSProperties}
+    >
       <div className="value-hero-head">
         <div className="value-hero-title">{activeScheme1D.strategyName}</div>
         <div className="slit-hero-badges">
@@ -99,7 +102,10 @@ export const SlittingResultHeroPanel: React.FC<SlittingResultHeroPanelProps> = (
           }
         >
           <small>利用率</small>
-          <b>
+          <b
+            key={`${activeScheme1D.id}-${activeScheme1D.avgUtilizationPct}`}
+            className="cp-metric-pop"
+          >
             {activeScheme1D.avgUtilizationPct}
             <em>%</em>
           </b>
@@ -223,7 +229,7 @@ export const SlittingResultHeroPanel: React.FC<SlittingResultHeroPanelProps> = (
       <div className="value-actions">
         <RoleGuardedButton
           type="button"
-          className="btn pri value-primary-cta"
+          className="btn value-primary-cta"
           auth={auth}
           capability="PLAN_WRITE"
           disabled={

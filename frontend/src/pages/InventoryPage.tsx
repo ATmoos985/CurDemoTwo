@@ -9,7 +9,7 @@ import {
 } from '../lib/core/util.js';
 import { workflowTemplate } from '../lib/model/showcase.js';
 import { SegmentedOption } from '../components/ui/MagpiePrimitives';
-import { useWorkbench2DActions } from '../store/selectors';
+import { useWorkbench2DActions, useWorkspaceNavStore } from '../store/selectors';
 import { AuthSession, LOCAL_FALLBACK_SESSION } from '../utils/authClient';
 import {
   CountRowState,
@@ -45,6 +45,7 @@ export const InventoryPage: React.FC<{
 }> = ({ params = [], auth = LOCAL_FALLBACK_SESSION }) => {
   const [intent, templateId] = params;
   const { setCanvasSpec } = useWorkbench2DActions();
+  const { setActiveDimension } = useWorkspaceNavStore();
 
   const [rolls, setRolls] = useState<any[]>([]);
   const [remnants, setRemnants] = useState<any[]>([]);
@@ -82,6 +83,27 @@ export const InventoryPage: React.FC<{
   const previewCanvasRef = useRef<any>(null);
   const scanInputRef = useRef<HTMLInputElement | null>(null);
   const dragOriginRef = useRef<{ startX: number; startW: number }>({ startX: 0, startW: 0 });
+  const locateTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
+  }, []);
+
+  const pulseLocateRow = (hitKey: string) => {
+    window.setTimeout(() => {
+      const rowEl = document.querySelector<HTMLElement>(`[data-inv-row="${CSS.escape(hitKey)}"]`);
+      if (!rowEl) return;
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      rowEl.removeAttribute('data-locate');
+      void rowEl.offsetWidth;
+      rowEl.setAttribute('data-locate', '1');
+      if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
+      locateTimerRef.current = window.setTimeout(() => {
+        rowEl.removeAttribute('data-locate');
+        locateTimerRef.current = null;
+      }, 1300);
+    }, 80);
+  };
 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [action, setAction] = useState<InventoryActionKind | null>(null);
@@ -130,6 +152,7 @@ export const InventoryPage: React.FC<{
           setSelectedModel(hit.rollModel || hit.materialName || '未分类品号');
           setPreviewTarget({ kind: 'roll', id: hit.rollId });
           setPreviewOpen(true);
+          pulseLocateRow(`roll:${hit.rollId}`);
         }
       }
       return { rolls: r || [], remnants: rem || [] };
@@ -369,11 +392,7 @@ export const InventoryPage: React.FC<{
       setPreviewOpen(true);
       const hitKey = `roll:${hitRoll.rollId}`;
       setScanHitKey(hitKey);
-      window.setTimeout(() => {
-        document
-          .querySelector(`[data-inv-row="${CSS.escape(hitKey)}"]`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 80);
+      pulseLocateRow(hitKey);
       toast(`扫码定位成功：母卷 ${hitRoll.rollId}（${modelKey}）`);
       setScanCode('');
       return;
@@ -398,11 +417,7 @@ export const InventoryPage: React.FC<{
       setPreviewOpen(true);
       const hitKey = `remnant:${hitRem.id}`;
       setScanHitKey(hitKey);
-      window.setTimeout(() => {
-        document
-          .querySelector(`[data-inv-row="${CSS.escape(hitKey)}"]`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 80);
+      pulseLocateRow(hitKey);
       toast(`扫码定位成功：料头 ${hitRem.id}（状态：${REMNANT_STATUS_MAP[hitRem.status]?.[0] || hitRem.status}）`);
       setScanCode('');
       return;
@@ -716,14 +731,16 @@ export const InventoryPage: React.FC<{
             onInspectRemnant={handleInspectRemnant}
             onOpenAction={openActionPanel}
             onUseRemnantInWorkbench={(rm) => {
+              setActiveDimension('2D');
               setCanvasSpec({
+                activeDimension: '2D',
                 canvasMode: 'REMNANT',
                 selectedRemnantId: rm.id,
                 canvasWidthMm: rm.width,
                 canvasLengthMm: rm.length,
                 materialModel2D: rm.materialBatch || activeProduct?.modelKey || 'REMNANT'
               });
-              location.hash = '#/workbench';
+              location.hash = '#/workbench?dim=2D';
             }}
           />
 
@@ -757,16 +774,20 @@ export const InventoryPage: React.FC<{
             onZoomToSpan={handleZoomToSpan}
             onZoomToDefect={handleZoomToDefect}
             onSendRollToWorkbench={(roll) => {
+              setActiveDimension('2D');
               setCanvasSpec({
+                activeDimension: '2D',
                 canvasMode: 'STOCK_ROLL',
                 selectedRollId: roll.rollId,
                 canvasWidthMm: roll.width,
                 materialModel2D: roll.rollModel
               });
-              location.hash = '#/workbench';
+              location.hash = `#/workbench?rollId=${encodeURIComponent(roll.rollId)}&dim=2D`;
             }}
             onSendRemnantToWorkbench={(rem) => {
+              setActiveDimension('2D');
               setCanvasSpec({
+                activeDimension: '2D',
                 canvasMode: 'REMNANT',
                 selectedRemnantId: rem.id,
                 canvasWidthMm: rem.width,
@@ -774,62 +795,33 @@ export const InventoryPage: React.FC<{
                 materialModel2D: rem.materialBatch || activeProduct?.modelKey || 'REMNANT'
               });
               toast(`已选定在库料头 ${rem.id} (${rem.width}×${rem.length}mm) 进入搭切工作台`);
-              location.hash = '#/workbench';
+              location.hash = '#/workbench?dim=2D';
             }}
           />
         </div>
       )}
 
       <InventoryActionModal
-        action={action}
-        receiveMode={receiveMode}
-        onReceiveModeChange={setReceiveMode}
-        auth={auth}
-        busy={busy}
-        onClose={() => setAction(null)}
-        onSubmit={handleSubmitAction}
-        onSuccessRefresh={async () => {
-          await loadData();
-        }}
-        productGroups={productGroups}
-        rolls={rolls}
-        remnants={remnants}
-        rollLookup={rollLookup}
-        opts={opts}
-        selectedMaterials={selectedMaterials}
-        blockedMaterials={blockedMaterials}
-        getCountRow={getCountRow}
-        updateCountRow={updateCountRow}
-        rollIdInput={rollIdInput}
-        setRollIdInput={setRollIdInput}
-        rollModelInput={rollModelInput}
-        setRollModelInput={setRollModelInput}
-        widthInput={widthInput}
-        setWidthInput={setWidthInput}
-        lengthInput={lengthInput}
-        setLengthInput={setLengthInput}
-        batchNoInput={batchNoInput}
-        setBatchNoInput={setBatchNoInput}
-        colorInput={colorInput}
-        setColorInput={setColorInput}
-        shrinkageInput={shrinkageInput}
-        setShrinkageInput={setShrinkageInput}
-        locationInput={locationInput}
-        setLocationInput={setLocationInput}
-        editRollTarget={editRollTarget}
-        releaseRemnantId={releaseRemnantId}
-        releaseDecision={releaseDecision}
-        setReleaseDecision={setReleaseDecision}
-        releaseInspector={releaseInspector}
-        setReleaseInspector={setReleaseInspector}
-        scrapRollId={scrapRollId}
-        scrapId={scrapId}
-        destination={destination}
-        setDestination={setDestination}
-        reason={reason}
-        setReason={setReason}
-        operator={operator}
-        setOperator={setOperator}
+        action={action} receiveMode={receiveMode} onReceiveModeChange={setReceiveMode}
+        auth={auth} busy={busy} onClose={() => setAction(null)} onSubmit={handleSubmitAction}
+        onSuccessRefresh={async () => { await loadData(); }}
+        productGroups={productGroups} rolls={rolls} remnants={remnants} rollLookup={rollLookup}
+        opts={opts} selectedMaterials={selectedMaterials} blockedMaterials={blockedMaterials}
+        getCountRow={getCountRow} updateCountRow={updateCountRow}
+        rollIdInput={rollIdInput} setRollIdInput={setRollIdInput}
+        rollModelInput={rollModelInput} setRollModelInput={setRollModelInput}
+        widthInput={widthInput} setWidthInput={setWidthInput}
+        lengthInput={lengthInput} setLengthInput={setLengthInput}
+        batchNoInput={batchNoInput} setBatchNoInput={setBatchNoInput}
+        colorInput={colorInput} setColorInput={setColorInput}
+        shrinkageInput={shrinkageInput} setShrinkageInput={setShrinkageInput}
+        locationInput={locationInput} setLocationInput={setLocationInput}
+        editRollTarget={editRollTarget} releaseRemnantId={releaseRemnantId}
+        releaseDecision={releaseDecision} setReleaseDecision={setReleaseDecision}
+        releaseInspector={releaseInspector} setReleaseInspector={setReleaseInspector}
+        scrapRollId={scrapRollId} scrapId={scrapId}
+        destination={destination} setDestination={setDestination}
+        reason={reason} setReason={setReason} operator={operator} setOperator={setOperator}
       />
     </div>
   );

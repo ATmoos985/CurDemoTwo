@@ -1,3 +1,16 @@
+import {
+  DEFAULT_APPEARANCE,
+  StudioAppearanceConfig,
+  applyAppearanceToDocument,
+  loadAppearance,
+  normalizeAppearance,
+  resolveEffectiveTheme,
+  saveAppearance
+} from './themeAppearance';
+
+export type { StudioAppearanceConfig };
+export { DEFAULT_APPEARANCE, applyAppearanceToDocument };
+
 export type StartCornerType = 'left-top' | 'right-bottom' | 'right-top' | 'left-bottom';
 export type FirstStageOrientation = 'horizontal' | 'vertical';
 export type SettingsTabId =
@@ -189,6 +202,7 @@ export interface StudioSettings {
   // Tab 1: 画布与常规
   theme: StudioThemeMode;
   accentColor: StudioAccentColor;
+  appearance: StudioAppearanceConfig;
   developerMode: boolean;
   expandInventoryNav: boolean;
   vertical: boolean;
@@ -258,12 +272,13 @@ export const DEFAULT_SLITTING_SOLVER_SETTINGS = {
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   theme: 'light',
   accentColor: 'indigo',
+  appearance: DEFAULT_APPEARANCE,
   developerMode: false,
   expandInventoryNav: false,
   vertical: true,
   showDimensions: true,
   showPath: false,
-  showWorkflowGuide: false,
+  showWorkflowGuide: true,
   startCorner: 'left-top',
 
   defectMarginMm: 20,
@@ -399,10 +414,13 @@ export function loadStudioSettings(): StudioSettings {
     const rawAccent = localStorage.getItem('cutplan.studio.accentColor');
     const rawDeveloperMode = localStorage.getItem('cutplan.studio.developerMode');
     const rawExpandInventoryNav = localStorage.getItem('cutplan.studio.expandInventoryNav');
+    const legacyTheme: StudioThemeMode = rawTheme === 'dark' ? 'dark' : 'light';
+    const appearance = loadAppearance(legacyTheme);
 
     return {
-      theme: rawTheme === 'dark' ? 'dark' : 'light',
+      theme: resolveEffectiveTheme(appearance.mode),
       accentColor: normalizeAccentColor(rawAccent),
+      appearance,
       developerMode: rawDeveloperMode === '1',
       expandInventoryNav:
         rawExpandInventoryNav === '1'
@@ -433,24 +451,9 @@ export function loadStudioSettings(): StudioSettings {
           ? rawCorner
           : DEFAULT_STUDIO_SETTINGS.startCorner,
 
-      defectMarginMm: readNumber(
-        localStorage.getItem('cam_margin'),
-        DEFAULT_STUDIO_SETTINGS.defectMarginMm,
-        0,
-        200
-      ),
-      trimStartMm: readNumber(
-        localStorage.getItem('cam_trim'),
-        DEFAULT_STUDIO_SETTINGS.trimStartMm,
-        0,
-        1000
-      ),
-      pieceGapMm: readNumber(
-        localStorage.getItem('cutplan.studio.pieceGapMm'),
-        DEFAULT_STUDIO_SETTINGS.pieceGapMm,
-        0,
-        50
-      ),
+      defectMarginMm: readNumber(localStorage.getItem('cam_margin'), DEFAULT_STUDIO_SETTINGS.defectMarginMm, 0, 200),
+      trimStartMm: readNumber(localStorage.getItem('cam_trim'), DEFAULT_STUDIO_SETTINGS.trimStartMm, 0, 1000),
+      pieceGapMm: readNumber(localStorage.getItem('cutplan.studio.pieceGapMm'), DEFAULT_STUDIO_SETTINGS.pieceGapMm, 0, 50),
       firstStageOrientation:
         rawFirstStage === 'vertical' || rawFirstStage === 'horizontal'
           ? rawFirstStage
@@ -458,25 +461,9 @@ export function loadStudioSettings(): StudioSettings {
       defaultAllowRotation:
         rawRot === '1' ? true : rawRot === '0' ? false : DEFAULT_STUDIO_SETTINGS.defaultAllowRotation,
 
-      minRemnantWidthMm: readNumber(
-        localStorage.getItem('cam_min_rem_w'),
-        DEFAULT_STUDIO_SETTINGS.minRemnantWidthMm,
-        50,
-        2000
-      ),
-      minRemnantLengthMm: readNumber(
-        localStorage.getItem('cam_min_rem_l'),
-        DEFAULT_STUDIO_SETTINGS.minRemnantLengthMm,
-        50,
-        5000
-      ),
-
-      timeLimitSeconds: readNumber(
-        localStorage.getItem('cam_timeout'),
-        DEFAULT_STUDIO_SETTINGS.timeLimitSeconds,
-        1,
-        60
-      ),
+      minRemnantWidthMm: readNumber(localStorage.getItem('cam_min_rem_w'), DEFAULT_STUDIO_SETTINGS.minRemnantWidthMm, 50, 2000),
+      minRemnantLengthMm: readNumber(localStorage.getItem('cam_min_rem_l'), DEFAULT_STUDIO_SETTINGS.minRemnantLengthMm, 50, 5000),
+      timeLimitSeconds: readNumber(localStorage.getItem('cam_timeout'), DEFAULT_STUDIO_SETTINGS.timeLimitSeconds, 1, 60),
       allowFallback:
         rawFallback === '0'
           ? false
@@ -610,6 +597,7 @@ export function loadStudioSettings(): StudioSettings {
   } catch {
     return {
       ...DEFAULT_STUDIO_SETTINGS,
+      appearance: { ...DEFAULT_APPEARANCE },
       enabledStrategies2D: [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D]
     };
   }
@@ -719,10 +707,17 @@ export function validateStudioSettings(draft: StudioSettings): string | null {
 }
 
 export function persistStudioSettings(next: StudioSettings): StudioSettings {
+  const nextTheme: StudioThemeMode = next.theme === 'dark' ? 'dark' : 'light';
+  const rawAppearance = normalizeAppearance(next.appearance, nextTheme);
+  const appearance: StudioAppearanceConfig =
+    resolveEffectiveTheme(rawAppearance.mode) !== nextTheme
+      ? { ...rawAppearance, mode: nextTheme }
+      : rawAppearance;
   const sanitized: StudioSettings = {
     ...next,
-    theme: next.theme === 'dark' ? 'dark' : 'light',
+    theme: resolveEffectiveTheme(appearance.mode),
     accentColor: normalizeAccentColor(next.accentColor),
+    appearance,
     developerMode: Boolean(next.developerMode),
     expandInventoryNav: Boolean(next.expandInventoryNav),
     showWorkflowGuide: Boolean(next.showWorkflowGuide),
@@ -756,8 +751,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     cncRetractDelay: Math.min(10000, Math.max(0, Math.round(Number(next.cncRetractDelay ?? DEFAULT_CNC_POST_OPTIONS.retractDelay))))
   };
 
-  applyThemeToDocument(sanitized.theme);
-  applyAccentToDocument(sanitized.accentColor);
+  applyAppearanceToDocument(sanitized.appearance, sanitized.accentColor);
 
   try {
     const existingPrefs = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
@@ -770,6 +764,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
         showPath: sanitized.showPath
       })
     );
+    saveAppearance(sanitized.appearance);
     localStorage.setItem('cutplan.studio.theme', sanitized.theme);
     localStorage.setItem('cutplan.studio.accentColor', sanitized.accentColor);
     localStorage.setItem('cutplan.studio.developerMode', sanitized.developerMode ? '1' : '0');

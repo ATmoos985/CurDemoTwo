@@ -3,12 +3,12 @@
    对齐浅灰蓝底面 + 纯白圆角分组卡片 + 1px 细线分隔行 + 浅蓝高亮分段胶囊
    ========================================================================== */
 
-/* 1. 统一弹窗壳层（设置中心 & 个人中心） */
+/* 1. 统一弹窗壳层（设置中心 & 个人中心，进退场过渡已统一由 motion-system.css 托管） */
 dialog.settings-center-dialog,
 dialog.mp-account-dialog {
-  background: #f4f6fa;
-  border-radius: 14px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--cp-bg);
+  border-radius: calc(var(--cp-radius-card) + 2px);
+  border: 1px solid var(--cp-border);
   box-shadow: 0 28px 72px rgba(15, 23, 42, 0.2), 0 4px 16px rgba(15, 23, 42, 0.08);
   padding: 0;
   margin: auto;
@@ -21,38 +21,16 @@ dialog.mp-account-dialog {
   max-inline-size: min(900px, calc(100dvw - 40px));
   block-size: min(640px, calc(100dvh - 56px));
   max-block-size: min(640px, calc(100dvh - 56px));
-  opacity: 0;
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  transition-behavior: allow-discrete;
 }
 
 dialog.mp-account-dialog[open] {
   display: flex;
   flex-direction: column;
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  dialog.mp-account-dialog {
-    transform: scale(0.97);
-  }
-  dialog.mp-account-dialog[open] {
-    transform: scale(1);
-  }
-  @starting-style {
-    dialog.mp-account-dialog[open] {
-      opacity: 0;
-      transform: scale(0.97);
-    }
-  }
 }
 
 dialog.mp-account-dialog::backdrop,
 dialog.settings-center-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.38);
-  backdrop-filter: blur(3px);
+  background: rgba(15, 23, 42, 0.42);
 }
 
 /* 顶栏与面包屑 */
@@ -105,18 +83,18 @@ dialog.mp-account-dialog .sc-head {
   display: inline-flex;
   align-items: center;
   width: 210px;
-  height: 30px;
+  height: var(--cp-ctrl-h, 30px);
   padding: 0 8px 0 28px;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border-strong);
   background: var(--cp-surface-subtle);
-  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+  transition: border-color var(--cp-dur-micro) ease, background var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
 
 .sc-search-box:focus-within {
   background: var(--cp-surface);
   border-color: var(--cp-accent);
-  box-shadow: 0 0 0 2px var(--cp-accent-soft);
+  box-shadow: 0 0 0 2px var(--cp-accent-ring);
 }
 
 .sc-search-ico {
@@ -154,7 +132,7 @@ dialog.mp-account-dialog .sc-head {
 }
 
 .sc-search-clear:hover {
-  background: rgba(15, 23, 42, 0.08);
+  background: color-mix(in srgb, var(--cp-ink) 8%, transparent);
   color: var(--cp-ink);
 }
 
@@ -165,7 +143,7 @@ dialog.mp-account-dialog .mp-account-body {
   min-height: 0;
   display: grid;
   grid-template-columns: 204px minmax(0, 1fr);
-  background: #f4f6fa;
+  background: var(--cp-bg);
 }
 
 dialog.mp-account-dialog .mp-account-body {
@@ -174,7 +152,7 @@ dialog.mp-account-dialog .mp-account-body {
 
 dialog.settings-center-dialog .sc-rail,
 dialog.mp-account-dialog .mp-account-rail {
-  background: #fafbfd;
+  background: var(--cp-sidebar);
   border-inline-end: 1px solid var(--cp-divider);
   padding: 14px 10px;
   overflow-y: auto;
@@ -184,7 +162,7 @@ dialog.mp-account-dialog .mp-account-rail {
 }
 
 dialog.settings-center-dialog .sc-panels-host {
-  background: #f4f6fa;
+  background: var(--cp-bg);
 }
 
 dialog.settings-center-dialog .sc-panel-inner,
@@ -226,7 +204,7 @@ dialog.mp-account-dialog .mp-account-scroll > * {
 .mp-cfg-card {
   background: var(--cp-surface);
   border: 1px solid var(--cp-border);
-  border-radius: 12px;
+  border-radius: var(--cp-radius-card);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   overflow: hidden;
 }
@@ -238,7 +216,7 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   gap: 12px;
   padding: 11px 18px;
   border-bottom: 1px solid var(--cp-divider);
-  background: rgba(248, 250, 252, 0.72);
+  background: var(--cp-surface-subtle);
 }
 
 .mp-cfg-group-title-wrap {
@@ -338,9 +316,9 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
-  background: #eef1f6;
-  border: 1px solid rgba(15, 23, 42, 0.055);
+  border-radius: var(--cp-radius-ctrl);
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-divider);
 }
 
 .mp-cfg-seg-btn {
@@ -352,11 +330,11 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   font-weight: 500;
   padding: 4px 11px;
   min-height: 26px;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease,
-    box-shadow 0.14s ease;
+  transition: background-color var(--cp-dur-micro) ease, color var(--cp-dur-micro) ease, border-color var(--cp-dur-micro) ease,
+    box-shadow var(--cp-dur-micro) ease;
 }
 
 .mp-cfg-seg.size-sm .mp-cfg-seg-btn {
@@ -367,13 +345,13 @@ dialog.mp-account-dialog .mp-account-scroll > * {
 
 .mp-cfg-seg-btn:hover:not(.is-active) {
   color: var(--cp-ink);
-  background: rgba(255, 255, 255, 0.55);
+  background: color-mix(in srgb, var(--cp-surface) 60%, transparent);
 }
 
 .mp-cfg-seg-btn.is-active {
-  background: color-mix(in srgb, var(--cp-accent) 14%, #ffffff);
+  background: color-mix(in srgb, var(--cp-accent) 14%, var(--cp-surface));
   color: var(--cp-accent-ink);
-  border-color: color-mix(in srgb, var(--cp-accent) 26%, transparent);
+  border-color: var(--cp-accent-border);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
@@ -392,9 +370,9 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   border-radius: 999px;
   border: 0;
   padding: 0;
-  background: var(--dot-color, #5b61f6);
+  background: var(--dot-color, var(--cp-accent));
   cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  transition: transform var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
 
 .mp-accent-dot:hover {
@@ -402,13 +380,13 @@ dialog.mp-account-dialog .mp-account-scroll > * {
 }
 
 .mp-accent-dot.is-active {
-  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--dot-color, #5b61f6);
+  box-shadow: 0 0 0 2px var(--cp-surface), 0 0 0 4px var(--dot-color, var(--cp-accent));
 }
 
 /* 5. 紧凑折叠图解条（不抢首屏，按需展开） */
 .mp-cfg-fold {
   border-top: 1px solid var(--cp-divider);
-  background: rgba(248, 250, 252, 0.52);
+  background: var(--cp-surface-subtle);
 }
 
 .mp-cfg-fold > summary {
@@ -501,7 +479,7 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   width: 100%;
   min-height: 36px;
   padding: 7px 11px;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl);
   border: 0;
   background: transparent;
   color: var(--cp-ink-2);
@@ -512,11 +490,11 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   gap: 9px;
   cursor: pointer;
   text-align: left;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color var(--cp-dur-micro) ease, color var(--cp-dur-micro) ease;
 }
 
 .mp-account-rail-btn:hover {
-  background: rgba(15, 23, 42, 0.04);
+  background: color-mix(in srgb, var(--cp-ink) 5%, transparent);
   color: var(--cp-ink);
 }
 
@@ -593,7 +571,7 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   color: var(--cp-ink-2);
   background: var(--cp-surface-subtle);
   border: 1px solid var(--cp-border);
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl);
   padding: 5px 11px;
 }
 
@@ -614,11 +592,11 @@ dialog.mp-account-dialog .mp-account-scroll > * {
 
 /* 8. 紧凑尺寸下的表单控件统一高度 */
 .mp-cfg-card .sc-stepper {
-  height: 30px;
+  height: var(--cp-ctrl-h, 30px);
 }
 
 .mp-cfg-card .field {
-  min-height: 30px;
+  min-height: var(--cp-ctrl-h, 30px);
 }
 
 .mp-cfg-card .sc-table-card,
@@ -628,59 +606,59 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   box-shadow: none;
 }
 
-/* 9. 暗色车间大屏完整适配 */
+/* 9. 暗色车间大屏完整适配（全量联动 tokens.css 暗色预设、对比度与自由换色） */
 :root[data-theme="dark"] dialog.settings-center-dialog,
 :root[data-theme="dark"] dialog.mp-account-dialog {
-  background: #0b1220;
-  border-color: rgba(148, 163, 184, 0.24);
-  color: #f8fafc;
+  background: var(--cp-bg);
+  border-color: var(--cp-border);
+  color: var(--cp-ink);
 }
 
 :root[data-theme="dark"] dialog.settings-center-dialog .sc-head,
 :root[data-theme="dark"] dialog.mp-account-dialog .sc-head {
-  background: #0f172a;
-  border-bottom-color: rgba(148, 163, 184, 0.16);
+  background: var(--cp-sidebar);
+  border-bottom-color: var(--cp-divider);
 }
 
 :root[data-theme="dark"] dialog.settings-center-dialog .sc-body,
 :root[data-theme="dark"] dialog.mp-account-dialog .mp-account-body,
 :root[data-theme="dark"] dialog.settings-center-dialog .sc-panels-host {
-  background: #0b1220;
+  background: var(--cp-bg);
 }
 
 :root[data-theme="dark"] dialog.settings-center-dialog .sc-rail,
 :root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail {
-  background: #0f172a;
-  border-inline-end-color: rgba(148, 163, 184, 0.16);
+  background: var(--cp-sidebar);
+  border-inline-end-color: var(--cp-divider);
 }
 
 :root[data-theme="dark"] .sc-search-box {
-  background: #162133;
-  border-color: rgba(148, 163, 184, 0.25);
+  background: var(--cp-surface);
+  border-color: var(--cp-border);
 }
 
 :root[data-theme="dark"] .sc-search-box:focus-within {
-  background: #1e2d45;
+  background: var(--cp-surface-hover);
   border-color: var(--cp-accent);
 }
 
 :root[data-theme="dark"] .sc-search-input {
-  color: #f8fafc;
+  color: var(--cp-ink);
 }
 
 :root[data-theme="dark"] .mp-cfg-card {
-  background: #162133;
-  border-color: rgba(148, 163, 184, 0.2);
+  background: var(--cp-surface);
+  border-color: var(--cp-border);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 :root[data-theme="dark"] .mp-cfg-group-head {
-  background: #111b2c;
-  border-bottom-color: rgba(148, 163, 184, 0.14);
+  background: var(--cp-surface-subtle);
+  border-bottom-color: var(--cp-divider);
 }
 
 :root[data-theme="dark"] .mp-cfg-row {
-  border-bottom-color: rgba(148, 163, 184, 0.12);
+  border-bottom-color: var(--cp-divider);
 }
 
 :root[data-theme="dark"] .mp-cfg-row-label,
@@ -689,78 +667,78 @@ dialog.mp-account-dialog .mp-account-scroll > * {
 :root[data-theme="dark"] .mp-profile-hero-name strong,
 :root[data-theme="dark"] .mp-cfg-readonly-val,
 :root[data-theme="dark"] .sc-search-hit-btn {
-  color: #f8fafc;
+  color: var(--cp-ink);
 }
 
 :root[data-theme="dark"] .mp-dlg-crumb-cur,
 :root[data-theme="dark"] .mp-cfg-fold > summary {
-  color: #cbd5e1;
+  color: var(--cp-ink-2);
 }
 
 :root[data-theme="dark"] .mp-cfg-row-desc,
 :root[data-theme="dark"] .mp-profile-hero-sub {
-  color: #94a3b8;
+  color: var(--cp-ink-3);
 }
 
 :root[data-theme="dark"] .mp-cfg-seg {
-  background: #0f172a;
-  border-color: rgba(148, 163, 184, 0.24);
+  background: var(--cp-sidebar);
+  border-color: var(--cp-border);
 }
 
 :root[data-theme="dark"] .mp-cfg-seg-btn {
   background: transparent;
-  color: #94a3b8;
+  color: var(--cp-ink-3);
 }
 
 :root[data-theme="dark"] .mp-cfg-seg-btn:hover:not(.is-active) {
-  background: rgba(148, 163, 184, 0.14);
-  color: #f8fafc;
+  background: color-mix(in srgb, var(--cp-ink) 10%, transparent);
+  color: var(--cp-ink);
 }
 
 :root[data-theme="dark"] .mp-cfg-seg-btn.is-active {
   background: var(--cp-accent-soft);
   color: var(--cp-accent-ink);
-  border-color: color-mix(in srgb, var(--cp-accent) 48%, transparent);
+  border-color: var(--cp-accent-border);
   font-weight: 600;
 }
 
 :root[data-theme="dark"] .mp-accent-dot.is-active {
-  box-shadow: 0 0 0 2px #162133, 0 0 0 4px var(--dot-color, #38bdf8);
+  box-shadow: 0 0 0 2px var(--cp-surface), 0 0 0 4px var(--dot-color, var(--cp-accent));
 }
 
 :root[data-theme="dark"] .mp-cfg-fold {
-  background: #111b2c;
-  border-top-color: rgba(148, 163, 184, 0.14);
+  background: var(--cp-surface-subtle);
+  border-top-color: var(--cp-divider);
 }
 
 :root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail-btn {
   background: transparent;
-  color: #cbd5e1;
+  color: var(--cp-ink-2);
 }
 
 :root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail-btn:hover {
-  background: rgba(148, 163, 184, 0.14);
-  color: #f8fafc;
+  background: color-mix(in srgb, var(--cp-ink) 10%, transparent);
+  color: var(--cp-ink);
 }
 
 :root[data-theme="dark"] dialog.mp-account-dialog .mp-account-rail-btn.is-active {
-  background: #1e293b;
-  color: #f8fafc;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(148, 163, 184, 0.28);
+  background: var(--cp-surface-hover);
+  color: var(--cp-ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--cp-border);
 }
 
 :root[data-theme="dark"] dialog.mp-account-dialog .btn,
 :root[data-theme="dark"] dialog.settings-center-dialog .btn {
-  background: #1e293b;
-  color: #e2e8f0;
-  border-color: #334155;
+  background: var(--cp-surface-hover);
+  color: var(--cp-ink-2);
+  border-color: var(--cp-border-strong);
 }
 
 :root[data-theme="dark"] dialog.mp-account-dialog .btn:hover:not([disabled]),
 :root[data-theme="dark"] dialog.settings-center-dialog .btn:hover:not([disabled]) {
-  background: #27364d;
-  border-color: #475569;
-  color: #ffffff;
+  background: color-mix(in srgb, var(--cp-surface-hover) 86%, var(--cp-ink));
+  border-color: var(--cp-border-strong);
+  color: var(--cp-ink);
 }
 
 :root[data-theme="dark"] dialog.mp-account-dialog .btn.pri,
@@ -778,25 +756,25 @@ dialog.mp-account-dialog .mp-account-scroll > * {
 
 :root[data-theme="dark"] dialog.mp-account-dialog .btn.mp-btn-danger {
   color: var(--err);
-  border-color: rgba(251, 113, 133, 0.35);
+  border-color: color-mix(in srgb, var(--err) 36%, transparent);
 }
 
 :root[data-theme="dark"] dialog.mp-account-dialog .btn.mp-btn-danger:hover:not([disabled]) {
   background: var(--err-bg);
-  border-color: rgba(251, 113, 133, 0.55);
-  color: #fecdd3;
+  border-color: color-mix(in srgb, var(--err) 55%, transparent);
+  color: var(--err);
 }
 
 :root[data-theme="dark"] .mp-perm-tag,
 :root[data-theme="dark"] .mp-cfg-notice-inline,
 :root[data-theme="dark"] .mp-cfg-sub-pill {
-  background: #0f172a;
-  border-color: rgba(148, 163, 184, 0.22);
-  color: #cbd5e1;
+  background: var(--cp-sidebar);
+  border-color: var(--cp-border);
+  color: var(--cp-ink-2);
 }
 
 :root[data-theme="dark"] .sc-search-hit-btn:hover {
-  background: #1e2d45;
+  background: var(--cp-surface-hover);
 }
 
 /* 10. 响应式适配 */

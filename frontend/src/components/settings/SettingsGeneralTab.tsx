@@ -1,20 +1,13 @@
 import React from 'react';
+import { StartCornerType, StudioSettings } from '../../store/studioSettings';
 import {
-  StartCornerType,
-  StudioAccentColor,
-  StudioSettings,
-  StudioThemeMode,
-  applyAccentToDocument,
-  applyThemeToDocument
-} from '../../store/studioSettings';
-import {
-  AccentColorPicker,
   BinarySegmented,
   SegmentedPill,
   SettingsGroupCard,
   SettingsRow
 } from '../ui/SettingsPrimitives';
 import { CORNERS } from './settingsMeta';
+import { SettingsThemeStudioSection } from './SettingsThemeStudioSection';
 
 export interface SettingsGeneralTabProps {
   panelRef: (el: HTMLDivElement | null) => void;
@@ -41,40 +34,11 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
       <div className="sc-panel-inner">
         <div className="mp-cfg-stream">
           <SettingsGroupCard title="外观与界面" titleId="cfg-group-appearance">
-            <SettingsRow
-              rowId="cfg-row-theme"
-              highlighted={highlightedRowId === 'cfg-row-theme'}
-              label="外观"
-              description="选择浅色工业桌面或低光高对比暗色车间大屏"
-            >
-              <SegmentedPill<StudioThemeMode>
-                ariaLabel="界面外观主题"
-                value={draft.theme}
-                options={[
-                  { value: 'light', label: '浅色' },
-                  { value: 'dark', label: '暗色' }
-                ]}
-                onChange={(nextTheme) => {
-                  patchDraft({ theme: nextTheme });
-                  applyThemeToDocument(nextTheme);
-                }}
-              />
-            </SettingsRow>
-
-            <SettingsRow
-              rowId="cfg-row-accent"
-              highlighted={highlightedRowId === 'cfg-row-accent'}
-              label="强调色"
-              description="即时调整按钮、选中状态与导航高亮色调"
-            >
-              <AccentColorPicker
-                value={draft.accentColor}
-                onChange={(nextAccent: StudioAccentColor) => {
-                  patchDraft({ accentColor: nextAccent });
-                  applyAccentToDocument(nextAccent);
-                }}
-              />
-            </SettingsRow>
+            <SettingsThemeStudioSection
+              draft={draft}
+              patchDraft={patchDraft}
+              highlightedRowId={highlightedRowId}
+            />
 
             <SettingsRow
               rowId="cfg-row-orient"
@@ -167,7 +131,7 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
               rowId="cfg-row-guide"
               highlighted={highlightedRowId === 'cfg-row-guide'}
               label="排程流程引导条"
-              description="在工作台顶部显示分步引导指示（默认关闭）"
+              description="在工作台顶部显示分步引导指示（默认开启，可按需收起）"
             >
               <BinarySegmented
                 id="cfg-show-workflow-guide"

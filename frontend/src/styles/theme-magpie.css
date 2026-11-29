@@ -7,40 +7,7 @@
    ========================================================================== */
 
 :root {
-  --cp-bg: #f5f6f8;
-  --cp-sidebar: #fafafb;
-  --cp-surface: #ffffff;
-  --cp-surface-hover: #f9fafb;
-  --cp-surface-subtle: #f1f2f5;
-  --cp-border: rgba(15, 23, 42, 0.085);
-  --cp-border-strong: rgba(15, 23, 42, 0.14);
-  --cp-divider: rgba(15, 23, 42, 0.055);
-
-  --cp-ink: #18181b;
-  --cp-ink-2: #52525b;
-  --cp-ink-3: #8e929b;
-
-  --cp-accent: #5b61f6;
-  --cp-accent-hover: #4a50e6;
-  --cp-accent-soft: rgba(91, 97, 246, 0.1);
-  --cp-accent-ink: #4338ca;
-
-  --cp-switch-on: #18181b;
-  --cp-switch-off: #e4e4e7;
-
-  --cp-radius-card: 12px;
-  --cp-radius-ctrl: 8px;
-  --cp-radius-sm: 6px;
-
-  --cp-ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
-  --cp-dur-panel: 260ms;
-  --cp-dur-micro: 160ms;
-
-  --cp-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03), 0 0 0 1px rgba(15, 23, 42, 0.055);
-  --cp-shadow-pill: 0 1px 2px rgba(15, 23, 42, 0.07), 0 0 0 1px rgba(15, 23, 42, 0.055);
-  --cp-shadow-cta: 0 1px 2px rgba(74, 80, 230, 0.28);
-
-  /* Re-map legacy app.css tokens so all unrefactored pages harmonize cleanly */
+  /* 仅保留 legacy app-base.css 语义映射（--cp-* 视觉/圆角/动效令牌已统一收归 tokens.css 与 motion-system.css） */
   --bg: var(--cp-bg);
   --panel: var(--cp-surface);
   --panel-2: #fafafa;
@@ -64,51 +31,38 @@
   --err-bg: rgba(225, 29, 72, 0.1);
   --run: var(--cp-accent);
   --run-bg: var(--cp-accent-soft);
-  --idle: #52525b;
-  --idle-bg: #f1f2f5;
+  --idle: var(--cp-ink-2);
+  --idle-bg: var(--cp-surface-subtle);
 }
 
-/* Global Accent Color Presets */
-:root[data-accent="blue"] {
+/* 经典简约预设快捷强调色点位（仅声明主色，派生色由 tokens.css color-mix() 动态计算；不覆写非默认预设与自由取色） */
+:root:not([data-theme-preset])[data-accent="blue"]:not([data-custom-accent="1"]),
+:root[data-theme-preset="classic"][data-accent="blue"]:not([data-custom-accent="1"]) {
   --cp-accent: #2563eb;
-  --cp-accent-hover: #1d4ed8;
-  --cp-accent-soft: rgba(37, 99, 235, 0.11);
-  --cp-accent-ink: #1d4ed8;
 }
-:root[data-accent="teal"] {
+:root:not([data-theme-preset])[data-accent="teal"]:not([data-custom-accent="1"]),
+:root[data-theme-preset="classic"][data-accent="teal"]:not([data-custom-accent="1"]) {
   --cp-accent: #0d9488;
-  --cp-accent-hover: #0f766e;
-  --cp-accent-soft: rgba(13, 148, 136, 0.11);
-  --cp-accent-ink: #0f766e;
 }
-:root[data-accent="emerald"] {
+:root:not([data-theme-preset])[data-accent="emerald"]:not([data-custom-accent="1"]),
+:root[data-theme-preset="classic"][data-accent="emerald"]:not([data-custom-accent="1"]) {
   --cp-accent: #10b981;
-  --cp-accent-hover: #059669;
-  --cp-accent-soft: rgba(16, 185, 129, 0.12);
-  --cp-accent-ink: #047857;
 }
-:root[data-accent="amber"] {
+:root:not([data-theme-preset])[data-accent="amber"]:not([data-custom-accent="1"]),
+:root[data-theme-preset="classic"][data-accent="amber"]:not([data-custom-accent="1"]) {
   --cp-accent: #d97706;
-  --cp-accent-hover: #b45309;
-  --cp-accent-soft: rgba(217, 119, 6, 0.12);
-  --cp-accent-ink: #b45309;
 }
-:root[data-accent="rose"] {
+:root:not([data-theme-preset])[data-accent="rose"]:not([data-custom-accent="1"]),
+:root[data-theme-preset="classic"][data-accent="rose"]:not([data-custom-accent="1"]) {
   --cp-accent: #e11d48;
-  --cp-accent-hover: #be123c;
-  --cp-accent-soft: rgba(225, 29, 72, 0.11);
-  --cp-accent-ink: #be123c;
 }
-:root[data-accent="slate"] {
+:root:not([data-theme-preset])[data-accent="slate"]:not([data-custom-accent="1"]),
+:root[data-theme-preset="classic"][data-accent="slate"]:not([data-custom-accent="1"]) {
   --cp-accent: #334155;
-  --cp-accent-hover: #1e293b;
-  --cp-accent-soft: rgba(51, 65, 85, 0.11);
-  --cp-accent-ink: #1e293b;
 }
 
 body {
-  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei",
-    "Segoe UI", sans-serif;
+  font: 13px/1.5 var(--cp-font-sans, "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif);
   color: var(--cp-ink);
   background: var(--cp-bg);
   -webkit-font-smoothing: antialiased;
@@ -117,13 +71,6 @@ body {
 /* ==========================================================================
    1. Dual-Column Light Desktop Shell (Full-Height Sidebar + Quiet Topbar)
    ========================================================================== */
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --cp-dur-panel: 0ms;
-    --cp-dur-micro: 0ms;
-  }
-}
 
 .app.app-magpie {
   --cp-nav-w: 208px;
@@ -149,9 +96,9 @@ body {
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 150ms var(--cp-ease-micro, ease-out) 45ms,
-    transform 220ms var(--cp-ease-panel, ease-out) 30ms,
-    max-width var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
+    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)),
+    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
+    max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
 
 .app.app-magpie.nav-collapsed .mp-nav-label {
@@ -169,11 +116,11 @@ body {
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 130ms var(--cp-ease-micro, ease-out) 45ms,
-    transform 200ms var(--cp-ease-panel, ease-out) 30ms,
-    max-width var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
-    padding var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
-    margin var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
+    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)),
+    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
+    max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    padding var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    margin var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
 
 .app.app-magpie.nav-collapsed .nav a .cnt {
@@ -202,8 +149,8 @@ body {
   padding: 0;
   border-top: 1px solid transparent;
   transition:
-    padding-top var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
-    border-top-color var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
+    padding-top var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    border-top-color var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
 
 .app.app-magpie.nav-collapsed .nav-group {
@@ -222,11 +169,11 @@ body {
   opacity: 1;
   transform: translateY(0);
   transition:
-    max-height var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
-    min-block-size var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
-    padding-block var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out),
-    opacity 150ms var(--cp-ease-micro, ease-out) 30ms,
-    transform 200ms var(--cp-ease-panel, ease-out);
+    max-height var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    min-block-size var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    padding-block var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
+    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
 
 .app.app-magpie.nav-collapsed .nav-group-trigger {
@@ -293,13 +240,13 @@ body {
   align-items: center;
   gap: 9px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: var(--cp-radius-sm);
   color: var(--cp-ink);
   text-decoration: none;
   font-weight: 700;
   font-size: 14.5px;
   letter-spacing: -0.02em;
-  transition: gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out), color 0.14s ease;
+  transition: gap var(--cp-dur-panel) var(--cp-ease-panel, ease-out), color var(--cp-dur-micro) ease;
 }
 
 .mp-nav-brand:hover {
@@ -313,21 +260,21 @@ body {
 .mp-nav-brand.on .mp-brand-mark {
   background: var(--cp-accent);
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(91, 97, 246, 0.35);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--cp-accent) 35%, transparent);
 }
 
 .mp-brand-mark {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
+  border-radius: var(--cp-radius-sm);
   background: var(--cp-ink);
-  color: #ffffff;
+  color: var(--cp-surface);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.22);
-  transition: transform 150ms var(--cp-ease-micro, ease), box-shadow 150ms var(--cp-ease-micro, ease);
+  transition: transform var(--cp-dur-micro) var(--cp-ease-micro, ease), box-shadow var(--cp-dur-micro) var(--cp-ease-micro, ease);
 }
 
 .mp-brand-ver {
@@ -544,7 +491,7 @@ body {
 }
 
 .mp-foot-refresh.is-spinning svg {
-  animation: mp-spin-once 0.32s linear;
+  animation: mp-spin-once calc(320ms * var(--cp-motion-scale, 1)) linear;
 }
 
 @keyframes mp-spin-once {
@@ -1028,13 +975,13 @@ body {
 
 .btn.soft-accent {
   background: var(--cp-accent-soft);
-  border-color: rgba(91, 97, 246, 0.22);
+  border-color: var(--cp-accent-border);
   color: var(--cp-accent-ink);
 }
 
 .btn.soft-accent:hover:not([disabled]) {
-  background: rgba(91, 97, 246, 0.16);
-  border-color: rgba(91, 97, 246, 0.36);
+  background: color-mix(in srgb, var(--cp-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--cp-accent) 42%, transparent);
 }
 
 .field,
@@ -1047,7 +994,7 @@ select.field {
   color: var(--cp-ink);
   padding: 0 10px;
   font-size: 12.5px;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
 
 .field:focus,
@@ -1055,7 +1002,7 @@ input.field:focus,
 select.field:focus {
   outline: none;
   border-color: var(--cp-accent);
-  box-shadow: 0 0 0 3px rgba(91, 97, 246, 0.14);
+  box-shadow: 0 0 0 3px var(--cp-accent-ring);
 }
 
 /* Raised Pill Segmented Control (Magpie Signature) */
@@ -1066,8 +1013,8 @@ select.field:focus {
   gap: 2px;
   padding: 3px;
   border: 0;
-  border-radius: 9px;
-  background: #eceef2;
+  border-radius: var(--cp-radius-ctrl);
+  background: var(--cp-surface-subtle);
   overflow: visible;
 }
 
@@ -1250,7 +1197,7 @@ table.t {
 
 .t th {
   height: 36px;
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   color: var(--cp-ink-3);
   font-size: 11.5px;
   font-weight: 600;
@@ -1269,11 +1216,11 @@ table.t {
 }
 
 .t tr:hover td {
-  background: #fafbfe;
+  background: var(--cp-surface-hover);
 }
 
 .t tr.sel td {
-  background: rgba(91, 97, 246, 0.055);
+  background: color-mix(in srgb, var(--cp-accent) 8%, transparent);
 }
 
 /* Native Modal Dialog Polish */
@@ -1352,13 +1299,13 @@ dialog.native-modal-dialog::backdrop {
   width: 264px;
   height: 34px;
   padding: 0 12px 0 32px;
-  border-radius: 9px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border);
   background: var(--cp-surface);
   color: var(--cp-ink);
   font-size: 12.5px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
 
 .mp-search-input::placeholder {
@@ -1368,7 +1315,7 @@ dialog.native-modal-dialog::backdrop {
 .mp-search-input:focus {
   outline: none;
   border-color: var(--cp-accent);
-  box-shadow: 0 0 0 3px rgba(91, 97, 246, 0.12);
+  box-shadow: 0 0 0 3px var(--cp-accent-ring);
 }
 
 .mp-toolbar-count {
@@ -1400,7 +1347,7 @@ dialog.native-modal-dialog::backdrop {
 }
 
 .mp-demand-card .t th {
-  background: #fcfcfd;
+  background: var(--cp-surface-subtle);
   height: 36px;
   padding: 0 9px;
 }
@@ -1446,7 +1393,7 @@ dialog.native-modal-dialog::backdrop {
 .demand-dual-bar {
   height: 5px;
   border-radius: 999px;
-  background: #eceef2;
+  background: var(--cp-surface-subtle);
   overflow: hidden;
   margin-top: 4px;
 }
@@ -1478,7 +1425,7 @@ dialog.settings-center-dialog {
 
 .sc-brand-mark {
   background: var(--cp-ink);
-  color: #ffffff;
+  color: var(--cp-surface);
   border-radius: 7px;
 }
 
@@ -1555,8 +1502,8 @@ dialog.settings-center-dialog {
 
 .sc-corner-node.on {
   background: var(--cp-accent) !important;
-  border-color: #818cf8 !important;
-  box-shadow: 0 0 0 3px rgba(91, 97, 246, 0.25) !important;
+  border-color: color-mix(in srgb, var(--cp-accent) 72%, #ffffff) !important;
+  box-shadow: 0 0 0 3px var(--cp-accent-ring) !important;
 }
 
 .sc-orient-card.on {
@@ -1579,7 +1526,7 @@ dialog.settings-center-dialog {
 
 .sc-orient-card,
 .sc-preset-tile {
-  border-radius: 10px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border-strong);
   background: var(--cp-surface);
 }
@@ -1587,8 +1534,8 @@ dialog.settings-center-dialog {
 .sc-orient-card.on,
 .sc-preset-tile.on {
   border-color: var(--cp-accent);
-  background: rgba(91, 97, 246, 0.055);
-  box-shadow: 0 0 0 1px rgba(91, 97, 246, 0.25);
+  background: var(--cp-accent-soft);
+  box-shadow: 0 0 0 1px var(--cp-accent-ring);
 }
 
 .sc-orient-card.on strong,
@@ -1602,25 +1549,25 @@ dialog.settings-center-dialog {
 
 .sc-ctrl-row,
 .sc-switch-row {
-  border-radius: 10px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border);
   background: var(--cp-surface);
   padding: 11px 14px;
 }
 
 .sc-stepper {
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border-strong);
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
 }
 
 .sc-step-btn {
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm);
   color: var(--cp-ink);
 }
 
 .sc-step-btn:hover:not(:disabled) {
-  background: #eceef2;
+  background: var(--cp-surface-hover);
 }
 
 .sc-foot {
@@ -1661,7 +1608,7 @@ dialog.settings-center-dialog {
 }
 
 .craft-disclosure-panel {
-  border-radius: 10px;
+  border-radius: var(--cp-radius-card);
   border: 0;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--cp-border);
 }
@@ -1684,11 +1631,11 @@ dialog.settings-center-dialog {
 .studio-split > .pane.studio-center {
   background: var(--cp-surface);
   box-shadow: var(--cp-shadow-card);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--cp-border);
 }
 
 .studio-split .pane-h {
-  height: 40px;
+  height: var(--cp-pane-head-h, 40px);
   padding: 0 13px;
   background: var(--cp-surface);
   border-bottom: 1px solid var(--cp-divider);
@@ -1698,7 +1645,7 @@ dialog.settings-center-dialog {
 }
 
 .studio-split .sec {
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   border-top: 1px solid var(--cp-divider);
   border-bottom: 1px solid var(--cp-divider);
   color: var(--cp-ink-3);
@@ -1709,11 +1656,11 @@ dialog.settings-center-dialog {
 .wb-mini-prog {
   height: 5px;
   border-radius: 999px;
-  background: #e9ebef;
+  background: var(--cp-surface-subtle);
 }
 
 .wb-mini-prog .seg-done {
-  background: #10b981;
+  background: var(--ok, #10b981);
 }
 
 .wb-mini-prog .seg-plan {
@@ -1721,19 +1668,19 @@ dialog.settings-center-dialog {
 }
 
 .wb-mini-prog .seg-cand {
-  background: #818cf8;
+  background: color-mix(in srgb, var(--cp-accent) 68%, #ffffff);
 }
 
 .wb-demand-prog-row {
-  border-radius: 9px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border);
-  border-left: 2.5px solid #e4e4e7;
+  border-left: 2.5px solid var(--cp-border-strong);
   background: var(--cp-surface);
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color var(--cp-dur-micro) ease, background-color var(--cp-dur-micro) ease;
 }
 
 .wb-demand-prog-row.is-open {
-  border-left-color: #f59e0b;
+  border-left-color: var(--warn, #f59e0b);
 }
 
 .wb-demand-prog-row.is-cand {
@@ -1742,25 +1689,25 @@ dialog.settings-center-dialog {
 
 .wb-demand-prog-row:hover {
   border-color: var(--cp-border-strong);
-  background: #fcfcfd;
+  background: var(--cp-surface-hover);
 }
 
 .wb-demand-prog-row.is-done {
-  background: rgba(16, 185, 129, 0.045);
-  border-color: rgba(16, 185, 129, 0.22);
-  border-left-color: #10b981;
+  background: color-mix(in srgb, var(--ok) 6%, var(--cp-surface));
+  border-color: color-mix(in srgb, var(--ok) 28%, transparent);
+  border-left-color: var(--ok, #10b981);
 }
 
 .scheme-slot {
-  border-radius: 10px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border);
   background: var(--cp-surface);
 }
 
 .scheme-slot.on {
   border-color: var(--cp-accent);
-  background: rgba(91, 97, 246, 0.055);
-  box-shadow: 0 0 0 1px rgba(91, 97, 246, 0.2);
+  background: var(--cp-accent-soft);
+  box-shadow: 0 0 0 1px var(--cp-accent-ring);
 }
 
 /* Sticky Bottom-Right Single Primary Solve CTA */
@@ -1772,12 +1719,12 @@ dialog.settings-center-dialog {
 
 .studio-right-foot .studio-solve-btn {
   height: 36px;
-  border-radius: 9px;
+  border-radius: var(--cp-radius-ctrl);
   font-size: 13px;
   font-weight: 600;
   background: var(--cp-accent);
   border-color: var(--cp-accent);
-  box-shadow: 0 2px 6px rgba(91, 97, 246, 0.28);
+  box-shadow: var(--cp-shadow-cta);
 }
 
 .studio-right-foot .studio-solve-btn:hover:not([disabled]) {
@@ -1796,29 +1743,29 @@ dialog.settings-center-dialog {
 
 .studio-center .ctool .vseg {
   border: 1px solid var(--cp-border);
-  border-radius: 7px;
-  background: #f4f5f7;
+  border-radius: var(--cp-radius-sm);
+  background: var(--cp-surface-subtle);
   padding: 2px;
   gap: 2px;
 }
 
 .studio-center .ctool button {
   color: var(--cp-ink-2);
-  background: #ffffff;
+  background: var(--cp-surface);
   border: 1px solid var(--cp-border);
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm);
 }
 
 .studio-center .ctool .vseg button {
   height: 22px;
   border: 0;
-  border-radius: 5px;
+  border-radius: calc(var(--cp-radius-sm) * 0.85);
   padding: 0 9px;
   background: transparent;
 }
 
 .studio-center .ctool button:hover:not([disabled]) {
-  background: #f4f5f7;
+  background: var(--cp-surface-hover);
   color: var(--cp-ink);
 }
 
@@ -1836,7 +1783,7 @@ dialog.settings-center-dialog {
 }
 
 .studio-center .studio-canvas-hint {
-  background: #fafafb;
+  background: var(--cp-surface-subtle);
   border-top: 1px solid var(--cp-divider);
   color: var(--cp-ink-2);
 }
@@ -1858,7 +1805,7 @@ dialog.settings-center-dialog {
   height: 100%;
   flex: 1;
   min-height: 240px;
-  background-color: #f4f5f7;
+  background-color: var(--canvas, #f4f5f7);
   background-image:
     linear-gradient(to right, rgba(15, 23, 42, 0.095) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(15, 23, 42, 0.095) 1px, transparent 1px),
@@ -1894,21 +1841,21 @@ dialog.settings-center-dialog {
 }
 
 .wb-board-feedback.is-ok {
-  background: #ecfdf5;
-  color: #047857;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: color-mix(in srgb, var(--ok) 12%, var(--cp-surface));
+  color: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 36%, transparent);
 }
 
 .wb-board-feedback.is-err {
-  background: #fff1f2;
-  color: #be123c;
-  border: 1px solid rgba(225, 29, 72, 0.35);
+  background: color-mix(in srgb, var(--err) 12%, var(--cp-surface));
+  color: var(--err);
+  border: 1px solid color-mix(in srgb, var(--err) 36%, transparent);
 }
 
 .wb-board-feedback.is-return {
-  background: #eef2ff;
-  color: #4338ca;
-  border: 1px solid rgba(91, 97, 246, 0.35);
+  background: color-mix(in srgb, var(--cp-accent) 12%, var(--cp-surface));
+  color: var(--cp-accent-ink);
+  border: 1px solid var(--cp-accent-border);
 }
 
 .wb-board-zoom-pill {
@@ -1922,12 +1869,10 @@ dialog.settings-center-dialog {
   gap: 1px;
   padding: 2px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(15, 23, 42, 0.085);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
-  color: var(--cp-ink-2, #52525b);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--cp-surface) 94%, transparent);
+  border: 1px solid var(--cp-border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  color: var(--cp-ink-2);
 }
 
 .wb-board-zoom-pill button {
@@ -2313,4 +2258,160 @@ dialog.settings-center-dialog {
   .mp-search-input {
     width: 220px;
   }
+}
+
+/* ==========================================================================
+   Wave 2 引导组件：品牌区「总览」小徽标 & 跨页轻量「下一步接力条」
+   ========================================================================== */
+
+.mp-brand-home-hint {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border);
+  color: var(--cp-ink-3);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 56px;
+  opacity: 1;
+  transform: translateX(0);
+  flex: none;
+  transition:
+    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)),
+    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
+    max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    padding var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
+    background-color var(--cp-dur-micro) var(--cp-ease-micro, ease-out),
+    border-color var(--cp-dur-micro) var(--cp-ease-micro, ease-out),
+    color var(--cp-dur-micro) var(--cp-ease-micro, ease-out);
+}
+
+.mp-nav-brand:hover .mp-brand-home-hint,
+.mp-nav-brand.on .mp-brand-home-hint {
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent-ink);
+}
+
+.app.app-magpie.nav-collapsed .mp-brand-home-hint {
+  opacity: 0;
+  transform: translateX(-6px);
+  max-width: 0;
+  padding-inline: 0;
+  border-color: transparent;
+  pointer-events: none;
+  transition-delay: 0ms;
+}
+
+.cp-next-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: calc(10px * var(--cp-pad-scale, 1)) 14px;
+  border-radius: var(--cp-radius-card);
+  background: color-mix(in srgb, var(--ok) 9%, var(--cp-surface));
+  border: 1px solid color-mix(in srgb, var(--ok) 32%, transparent);
+  border-left: 3px solid var(--ok);
+  box-shadow: var(--cp-shadow-card);
+  color: var(--cp-ink);
+  font-size: 12.5px;
+}
+
+.cp-next-banner.is-accent {
+  background: color-mix(in srgb, var(--cp-accent) 9%, var(--cp-surface));
+  border-color: var(--cp-accent-border);
+  border-left-color: var(--cp-accent);
+}
+
+.cp-next-banner.is-warn {
+  background: color-mix(in srgb, var(--warn) 10%, var(--cp-surface));
+  border-color: color-mix(in srgb, var(--warn) 36%, transparent);
+  border-left-color: var(--warn);
+}
+
+.cp-next-banner-main,
+.cp-next-banner-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.cp-next-banner-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  flex: none;
+}
+
+.cp-next-banner.is-accent .cp-next-banner-badge {
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
+}
+
+.cp-next-banner.is-warn .cp-next-banner-badge {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.cp-next-banner strong,
+.cp-next-banner-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--cp-ink);
+}
+
+.cp-next-banner p,
+.cp-next-banner-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cp-ink-2);
+  line-height: 1.45;
+}
+
+.cp-next-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+}
+
+.cp-next-banner-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--cp-dur-micro) ease, color var(--cp-dur-micro) ease;
+}
+
+.cp-next-banner-close:hover {
+  background: color-mix(in srgb, var(--cp-ink) 8%, transparent);
+  color: var(--cp-ink);
 }

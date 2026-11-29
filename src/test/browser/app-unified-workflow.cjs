@@ -136,7 +136,7 @@ const apiPost = async (path, body) => {
       // Pre-select 1800mm mother roll width on DemandCreatePage and launch directly into Workbench
       await page.locator('.dc-width-chips button', { hasText: '1800mm' }).click();
       await page.locator('.dc-create-form button[type="submit"]').click();
-      await page.waitForURL('**/#/workbench');
+      await page.waitForURL(/#\/workbench(?:\?|$)/);
       await page.getByRole('heading', { name: '搭切工作台', exact: true, level: 1 }).waitFor();
 
       // Confirm persisted family in backend and verify standalone Demand Library (#/demand-library) filters
@@ -176,17 +176,17 @@ const apiPost = async (path, body) => {
         .locator('tr', { hasText: 'E2E-卫衣测试需求族' })
         .getByRole('button', { name: '去搭切排程 →' })
         .click();
-      await page.waitForURL('**/#/workbench');
+      await page.waitForURL(/#\/workbench(?:\?|$)/);
       await page.getByRole('heading', { name: '搭切工作台', exact: true, level: 1 }).waitFor();
 
       // Verify default clean workbench state:
-      // 1) Workflow guide stepper hidden by default
+      // 1) Workflow guide stepper visible by default (P0 UX upgrade)
       // 2) Right rail no longer contains "并行求解算法引擎"
       // 3) Bottom-right primary CTA is "开始排版"
       assert.equal(
         await page.locator('.stage-stepper').count(),
-        0,
-        'Workflow guide stepper must be hidden by default'
+        1,
+        'Workflow guide stepper must be visible by default'
       );
       const rightPaneText = await page.locator('.studio-right').innerText();
       assert.ok(
@@ -386,21 +386,27 @@ const apiPost = async (path, body) => {
         '导出与打印'
       ]);
 
-      // Tab 1: verify #cfg-show-workflow-guide segmented switch is readable & toggleable
+      // Tab 1: verify #cfg-show-workflow-guide segmented switch defaults to on & is toggleable
       const workflowGuideGroup = dialog.locator('#cfg-show-workflow-guide');
       await workflowGuideGroup.waitFor();
       const guideOffBtn = workflowGuideGroup.getByRole('radio', { name: '关闭', exact: true });
       const guideOnBtn = workflowGuideGroup.getByRole('radio', { name: '开启', exact: true });
       assert.equal(
+        await guideOnBtn.getAttribute('aria-checked'),
+        'true',
+        '#cfg-show-workflow-guide must default to on'
+      );
+      await guideOffBtn.click();
+      assert.equal(
         await guideOffBtn.getAttribute('aria-checked'),
         'true',
-        '#cfg-show-workflow-guide must default to off'
+        '#cfg-show-workflow-guide must toggle to off'
       );
       await guideOnBtn.click();
       assert.equal(
         await guideOnBtn.getAttribute('aria-checked'),
         'true',
-        '#cfg-show-workflow-guide must toggle to on'
+        '#cfg-show-workflow-guide must toggle back to on'
       );
 
       // Switch through each left tab and verify right panel switches cleanly

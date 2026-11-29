@@ -12,7 +12,7 @@ import {
   solveMarkerDirection
 } from '../lib/model/garment.js';
 import { showcaseScene } from '../lib/model/showcase.js';
-import { useWorkbench2DActions } from '../store/selectors';
+import { useWorkbench2DStore, useWorkspaceNavStore } from '../store/selectors';
 import type { AuthSession } from '../utils/authClient';
 import {
   CodeBadge,
@@ -112,7 +112,8 @@ export const GarmentWidthPage: React.FC<{
     initialIsDxf ? { halfTurn: false, gapFill: true } : null
   );
 
-  const { setCanvasSpec, setActiveDemands2D } = useWorkbench2DActions();
+  const { setCanvasSpec, setActiveDemands2D, clearSchemes2D } = useWorkbench2DStore();
+  const { setActiveDimension } = useWorkspaceNavStore();
 
   const activeExample = useMemo(
     () => EXAMPLES.find((e) => e.id === currentExampleId) || null,
@@ -276,17 +277,23 @@ export const GarmentWidthPage: React.FC<{
     const prob = displayedRow.layoutRequest.problem;
     const { materialModel } = resolveGarmentMaterialMeta(styleId, displayedRow);
     const demands = buildStudio2DDemandsFromMarker(prob.parts || []);
+    setActiveDimension('2D');
+    clearSchemes2D();
     setCanvasSpec({
+      activeDimension: '2D',
       canvasMode: 'FREE_CANVAS',
       canvasWidthMm: displayedRow.width,
       canvasLengthMm: Math.ceil(
         displayedRow.use?.length || prob.material?.shape?.height || 2000
       ),
-      materialModel2D: materialModel
+      materialModel2D: materialModel,
+      loadedTaskId: null,
+      loadedTaskName: null,
+      loadedExternalRef: null
     });
     setActiveDemands2D(demands);
     toast(`已将 ${displayedRow.width}mm 门幅与裁片带入二维自由画布`);
-    location.hash = '#/workbench';
+    location.hash = '#/workbench?dim=2D';
   };
 
   const totalGarmentCount = useMemo(

@@ -280,9 +280,6 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
             <button type="button" className="mp-ghost-btn" onClick={loadPool}>
               刷新列表
             </button>
-            <a className="mp-ghost-btn" href="#/clusters">
-              纸样模板
-            </a>
             {canWrite ? (
               <a className="btn pri" href="#/demands">
                 ＋ 新建需求
@@ -392,6 +389,12 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
                   type="button"
                   className="btn sm soft-accent"
                   onClick={() => {
+                    if (checkedFamilies.length === 1) {
+                      const only = checkedFamilies[0];
+                      loadDemandFamilyIntoWorkbench(only);
+                      location.hash = `#/workbench?taskId=${encodeURIComponent(only.id)}`;
+                      return;
+                    }
                     loadDemandFamiliesMergedIntoWorkbench(checkedFamilies);
                     location.hash = '#/workbench';
                   }}
@@ -601,7 +604,7 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
                                 className={`btn sm ${fam.openTotal > 0 ? 'soft-accent' : ''}`}
                                 onClick={() => {
                                   loadDemandFamilyIntoWorkbench(fam);
-                                  location.hash = '#/workbench';
+                                  location.hash = `#/workbench?taskId=${encodeURIComponent(fam.id)}`;
                                 }}
                               >
                                 {fam.openTotal > 0 ? '去搭切排程 →' : '重新试算'}

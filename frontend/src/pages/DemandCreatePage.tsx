@@ -13,6 +13,7 @@ import type {
 import { requestJSON, toast } from '../lib/core/util.js';
 import { parseDemandJSON, importGroups } from '../lib/domain/demand-import-model.js';
 import { DxfImportWizardModal, ParsedDxfResult } from '../components/DxfImportWizardModal';
+import { NextStepBanner } from '../components/ui/NextStepBanner';
 import { AuthSession } from '../utils/authClient';
 import {
   DimensionKey,
@@ -59,7 +60,46 @@ export const DemandCreatePage: React.FC<{
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [parsedFile, setParsedFile] = useState<ParsedFileContext | null>(null);
+  const [lastSavedBanner, setLastSavedBanner] = useState<{
+    family: DemandFamilySummary;
+    preset: WorkbenchLaunchPreset;
+    merged: boolean;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const locateTimerRef = useRef<number | null>(null);
+  const locatedElRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
+      locatedElRef.current?.removeAttribute('data-locate');
+    };
+  }, []);
+
+  const pulseInvalidSpecRow = (rowIndex: number) => {
+    const root = formRef.current;
+    if (!root) return;
+    const rows = root.querySelectorAll<HTMLElement>('.dc-table-wrap tbody tr');
+    const target = rows[rowIndex] || root.querySelector<HTMLElement>('.dc-table-wrap');
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
+    locatedElRef.current?.removeAttribute('data-locate');
+    target.removeAttribute('data-locate');
+    void target.offsetWidth;
+    target.setAttribute('data-locate', '1');
+    locatedElRef.current = target;
+    const inputs = Array.from(target.querySelectorAll<HTMLInputElement>('input:not([disabled])'));
+    const badInput =
+      inputs.find((el) => el.classList.contains('num-in') && !(Number(el.value) > 0)) || inputs[0];
+    badInput?.focus();
+    locateTimerRef.current = window.setTimeout(() => {
+      target.removeAttribute('data-locate');
+      if (locatedElRef.current === target) locatedElRef.current = null;
+      locateTimerRef.current = null;
+    }, 1300);
+  };
 
   const [importWizardOpen, setImportWizardOpen] = useState(false);
   const [importInitialFile, setImportInitialFile] = useState<{ name: string; buffer: ArrayBuffer } | null>(null);
@@ -390,6 +430,12 @@ export const DemandCreatePage: React.FC<{
       (d) => d.quantity > 0 && d.width > 0 && (is1D ? fixedLen1D > 0 : d.length > 0)
     );
     if (!valid.length || submitting) {
+      if (!valid.length) {
+        const invalidIdx = draftLines.findIndex(
+          (d) => !(d.quantity > 0 && d.width > 0 && (is1D ? fixedLen1D > 0 : d.length > 0))
+        );
+        pulseInvalidSpecRow(invalidIdx >= 0 ? invalidIdx : 0);
+      }
       toast('请至少保留 1 行有效尺寸与数量', true);
       return;
     }
@@ -440,16 +486,19 @@ export const DemandCreatePage: React.FC<{
         }))
       });
 
+      const launchPreset = buildLaunchPreset();
       if (goWorkbench) {
-        loadDemandFamilyIntoWorkbench(saved, buildLaunchPreset());
+        loadDemandFamilyIntoWorkbench(saved, launchPreset);
         toast(`已建档「${saved.name}」并携带排程配置进入工作台`);
-        location.hash = '#/workbench';
+        location.hash = `#/workbench?taskId=${encodeURIComponent(saved.id)}`;
       } else {
+        const wasMerged = Boolean(mergeTargetId);
         toast(
-          mergeTargetId
+          wasMerged
             ? `已向「${saved.name}」追加规格，当前共 ${saved.orderedTotal} 件/卷`
             : `已保存「${saved.name}」至需求库`
         );
+        setLastSavedBanner({ family: saved, preset: launchPreset, merged: wasMerged });
         setFamilies((prev) => [saved, ...prev.filter((x) => x.id !== saved.id)]);
         setMergeTargetId('');
         setFamilyName('');
@@ -468,6 +517,7 @@ export const DemandCreatePage: React.FC<{
   return (
     <div className="react-page">
       <form
+        ref={formRef}
         className="dc-page dc-create-form"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -492,6 +542,30 @@ export const DemandCreatePage: React.FC<{
         </div>
 
         <DemandPermissionBanner auth={auth} actionSummary="新建或保存需求" />
+
+        {lastSavedBanner && (
+          <NextStepBanner
+            tone="success"
+            badge={lastSavedBanner.merged ? '规格已追加' : '已存至需求库'}
+            testId="demand-saved-next-banner"
+            title={`订单「${lastSavedBanner.family.name}」已保存（单号 ${lastSavedBanner.family.id}）`}
+            description={
+              <span className="num">
+                品号 {lastSavedBanner.family.materialModel} · 共 {lastSavedBanner.family.orderedTotal}{' '}
+                {unitLabel}（待排 {lastSavedBanner.family.openTotal} {unitLabel}），已备好预排配置，可立即进入搭切工作台排料。
+              </span>
+            }
+            primaryAction={{
+              label: '立即去搭切排料 →',
+              href: `#/workbench?taskId=${encodeURIComponent(lastSavedBanner.family.id)}`,
+              testId: 'demand-next-workbench-btn',
+              onClick: () =>
+                loadDemandFamilyIntoWorkbench(lastSavedBanner.family, lastSavedBanner.preset)
+            }}
+            secondaryActions={[{ label: '查看待排订单库', href: '#/demand-library' }]}
+            onDismiss={() => setLastSavedBanner(null)}
+          />
+        )}
 
         <div className="dc-split">
           <section className="dc-pane" aria-label="文件识别与排程准备">

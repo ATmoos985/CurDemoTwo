@@ -484,6 +484,9 @@ export const App: React.FC = () => {
             taskId={effectiveRoute.params[0] || effectiveRoute.taskIdQuery || undefined}
             resultId={effectiveRoute.resultIdQuery || undefined}
             draftId={effectiveRoute.draftIdQuery || undefined}
+            initialOpenDrafts={effectiveRoute.openDrafts}
+            initialRollId={effectiveRoute.rollId}
+            initialDim={effectiveRoute.dim}
             auth={auth}
           />
         );
@@ -492,13 +495,19 @@ export const App: React.FC = () => {
       case 'results':
         return (
           <ResultsCenterPage
-            schemeId={effectiveRoute.params[0] || undefined}
+            schemeId={effectiveRoute.params[0] || effectiveRoute.schemeId || undefined}
             taskIdQuery={effectiveRoute.taskIdQuery || undefined}
             auth={auth}
           />
         );
       case 'reconciliation':
-        return <ReconciliationPage auth={auth} />;
+        return (
+          <ReconciliationPage
+            initialSchemeId={effectiveRoute.schemeId || undefined}
+            initialTaskId={effectiveRoute.taskIdQuery || undefined}
+            auth={auth}
+          />
+        );
       case 'cost-analytics':
         return <CostAnalyticsPage auth={auth} />;
       case 'inventory':
@@ -559,7 +568,7 @@ export const App: React.FC = () => {
             href="#/overview"
             aria-label="CutPlan 总览大屏"
             aria-current={route.page === 'overview' ? 'page' : undefined}
-            title="前往 CutPlan 总览大屏（全局指挥舱）"
+            title="回到 CutPlan 总览大屏（全局流程与待办）"
           >
             <span className="mp-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 16 16" width="14" height="14">
@@ -570,6 +579,29 @@ export const App: React.FC = () => {
               </svg>
             </span>
             <span className="mp-nav-label">CutPlan</span>
+            <span
+              className="mp-brand-home-hint mp-nav-label"
+              style={{
+                marginLeft: 'auto',
+                fontSize: 10.5,
+                fontWeight: 600,
+                lineHeight: 1.3,
+                padding: '1px 6px',
+                borderRadius: 999,
+                border:
+                  route.page === 'overview'
+                    ? '1px solid var(--cp-accent-border, var(--cp-accent))'
+                    : '1px solid var(--cp-border)',
+                background:
+                  route.page === 'overview'
+                    ? 'var(--cp-accent-soft)'
+                    : 'var(--cp-surface-subtle)',
+                color:
+                  route.page === 'overview' ? 'var(--cp-accent-ink)' : 'var(--cp-ink-3)'
+              }}
+            >
+              总览
+            </span>
           </a>
         </div>
 

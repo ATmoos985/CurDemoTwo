@@ -77,6 +77,28 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
   const engineCount = health?.engineCount ?? kpis.engineCount;
   const workers = health?.workers ?? kpis.workersCount;
 
+  // 根据真实待办动态选出当下唯一最推荐推进步骤，消除 4 张流程卡主按钮并排竞争
+  const recommendedStep: 1 | 2 | 3 | 4 =
+    workflowCounts.openOrders > 0 || workflowCounts.pendingDrafts > 0
+      ? 2
+      : workflowCounts.deliverableSchemes > 0
+      ? 3
+      : workflowCounts.costReportCount > 0 || kpis.reconciliationStatus === 'MISMATCH'
+      ? 4
+      : 1;
+  const step2OnlyDrafts = workflowCounts.openOrders === 0 && workflowCounts.pendingDrafts > 0;
+  const staggerStyle = (index: number, highlight = false): React.CSSProperties =>
+    ({
+      '--cp-i': index,
+      ...(highlight
+        ? {
+            borderColor: 'var(--cp-accent-border, var(--cp-accent))',
+            boxShadow:
+              '0 2px 10px color-mix(in srgb, var(--cp-accent) 12%, transparent), 0 0 0 1px var(--cp-accent-border, var(--cp-accent))'
+          }
+        : {})
+    }) as React.CSSProperties;
+
   return (
     <div className="react-page cp-ov-page" data-testid="overview-dashboard-page">
       <header className="cp-ov-header">
@@ -144,7 +166,8 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
       <section className="cp-ov-kpi-grid" aria-label="生产核心真值指标">
         <a
           href="#/demand-library"
-          className={`cp-ov-kpi-card ${kpis.urgentOrderCount > 0 ? 'tone-warn' : 'tone-accent'}`}
+          className={`cp-ov-kpi-card cp-stagger-item ${kpis.urgentOrderCount > 0 ? 'tone-warn' : 'tone-accent'}`}
+          style={staggerStyle(0)}
           data-testid="ov-kpi-orders"
         >
           <div className="cp-ov-kpi-head">
@@ -161,7 +184,8 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
 
         <a
           href="#/inventory"
-          className={`cp-ov-kpi-card ${kpis.inventoryIsEmpty ? 'tone-ok' : 'tone-accent'}`}
+          className={`cp-ov-kpi-card cp-stagger-item ${kpis.inventoryIsEmpty ? 'tone-ok' : 'tone-accent'}`}
+          style={staggerStyle(1)}
           data-testid="ov-kpi-materials"
         >
           <div className="cp-ov-kpi-head">
@@ -196,7 +220,8 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
 
         <a
           href="#/workbench?openDrafts=1"
-          className={`cp-ov-kpi-card ${kpis.pendingDraftCount > 0 ? 'tone-warn' : ''}`}
+          className={`cp-ov-kpi-card cp-stagger-item ${kpis.pendingDraftCount > 0 ? 'tone-warn' : ''}`}
+          style={staggerStyle(2)}
           data-testid="ov-kpi-drafts"
         >
           <div className="cp-ov-kpi-head">
@@ -215,7 +240,8 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
 
         <a
           href="#/cost-analytics"
-          className="cp-ov-kpi-card tone-ok"
+          className="cp-ov-kpi-card cp-stagger-item tone-ok"
+          style={staggerStyle(3)}
           data-testid="ov-kpi-utilization"
         >
           <div className="cp-ov-kpi-head">
@@ -237,9 +263,10 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
 
         <a
           href="#/reconciliation"
-          className={`cp-ov-kpi-card ${
+          className={`cp-ov-kpi-card cp-stagger-item ${
             reconView.tone === 'ok' ? 'tone-ok' : reconView.tone === 'err' ? 'tone-err' : ''
           }`}
+          style={staggerStyle(4)}
           data-testid="ov-kpi-reconciliation"
         >
           <div className="cp-ov-kpi-head">
@@ -266,12 +293,16 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
         <div className="cp-ov-section-head">
           <h2>从 0 到 1 生产主流程</h2>
           <span className="cp-ov-section-hint">
-            每步仅保留 1 个主动作 · 支持零库存直接排料导出
+            已按实时待办智能高亮当前推荐步骤 · 支持零库存直接排料导出
           </span>
         </div>
 
         <div className="cp-ov-flow-grid">
-          <article className="cp-ov-flow-card">
+          <article
+            className="cp-ov-flow-card cp-stagger-item"
+            style={staggerStyle(0, recommendedStep === 1)}
+            data-recommended={recommendedStep === 1 ? '1' : undefined}
+          >
             <div className="cp-ov-flow-top">
               <span className="cp-ov-flow-step">
                 <span className="cp-ov-flow-num">1</span>
@@ -287,13 +318,20 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
               <a className="cp-ov-flow-link" href="#/demand-library">
                 查看待排订单 →
               </a>
-              <a className="btn sm pri" href="#/demands">
+              <a
+                className={recommendedStep === 1 ? 'btn sm pri cp-cta-guide' : 'btn sm'}
+                href="#/demands"
+              >
                 ＋ 新建 / 导入订单
               </a>
             </div>
           </article>
 
-          <article className="cp-ov-flow-card">
+          <article
+            className="cp-ov-flow-card cp-stagger-item"
+            style={staggerStyle(1, recommendedStep === 2)}
+            data-recommended={recommendedStep === 2 ? '1' : undefined}
+          >
             <div className="cp-ov-flow-top">
               <span className="cp-ov-flow-step">
                 <span className="cp-ov-flow-num">2</span>
@@ -311,13 +349,20 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
               <a className="cp-ov-flow-link" href="#/slitting">
                 一维分切 →
               </a>
-              <a className="btn sm pri" href="#/workbench">
-                进入搭切工作台
+              <a
+                className={recommendedStep === 2 ? 'btn sm pri cp-cta-guide' : 'btn sm'}
+                href={step2OnlyDrafts ? '#/workbench?openDrafts=1' : '#/workbench'}
+              >
+                {step2OnlyDrafts ? '审核待确认草案' : '进入搭切工作台'}
               </a>
             </div>
           </article>
 
-          <article className="cp-ov-flow-card">
+          <article
+            className="cp-ov-flow-card cp-stagger-item"
+            style={staggerStyle(2, recommendedStep === 3)}
+            data-recommended={recommendedStep === 3 ? '1' : undefined}
+          >
             <div className="cp-ov-flow-top">
               <span className="cp-ov-flow-step">
                 <span className="cp-ov-flow-num">3</span>
@@ -331,13 +376,20 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
             </p>
             <div className="cp-ov-flow-foot">
               <span className="cp-ov-section-hint">免绑实卷可导出</span>
-              <a className="btn sm pri" href="#/results">
+              <a
+                className={recommendedStep === 3 ? 'btn sm pri cp-cta-guide' : 'btn sm'}
+                href="#/results"
+              >
                 打开方案与工单
               </a>
             </div>
           </article>
 
-          <article className="cp-ov-flow-card">
+          <article
+            className="cp-ov-flow-card cp-stagger-item"
+            style={staggerStyle(3, recommendedStep === 4)}
+            data-recommended={recommendedStep === 4 ? '1' : undefined}
+          >
             <div className="cp-ov-flow-top">
               <span className="cp-ov-flow-step">
                 <span className="cp-ov-flow-num">4</span>
@@ -353,8 +405,11 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
               <a className="cp-ov-flow-link" href="#/reconciliation">
                 复检与对账 →
               </a>
-              <a className="btn sm pri" href="#/cost-analytics">
-                成本与备料分析
+              <a
+                className={recommendedStep === 4 ? 'btn sm pri cp-cta-guide' : 'btn sm'}
+                href={kpis.reconciliationStatus === 'MISMATCH' ? '#/reconciliation' : '#/cost-analytics'}
+              >
+                {kpis.reconciliationStatus === 'MISMATCH' ? '核对账实差异' : '成本与备料分析'}
               </a>
             </div>
           </article>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   requestJSON,
   idempotentPost,
@@ -47,13 +47,25 @@ const PENDING_RECON_LABELS: Record<PendingReconSlot, string> = {
   'quality-revoke': '复检处置撤销'
 };
 
-export const ReconciliationPage: React.FC<{ auth?: AuthSession }> = ({
-  auth = LOCAL_FALLBACK_SESSION
-}) => {
+export const ReconciliationPage: React.FC<{
+  initialSchemeId?: string;
+  initialTaskId?: string;
+  auth?: AuthSession;
+}> = ({ initialSchemeId, initialTaskId, auth = LOCAL_FALLBACK_SESSION }) => {
   const { loadDemandFamilyIntoWorkbench } = useDemandPoolStore();
 
   const [tab, setTab] = useState<'quality' | 'reconcile'>('quality');
   const [search, setSearch] = useState('');
+  const [locatedBanner, setLocatedBanner] = useState<{
+    kind: 'found' | 'missing';
+    reportId?: string;
+    taskName?: string;
+    schemeId?: string;
+    taskId?: string;
+  } | null>(null);
+  const qualityWrapRef = useRef<HTMLDivElement | null>(null);
+  const locateTimerRef = useRef<number | null>(null);
+  const lastLocatedKeyRef = useRef<string>('');
 
   const [reports, setReports] = useState<NormalizedReconciliationReportRow[]>([]);
   const [reportTotal, setReportTotal] = useState(0);
@@ -124,7 +136,70 @@ export const ReconciliationPage: React.FC<{ auth?: AuthSession }> = ({
 
   useEffect(() => {
     loadData(0);
+    return () => {
+      if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
+    };
   }, []);
+
+  const highlightLocatedRow = (reportId: string) => {
+    window.setTimeout(() => {
+      const container = qualityWrapRef.current;
+      if (!container) return;
+      const badge = container.querySelector<HTMLElement>(`[title="${CSS.escape(reportId)}"]`);
+      const rowEl = badge?.closest('tr') as HTMLElement | null;
+      if (!rowEl) return;
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      rowEl.removeAttribute('data-locate');
+      void rowEl.offsetWidth;
+      rowEl.setAttribute('data-locate', '1');
+      if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
+      locateTimerRef.current = window.setTimeout(() => {
+        rowEl.removeAttribute('data-locate');
+        locateTimerRef.current = null;
+      }, 1300);
+    }, 90);
+  };
+
+  useEffect(() => {
+    const cleanScheme = (initialSchemeId || '').trim();
+    const cleanTask = (initialTaskId || '').trim();
+    if (loading || (!cleanScheme && !cleanTask)) return;
+    const key = `${cleanScheme}|${cleanTask}`;
+    if (lastLocatedKeyRef.current === key) return;
+    lastLocatedKeyRef.current = key;
+
+    setTab('quality');
+    const matched =
+      (cleanScheme
+        ? reports.find(
+            (r) =>
+              r.reportId === cleanScheme ||
+              String(r.report?.schemeId || '') === cleanScheme ||
+              String(r.report?.schedulingSchemeId || '') === cleanScheme
+          )
+        : undefined) ||
+      (cleanTask ? reports.find((r) => r.taskId === cleanTask) : undefined);
+
+    if (matched) {
+      if (matched.dispositions.length > 0) {
+        setExpandedReportId(matched.reportId);
+      }
+      setLocatedBanner({
+        kind: 'found',
+        reportId: matched.reportId,
+        taskName: matched.taskName,
+        schemeId: cleanScheme || undefined,
+        taskId: matched.taskId || cleanTask || undefined
+      });
+      highlightLocatedRow(matched.reportId);
+    } else {
+      setLocatedBanner({
+        kind: 'missing',
+        schemeId: cleanScheme || undefined,
+        taskId: cleanTask || undefined
+      });
+    }
+  }, [loading, reports, initialSchemeId, initialTaskId]);
 
   const handlePageChange = async (nextOffset: number) => {
     if (nextOffset < 0 || loading) return;
@@ -298,7 +373,7 @@ export const ReconciliationPage: React.FC<{ auth?: AuthSession }> = ({
       const fam: DemandFamilySummary = await requestJSON('/api/v2/demand-pool/' + encodeURIComponent(taskId));
       loadDemandFamilyIntoWorkbench(fam);
       toast(`已将缺口需求族「${fam.name}」（待补排 ${fam.openTotal} 件）带入搭切工作台`);
-      location.hash = '#/workbench';
+      location.hash = `#/workbench?taskId=${encodeURIComponent(fam.id)}`;
     } catch (err: any) {
       toast('读取缺口需求失败：' + err.message, true);
     }
@@ -506,30 +581,106 @@ export const ReconciliationPage: React.FC<{ auth?: AuthSession }> = ({
           </div>
         </div>
 
+        {locatedBanner && (
+          <div
+            className="cp-next-banner"
+            role="status"
+            data-testid="recon-deeplink-locate-banner"
+            style={{
+              marginBottom: 10,
+              padding: '8px 12px',
+              borderRadius: 'var(--cp-radius-ctrl, 8px)',
+              border: '1px solid var(--cp-accent-border, var(--cp-border-strong))',
+              borderLeft: '3px solid var(--cp-accent)',
+              background: 'color-mix(in srgb, var(--cp-accent) 9%, var(--cp-surface))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              fontSize: 12
+            }}
+          >
+            <span className="num">
+              <span className={`tag ${locatedBanner.kind === 'found' ? 'ok' : 'kind'}`} style={{ marginRight: 8 }}>
+                {locatedBanner.kind === 'found' ? '已定位报工' : '深链跳转'}
+              </span>
+              {locatedBanner.kind === 'found' ? (
+                <>
+                  已定位到「<b>{locatedBanner.taskName}</b>」报工单 <b>{locatedBanner.reportId}</b>
+                  {locatedBanner.schemeId ? `（关联方案 ${locatedBanner.schemeId}）` : ''}
+                </>
+              ) : (
+                <>
+                  当前页暂未检索到
+                  {locatedBanner.schemeId ? `方案 ${locatedBanner.schemeId}` : `任务 ${locatedBanner.taskId}`}
+                  的报工回执，可点击右侧切换至不可变对账流水核查。
+                </>
+              )}
+            </span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {locatedBanner.kind === 'found' && locatedBanner.reportId && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    setTab('quality');
+                    highlightLocatedRow(locatedBanner.reportId!);
+                  }}
+                >
+                  重新高亮行
+                </button>
+              )}
+              {(locatedBanner.schemeId || locatedBanner.taskId) && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    setTab('reconcile');
+                    setSearch(locatedBanner.schemeId || locatedBanner.taskId || '');
+                  }}
+                >
+                  在不可变流水中核查
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn sm"
+                aria-label="关闭定位提示"
+                onClick={() => setLocatedBanner(null)}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+
         {loading ? (
           <div className="mp-empty-card">
             <div className="loading">正在读取聚合报工回执与账实对账快照…</div>
           </div>
         ) : tab === 'quality' ? (
-          <ReconciliationQualityTab
-            auth={auth}
-            reports={reports}
-            filteredReports={filteredReports}
-            reportTotal={reportTotal}
-            reportOffset={reportOffset}
-            reportPageSize={REPORT_PAGE_SIZE}
-            reportHasMore={reportHasMore}
-            loading={loading}
-            busy={busy}
-            expandedReportId={expandedReportId}
-            onToggleExpand={setExpandedReportId}
-            onOpenQualityReview={handleOpenQualityReview}
-            onReplenishTask={handleReplenishTask}
-            onOpenReverseDraft={setReverseDraft}
-            onOpenRevokeDraft={setRevokeDraft}
-            onPageChange={handlePageChange}
-            onClearSearch={() => setSearch('')}
-          />
+          <div ref={qualityWrapRef}>
+            <ReconciliationQualityTab
+              auth={auth}
+              reports={reports}
+              filteredReports={filteredReports}
+              reportTotal={reportTotal}
+              reportOffset={reportOffset}
+              reportPageSize={REPORT_PAGE_SIZE}
+              reportHasMore={reportHasMore}
+              loading={loading}
+              busy={busy}
+              expandedReportId={expandedReportId}
+              onToggleExpand={setExpandedReportId}
+              onOpenQualityReview={handleOpenQualityReview}
+              onReplenishTask={handleReplenishTask}
+              onOpenReverseDraft={setReverseDraft}
+              onOpenRevokeDraft={setRevokeDraft}
+              onPageChange={handlePageChange}
+              onClearSearch={() => setSearch('')}
+            />
+          </div>
         ) : (
           <ReconciliationLedgerTab
             recon={recon}

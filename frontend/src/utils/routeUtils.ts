@@ -9,7 +9,14 @@ export interface ParsedRoute {
   redirectQuery: string;
   rawKey: string;
   redirectTo?: string;
+  openDrafts?: boolean;
+  rollId?: string | null;
+  dim?: '2D' | '1D' | null;
+  schemeId?: string | null;
+  taskId?: string | null;
 }
+
+export type AppRoute = ParsedRoute;
 
 /**
  * 已下线旧兼容路由到现代主路由的轻量自动重定向映射。
@@ -56,7 +63,12 @@ export const WORKBENCH_DEFAULT_ROUTE: ParsedRoute = {
   draftIdQuery: '',
   appendQuery: '',
   redirectQuery: '',
-  rawKey: 'workbench'
+  rawKey: 'workbench',
+  openDrafts: false,
+  rollId: null,
+  dim: null,
+  schemeId: null,
+  taskId: null
 };
 
 function safeDecodeUriComponent(value: string): string {
@@ -128,6 +140,12 @@ export function parseHashRoute(hash: string): ParsedRoute {
   const appendQuery = sp.get('append') || '';
   const redirectQuery = sp.get('redirect') || '';
   const rollQuery = sp.get('roll') || '';
+  const openDraftsRaw = (sp.get('openDrafts') || '').trim().toLowerCase();
+  const openDrafts = openDraftsRaw === '1' || openDraftsRaw === 'true';
+  const rollId = (sp.get('rollId') || rollQuery || '').trim() || null;
+  const dimRaw = (sp.get('dim') || '').trim().toUpperCase();
+  const dim: '2D' | '1D' | null = dimRaw === '2D' || dimRaw === '1D' ? dimRaw : null;
+  const schemeId = (sp.get('schemeId') || '').trim() || null;
   if (intent && params.length < 3) {
     while (params.length < 2) params.push('');
     params.push(intent);
@@ -146,6 +164,11 @@ export function parseHashRoute(hash: string): ParsedRoute {
     appendQuery,
     redirectQuery,
     rawKey: clean || 'workbench',
+    openDrafts,
+    rollId,
+    dim,
+    schemeId,
+    taskId: taskIdQuery || null,
     ...(redirectTo ? { redirectTo } : {})
   };
 }

@@ -10,7 +10,7 @@ import type {
   SlittingSchemeRun,
   StrategyJobRun
 } from '../../store/studioTypes';
-import { SlittingProfile, SlittingWidthMode, StudioSettings } from '../../store/studioSettings';
+import type { SlittingProfile, SlittingWidthMode, StudioSettings } from '../../store/studioSettings';
 import { fmtN } from '../../lib/core/util.js';
 import {
   ConstraintPackId,
@@ -28,6 +28,28 @@ import { SlittingConfigCard } from './SlittingConfigCard';
 import { MultiMaterialRightSection } from './MultiMaterialRightSection';
 import { SlittingResultHeroPanel } from './SlittingResultHeroPanel';
 import { LaserDiagnosticsBadge } from './LaserDiagnosticsBadge';
+import { WorkbenchNextStepCard } from './WorkbenchNextStepCard';
+
+const FOOT_PRIMARY_BTN_STYLE: React.CSSProperties = {
+  flex: 1,
+  height: 36,
+  borderRadius: 9,
+  fontSize: 13,
+  fontWeight: 600,
+  justifyContent: 'center'
+};
+
+const FOOT_SECONDARY_SOLVE_STYLE: React.CSSProperties = {
+  height: 36,
+  borderRadius: 9,
+  fontSize: 12.5,
+  fontWeight: 500,
+  background: 'var(--cp-surface, #ffffff)',
+  borderColor: 'var(--cp-border-strong, rgba(15, 23, 42, 0.16))',
+  color: 'var(--cp-ink, #18181b)',
+  boxShadow: 'none',
+  justifyContent: 'center'
+};
 
 export interface WorkbenchRightPanelProps {
   auth?: AuthSession | null;
@@ -97,86 +119,49 @@ export interface WorkbenchRightPanelProps {
   setSlitSpec: (spec: Record<string, any>) => void;
   settings: StudioSettings;
   updateStudioSettings: (next: StudioSettings) => void;
-  /** 当前激活 2D 已确认方案的报工与复检实绩摘要（仅存在报工时传入）。 */
   activeSchemeExecutionSummary?: {
     reportCount: number;
     netQualifiedCount: number;
     reinspectedCount: number;
     rejectedTotalCount: number;
   } | null;
+  activeTaskId?: string | null;
 }
 
 export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
-  auth,
-  rightPaneRef,
-  collapsed = false,
-  onCollapse,
-  is2D,
-  schemes2D,
-  activeScheme2D,
-  activeScheme1D,
-  setActiveScheme2D,
-  strategyRuns2D,
-  runningSolve,
-  solveElapsedMs,
-  confirmingScheme,
-  validatingLayout,
-  lastConfirmSummary,
-  onContinueAfterConfirm,
-  onValidateAndRebuildLayout,
-  onConfirmSelectedScheme2D,
-  onConfirmSelectedScheme1D,
-  onQuickExportCam,
-  onExportMultiMaterialCsv,
-  onGenerateMultiMaterialDrafts,
-  generatingMultiMaterialDrafts = false,
-  activeDraftBlockedReason = null,
-  onStopSolve,
-  onRunSolve2D,
-  onRunSolve1D,
-  canvasMode,
-  multiPreferRemnants = true,
-  multiMaxRemnants = 6,
-  multiCandidateRollCount = 0,
-  multiMaterialSummary = null,
-  scenario2D,
-  setScenario2D,
-  scenario1D,
-  setScenario1D,
-  overviewStats,
-  effectiveRollWidthMm,
-  activeAlgos,
-  slitMaterialMode,
-  slitProfile,
-  slitWidthMode,
-  slitMotherWidthMm,
-  slitLeftTrimMm,
-  slitRightTrimMm,
-  slitMinWidthMm,
-  slitMaxWidthMm,
-  slitWidthStepMm,
-  slitOverCap,
-  slitMaxKnives,
-  slitMinBladeSpacingMm,
-  slitKerfMm,
-  slitForbiddenNarrowEdgeMinMm,
-  slitForbiddenNarrowEdgeMaxMm,
-  slitBatchRegularizationMode,
-  slitMinRepetitionsPerPattern,
-  slitMaxExtraRolls,
-  slitOrders,
-  slitFixedLengthMm,
-  currentRoll1D,
-  setSlitSpec,
-  settings,
-  updateStudioSettings,
-  activeSchemeExecutionSummary
+  auth, rightPaneRef, collapsed = false, onCollapse, is2D, schemes2D, activeScheme2D, activeScheme1D,
+  setActiveScheme2D, strategyRuns2D, runningSolve, solveElapsedMs, confirmingScheme, validatingLayout,
+  lastConfirmSummary, onContinueAfterConfirm, onValidateAndRebuildLayout, onConfirmSelectedScheme2D,
+  onConfirmSelectedScheme1D, onQuickExportCam, onExportMultiMaterialCsv, onGenerateMultiMaterialDrafts,
+  generatingMultiMaterialDrafts = false, activeDraftBlockedReason = null, onStopSolve, onRunSolve2D,
+  onRunSolve1D, canvasMode, multiPreferRemnants = true, multiMaxRemnants = 6,
+  multiCandidateRollCount = 0, multiMaterialSummary = null, scenario2D, setScenario2D, scenario1D,
+  setScenario1D, overviewStats, effectiveRollWidthMm, activeAlgos, slitMaterialMode, slitProfile,
+  slitWidthMode, slitMotherWidthMm, slitLeftTrimMm, slitRightTrimMm, slitMinWidthMm, slitMaxWidthMm,
+  slitWidthStepMm, slitOverCap, slitMaxKnives, slitMinBladeSpacingMm, slitKerfMm,
+  slitForbiddenNarrowEdgeMinMm, slitForbiddenNarrowEdgeMaxMm, slitBatchRegularizationMode,
+  slitMinRepetitionsPerPattern, slitMaxExtraRolls, slitOrders, slitFixedLengthMm, currentRoll1D,
+  setSlitSpec, settings, updateStudioSettings, activeSchemeExecutionSummary, activeTaskId = null
 }) => {
-  const multiSchemes2D = is2D
-    ? schemes2D.filter((s) => Boolean(s.multiMaterialRole))
-    : [];
-  const showMultiMaterialPanel =
-    is2D && (Boolean(multiMaterialSummary) || multiSchemes2D.length > 0);
+  const multiSchemes2D = is2D ? schemes2D.filter((s) => Boolean(s.multiMaterialRole)) : [];
+  const showMultiMaterialPanel = is2D && (Boolean(multiMaterialSummary) || multiSchemes2D.length > 0);
+  const activeConfirmedId = is2D
+    ? activeScheme2D?.confirmedSchemeId || null
+    : activeScheme1D?.confirmedSchemeId || null;
+  const isDirtyStage = Boolean(is2D && activeScheme2D?.layoutDirty && !activeScheme2D.confirmedSchemeId);
+  const hasUnconfirmedPreview = is2D
+    ? Boolean(activeScheme2D && !activeScheme2D.confirmedSchemeId)
+    : Boolean(activeScheme1D && activeScheme1D.state === 'SUCCEEDED' && !activeScheme1D.confirmedSchemeId);
+  const showNextStepCard =
+    !runningSolve &&
+    !isDirtyStage &&
+    (Boolean(activeConfirmedId) || (!hasUnconfirmedPreview && Boolean(lastConfirmSummary)));
+  const nextStepSchemeId = activeConfirmedId || lastConfirmSummary?.schemeId || '';
+  const nextStepOpenRemaining =
+    lastConfirmSummary && lastConfirmSummary.schemeId === nextStepSchemeId
+      ? lastConfirmSummary.openRemaining
+      : overviewStats.uncut;
+  const isMultiMode = is2D && canvasMode === 'MULTI_MATERIAL';
 
   return (
     <section
@@ -187,9 +172,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
       <div className="pane-h">
         <span>{canvasMode === 'MULTI_MATERIAL' ? '联排方案' : '方案'}</span>
         <span className="sp" />
-        {is2D && schemes2D.length > 0 && (
-          <span className="tag kind num">{schemes2D.length} 套</span>
-        )}
+        {is2D && schemes2D.length > 0 && <span className="tag kind num">{schemes2D.length} 套</span>}
         {onCollapse && (
           <button
             type="button"
@@ -219,48 +202,14 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
           onExportMultiMaterialCsv={onExportMultiMaterialCsv}
         />
 
-        {/* Post-Confirm Continuation Banner */}
-        {lastConfirmSummary && (
-          <div className="wb-confirm-banner">
-            <div className="wb-confirm-head">
-              <span className="tag ok">已落库</span>
-              <b className="num">{lastConfirmSummary.schemeId}</b>
-              <span className="sp" />
-              <span className="num wb-confirm-rem">
-                {lastConfirmSummary.openRemaining > 0
-                  ? `余 ${lastConfirmSummary.openRemaining} 件`
-                  : '已排齐'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: 6, width: '100%' }}>
-              <a
-                className="btn sm pri"
-                style={{ flex: 1, justifyContent: 'center' }}
-                href={`#/results/${encodeURIComponent(lastConfirmSummary.schemeId)}`}
-              >
-                查看结果
-              </a>
-              {lastConfirmSummary.openRemaining > 0 && (
-                <button type="button" className="btn sm" onClick={onContinueAfterConfirm}>
-                  继续排
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Active Candidate Decision Card */}
         {is2D && activeScheme2D ? (
-          <div className="value-hero-panel">
+          <div className="value-hero-panel cp-stagger-item" style={{ '--cp-i': 0 } as React.CSSProperties}>
             <div className="value-hero-head">
               <div className="value-hero-title">{activeScheme2D.strategyName}</div>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                {activeScheme2D.multiMaterialRole === 'ROLL_RECOMMENDED' && (
-                  <span className="tag ok">推荐</span>
-                )}
-                {activeScheme2D.layoutDirty && !activeScheme2D.confirmedSchemeId && (
-                  <span className="tag warn">待校验</span>
-                )}
+                {activeScheme2D.multiMaterialRole === 'ROLL_RECOMMENDED' && <span className="tag ok">推荐</span>}
+                {activeScheme2D.layoutDirty && !activeScheme2D.confirmedSchemeId && <span className="tag warn">待校验</span>}
                 <span className={`tag ${activeScheme2D.complete ? 'ok' : 'kind'}`}>
                   {activeScheme2D.complete ? '齐套' : '部分'}
                 </span>
@@ -270,14 +219,13 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             {activeScheme2D.layoutDirty && !activeScheme2D.confirmedSchemeId && (
               <div className="wb-dirty-banner" role="status">
                 <div className="wb-dirty-banner-title">已手调，需校验并重建刀路</div>
-                {activeScheme2D.layoutValidationErrors &&
-                  activeScheme2D.layoutValidationErrors.length > 0 && (
-                    <ul className="wb-dirty-error-list">
-                      {activeScheme2D.layoutValidationErrors.map((err, idx) => (
-                        <li key={idx}>{err}</li>
-                      ))}
-                    </ul>
-                  )}
+                {activeScheme2D.layoutValidationErrors && activeScheme2D.layoutValidationErrors.length > 0 && (
+                  <ul className="wb-dirty-error-list">
+                    {activeScheme2D.layoutValidationErrors.map((err, idx) => (
+                      <li key={idx}>{err}</li>
+                    ))}
+                  </ul>
+                )}
                 <button
                   type="button"
                   className="btn sm soft-accent"
@@ -293,24 +241,17 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             <div className="value-kpi-grid num">
               <div className="value-kpi-cell highlight">
                 <small>利用率</small>
-                <b>
-                  {activeScheme2D.utilizationPct}
-                  <em>%</em>
+                <b key={`${activeScheme2D.id}-${activeScheme2D.utilizationPct}`} className="cp-metric-pop">
+                  {activeScheme2D.utilizationPct}<em>%</em>
                 </b>
               </div>
               <div className="value-kpi-cell">
                 <small>实占长度</small>
-                <b>
-                  {fmtN(activeScheme2D.occupiedLengthMm, 1)}
-                  <em>mm</em>
-                </b>
+                <b>{fmtN(activeScheme2D.occupiedLengthMm, 1)}<em>mm</em></b>
               </div>
               <div className="value-kpi-cell">
                 <small>已排件数</small>
-                <b>
-                  {activeScheme2D.placedCount}
-                  <em>/ {activeScheme2D.requestedCount}</em>
-                </b>
+                <b>{activeScheme2D.placedCount}<em>/ {activeScheme2D.requestedCount}</em></b>
               </div>
               <div className="value-kpi-cell">
                 <small>母卷</small>
@@ -353,25 +294,19 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                     已报工：净合格 <b>{activeSchemeExecutionSummary.netQualifiedCount}</b> 片
                     {activeSchemeExecutionSummary.reinspectedCount > 0 && (
                       <>
-                        {' '}
-                        · 复检判废{' '}
-                        <b style={{ color: 'var(--err, #dc2626)' }}>
-                          {activeSchemeExecutionSummary.reinspectedCount}
-                        </b>{' '}
-                        片
+                        {' · 复检判废 '}
+                        <b style={{ color: 'var(--err, #dc2626)' }}>{activeSchemeExecutionSummary.reinspectedCount}</b> 片
                       </>
                     )}
                   </span>
-                  <a href="#/reconciliation" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    质检 ↗
-                  </a>
+                  <a href="#/reconciliation" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>质检 ↗</a>
                 </div>
               )}
 
             <div className="value-actions">
               <RoleGuardedButton
                 type="button"
-                className="btn pri value-primary-cta"
+                className="btn value-primary-cta"
                 auth={auth}
                 capability="PLAN_WRITE"
                 disabled={
@@ -395,13 +330,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   : '选定此方案'}
               </RoleGuardedButton>
               <div className="value-export-row">
-                <button
-                  type="button"
-                  className="btn sm"
-                  onClick={() => onQuickExportCam('dxf')}
-                >
-                  导出 DXF
-                </button>
+                <button type="button" className="btn sm" onClick={() => onQuickExportCam('dxf')}>导出 DXF</button>
                 <button
                   type="button"
                   className="btn sm"
@@ -430,27 +359,24 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
           />
         ) : null}
 
-        {/* Live Solve Progress Strip (minimal status dots + live metrics, zero verbose copy) */}
+        {/* Live Solve Progress Strip */}
         {is2D &&
           strategyRuns2D.length > 0 &&
           (runningSolve ||
             (!activeScheme2D &&
-              strategyRuns2D.some(
-                (r) => r.state === 'FAILED' || r.state === 'TIMED_OUT' || r.placedCount === 0
-              ))) && (() => {
-            const doneCount = strategyRuns2D.filter(
-              (r) => r.state !== 'QUEUED' && r.state !== 'RUNNING'
-            ).length;
+              strategyRuns2D.some((r) => r.state === 'FAILED' || r.state === 'TIMED_OUT' || r.placedCount === 0))) &&
+          (() => {
+            const doneCount = strategyRuns2D.filter((r) => r.state !== 'QUEUED' && r.state !== 'RUNNING').length;
             const pct = Math.round((doneCount / strategyRuns2D.length) * 100);
             const liveSec = `${(solveElapsedMs / 1000).toFixed(1)}s`;
             return (
               <div className="wb-solve-progress">
                 {runningSolve && (
-                  <div className="wb-solve-bar" aria-hidden="true">
+                  <div className="wb-solve-bar cp-shimmer" aria-hidden="true">
                     <i style={{ width: `${Math.max(8, pct)}%` }} />
                   </div>
                 )}
-                {strategyRuns2D.map((r) => {
+                {strategyRuns2D.map((r, idx) => {
                   const isRunning = r.state === 'RUNNING';
                   const isQueued = r.state === 'QUEUED';
                   const isOk = r.state === 'SUCCEEDED' && (r.placedCount ?? 0) > 0;
@@ -458,13 +384,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                     r.state === 'FAILED' ||
                     r.state === 'TIMED_OUT' ||
                     (r.state === 'SUCCEEDED' && (r.placedCount ?? 0) === 0);
-                  const dotClass = isRunning
-                    ? 'is-running'
-                    : isOk
-                    ? 'is-ok'
-                    : isErr
-                    ? 'is-err'
-                    : 'is-queued';
+                  const dotClass = isRunning ? 'is-running cp-pulse-ring' : isOk ? 'is-ok' : isErr ? 'is-err' : 'is-queued';
                   const rightText = isRunning
                     ? r.incumbent?.utilizationPct != null
                       ? `${r.incumbent.utilizationPct.toFixed(1)}% · ${liveSec}`
@@ -478,16 +398,13 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   return (
                     <div
                       key={r.strategyId}
-                      className="wb-solve-progress-row"
+                      className="wb-solve-progress-row cp-stagger-item"
+                      style={{ '--cp-i': idx } as React.CSSProperties}
                       title={rowTitle}
                     >
                       <i className={`wb-status-dot ${dotClass}`} aria-hidden="true" />
                       <span className="wb-solve-progress-name">{r.strategyName}</span>
-                      <span
-                        className={`wb-solve-progress-phase num ${
-                          isErr ? 'is-err' : isOk ? 'is-ok' : ''
-                        }`}
-                      >
+                      <span className={`wb-solve-progress-phase num ${isErr ? 'is-err' : isOk ? 'is-ok' : ''}`}>
                         {rightText}
                       </span>
                     </div>
@@ -501,11 +418,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
         {!is2D && (
           <SlittingConfigCard
             slitWidthMode={slitWidthMode}
-            slitMotherWidthMm={
-              slitMaterialMode === 'STOCK_ROLL' && currentRoll1D
-                ? currentRoll1D.width
-                : slitMotherWidthMm
-            }
+            slitMotherWidthMm={slitMaterialMode === 'STOCK_ROLL' && currentRoll1D ? currentRoll1D.width : slitMotherWidthMm}
             slitLeftTrimMm={slitLeftTrimMm}
             slitRightTrimMm={slitRightTrimMm}
             slitMinWidthMm={slitMinWidthMm}
@@ -534,17 +447,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             <div className="wb-multi-hint-card" role="region" aria-label="多料联排配置摘要">
               <div className="wb-multi-hint-row">
                 <span>料头接力消化</span>
-                <b className="num">
-                  {multiPreferRemnants ? `优先 · 最多 ${multiMaxRemnants} 块` : '已关闭'}
-                </b>
+                <b className="num">{multiPreferRemnants ? `优先 · 最多 ${multiMaxRemnants} 块` : '已关闭'}</b>
               </div>
               <div className="wb-multi-hint-row">
                 <span>母卷对比范围</span>
-                <b className="num">
-                  {multiCandidateRollCount > 0
-                    ? `指定 ${multiCandidateRollCount} 卷`
-                    : '全部合格同型卷'}
-                </b>
+                <b className="num">{multiCandidateRollCount > 0 ? `指定 ${multiCandidateRollCount} 卷` : '全部合格同型卷'}</b>
               </div>
               <div className="wb-multi-hint-row">
                 <span>落库方式</span>
@@ -553,9 +460,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             </div>
           ) : (
             <div className="wb-param-card">
-              <div className="wb-param-head">
-                <span>求解目标</span>
-              </div>
+              <div className="wb-param-head"><span>求解目标</span></div>
               <div className="wb-goal-grid" role="radiogroup" aria-label="二维求解目标">
                 {SCENARIOS_2D.map((sc) => {
                   const disabled = sc.id === 'MULTI_WIDTH' && canvasMode !== 'FREE_CANVAS';
@@ -583,11 +488,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   {settings.stagnationMs > 0 ? `早停 ${settings.stagnationMs}ms` : '常规预算'}
                 </span>
               </div>
-              <div
-                style={{ display: 'flex', gap: 6, alignItems: 'center' }}
-                role="group"
-                aria-label="二维行业契约包与极速早停"
-              >
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} role="group" aria-label="二维行业契约包与极速早停">
                 <select
                   aria-label="二维行业契约包"
                   className="field"
@@ -599,17 +500,13 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                     updateStudioSettings({
                       ...settings,
                       constraintPackId: nextPackId,
-                      ...(packDef && settings.stagnationMs === 0
-                        ? { stagnationMs: packDef.stagnationMs }
-                        : {})
+                      ...(packDef && settings.stagnationMs === 0 ? { stagnationMs: packDef.stagnationMs } : {})
                     });
                   }}
                 >
                   <option value="none">默认标准（无契约包）</option>
                   {WORKBENCH_CONSTRAINT_PACKS.map((pk) => (
-                    <option key={pk.packId} value={pk.packId}>
-                      {pk.name}
-                    </option>
+                    <option key={pk.packId} value={pk.packId}>{pk.name}</option>
                   ))}
                 </select>
                 <button
@@ -622,9 +519,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                       : '开启极速早停 (2000ms)：连续停滞无提升自动收工'
                   }
                   onClick={() => {
-                    const packDef = WORKBENCH_CONSTRAINT_PACKS.find(
-                      (p) => p.packId === settings.constraintPackId
-                    );
+                    const packDef = WORKBENCH_CONSTRAINT_PACKS.find((p) => p.packId === settings.constraintPackId);
                     updateStudioSettings({
                       ...settings,
                       stagnationMs: settings.stagnationMs > 0 ? 0 : packDef?.stagnationMs || 2000
@@ -638,40 +533,29 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
           )
         ) : (
           <div className="wb-param-card">
-            <div className="wb-param-head">
-              <span>求解策略</span>
-            </div>
+            <div className="wb-param-head"><span>求解策略</span></div>
             <div className="seg" role="radiogroup" aria-label="一维求解档位">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!settings.slitRunBothProfiles && slitProfile === 'FAST'}
-                title="快捷预览：几秒内验证能否搭切与是否需要超产（跳过批量规整）"
-                className={!settings.slitRunBothProfiles && slitProfile === 'FAST' ? 'on' : ''}
-                onClick={() => {
-                  setSlitSpec({ slitProfile: 'FAST' });
-                  if (settings.slitRunBothProfiles) {
-                    updateStudioSettings({ ...settings, slitRunBothProfiles: false, slitProfile: 'FAST' });
-                  }
-                }}
-              >
-                快捷
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!settings.slitRunBothProfiles && slitProfile === 'QUALITY'}
-                title="精确优化解：最终生产优化方案（支持深度压车与批量规整）"
-                className={!settings.slitRunBothProfiles && slitProfile === 'QUALITY' ? 'on' : ''}
-                onClick={() => {
-                  setSlitSpec({ slitProfile: 'QUALITY' });
-                  if (settings.slitRunBothProfiles) {
-                    updateStudioSettings({ ...settings, slitRunBothProfiles: false, slitProfile: 'QUALITY' });
-                  }
-                }}
-              >
-                精确
-              </button>
+              {(['FAST', 'QUALITY'] as const).map((prof) => {
+                const active = !settings.slitRunBothProfiles && slitProfile === prof;
+                return (
+                  <button
+                    key={prof}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={prof === 'FAST' ? '快捷预览：几秒内验证能否搭切与是否需要超产（跳过批量规整）' : '精确优化解：最终生产优化方案（支持深度压车与批量规整）'}
+                    className={active ? 'on' : ''}
+                    onClick={() => {
+                      setSlitSpec({ slitProfile: prof });
+                      if (settings.slitRunBothProfiles) {
+                        updateStudioSettings({ ...settings, slitRunBothProfiles: false, slitProfile: prof });
+                      }
+                    }}
+                  >
+                    {prof === 'FAST' ? '快捷' : '精确'}
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 role="radio"
@@ -728,73 +612,129 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
         )}
       </div>
 
-      {/* Sticky Bottom-Right Primary Action Bar */}
+      {/* 常驻吸底上方「下一步接力卡」（仅当前方案已落库时出现，绝不随列表滚丢） */}
+      {showNextStepCard && (
+        <WorkbenchNextStepCard
+          schemeId={nextStepSchemeId}
+          taskId={activeTaskId}
+          openRemaining={nextStepOpenRemaining}
+          unitLabel={overviewStats.unit}
+          onContinueRemaining={onContinueAfterConfirm}
+        />
+      )}
+
+      {/* Sticky Bottom-Right Primary Action Bar (严格状态机单主动作锚点) */}
       <div className="studio-right-foot">
         <div className="studio-right-foot-meta num">
-          <span>
-            待排{' '}
-            <b>
-              {overviewStats.uncut > 0 ? overviewStats.uncut : overviewStats.ordered}
-              {overviewStats.unit}
-            </b>{' '}
-            ·{' '}
-            {is2D
-              ? canvasMode === 'MULTI_MATERIAL' && !activeScheme2D
-                ? '多料联排'
-                : `W${effectiveRollWidthMm}`
-              : `W${
-                  slitMaterialMode === 'STOCK_ROLL' && currentRoll1D
-                    ? currentRoll1D.width
-                    : slitMotherWidthMm
-                }`}
-          </span>
+          {runningSolve ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              <i className="wb-status-dot is-running cp-pulse-ring" aria-hidden="true" />
+              <span>{isMultiMode ? '联排求解中' : '自动排版计算中'} · {(solveElapsedMs / 1000).toFixed(1)}s</span>
+            </span>
+          ) : (
+            <span>
+              待排{' '}
+              <b>{overviewStats.uncut > 0 ? overviewStats.uncut : overviewStats.ordered}{overviewStats.unit}</b>{' '}
+              ·{' '}
+              {is2D
+                ? canvasMode === 'MULTI_MATERIAL' && !activeScheme2D
+                  ? '多料联排'
+                  : `W${effectiveRollWidthMm}`
+                : `W${slitMaterialMode === 'STOCK_ROLL' && currentRoll1D ? currentRoll1D.width : slitMotherWidthMm}`}
+            </span>
+          )}
           {is2D ? (
             canvasMode === 'MULTI_MATERIAL' ? (
               <span className="wb-param-badge">只读评估</span>
             ) : (
-              <button
-                type="button"
-                className="wb-algo-config-link"
-                title="配置二维求解算法"
-                onClick={openEngineSettings}
-              >
+              <button type="button" className="wb-algo-config-link" title="配置二维求解算法" onClick={openEngineSettings}>
                 {activeAlgos.length} 算法 ↗
               </button>
             )
           ) : (
-            <button
-              type="button"
-              className="wb-algo-config-link"
-              title="配置一维求解参数"
-              onClick={openEngineSettings}
-            >
+            <button type="button" className="wb-algo-config-link" title="配置一维求解参数" onClick={openEngineSettings}>
               {settings.slitRunBothProfiles ? '双档' : slitProfile === 'FAST' ? '快捷' : '精确'} ↗
             </button>
           )}
         </div>
+
+        {runningSolve && (
+          <div className="wb-solve-bar cp-shimmer" aria-hidden="true" style={{ marginBottom: 0 }}>
+            <i style={{ width: '58%' }} />
+          </div>
+        )}
+
         <div className="studio-right-foot-btns">
-          {runningSolve && (
-            <button type="button" className="btn" onClick={onStopSolve}>
-              停止
+          {runningSolve ? (
+            <button type="button" className="btn pri" style={FOOT_PRIMARY_BTN_STYLE} data-wb-primary-cta="1" onClick={onStopSolve}>
+              停止计算
             </button>
+          ) : isDirtyStage ? (
+            <>
+              <RoleGuardedButton type="button" className="btn studio-solve-btn" auth={auth} capability="PLAN_WRITE" style={FOOT_SECONDARY_SOLVE_STYLE} onClick={onRunSolve2D}>
+                重排
+              </RoleGuardedButton>
+              <button
+                type="button"
+                className="btn pri cp-cta-guide"
+                style={FOOT_PRIMARY_BTN_STYLE}
+                data-wb-primary-cta="1"
+                disabled={validatingLayout}
+                onClick={onValidateAndRebuildLayout}
+              >
+                {validatingLayout ? '校验重建中…' : '校验并重建刀路'}
+              </button>
+            </>
+          ) : hasUnconfirmedPreview ? (
+            <>
+              <RoleGuardedButton
+                type="button"
+                className="btn studio-solve-btn"
+                auth={auth}
+                capability="PLAN_WRITE"
+                style={FOOT_SECONDARY_SOLVE_STYLE}
+                onClick={is2D ? onRunSolve2D : onRunSolve1D}
+              >
+                {isMultiMode ? '重算联排' : '重新排版'}
+              </RoleGuardedButton>
+              <RoleGuardedButton
+                type="button"
+                className="btn pri cp-cta-guide"
+                auth={auth}
+                capability="PLAN_WRITE"
+                style={FOOT_PRIMARY_BTN_STYLE}
+                data-wb-primary-cta="1"
+                disabled={confirmingScheme || Boolean(activeDraftBlockedReason)}
+                title={activeDraftBlockedReason || '扣减待排需求并正式保存至结果管理'}
+                onClick={is2D ? onConfirmSelectedScheme2D : onConfirmSelectedScheme1D}
+              >
+                {confirmingScheme ? '保存中…' : '选定当前方案并落库'}
+              </RoleGuardedButton>
+            </>
+          ) : showNextStepCard ? (
+            <RoleGuardedButton
+              type="button"
+              className="btn studio-solve-btn"
+              auth={auth}
+              capability="PLAN_WRITE"
+              style={{ ...FOOT_SECONDARY_SOLVE_STYLE, flex: 1 }}
+              onClick={is2D ? onRunSolve2D : onRunSolve1D}
+            >
+              {isMultiMode ? '再次多料联排' : '重新排版'}
+            </RoleGuardedButton>
+          ) : (
+            <RoleGuardedButton
+              type="button"
+              className="btn pri cp-cta-guide studio-solve-btn"
+              auth={auth}
+              capability="PLAN_WRITE"
+              style={{ flex: 1 }}
+              data-wb-primary-cta="1"
+              onClick={is2D ? onRunSolve2D : onRunSolve1D}
+            >
+              {isMultiMode ? '开始多料联排' : '开始排版'}
+            </RoleGuardedButton>
           )}
-          <RoleGuardedButton
-            type="button"
-            className="btn pri studio-solve-btn"
-            auth={auth}
-            capability="PLAN_WRITE"
-            style={{ flex: 1 }}
-            disabled={runningSolve}
-            onClick={is2D ? onRunSolve2D : onRunSolve1D}
-          >
-            {runningSolve
-              ? is2D && canvasMode === 'MULTI_MATERIAL'
-                ? '联排计算中…'
-                : '计算中…'
-              : is2D && canvasMode === 'MULTI_MATERIAL'
-              ? '开始多料联排'
-              : '开始排版'}
-          </RoleGuardedButton>
         </div>
       </div>
     </section>

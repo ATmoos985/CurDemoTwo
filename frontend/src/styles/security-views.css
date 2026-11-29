@@ -19,7 +19,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
   background: var(--cp-surface);
-  border-radius: 14px;
+  border-radius: var(--cp-radius-card);
   box-shadow: var(--cp-shadow-card);
   overflow: hidden;
 }
@@ -405,7 +405,7 @@
 }
 
 .mp-account-avatar.tone-admin {
-  background: linear-gradient(135deg, #5b61f6, #4338ca);
+  background: linear-gradient(135deg, var(--cp-accent), var(--cp-accent-hover));
 }
 
 .mp-account-avatar.tone-planner {

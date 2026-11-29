@@ -507,7 +507,7 @@
 :root[data-theme="dark"] .mp-cutplan-root .mp-style-pills .style-pill.on {
   background: var(--cp-accent);
   border-color: var(--cp-accent);
-  color: #0b1220;
+  color: #ffffff;
 }
 
 :root[data-theme="dark"] .mp-cutplan-root .mp-cutplan-table-card .t tfoot td {

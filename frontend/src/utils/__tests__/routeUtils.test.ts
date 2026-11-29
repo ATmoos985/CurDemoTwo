@@ -167,4 +167,26 @@ describe('现代路由解析与已下线旧兼容路由自动重定向', () => {
     expect(buildLoginHash('#/login')).toBe('#/login');
     expect(buildLoginHash('')).toBe('#/login');
   });
+
+  it('正确解析跨页接力深链参数 openDrafts / rollId / dim / schemeId', () => {
+    expect(parseHashRoute('#/workbench?openDrafts=1')).toMatchObject({
+      page: 'workbench',
+      openDrafts: true
+    });
+    expect(parseHashRoute('#/workbench?rollId=ROLL-88&dim=2D')).toMatchObject({
+      page: 'workbench',
+      rollId: 'ROLL-88',
+      dim: '2D'
+    });
+    expect(parseHashRoute('#/workbench?roll=ROLL-99&dim=1D')).toMatchObject({
+      page: 'workbench',
+      rollId: 'ROLL-99',
+      dim: '1D'
+    });
+    expect(parseHashRoute('#/reconciliation?schemeId=SCH-42&taskId=TASK-9')).toMatchObject({
+      page: 'reconciliation',
+      schemeId: 'SCH-42',
+      taskId: 'TASK-9'
+    });
+  });
 });

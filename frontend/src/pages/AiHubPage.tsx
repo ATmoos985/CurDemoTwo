@@ -125,8 +125,11 @@ export const AiHubPage: React.FC<AiHubPageProps> = ({ auth }) => {
           </p>
         </div>
         <div className="aihub-redline-actions">
-          <a href="#/workbench" className="btn sm">
-            打开工作台收件箱 →
+          <a
+            href="#/workbench?openDrafts=1"
+            className={`btn sm ${pendingTotal > 0 ? 'pri cp-cta-guide' : ''}`}
+          >
+            打开工作台收件箱{pendingTotal > 0 ? ` (${pendingTotal})` : ''} →
           </a>
           {showAdminUsersLink ? (
             <a href="#/users" className="btn sm">

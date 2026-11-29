@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkspaceTabItem } from '../utils/workspaceTabs';
 
 export interface WorkspaceTabBarProps {
@@ -26,9 +26,84 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
 }) => {
   const stripRef = useRef<HTMLDivElement | null>(null);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
+  const indicatorInitializedRef = useRef(false);
+  const instantFrameRef = useRef(0);
   const [moreOpen, setMoreOpen] = useState(false);
 
   const closableCount = tabs.filter((t) => !t.pinned).length;
+  const tabLayoutKey = tabs.map((t) => `${t.id}:${t.label}:${t.pinned ? 1 : 0}`).join('|');
+
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+
+    const syncIndicator = (instant = false) => {
+      const container = stripRef.current;
+      if (!container) return;
+      const activeEl = container.querySelector<HTMLElement>('.mp-tab-item.is-active');
+      if (!activeEl || activeEl.offsetWidth <= 0) {
+        container.style.setProperty('--cp-tab-sx', '0');
+        container.dataset.tabReady = '0';
+        return;
+      }
+
+      // 为圆角页签两侧保留轻量内缩，确保底部 2px 指示条与页签主体视觉对齐
+      const inset = activeEl.offsetWidth > 24 ? 6 : 0;
+      const x = activeEl.offsetLeft + inset;
+      const width = Math.max(0, activeEl.offsetWidth - inset * 2);
+      const shouldSnap = instant || !indicatorInitializedRef.current;
+
+      if (shouldSnap) {
+        container.dataset.tabInstant = '1';
+      }
+      container.style.setProperty('--cp-tab-x', `${x}px`);
+      container.style.setProperty('--cp-tab-sx', String(width));
+      container.dataset.tabReady = '1';
+      indicatorInitializedRef.current = true;
+
+      if (shouldSnap) {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          if (instantFrameRef.current) {
+            window.cancelAnimationFrame(instantFrameRef.current);
+          }
+          instantFrameRef.current = window.requestAnimationFrame(() => {
+            instantFrameRef.current = 0;
+            if (stripRef.current) {
+              delete stripRef.current.dataset.tabInstant;
+            }
+          });
+        } else {
+          delete container.dataset.tabInstant;
+        }
+      }
+    };
+
+    syncIndicator(false);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        syncIndicator(true);
+      });
+      observer.observe(strip);
+      const activeEl = strip.querySelector<HTMLElement>('.mp-tab-item.is-active');
+      if (activeEl) {
+        observer.observe(activeEl);
+      }
+    }
+
+    const onWindowResize = () => syncIndicator(true);
+    window.addEventListener('resize', onWindowResize);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', onWindowResize);
+      if (instantFrameRef.current && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(instantFrameRef.current);
+        instantFrameRef.current = 0;
+      }
+    };
+  }, [activeTabId, tabLayoutKey, navCollapsed]);
 
   useEffect(() => {
     const strip = stripRef.current;
@@ -155,6 +230,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
             </div>
           );
         })}
+        <span className="cp-tab-indicator" aria-hidden="true" />
       </div>
 
       <div className="mp-tabs-more-wrap" ref={moreWrapRef}>

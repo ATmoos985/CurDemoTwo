@@ -2,15 +2,18 @@ import React, { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } fr
 import { requestJSON, toast } from '../lib/core/util.js';
 import { presets, matchPreset } from '../lib/domain/industry-profiles.js';
 import {
+  DEFAULT_APPEARANCE,
   DEFAULT_STUDIO_SETTINGS,
   SettingsTabId,
+  StudioAccentColor,
+  StudioAppearanceConfig,
   StudioSettings,
   WORKBENCH_STRATEGIES_2D,
-  applyAccentToDocument,
-  applyThemeToDocument,
+  applyAppearanceToDocument,
   loadStudioSettings,
   validateStudioSettings
 } from '../store/studioSettings';
+import { areAppearancesEqual } from '../store/themeAppearance';
 import { getStudioSettingsSnapshot, useStudioSettingsStore } from '../store/selectors';
 import { canAccessAdminSecurity } from '../utils/securityApi';
 import {
@@ -79,6 +82,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedRowId, setHighlightedRowId] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const appearanceSnapshotRef = useRef<{
+    appearance: StudioAppearanceConfig;
+    accentColor: StudioAccentColor;
+  } | null>(null);
+  const savedOnCloseRef = useRef(false);
 
   const [cap, setCap] = useState<any>(null);
   const [healthInfo, setHealthInfo] = useState<any>(null);
@@ -130,7 +138,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (open) {
-      setDraft(loadStudioSettings());
+      const loaded = loadStudioSettings();
+      const storeSnap = getStudioSettingsSnapshot();
+      const alignedDraft: StudioSettings = areAppearancesEqual(
+        loaded.appearance,
+        storeSnap.appearance
+      )
+        ? { ...loaded, appearance: storeSnap.appearance }
+        : loaded;
+      appearanceSnapshotRef.current = {
+        appearance: { ...storeSnap.appearance },
+        accentColor: storeSnap.accentColor
+      };
+      savedOnCloseRef.current = false;
+      setDraft(alignedDraft);
       setValidationError(null);
       setSearchQuery('');
       setHighlightedRowId(null);
@@ -191,9 +212,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     const handleClose = () => {
       dialog.returnValue = '';
-      const snap = getStudioSettingsSnapshot();
-      applyThemeToDocument(snap.theme);
-      applyAccentToDocument(snap.accentColor);
+      if (!savedOnCloseRef.current) {
+        const snap = appearanceSnapshotRef.current;
+        const storeSnap = getStudioSettingsSnapshot();
+        applyAppearanceToDocument(
+          snap ? snap.appearance : storeSnap.appearance,
+          snap ? snap.accentColor : storeSnap.accentColor
+        );
+      }
+      savedOnCloseRef.current = false;
       onCloseRef.current();
     };
     dialog.addEventListener('close', handleClose);
@@ -274,10 +301,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleRestoreDefaults = () => {
-    setDraft({
+    const nextDraft: StudioSettings = {
       ...DEFAULT_STUDIO_SETTINGS,
+      appearance: { ...DEFAULT_APPEARANCE },
       enabledStrategies2D: [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D]
-    });
+    };
+    setDraft(nextDraft);
+    applyAppearanceToDocument(nextDraft.appearance, nextDraft.accentColor);
     setValidationError(null);
     toast('已恢复默认参数，点击「保存并应用」生效');
   };
@@ -305,7 +335,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       toast(err, true);
       return;
     }
-    updateStudioSettings(draft);
+    const saved = updateStudioSettings(draft);
+    appearanceSnapshotRef.current = {
+      appearance: { ...saved.appearance },
+      accentColor: saved.accentColor
+    };
+    savedOnCloseRef.current = true;
     toast('设置已保存并应用');
     dialogRef.current?.close();
   };
@@ -354,10 +389,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     [allEngines]
   );
 
-  const changedCount = useMemo(
-    () => countChangedFields(draft, storeSettings),
-    [draft, storeSettings]
-  );
+  const changedCount = useMemo(() => {
+    const normalizedDraft = areAppearancesEqual(draft.appearance, storeSettings.appearance)
+      ? { ...draft, appearance: storeSettings.appearance }
+      : draft;
+    return countChangedFields(normalizedDraft, storeSettings);
+  }, [draft, storeSettings]);
 
   const isRealtimeTab = activeTab === 'users' || activeTab === 'audit';
   const activeTabMeta = visibleTabs.find((t) => t.id === activeTab) || visibleTabs[0];

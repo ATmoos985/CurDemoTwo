@@ -3,6 +3,7 @@ import { requestJSON, fmtM, fmtN, toast, createUuid } from '../lib/core/util.js'
 import { validateDefect, advance, round } from '../lib/domain/inspection-model.js';
 import { WorkbenchBoardHandle, BoardDefect, BoardZone } from '../components/WorkbenchBoardCanvas';
 import { SegmentedControl, CodeBadge, SegmentedOption } from '../components/ui/MagpiePrimitives';
+import { NextStepBanner } from '../components/ui/NextStepBanner';
 import { RoleGuardedButton, RoleReadOnlyBanner } from '../components/RoleGuardedAction';
 import { AuthSession, LOCAL_FALLBACK_SESSION } from '../utils/authClient';
 import {
@@ -50,6 +51,7 @@ export const InspectionPage: React.FC<{
   const [inspectorName, setInspectorName] = useState<string>('');
   const [inspectRemarks, setInspectRemarks] = useState<string>('');
   const [inspectSubmitting, setInspectSubmitting] = useState<boolean>(false);
+  const [justPassedRollId, setJustPassedRollId] = useState<string | null>(null);
   const [batchDefectModalOpen, setBatchDefectModalOpen] = useState<boolean>(false);
 
   const [fRight, setFRight] = useState<string | number>(0);
@@ -485,6 +487,7 @@ export const InspectionPage: React.FC<{
       if (latestRoll) setRoll(latestRoll);
       setInspectModalAction(null);
       setInspectRemarks('');
+      setJustPassedRollId(inspectModalAction === 'PASSED' ? rollId : null);
       toast(
         inspectModalAction === 'PASSED'
           ? `母卷 ${rollId} 已质检合格放行 (PASSED)，现可领料并进入搭切排料`
@@ -651,7 +654,7 @@ export const InspectionPage: React.FC<{
           </a>
           <RoleGuardedButton
             type="button"
-            className={`btn ${roll && roll.inspectionStatus === 'PASSED' ? 'pri' : ''}`}
+            className={`btn ${pending.length > 0 && roll?.inspectionStatus === 'PASSED' ? 'pri' : ''}`}
             id="save"
             auth={auth}
             capability="QUALITY_WRITE"
@@ -689,7 +692,15 @@ export const InspectionPage: React.FC<{
           )}
           {roll && roll.inspectionStatus === 'PASSED' && (
             <>
-              <a className="btn soft-accent" href="#/workbench" title="母卷已质检放行，可直接前往搭切工作台锁卷排料">
+              <a
+                className={
+                  pending.length === 0 && justPassedRollId !== roll.rollId
+                    ? 'btn pri cp-cta-guide'
+                    : 'btn soft-accent'
+                }
+                href={`#/workbench?rollId=${encodeURIComponent(roll.rollId)}&dim=2D`}
+                title="母卷已质检放行，可直接携带本卷进入二维搭切工作台锁卷排料"
+              >
                 去搭切排料 →
               </a>
               <RoleGuardedButton
@@ -715,35 +726,38 @@ export const InspectionPage: React.FC<{
         actionSummary="保存疵点、作废疵点、批量导入瑕疵与质检放行/判不合格需质检员 (INSPECTOR) 或管理员 (ADMIN)。"
       />
 
+      {roll && roll.inspectionStatus === 'PASSED' && justPassedRollId === roll.rollId && pending.length === 0 && (
+        <div style={{ padding: '8px 14px 0' }}>
+          <NextStepBanner
+            tone="success"
+            badge="验布已放行"
+            testId="inspection-passed-next-banner"
+            title={`母卷 ${roll.rollId} 已质检合格放行，可立即锁定排料`}
+            description={`门幅 ${fmtN(roll.width)} mm · 可用余长 ${fmtM(Math.max(0, (roll.totalLength || 0) - (roll.usedLength || 0)))} m · 已记录 ${(roll.defects || []).length} 处避让疵点。`}
+            primaryAction={{
+              label: '立即带卷去排料 →',
+              href: `#/workbench?rollId=${encodeURIComponent(roll.rollId)}&dim=2D`,
+              testId: 'inspection-next-workbench-btn'
+            }}
+            secondaryActions={[{ label: '查看母卷台账', href: `#/inventory?roll=${encodeURIComponent(roll.rollId)}` }]}
+            onDismiss={() => setJustPassedRollId(null)}
+          />
+        </div>
+      )}
+
       {!roll ? (
         <InspectionRollBoard
-          rollFilter={rollFilter}
-          onSetRollFilter={setRollFilter}
-          rollStats={rollStats}
-          rollQuery={rollQuery}
-          onSetRollQuery={setRollQuery}
-          boardRolls={boardRolls}
-          totalRollsCount={rolls.length}
+          rollFilter={rollFilter} onSetRollFilter={setRollFilter} rollStats={rollStats}
+          rollQuery={rollQuery} onSetRollQuery={setRollQuery}
+          boardRolls={boardRolls} totalRollsCount={rolls.length}
         />
       ) : (
         <InspectionCanvasWorkspace
-          auth={auth}
-          roll={roll}
-          pending={pending}
-          allDefects={allDefects}
-          historyLength={history.length}
-          pos={pos}
-          posInputText={posInputText}
+          auth={auth} roll={roll} pending={pending} allDefects={allDefects}
+          historyLength={history.length} pos={pos} posInputText={posInputText}
           onSetPosInputText={setPosInputText}
-          onUpdatePos={(nextPos) => {
-            setPos(nextPos);
-            persistDraft(roll, pending, nextPos);
-          }}
-          step={step}
-          onSetStep={setStep}
-          speed={speed}
-          onSetSpeed={setSpeed}
-          running={running}
+          onUpdatePos={(nextPos) => { setPos(nextPos); persistDraft(roll, pending, nextPos); }}
+          step={step} onSetStep={setStep} speed={speed} onSetSpeed={setSpeed} running={running}
           onToggleRunning={() => {
             if (running) {
               setRunning(false);
@@ -754,45 +768,16 @@ export const InspectionPage: React.FC<{
               canvasRef.current?.followPosition(pos);
             }
           }}
-          tool={tool}
-          onSetTool={setTool}
-          overview={overview}
-          onSetFollowMode={() => {
-            setOverview(false);
-            setTimeout(() => canvasRef.current?.followPosition(stateRef.current.pos), 0);
-          }}
-          onSetOverviewMode={() => {
-            setRunning(false);
-            setOverview(true);
-            setTimeout(() => canvasRef.current?.fit(), 0);
-          }}
-          panelCollapsed={panelCollapsed}
-          onTogglePanelCollapsed={() => setPanelCollapsed((c) => !c)}
-          saving={saving}
-          pointerText={pointerText}
-          sel={sel}
-          onSelectIndex={setSel}
-          selectedDefect={selectedDefect}
-          editable={editable}
-          inCutArea={inCutArea}
-          voidReason={voidReason}
-          onSetVoidReason={setVoidReason}
-          onVoidDefect={handleVoidDefect}
-          fRight={fRight}
-          setFRight={setFRight}
-          fY={fY}
-          setFY={setFY}
-          fW={fW}
-          setFW={setFW}
-          fH={fH}
-          setFH={setFH}
-          fType={fType}
-          setFType={setFType}
-          fMargin={fMargin}
-          setFMargin={setFMargin}
-          onUndo={handleUndo}
-          onRemoveSelected={handleRemoveSelected}
-          onApplyManualDefect={handleApplyManualDefect}
+          tool={tool} onSetTool={setTool} overview={overview}
+          onSetFollowMode={() => { setOverview(false); setTimeout(() => canvasRef.current?.followPosition(stateRef.current.pos), 0); }}
+          onSetOverviewMode={() => { setRunning(false); setOverview(true); setTimeout(() => canvasRef.current?.fit(), 0); }}
+          panelCollapsed={panelCollapsed} onTogglePanelCollapsed={() => setPanelCollapsed((c) => !c)}
+          saving={saving} pointerText={pointerText} sel={sel} onSelectIndex={setSel}
+          selectedDefect={selectedDefect} editable={editable} inCutArea={inCutArea}
+          voidReason={voidReason} onSetVoidReason={setVoidReason} onVoidDefect={handleVoidDefect}
+          fRight={fRight} setFRight={setFRight} fY={fY} setFY={setFY} fW={fW} setFW={setFW}
+          fH={fH} setFH={setFH} fType={fType} setFType={setFType} fMargin={fMargin} setFMargin={setFMargin}
+          onUndo={handleUndo} onRemoveSelected={handleRemoveSelected} onApplyManualDefect={handleApplyManualDefect}
           onJumpToDefectRow={(d, i) => {
             setRunning(false);
             setSel(i);
@@ -802,16 +787,10 @@ export const InspectionPage: React.FC<{
             persistDraft(roll, pending, nextPos);
             setTimeout(() => canvasRef.current?.followPosition(nextPos), 0);
           }}
-          canvasRef={canvasRef}
-          inspectionDefects={inspectionDefects}
-          inspectionZones={inspectionZones}
-          emptyDemands={emptyDemands}
-          emptyPlaced={emptyPlaced}
-          selectedDefectKey={selectedDefectKey}
-          onCanvasInteract={handleCanvasInteract}
-          onCanvasCursor={handleCanvasCursor}
-          onCanvasDefectSelect={handleCanvasDefectSelect}
-          onCanvasDefectDraw={handleCanvasDefectDraw}
+          canvasRef={canvasRef} inspectionDefects={inspectionDefects} inspectionZones={inspectionZones}
+          emptyDemands={emptyDemands} emptyPlaced={emptyPlaced} selectedDefectKey={selectedDefectKey}
+          onCanvasInteract={handleCanvasInteract} onCanvasCursor={handleCanvasCursor}
+          onCanvasDefectSelect={handleCanvasDefectSelect} onCanvasDefectDraw={handleCanvasDefectDraw}
           onCanvasDefectEdit={handleCanvasDefectEdit}
         />
       )}

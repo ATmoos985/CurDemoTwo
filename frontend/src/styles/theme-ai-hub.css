@@ -19,7 +19,7 @@
 .aihub-redline-banner {
   border-left: 3px solid var(--err);
   background: var(--err-bg);
-  border-radius: 10px;
+  border-radius: var(--cp-radius-card);
   padding: 12px 16px;
   display: flex;
   align-items: flex-start;
@@ -121,7 +121,7 @@
 .aihub-preset-btn {
   text-align: left;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border);
   background: var(--cp-surface-subtle);
   color: var(--cp-ink);
@@ -129,7 +129,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color var(--cp-dur-micro) ease, background-color var(--cp-dur-micro) ease;
 }
 
 .aihub-preset-btn:hover {

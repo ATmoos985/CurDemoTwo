@@ -13,15 +13,22 @@ const PAGE_SIZE = 40;
 
 export interface UseDraftInboxOptions {
   activeDraftId?: string | null;
+  initialOpenDrawer?: boolean;
   onForceReloadDeeplink?: () => void;
   onDraftStateChanged?: (draft: WorkbenchDraftDto) => void;
   onActiveDraftSynced?: (draft: WorkbenchDraftDto) => void;
 }
 
 export function useDraftInbox(options: UseDraftInboxOptions = {}) {
-  const { activeDraftId, onForceReloadDeeplink, onDraftStateChanged, onActiveDraftSynced } = options;
+  const {
+    activeDraftId,
+    initialOpenDrawer = false,
+    onForceReloadDeeplink,
+    onDraftStateChanged,
+    onActiveDraftSynced
+  } = options;
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(Boolean(initialOpenDrawer));
   const [statusFilter, setStatusFilter] = useState<DraftStatusFilter>('PENDING_CONFIRMATION');
   const [batchGroupFilter, setBatchGroupFilter] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<WorkbenchDraftDto[]>([]);
@@ -46,6 +53,7 @@ export function useDraftInbox(options: UseDraftInboxOptions = {}) {
   const loadingMoreRef = useRef<boolean>(false);
   const requestSeqRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const prevInitialOpenRef = useRef<boolean>(Boolean(initialOpenDrawer));
 
   statusFilterRef.current = statusFilter;
   batchGroupFilterRef.current = batchGroupFilter;
@@ -201,6 +209,14 @@ export function useDraftInbox(options: UseDraftInboxOptions = {}) {
       abortControllerRef.current = null;
     };
   }, [refreshDraftInbox]);
+
+  useEffect(() => {
+    if (initialOpenDrawer && !prevInitialOpenRef.current) {
+      setDrawerOpen(true);
+      refreshDraftInbox().catch(() => {});
+    }
+    prevInitialOpenRef.current = Boolean(initialOpenDrawer);
+  }, [initialOpenDrawer, refreshDraftInbox]);
 
   const openDrawer = useCallback(() => {
     setDrawerOpen(true);

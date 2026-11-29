@@ -77,7 +77,7 @@
   height: 32px;
   min-width: 118px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border-strong);
   background: var(--cp-surface);
   color: var(--cp-ink);
@@ -87,7 +87,7 @@
 .dl-select:focus {
   outline: none;
   border-color: var(--cp-accent);
-  box-shadow: 0 0 0 3px rgba(91, 97, 246, 0.12);
+  box-shadow: 0 0 0 3px var(--cp-accent-ring);
 }
 
 .dl-toolbar-right {
@@ -114,7 +114,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  background: #fcfcfd;
+  background: var(--cp-surface-subtle);
   height: 36px;
   padding: 0 10px;
 }
@@ -131,13 +131,13 @@
 }
 
 .dl-expand-cell {
-  background: #f9fafb !important;
+  background: var(--cp-bg) !important;
   padding: 12px 18px 14px !important;
 }
 
 .dl-expand-inner {
   background: var(--cp-surface);
-  border-radius: 10px;
+  border-radius: var(--cp-radius-card);
   box-shadow: 0 0 0 1px var(--cp-border);
   overflow-x: auto;
   overflow-y: hidden;
@@ -149,7 +149,7 @@
   justify-content: space-between;
   padding: 8px 12px;
   border-bottom: 1px solid var(--cp-divider);
-  background: #fcfcfd;
+  background: var(--cp-surface-subtle);
 }
 
 .dl-expand-inner table.t td {

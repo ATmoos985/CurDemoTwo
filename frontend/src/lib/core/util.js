@@ -17,11 +17,66 @@ export const fmtTime = t => {
 export const shortId = id => String(id ?? '').slice(0, 8);
 
 let toastTimer = 0;
+let toastHideTimer = 0;
+let toastFrame = 0;
+const TOAST_EXIT_MS = 220;
+
+function isMotionDisabled() {
+    if (typeof document !== 'undefined' && document.documentElement?.dataset?.motion === 'off') {
+        return true;
+    }
+    return (
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+}
+
 export function toast(message, error = false) {
+    if (typeof document === 'undefined') return;
     const el = document.getElementById('toast');
     if (!el) return;
-    el.textContent = message; el.className = 'toast' + (error ? ' err' : ''); el.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, error ? 6000 : 3000);
+
+    clearTimeout(toastTimer);
+    clearTimeout(toastHideTimer);
+    toastTimer = 0;
+    toastHideTimer = 0;
+    if (toastFrame && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(toastFrame);
+        toastFrame = 0;
+    }
+
+    const alreadyOpen = !el.hidden && el.dataset?.open === '1';
+    el.textContent = message;
+    el.className = 'toast' + (error ? ' err' : '');
+
+    if (!alreadyOpen) {
+        if (el.dataset) delete el.dataset.open;
+        el.hidden = false;
+        if (isMotionDisabled() || typeof requestAnimationFrame !== 'function') {
+            if (el.dataset) el.dataset.open = '1';
+        } else {
+            // 强制提交一次初始关闭态布局，确保下一帧切换 data-open="1" 触发对称进场过渡
+            void el.offsetWidth;
+            toastFrame = requestAnimationFrame(() => {
+                toastFrame = 0;
+                if (el.dataset) el.dataset.open = '1';
+            });
+        }
+    }
+
+    toastTimer = setTimeout(() => {
+        toastTimer = 0;
+        if (el.dataset) delete el.dataset.open;
+        if (isMotionDisabled()) {
+            el.hidden = true;
+            return;
+        }
+        toastHideTimer = setTimeout(() => {
+            toastHideTimer = 0;
+            el.hidden = true;
+        }, TOAST_EXIT_MS);
+    }, error ? 6000 : 3000);
 }
 
 /**

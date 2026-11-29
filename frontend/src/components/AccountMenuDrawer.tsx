@@ -483,7 +483,11 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
             <span className={`mp-account-avatar tone-${roleTone}`} aria-hidden="true">
               <span className="num">{avatarChar}</span>
             </span>
-            <h1 id="profile-dialog-title">个人中心</h1>
+            {drawerOpen ? (
+              <h1 id="profile-dialog-title">个人中心</h1>
+            ) : (
+              <span id="profile-dialog-title">个人中心</span>
+            )}
             <span className="mp-dlg-crumb-sep" aria-hidden="true">
               /
             </span>

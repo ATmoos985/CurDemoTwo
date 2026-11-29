@@ -3,6 +3,7 @@ import { fmtM, fmtN } from '../../lib/core/util.js';
 import { CadCanvasView } from '../../components/CadCanvasView';
 import { SlittingStripBar } from '../CuttingWorkbenchPage';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { NextStepBanner } from '../../components/ui/NextStepBanner';
 import { OperationFeedbackCard } from '../../components/OperationFeedbackCard';
 import { RoleGuardedButton, RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
 import type { AuthSession } from '../../utils/authClient';
@@ -95,6 +96,7 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
 }) => {
   const moreMenuRef = React.useRef<HTMLDetailsElement | null>(null);
   const [bindPanelOpen, setBindPanelOpen] = React.useState<boolean>(Boolean(pendingCreatedRollId));
+  const [dismissedCompletedId, setDismissedCompletedId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (pendingCreatedRollId) {
@@ -109,6 +111,12 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
   };
 
   if (!activeScheme) return null;
+
+  const isAwaitingComplete = Boolean(activeEntry?.canComplete);
+  const exportPrimaryBtnClass = isAwaitingComplete ? 'btn sm soft-accent' : 'btn sm pri';
+  const reconHref = `#/reconciliation?schemeId=${encodeURIComponent(activeScheme.id)}${
+    activeScheme.taskId ? `&taskId=${encodeURIComponent(activeScheme.taskId)}` : ''
+  }`;
 
   return (
     <>
@@ -146,7 +154,7 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
               <>
                 <RoleGuardedButton
                   type="button"
-                  className="btn pri"
+                  className="btn pri cp-cta-guide"
                   auth={auth}
                   capability="EXECUTION_WRITE"
                   disabled={busy}
@@ -267,7 +275,7 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
           {activeScheme.dimension !== 'SLITTING_1D' ? (
             <button
               type="button"
-              className="btn sm pri"
+              className={exportPrimaryBtnClass}
               data-testid="res-open-cam-export-modal-btn"
               onClick={onOpenCamExportModal}
             >
@@ -275,7 +283,7 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
             </button>
           ) : (
             <>
-              <button type="button" className="btn sm pri" onClick={onExportSlitLocalCsv}>
+              <button type="button" className={exportPrimaryBtnClass} onClick={onExportSlitLocalCsv}>
                 导出分切机排刀配方 (.csv)
               </button>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -424,30 +432,53 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
         )}
 
         {createdReplenishTask && (
-          <div
-            style={{
-              marginTop: 8,
-              padding: '8px 10px',
-              borderRadius: 6,
-              background: 'rgba(16, 185, 129, 0.1)',
-              border: '1px solid rgba(5, 150, 105, 0.35)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              fontSize: 12
-            }}
-          >
-            <span>
-              <span className="tag ok" style={{ marginRight: 6 }}>
-                补片单已生成
-              </span>
-              同缸加急补片任务 <b className="num">{createdReplenishTask.name || createdReplenishTask.id}</b>{' '}
-              已加入需求池（URGENT · 同缸强约束）。
-            </span>
-            <a className="btn sm soft-accent" href="#/demand-library">
-              前往需求库排补片 →
-            </a>
+          <div style={{ marginTop: 8 }}>
+            <NextStepBanner
+              tone="info"
+              badge="补片单已生成"
+              testId="res-replenish-next-banner"
+              title={`同缸加急补片任务「${createdReplenishTask.name || createdReplenishTask.id}」已加入需求池`}
+              description="已自动标记 URGENT 与同缸强约束，可直接带入搭切工作台立即排补片，无需去需求库二次翻找。"
+              primaryAction={{
+                label: '立即去工作台排补片 →',
+                href: `#/workbench?taskId=${encodeURIComponent(createdReplenishTask.id)}`,
+                testId: 'res-replenish-go-workbench-btn'
+              }}
+              secondaryActions={[{ label: '在需求库查看', href: '#/demand-library' }]}
+            />
+          </div>
+        )}
+
+        {activeScheme.state === 'COMPLETED' && dismissedCompletedId !== activeScheme.id && (
+          <div style={{ marginTop: 8 }}>
+            <NextStepBanner
+              tone="success"
+              badge="完工已记账"
+              testId="res-completed-next-banner"
+              title={`方案 ${activeScheme.id} 已完成裁切完工过账`}
+              description={
+                <span className="num">
+                  实占 {fmtN(activeScheme.occupiedLengthMm, 1)} mm · 排入 {activeScheme.placedCount}/
+                  {activeScheme.requestedCount} 件 · 利用率 {activeScheme.utilizationPct}%。可前往复检补排与对账核销质量/账实，或查看单耗成本。
+                </span>
+              }
+              primaryAction={
+                createdReplenishTask
+                  ? undefined
+                  : {
+                      label: '前往复检与对账 →',
+                      href: reconHref,
+                      testId: 'res-next-reconciliation-btn'
+                    }
+              }
+              secondaryActions={[
+                ...(createdReplenishTask
+                  ? [{ label: '前往复检与对账 →', href: reconHref, testId: 'res-next-reconciliation-btn' }]
+                  : []),
+                { label: '查看成本与备料', href: '#/cost-analytics' }
+              ]}
+              onDismiss={() => setDismissedCompletedId(activeScheme.id)}
+            />
           </div>
         )}
       </div>

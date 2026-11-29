@@ -162,9 +162,10 @@ export const WorkbenchWorkspaceView: React.FC<WorkbenchWorkspaceViewProps> = ({
             } else {
               setSlitSpec({
                 slitMaterialMode: 'STOCK_ROLL',
-                selectedRollId: sr.rollId,
+                slitRollId: sr.rollId,
                 slitMotherWidthMm: sr.width,
-                slitMaterialModel: sr.rollModel
+                slitMaterialModel: sr.rollModel,
+                slitAvoidDefects: true
               });
             }
             toast(`已切换至同缸匹配母卷 ${sr.rollId}（缸号 ${sr.batchNo}）`);

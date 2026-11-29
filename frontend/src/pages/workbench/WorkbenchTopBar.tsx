@@ -1,25 +1,36 @@
 import React, { RefObject } from 'react';
 import type { CanvasMode2D, Scenario2DType } from '../../store/studioTypes';
-import { SlittingWidthMode } from '../../store/studioSettings';
+import type { SlittingWidthMode } from '../../store/studioSettings';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { FocusCanvasIcon } from '../../components/ui/LayoutIcons';
 import { fmtM } from '../../lib/core/util.js';
 import { openCraftSettings } from './workbenchUtils';
-import {
-  MultiMaterialCandidateRollOption,
-  MultiMaterialFilterContext
-} from './workbenchTypes';
+import type { MultiMaterialCandidateRollOption, MultiMaterialFilterContext } from './workbenchTypes';
+
+export type WorkbenchFlowStep = 1 | 2 | 3 | 4;
+
+const WORKFLOW_STEPS: { step: WorkbenchFlowStep; label: string; title: string }[] = [
+  { step: 1, label: '1. 确认需求', title: '展开左栏并聚焦需求列表，核对生产订单或模板' },
+  { step: 2, label: '2. 核对材料与工艺', title: '聚焦投料来源、门幅尺寸与工艺参数' },
+  {
+    step: 3,
+    label: '3. 排版与方案比选',
+    title: '未排时展开右栏并高亮聚焦「开始排版」；已排时定位至候选方案与画布'
+  },
+  { step: 4, label: '4. 确认落库与交付', title: '展开右栏并定位到选定落库或下一步接力卡' }
+];
 
 export interface WorkbenchTopBarProps {
   is2D: boolean;
   setActiveDimension: (d: '2D' | '1D') => void;
   showWorkflowGuide: boolean;
-  currentStage: 1 | 2 | 3;
+  currentStage: WorkbenchFlowStep;
+  stageHintText?: string;
+  onSelectWorkflowStep?: (step: WorkbenchFlowStep) => void;
   leftPaneRef: RefObject<HTMLElement | null>;
   rightPaneRef: RefObject<HTMLElement | null>;
   stripRef: RefObject<HTMLDivElement | null>;
-
-  // 专注画布一键切换 & 草案收件箱入口
+  materialControlRef?: RefObject<HTMLDivElement | null>;
   isCanvasFocused: boolean;
   onToggleFocusCanvas: () => void;
   pendingDraftCount?: number;
@@ -42,8 +53,6 @@ export interface WorkbenchTopBarProps {
   availableRemnants: any[];
   currentRoll2D: any;
   currentRemnant2D: any;
-
-  // 多料联排顶栏控制
   multiPreferRemnants: boolean;
   multiMaxRemnants: number;
   multiCandidateRollIds: string[];
@@ -65,49 +74,15 @@ export interface WorkbenchTopBarProps {
 }
 
 export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
-  is2D,
-  setActiveDimension,
-  showWorkflowGuide,
-  currentStage,
-  leftPaneRef,
-  rightPaneRef,
-  stripRef,
-  isCanvasFocused,
-  onToggleFocusCanvas,
-  pendingDraftCount = 0,
-  onOpenDraftInbox,
-  canvasMode,
-  scenario2D,
-  multiWidthsText2D,
-  setMultiWidthsText2D,
-  canvasWidthMm,
-  canvasLengthMm,
-  effectiveWindowStartY,
-  pieceGapMm,
-  trimStartMm,
-  setCanvasSpec,
-  onRequestChangeMaterial2D,
-  onSuggestFeedWindow,
-  passedRolls,
-  availableRemnants,
-  currentRoll2D,
-  currentRemnant2D,
-  multiPreferRemnants,
-  multiMaxRemnants,
-  multiCandidateRollIds,
-  multiCandidateRollOptions,
-  multiFilterContext,
-  slitMaterialMode,
-  slitMotherWidthMm,
-  slitFixedLengthMm,
-  slitLeftTrimMm,
-  slitRightTrimMm,
-  slitWidthMode,
-  slitMinWidthMm,
-  slitMaxWidthMm,
-  currentRoll1D,
-  setSlitSpec,
-  onRequestChangeMaterial1D
+  is2D, setActiveDimension, showWorkflowGuide, currentStage, stageHintText, onSelectWorkflowStep,
+  leftPaneRef, rightPaneRef, stripRef, materialControlRef, isCanvasFocused, onToggleFocusCanvas,
+  pendingDraftCount = 0, onOpenDraftInbox, canvasMode, scenario2D, multiWidthsText2D,
+  setMultiWidthsText2D, canvasWidthMm, canvasLengthMm, effectiveWindowStartY, pieceGapMm,
+  trimStartMm, setCanvasSpec, onRequestChangeMaterial2D, onSuggestFeedWindow, passedRolls,
+  availableRemnants, currentRoll2D, currentRemnant2D, multiPreferRemnants, multiMaxRemnants,
+  multiCandidateRollIds, multiCandidateRollOptions, multiFilterContext, slitMaterialMode,
+  slitMotherWidthMm, slitFixedLengthMm, slitLeftTrimMm, slitRightTrimMm, slitWidthMode,
+  slitMinWidthMm, slitMaxWidthMm, currentRoll1D, setSlitSpec, onRequestChangeMaterial1D
 }) => {
   const minRollStartY = currentRoll2D ? Math.max(0, Number(currentRoll2D.usedLength) || 0) : 0;
   const maxRollStartY = currentRoll2D
@@ -122,636 +97,659 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
     setCanvasSpec({ multiCandidateRollIds: next });
   };
 
+  const handleStepClick = (step: WorkbenchFlowStep) => {
+    if (onSelectWorkflowStep) {
+      onSelectWorkflowStep(step);
+      return;
+    }
+    const target =
+      step === 1
+        ? leftPaneRef.current
+        : step === 2
+        ? materialControlRef?.current || leftPaneRef.current
+        : step === 3
+        ? stripRef.current || rightPaneRef.current
+        : rightPaneRef.current;
+    target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
   return (
-    <div className="studio-top-bar">
-      <h1 className="studio-title">搭切工作台</h1>
+    <div className="studio-top-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 5 }}>
+      {/* 主控制单行：1366×768 紧凑单行排布，低频辅助项收拢进工艺/工位弹出面板 */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, width: '100%', flexWrap: 'wrap', minWidth: 0 }}>
+        <h1 className="studio-title" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+          搭切工作台
+        </h1>
 
-      <div className="seg" role="group" aria-label="裁切维度">
-        <button
-          type="button"
-          className={is2D ? 'on' : ''}
-          aria-pressed={is2D}
-          onClick={() => setActiveDimension('2D')}
-        >
-          二维排料
-        </button>
-        <button
-          type="button"
-          className={!is2D ? 'on' : ''}
-          aria-pressed={!is2D}
-          onClick={() => setActiveDimension('1D')}
-        >
-          一维分切
-        </button>
-      </div>
-
-      {/* Workflow guide stepper — hidden by default; enabled via Settings -> 显示排程流程引导 */}
-      {showWorkflowGuide && (
-        <div className="stage-stepper" role="group" aria-label="排程流程引导">
-          <button
-            type="button"
-            className={currentStage === 1 ? 'active' : ''}
-            onClick={() =>
-              leftPaneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-            }
-          >
-            <b>1. 搭切前</b>
+        <div className="seg" role="group" aria-label="裁切维度" style={{ flexShrink: 0 }}>
+          <button type="button" className={is2D ? 'on' : ''} aria-pressed={is2D} onClick={() => setActiveDimension('2D')}>
+            二维排料
           </button>
-          <span className="stage-arrow" aria-hidden="true">
-            ›
-          </span>
-          <button
-            type="button"
-            className={currentStage === 2 ? 'active' : ''}
-            onClick={() =>
-              rightPaneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-            }
-          >
-            <b>2. 搭切中</b>
-          </button>
-          <span className="stage-arrow" aria-hidden="true">
-            ›
-          </span>
-          <button
-            type="button"
-            className={currentStage === 3 ? 'active' : ''}
-            onClick={() =>
-              stripRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-            }
-          >
-            <b>3. 搭切后</b>
+          <button type="button" className={!is2D ? 'on' : ''} aria-pressed={!is2D} onClick={() => setActiveDimension('1D')}>
+            一维分切
           </button>
         </div>
-      )}
 
-      {/* Mother Roll Selection Mode */}
-      {is2D ? (
-        <>
-          <div className="seg" role="group" aria-label="母卷投料来源">
-            <button
-              type="button"
-              className={canvasMode === 'FREE_CANVAS' ? 'on' : ''}
-              aria-pressed={canvasMode === 'FREE_CANVAS'}
-              onClick={() => {
-                if (canvasMode !== 'FREE_CANVAS') {
-                  onRequestChangeMaterial2D(
-                    { canvasMode: 'FREE_CANVAS', windowStartY2D: null },
-                    '切换至「默认新母卷」'
-                  );
-                }
-              }}
-            >
-              默认新母卷
-            </button>
-            <button
-              type="button"
-              className={canvasMode === 'STOCK_ROLL' ? 'on' : ''}
-              aria-pressed={canvasMode === 'STOCK_ROLL'}
-              onClick={() => {
-                if (canvasMode !== 'STOCK_ROLL') {
-                  onRequestChangeMaterial2D(
-                    { canvasMode: 'STOCK_ROLL', windowStartY2D: null },
-                    '切换至「现有母卷」'
-                  );
-                }
-              }}
-            >
-              现有母卷 ({passedRolls.length})
-            </button>
-            <button
-              type="button"
-              className={canvasMode === 'REMNANT' ? 'on' : ''}
-              aria-pressed={canvasMode === 'REMNANT'}
-              onClick={() => {
-                if (canvasMode !== 'REMNANT') {
-                  onRequestChangeMaterial2D(
-                    { canvasMode: 'REMNANT', windowStartY2D: null },
-                    '切换至「在库料头」'
-                  );
-                }
-              }}
-            >
-              在库料头 ({availableRemnants.length})
-            </button>
-            <button
-              type="button"
-              className={canvasMode === 'MULTI_MATERIAL' ? 'on' : ''}
-              aria-pressed={canvasMode === 'MULTI_MATERIAL'}
-              title="跨多块在库料头接力消化 + 多卷在库母卷对比联合排产"
-              onClick={() => {
-                if (canvasMode !== 'MULTI_MATERIAL') {
-                  onRequestChangeMaterial2D(
-                    { canvasMode: 'MULTI_MATERIAL', windowStartY2D: null },
-                    '切换至「多料联排」'
-                  );
-                }
-              }}
-            >
-              多料联排
-            </button>
-          </div>
+        {/* 投料源与尺寸控制区（步骤 2 精准聚焦与定位高亮） */}
+        <div
+          ref={materialControlRef}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', minWidth: 0, borderRadius: 8 }}
+        >
+          {is2D ? (
+            <>
+              <div className="seg" role="group" aria-label="母卷投料来源" style={{ flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className={canvasMode === 'FREE_CANVAS' ? 'on' : ''}
+                  aria-pressed={canvasMode === 'FREE_CANVAS'}
+                  onClick={() =>
+                    canvasMode !== 'FREE_CANVAS' &&
+                    onRequestChangeMaterial2D({ canvasMode: 'FREE_CANVAS', windowStartY2D: null }, '切换至「默认新母卷」')
+                  }
+                >
+                  默认新母卷
+                </button>
+                <button
+                  type="button"
+                  className={canvasMode === 'STOCK_ROLL' ? 'on' : ''}
+                  aria-pressed={canvasMode === 'STOCK_ROLL'}
+                  onClick={() =>
+                    canvasMode !== 'STOCK_ROLL' &&
+                    onRequestChangeMaterial2D({ canvasMode: 'STOCK_ROLL', windowStartY2D: null }, '切换至「现有母卷」')
+                  }
+                >
+                  现有母卷 ({passedRolls.length})
+                </button>
+                <button
+                  type="button"
+                  className={canvasMode === 'REMNANT' ? 'on' : ''}
+                  aria-pressed={canvasMode === 'REMNANT'}
+                  onClick={() =>
+                    canvasMode !== 'REMNANT' &&
+                    onRequestChangeMaterial2D({ canvasMode: 'REMNANT', windowStartY2D: null }, '切换至「在库料头」')
+                  }
+                >
+                  在库料头 ({availableRemnants.length})
+                </button>
+                <button
+                  type="button"
+                  className={canvasMode === 'MULTI_MATERIAL' ? 'on' : ''}
+                  aria-pressed={canvasMode === 'MULTI_MATERIAL'}
+                  title="跨多块在库料头接力消化 + 多卷在库母卷对比联合排产"
+                  onClick={() =>
+                    canvasMode !== 'MULTI_MATERIAL' &&
+                    onRequestChangeMaterial2D({ canvasMode: 'MULTI_MATERIAL', windowStartY2D: null }, '切换至「多料联排」')
+                  }
+                >
+                  多料联排
+                </button>
+              </div>
 
-          {canvasMode === 'FREE_CANVAS' ? (
-            <div className="studio-canvas-inputs">
-              {scenario2D === 'MULTI_WIDTH' ? (
-                <label>
-                  <span>门幅列表</span>
-                  <input
-                    className="field num"
-                    style={{ width: 148 }}
-                    value={multiWidthsText2D}
-                    onChange={(e) => setMultiWidthsText2D(e.target.value)}
-                    placeholder="1500, 1650, 1800"
-                  />
-                  <em>mm</em>
-                </label>
-              ) : (
-                <>
+              {canvasMode === 'FREE_CANVAS' ? (
+                <div className="studio-canvas-inputs">
+                  {scenario2D === 'MULTI_WIDTH' ? (
+                    <label>
+                      <span>门幅列表</span>
+                      <input
+                        className="field num"
+                        style={{ width: 136 }}
+                        value={multiWidthsText2D}
+                        onChange={(e) => setMultiWidthsText2D(e.target.value)}
+                        placeholder="1500, 1650, 1800"
+                      />
+                      <em>mm</em>
+                    </label>
+                  ) : (
+                    <label>
+                      <span>门幅 W</span>
+                      <NumberInput
+                        className="field num"
+                        style={{ width: 64 }}
+                        min={300}
+                        fallback={1500}
+                        value={canvasWidthMm}
+                        onValueChange={(w) => setCanvasSpec({ canvasWidthMm: w })}
+                      />
+                      <em>mm</em>
+                    </label>
+                  )}
                   <label>
-                    <span>门幅 W</span>
+                    <span>版长 L</span>
                     <NumberInput
                       className="field num"
-                      style={{ width: 68 }}
-                      min={300}
-                      fallback={1500}
-                      value={canvasWidthMm}
-                      onValueChange={(w) => setCanvasSpec({ canvasWidthMm: w })}
+                      style={{ width: 66 }}
+                      min={500}
+                      fallback={2000}
+                      value={canvasLengthMm}
+                      onValueChange={(l) => setCanvasSpec({ canvasLengthMm: l })}
                     />
                     <em>mm</em>
                   </label>
-                  <div className="width-quick-pills" role="group" aria-label="常用门幅">
-                    {[1220, 1500, 1650, 1800, 2000].map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        className={canvasWidthMm === w ? 'on' : ''}
-                        aria-pressed={canvasWidthMm === w}
-                        onClick={() => setCanvasSpec({ canvasWidthMm: w })}
-                      >
-                        {w}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              <label>
-                <span>版长 L</span>
-                <NumberInput
-                  className="field num"
-                  style={{ width: 70 }}
-                  min={500}
-                  fallback={2000}
-                  value={canvasLengthMm}
-                  onValueChange={(l) => setCanvasSpec({ canvasLengthMm: l })}
-                />
-                <em>mm</em>
-              </label>
-            </div>
-          ) : canvasMode === 'STOCK_ROLL' ? (
-            <div className="studio-canvas-inputs">
-              <label>
-                <span>母卷</span>
-                <select
-                  className="field"
-                  value={currentRoll2D?.rollId || ''}
-                  onChange={(e) => {
-                    const r = passedRolls.find((x) => x.rollId === e.target.value);
-                    onRequestChangeMaterial2D(
-                      {
-                        selectedRollId: e.target.value,
-                        windowStartY2D: null,
-                        ...(r ? { canvasWidthMm: r.width, materialModel2D: r.rollModel } : {})
-                      },
-                      `切换实卷至 ${e.target.value}`
-                    );
-                  }}
-                >
-                  {passedRolls.map((r) => (
-                    <option key={r.rollId} value={r.rollId}>
-                      {r.rollId} · {r.rollModel} (W{r.width} · 余{fmtM(r.currentRemainingLength)}m)
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {currentRoll2D && (
-                <label title="调节本次连续开卷工位起切位置（仅调整试算窗口，不扣库存）">
-                  <span>起切 Y</span>
-                  <NumberInput
-                    className="field num"
-                    style={{ width: 68 }}
-                    min={minRollStartY}
-                    max={maxRollStartY}
-                    step={50}
-                    fallback={minRollStartY}
-                    value={effectiveWindowStartY}
-                    onValueChange={(v) =>
-                      setCanvasSpec({
-                        windowStartY2D: Math.max(minRollStartY, Math.min(maxRollStartY, v))
-                      })
-                    }
-                  />
-                  {maxRollStartY > minRollStartY && (
-                    <input
-                      type="range"
-                      className="wb-starty-slider"
-                      aria-label="连续开卷工位起切点滑块"
-                      min={minRollStartY}
-                      max={maxRollStartY}
-                      step={50}
-                      value={effectiveWindowStartY}
-                      onChange={(e) =>
-                        setCanvasSpec({ windowStartY2D: Number(e.target.value) })
-                      }
+                </div>
+              ) : canvasMode === 'STOCK_ROLL' ? (
+                <div className="studio-canvas-inputs">
+                  <label>
+                    <span>母卷</span>
+                    <select
+                      className="field"
+                      style={{ maxWidth: 190 }}
+                      value={currentRoll2D?.rollId || ''}
+                      onChange={(e) => {
+                        const r = passedRolls.find((x) => x.rollId === e.target.value);
+                        onRequestChangeMaterial2D(
+                          {
+                            selectedRollId: e.target.value,
+                            windowStartY2D: null,
+                            ...(r ? { canvasWidthMm: r.width, materialModel2D: r.rollModel } : {})
+                          },
+                          `切换实卷至 ${e.target.value}`
+                        );
+                      }}
+                    >
+                      {passedRolls.map((r) => (
+                        <option key={r.rollId} value={r.rollId}>
+                          {r.rollId} · {r.rollModel} (W{r.width} · 余{fmtM(r.currentRemainingLength)}m)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>拉布长 L</span>
+                    <NumberInput
+                      className="field num"
+                      style={{ width: 64 }}
+                      min={500}
+                      fallback={2000}
+                      value={canvasLengthMm}
+                      onValueChange={(l) => setCanvasSpec({ canvasLengthMm: l })}
                     />
-                  )}
-                  <em>mm</em>
-                </label>
+                    <em>mm</em>
+                  </label>
+                </div>
+              ) : canvasMode === 'REMNANT' ? (
+                <div className="studio-canvas-inputs">
+                  <label>
+                    <span>料头</span>
+                    <select
+                      className="field"
+                      style={{ maxWidth: 210 }}
+                      value={currentRemnant2D?.id || ''}
+                      onChange={(e) =>
+                        onRequestChangeMaterial2D(
+                          { selectedRemnantId: e.target.value, windowStartY2D: null },
+                          `切换料头至 ${e.target.value}`
+                        )
+                      }
+                    >
+                      {availableRemnants.map((rm) => (
+                        <option key={rm.id} value={rm.id}>
+                          {rm.id} · {rm.materialBatch} ({rm.width}×{rm.length}mm)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              ) : (
+                <div className="studio-canvas-inputs wb-multi-controls">
+                  <label className="wb-multi-check" title="先跨多块在库合格料头接力消化裁片，再将剩余件送入多卷母卷比选">
+                    <input
+                      type="checkbox"
+                      checked={multiPreferRemnants}
+                      onChange={(e) => setCanvasSpec({ multiPreferRemnants: e.target.checked })}
+                    />
+                    <span>优先料头</span>
+                  </label>
+                  <label title="最多连续接力消化的在库料头块数（0–20）">
+                    <span>上限</span>
+                    <NumberInput
+                      className="field num"
+                      style={{ width: 46 }}
+                      min={0}
+                      max={20}
+                      integer
+                      fallback={6}
+                      disabled={!multiPreferRemnants}
+                      value={multiMaxRemnants}
+                      onValueChange={(v) => setCanvasSpec({ multiMaxRemnants: v })}
+                    />
+                    <em>块</em>
+                  </label>
+                  <details className="craft-disclosure wb-multi-roll-picker">
+                    <summary title="选择参与多料联排对比的在库母卷（默认按品号/缸号/色号自动匹配全部合格同型卷）">
+                      候选母卷{' '}
+                      <span className="num">
+                        {multiCandidateRollIds.length > 0
+                          ? `已选 ${multiCandidateRollIds.length}`
+                          : `同型 (${eligibleMultiRollsCount})`}
+                      </span>
+                    </summary>
+                    <div className="craft-disclosure-panel wb-multi-roll-panel">
+                      <div className="wb-multi-roll-head">
+                        <span>勾选特定母卷（留空=全部合格同型卷）</span>
+                        <div className="wb-multi-roll-head-actions">
+                          {multiCandidateRollIds.length > 0 && (
+                            <button
+                              type="button"
+                              className="wb-tiny-ghost"
+                              onClick={() => setCanvasSpec({ multiCandidateRollIds: [] })}
+                            >
+                              恢复全部同型
+                            </button>
+                          )}
+                          {eligibleMultiRollsCount > 0 && (
+                            <button
+                              type="button"
+                              className="wb-tiny-ghost"
+                              onClick={() =>
+                                setCanvasSpec({
+                                  multiCandidateRollIds: multiCandidateRollOptions
+                                    .filter((r) => r.eligible)
+                                    .map((r) => r.rollId)
+                                })
+                              }
+                            >
+                              全选同型
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {(multiFilterContext.materialModel ||
+                        multiFilterContext.requiredBatchNo ||
+                        multiFilterContext.requiredColor) && (
+                        <div className="wb-multi-guard-chips num">
+                          {multiFilterContext.materialModel && <span>品号 {multiFilterContext.materialModel}</span>}
+                          {multiFilterContext.requiredBatchNo && (
+                            <span>
+                              · 缸号 {multiFilterContext.requiredBatchNo}
+                              {multiFilterContext.strictBatchMatch ? ' (强同缸)' : ''}
+                            </span>
+                          )}
+                          {multiFilterContext.requiredColor && <span>· 色号 {multiFilterContext.requiredColor}</span>}
+                        </div>
+                      )}
+                      {multiCandidateRollOptions.length === 0 ? (
+                        <div className="wb-multi-roll-empty">暂无已质检放行的在库合格母卷</div>
+                      ) : (
+                        <div className="wb-multi-roll-list">
+                          {multiCandidateRollOptions.map((opt) => {
+                            const checked = selectedRollSet.has(opt.rollId);
+                            return (
+                              <label
+                                key={opt.rollId}
+                                className={`wb-multi-roll-opt${checked ? ' is-checked' : ''}${opt.blockedByStrict ? ' is-disabled' : ''}`}
+                                title={opt.mismatchReason || `${opt.rollId} · ${opt.rollModel}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={opt.blockedByStrict}
+                                  onChange={() => toggleMultiCandidateRoll(opt.rollId)}
+                                />
+                                <div className="wb-multi-roll-opt-body">
+                                  <div className="wb-multi-roll-opt-top num">
+                                    <b>{opt.rollId}</b>
+                                    <span>W{opt.width}</span>
+                                    <span>余{fmtM(opt.availableLengthMm)}m</span>
+                                    <span className="sp" />
+                                    {opt.eligible ? (
+                                      <span className="tag ok">同型适配</span>
+                                    ) : (
+                                      <span className="tag warn">{opt.mismatchReason || '非同型'}</span>
+                                    )}
+                                  </div>
+                                  <div className="wb-multi-roll-opt-sub">
+                                    {opt.rollModel || '未登记品号'}
+                                    {opt.batchNo ? ` · 缸号 ${opt.batchNo}` : ''}
+                                    {opt.color ? ` · ${opt.color}` : ''}
+                                  </div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                </div>
               )}
 
-              <label>
-                <span>拉布长 L</span>
-                <NumberInput
-                  className="field num"
-                  style={{ width: 68 }}
-                  min={500}
-                  fallback={2000}
-                  value={canvasLengthMm}
-                  onValueChange={(l) => setCanvasSpec({ canvasLengthMm: l })}
-                />
-                <em>mm</em>
-              </label>
+              {/* 紧凑工艺 & 低频辅助面板（收拢常用门幅与实卷起切 Y / 建议拉布） */}
+              <details className="craft-disclosure">
+                <summary>
+                  工艺{' '}
+                  <span className="num">
+                    {canvasMode === 'STOCK_ROLL' && currentRoll2D
+                      ? `Y${effectiveWindowStartY} · 距${pieceGapMm}`
+                      : `距${pieceGapMm} · 头${trimStartMm}`}
+                  </span>
+                </summary>
+                <div className="craft-disclosure-panel" style={{ minWidth: 242 }}>
+                  {canvasMode === 'FREE_CANVAS' && scenario2D !== 'MULTI_WIDTH' && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 5,
+                        paddingBottom: 6,
+                        borderBottom: '1px solid var(--cp-divider, rgba(15, 23, 42, 0.08))'
+                      }}
+                    >
+                      <span style={{ fontSize: 11, color: 'var(--cp-ink-3, #8e929b)' }}>常用门幅快捷切换 (mm)</span>
+                      <div className="width-quick-pills" role="group" aria-label="常用门幅" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {[1220, 1500, 1650, 1800, 2000].map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            className={canvasWidthMm === w ? 'on' : ''}
+                            aria-pressed={canvasWidthMm === w}
+                            onClick={() => setCanvasSpec({ canvasWidthMm: w })}
+                          >
+                            {w}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-              {currentRoll2D && (
+                  {canvasMode === 'STOCK_ROLL' && currentRoll2D && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        paddingBottom: 6,
+                        borderBottom: '1px solid var(--cp-divider, rgba(15, 23, 42, 0.08))'
+                      }}
+                    >
+                      <label title="调节本次连续开卷工位起切位置（仅调整试算窗口，不扣库存）">
+                        <span>工位起切 Y (mm)</span>
+                        <NumberInput
+                          className="field num"
+                          min={minRollStartY}
+                          max={maxRollStartY}
+                          step={50}
+                          fallback={minRollStartY}
+                          value={effectiveWindowStartY}
+                          onValueChange={(v) =>
+                            setCanvasSpec({ windowStartY2D: Math.max(minRollStartY, Math.min(maxRollStartY, v)) })
+                          }
+                        />
+                      </label>
+                      {maxRollStartY > minRollStartY && (
+                        <input
+                          type="range"
+                          className="wb-starty-slider"
+                          style={{ width: '100%' }}
+                          aria-label="连续开卷工位起切点滑块"
+                          min={minRollStartY}
+                          max={maxRollStartY}
+                          step={50}
+                          value={effectiveWindowStartY}
+                          onChange={(e) => setCanvasSpec({ windowStartY2D: Number(e.target.value) })}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm"
+                        style={{ width: '100%', justifyContent: 'center' }}
+                        title="根据当前需求长度、面积与母卷疵点自动建议拉布窗口（仅更新预览，不写库）"
+                        onClick={onSuggestFeedWindow}
+                      >
+                        按需求建议拉布
+                      </button>
+                    </div>
+                  )}
+
+                  <label>
+                    <span>裁片安全间距 (mm)</span>
+                    <NumberInput
+                      className="field num"
+                      min={0}
+                      max={50}
+                      fallback={0}
+                      value={pieceGapMm}
+                      onValueChange={(v) => setCanvasSpec({ pieceGapMm: v })}
+                    />
+                  </label>
+                  <label>
+                    <span>首端修边切头 (mm)</span>
+                    <NumberInput
+                      className="field num"
+                      min={0}
+                      max={200}
+                      fallback={0}
+                      value={trimStartMm}
+                      onValueChange={(v) => setCanvasSpec({ trimStartMm: v })}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: 2 }}
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open');
+                      openCraftSettings();
+                    }}
+                  >
+                    更多全局工艺设置…
+                  </button>
+                </div>
+              </details>
+            </>
+          ) : (
+            <>
+              <div className="seg" role="group" aria-label="一维母卷来源" style={{ flexShrink: 0 }}>
                 <button
                   type="button"
-                  className="btn sm"
-                  title="根据当前需求长度、面积与母卷疵点自动建议拉布窗口（仅更新预览，不写库）"
-                  onClick={onSuggestFeedWindow}
+                  className={slitMaterialMode === 'VIRTUAL_ROLL' ? 'on' : ''}
+                  aria-pressed={slitMaterialMode === 'VIRTUAL_ROLL'}
+                  onClick={() =>
+                    slitMaterialMode !== 'VIRTUAL_ROLL' &&
+                    onRequestChangeMaterial1D({ slitMaterialMode: 'VIRTUAL_ROLL' }, '一维母卷切换至「默认新母卷」')
+                  }
                 >
-                  按需求建议拉布
+                  默认新母卷
                 </button>
-              )}
-            </div>
-          ) : canvasMode === 'REMNANT' ? (
-            <div className="studio-canvas-inputs">
-              <label>
-                <span>料头</span>
-                <select
-                  className="field"
-                  value={currentRemnant2D?.id || ''}
-                  onChange={(e) =>
-                    onRequestChangeMaterial2D(
-                      { selectedRemnantId: e.target.value, windowStartY2D: null },
-                      `切换料头至 ${e.target.value}`
+                <button
+                  type="button"
+                  className={slitMaterialMode === 'STOCK_ROLL' ? 'on' : ''}
+                  aria-pressed={slitMaterialMode === 'STOCK_ROLL'}
+                  onClick={() =>
+                    slitMaterialMode !== 'STOCK_ROLL' &&
+                    onRequestChangeMaterial1D(
+                      {
+                        slitMaterialMode: 'STOCK_ROLL',
+                        slitAvoidDefects: true,
+                        ...(currentRoll1D ? { slitRollId: currentRoll1D.rollId, slitMotherWidthMm: currentRoll1D.width } : {})
+                      },
+                      '一维母卷切换至「现有母卷」'
                     )
                   }
                 >
-                  {availableRemnants.map((rm) => (
-                    <option key={rm.id} value={rm.id}>
-                      {rm.id} · {rm.materialBatch} ({rm.width}×{rm.length}mm)
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          ) : (
-            <div className="studio-canvas-inputs wb-multi-controls">
-              <label
-                className="wb-multi-check"
-                title="先跨多块在库合格料头接力消化裁片，再将剩余件送入多卷母卷比选"
-              >
-                <input
-                  type="checkbox"
-                  checked={multiPreferRemnants}
-                  onChange={(e) => setCanvasSpec({ multiPreferRemnants: e.target.checked })}
-                />
-                <span>优先消化料头</span>
-              </label>
+                  现有母卷 ({passedRolls.length})
+                </button>
+              </div>
 
-              <label title="最多连续接力消化的在库料头块数（0–20）">
-                <span>料头上限</span>
-                <NumberInput
-                  className="field num"
-                  style={{ width: 52 }}
-                  min={0}
-                  max={20}
-                  integer
-                  fallback={6}
-                  disabled={!multiPreferRemnants}
-                  value={multiMaxRemnants}
-                  onValueChange={(v) => setCanvasSpec({ multiMaxRemnants: v })}
-                />
-                <em>块</em>
-              </label>
-
-              <details className="craft-disclosure wb-multi-roll-picker">
-                <summary title="选择参与多料联排对比的在库母卷（默认按品号/缸号/色号自动匹配全部合格同型卷）">
-                  候选母卷{' '}
-                  <span className="num">
-                    {multiCandidateRollIds.length > 0
-                      ? `已选 ${multiCandidateRollIds.length} 卷`
-                      : `全部合格同型 (${eligibleMultiRollsCount})`}
-                  </span>
-                </summary>
-                <div className="craft-disclosure-panel wb-multi-roll-panel">
-                  <div className="wb-multi-roll-head">
-                    <span>勾选特定母卷（留空=全部合格同型卷）</span>
-                    <div className="wb-multi-roll-head-actions">
-                      {multiCandidateRollIds.length > 0 && (
-                        <button
-                          type="button"
-                          className="wb-tiny-ghost"
-                          onClick={() => setCanvasSpec({ multiCandidateRollIds: [] })}
-                        >
-                          恢复全部同型
-                        </button>
-                      )}
-                      {eligibleMultiRollsCount > 0 && (
-                        <button
-                          type="button"
-                          className="wb-tiny-ghost"
-                          onClick={() =>
-                            setCanvasSpec({
-                              multiCandidateRollIds: multiCandidateRollOptions
-                                .filter((r) => r.eligible)
-                                .map((r) => r.rollId)
-                            })
-                          }
-                        >
-                          全选同型
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {(multiFilterContext.materialModel ||
-                    multiFilterContext.requiredBatchNo ||
-                    multiFilterContext.requiredColor) && (
-                    <div className="wb-multi-guard-chips num">
-                      {multiFilterContext.materialModel && (
-                        <span>品号 {multiFilterContext.materialModel}</span>
-                      )}
-                      {multiFilterContext.requiredBatchNo && (
-                        <span>
-                          · 缸号 {multiFilterContext.requiredBatchNo}
-                          {multiFilterContext.strictBatchMatch ? ' (强同缸)' : ''}
-                        </span>
-                      )}
-                      {multiFilterContext.requiredColor && (
-                        <span>· 色号 {multiFilterContext.requiredColor}</span>
-                      )}
-                    </div>
-                  )}
-
-                  {multiCandidateRollOptions.length === 0 ? (
-                    <div className="wb-multi-roll-empty">暂无已质检放行的在库合格母卷</div>
-                  ) : (
-                    <div className="wb-multi-roll-list">
-                      {multiCandidateRollOptions.map((opt) => {
-                        const checked = selectedRollSet.has(opt.rollId);
-                        return (
-                          <label
-                            key={opt.rollId}
-                            className={`wb-multi-roll-opt${checked ? ' is-checked' : ''}${
-                              opt.blockedByStrict ? ' is-disabled' : ''
-                            }`}
-                            title={opt.mismatchReason || `${opt.rollId} · ${opt.rollModel}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={opt.blockedByStrict}
-                              onChange={() => toggleMultiCandidateRoll(opt.rollId)}
-                            />
-                            <div className="wb-multi-roll-opt-body">
-                              <div className="wb-multi-roll-opt-top num">
-                                <b>{opt.rollId}</b>
-                                <span>W{opt.width}</span>
-                                <span>余{fmtM(opt.availableLengthMm)}m</span>
-                                <span className="sp" />
-                                {opt.eligible ? (
-                                  <span className="tag ok">同型适配</span>
-                                ) : (
-                                  <span className="tag warn">{opt.mismatchReason || '非同型'}</span>
-                                )}
-                              </div>
-                              <div className="wb-multi-roll-opt-sub">
-                                {opt.rollModel || '未登记品号'}
-                                {opt.batchNo ? ` · 缸号 ${opt.batchNo}` : ''}
-                                {opt.color ? ` · ${opt.color}` : ''}
-                              </div>
-                            </div>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
+              {slitMaterialMode === 'VIRTUAL_ROLL' ? (
+                <div className="studio-canvas-inputs">
+                  <label>
+                    <span>母卷幅宽</span>
+                    <NumberInput
+                      className="field num"
+                      style={{ width: 68 }}
+                      min={500}
+                      fallback={2000}
+                      value={slitMotherWidthMm}
+                      onValueChange={(w) => {
+                        const usable = Math.max(100, w - slitLeftTrimMm - slitRightTrimMm);
+                        const nextMax = Math.min(slitMaxWidthMm, usable);
+                        setSlitSpec({
+                          slitMotherWidthMm: w,
+                          slitMaxWidthMm: nextMax,
+                          slitMinWidthMm: slitWidthMode === 'FIXED' ? nextMax : Math.min(slitMinWidthMm, nextMax)
+                        });
+                      }}
+                    />
+                    <em>mm</em>
+                  </label>
+                  <label>
+                    <span>定长</span>
+                    <NumberInput
+                      className="field num"
+                      style={{ width: 68 }}
+                      min={100}
+                      value={slitFixedLengthMm}
+                      onValueChange={(v) => setSlitSpec({ slitFixedLengthMm: v })}
+                    />
+                    <em>mm</em>
+                  </label>
                 </div>
-              </details>
-            </div>
+              ) : (
+                <div className="studio-canvas-inputs">
+                  <label>
+                    <span>实卷</span>
+                    <select
+                      className="field"
+                      style={{ maxWidth: 196 }}
+                      value={currentRoll1D?.rollId || ''}
+                      onChange={(e) => {
+                        const r = passedRolls.find((x) => x.rollId === e.target.value);
+                        const usable = r ? Math.max(100, r.width - slitLeftTrimMm - slitRightTrimMm) : slitMaxWidthMm;
+                        onRequestChangeMaterial1D(
+                          {
+                            slitRollId: e.target.value,
+                            ...(r
+                              ? {
+                                  slitMotherWidthMm: r.width,
+                                  slitMaterialModel: r.rollModel,
+                                  slitMaxWidthMm: Math.min(slitMaxWidthMm, usable),
+                                  slitMinWidthMm:
+                                    slitWidthMode === 'FIXED'
+                                      ? Math.min(slitMaxWidthMm, usable)
+                                      : Math.min(slitMinWidthMm, Math.min(slitMaxWidthMm, usable))
+                                }
+                              : {})
+                          },
+                          `一维实卷切换至 ${e.target.value}`
+                        );
+                      }}
+                    >
+                      {passedRolls.map((r) => (
+                        <option key={r.rollId} value={r.rollId}>
+                          {r.rollId} (W{r.width}mm · 余{fmtM(r.currentRemainingLength)}m)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>定长</span>
+                    <NumberInput
+                      className="field num"
+                      style={{ width: 66 }}
+                      min={100}
+                      value={slitFixedLengthMm}
+                      onValueChange={(v) => setSlitSpec({ slitFixedLengthMm: v })}
+                    />
+                    <em>mm</em>
+                  </label>
+                </div>
+              )}
+            </>
           )}
+        </div>
 
-          <details className="craft-disclosure">
-            <summary>
-              工艺 <span className="num">距{pieceGapMm} · 头{trimStartMm}</span>
-            </summary>
-            <div className="craft-disclosure-panel">
-              <label>
-                <span>裁片安全间距 (mm)</span>
-                <NumberInput
-                  className="field num"
-                  min={0}
-                  max={50}
-                  fallback={0}
-                  value={pieceGapMm}
-                  onValueChange={(v) => setCanvasSpec({ pieceGapMm: v })}
-                />
-              </label>
-              <label>
-                <span>首端修边切头 (mm)</span>
-                <NumberInput
-                  className="field num"
-                  min={0}
-                  max={200}
-                  fallback={0}
-                  value={trimStartMm}
-                  onValueChange={(v) => setCanvasSpec({ trimStartMm: v })}
-                />
-              </label>
-              <button
-                type="button"
-                className="btn sm"
-                style={{ width: '100%', justifyContent: 'center', marginTop: 2 }}
-                onClick={(e) => {
-                  e.currentTarget.closest('details')?.removeAttribute('open');
-                  openCraftSettings();
-                }}
-              >
-                更多全局工艺设置…
-              </button>
-            </div>
-          </details>
-        </>
-      ) : (
-        <>
-          <div className="seg" role="group" aria-label="一维母卷来源">
-            <button
-              type="button"
-              className={slitMaterialMode === 'VIRTUAL_ROLL' ? 'on' : ''}
-              aria-pressed={slitMaterialMode === 'VIRTUAL_ROLL'}
-              onClick={() => {
-                if (slitMaterialMode !== 'VIRTUAL_ROLL') {
-                  onRequestChangeMaterial1D(
-                    { slitMaterialMode: 'VIRTUAL_ROLL' },
-                    '一维母卷切换至「默认新母卷」'
-                  );
-                }
-              }}
-            >
-              默认新母卷
-            </button>
-            <button
-              type="button"
-              className={slitMaterialMode === 'STOCK_ROLL' ? 'on' : ''}
-              aria-pressed={slitMaterialMode === 'STOCK_ROLL'}
-              onClick={() => {
-                if (slitMaterialMode !== 'STOCK_ROLL') {
-                  onRequestChangeMaterial1D(
-                    {
-                      slitMaterialMode: 'STOCK_ROLL',
-                      slitAvoidDefects: true,
-                      ...(currentRoll1D
-                        ? { slitRollId: currentRoll1D.rollId, slitMotherWidthMm: currentRoll1D.width }
-                        : {})
-                    },
-                    '一维母卷切换至「现有母卷」'
-                  );
-                }
-              }}
-            >
-              现有母卷 ({passedRolls.length})
-            </button>
-          </div>
+        <span className="sp" />
 
-          {slitMaterialMode === 'VIRTUAL_ROLL' ? (
-            <div className="studio-canvas-inputs">
-              <label>
-                <span>母卷幅宽</span>
-                <NumberInput
-                  className="field num"
-                  style={{ width: 72 }}
-                  min={500}
-                  fallback={2000}
-                  value={slitMotherWidthMm}
-                  onValueChange={(w) => {
-                    const usable = Math.max(100, w - slitLeftTrimMm - slitRightTrimMm);
-                    const nextMax = Math.min(slitMaxWidthMm, usable);
-                    setSlitSpec({
-                      slitMotherWidthMm: w,
-                      slitMaxWidthMm: nextMax,
-                      slitMinWidthMm:
-                        slitWidthMode === 'FIXED' ? nextMax : Math.min(slitMinWidthMm, nextMax)
-                    });
-                  }}
-                />
-                <em>mm</em>
-              </label>
-              <label>
-                <span>定长</span>
-                <NumberInput
-                  className="field num"
-                  style={{ width: 72 }}
-                  min={100}
-                  value={slitFixedLengthMm}
-                  onValueChange={(v) => setSlitSpec({ slitFixedLengthMm: v })}
-                />
-                <em>mm</em>
-              </label>
-            </div>
-          ) : (
-            <div className="studio-canvas-inputs">
-              <label>
-                <span>实卷</span>
-                <select
-                  className="field"
-                  value={currentRoll1D?.rollId || ''}
-                  onChange={(e) => {
-                    const r = passedRolls.find((x) => x.rollId === e.target.value);
-                    const usable = r
-                      ? Math.max(100, r.width - slitLeftTrimMm - slitRightTrimMm)
-                      : slitMaxWidthMm;
-                    onRequestChangeMaterial1D(
-                      {
-                        slitRollId: e.target.value,
-                        ...(r
-                          ? {
-                              slitMotherWidthMm: r.width,
-                              slitMaterialModel: r.rollModel,
-                              slitMaxWidthMm: Math.min(slitMaxWidthMm, usable),
-                              slitMinWidthMm:
-                                slitWidthMode === 'FIXED'
-                                  ? Math.min(slitMaxWidthMm, usable)
-                                  : Math.min(slitMinWidthMm, Math.min(slitMaxWidthMm, usable))
-                            }
-                          : {})
-                      },
-                      `一维实卷切换至 ${e.target.value}`
-                    );
-                  }}
-                >
-                  {passedRolls.map((r) => (
-                    <option key={r.rollId} value={r.rollId}>
-                      {r.rollId} (W{r.width}mm · 余{fmtM(r.currentRemainingLength)}m)
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>定长</span>
-                <NumberInput
-                  className="field num"
-                  style={{ width: 70 }}
-                  min={100}
-                  value={slitFixedLengthMm}
-                  onValueChange={(v) => setSlitSpec({ slitFixedLengthMm: v })}
-                />
-                <em>mm</em>
-              </label>
-            </div>
-          )}
-        </>
-      )}
+        {onOpenDraftInbox && (
+          <button
+            type="button"
+            className="btn sm wb-draft-inbox-trigger"
+            onClick={onOpenDraftInbox}
+            title="打开待确认草案收件箱（仅预览核对，未扣减库存）"
+            data-testid="draft-inbox-trigger"
+          >
+            <span>待审草案</span>
+            <span className={`wb-draft-count-badge num ${pendingDraftCount > 0 ? '' : 'is-zero'}`}>
+              {pendingDraftCount}
+            </span>
+          </button>
+        )}
 
-      <span className="sp" />
-
-      {onOpenDraftInbox && (
         <button
           type="button"
-          className="btn sm wb-draft-inbox-trigger"
-          onClick={onOpenDraftInbox}
-          title="打开待确认草案收件箱（仅预览核对，未扣减库存）"
-          data-testid="draft-inbox-trigger"
+          className={`btn sm wb-focus-btn ${isCanvasFocused ? 'on' : ''}`}
+          aria-pressed={isCanvasFocused}
+          aria-label={isCanvasFocused ? '恢复左右侧栏' : '专注画布（收起左右侧栏）'}
+          title={isCanvasFocused ? '恢复左右侧栏 (Alt+\\)' : '收起左右侧栏专注画布 (Alt+\\)'}
+          onClick={onToggleFocusCanvas}
         >
-          <span>待审草案</span>
-          <span className={`wb-draft-count-badge num ${pendingDraftCount > 0 ? '' : 'is-zero'}`}>
-            {pendingDraftCount}
-          </span>
+          <FocusCanvasIcon active={isCanvasFocused} />
+          <span>{isCanvasFocused ? '恢复面板' : '专注画布'}</span>
         </button>
-      )}
+      </div>
 
-      {/* 极简专注画布切换：一键收起/恢复左右侧栏 (Alt+\) */}
-      <button
-        type="button"
-        className={`btn sm wb-focus-btn ${isCanvasFocused ? 'on' : ''}`}
-        aria-pressed={isCanvasFocused}
-        aria-label={isCanvasFocused ? '恢复左右侧栏' : '专注画布（收起左右侧栏）'}
-        title={isCanvasFocused ? '恢复左右侧栏 (Alt+\\)' : '收起左右侧栏专注画布 (Alt+\\)'}
-        onClick={onToggleFocusCanvas}
-      >
-        <FocusCanvasIcon active={isCanvasFocused} />
-        <span>{isCanvasFocused ? '恢复面板' : '专注画布'}</span>
-      </button>
+      {/* 默认常显 4 步流程引导带：独立超紧凑单行，绝不打乱上方控制条 */}
+      {showWorkflowGuide && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            width: '100%',
+            paddingTop: 5,
+            borderTop: '1px solid var(--cp-divider, rgba(15, 23, 42, 0.06))',
+            flexWrap: 'wrap'
+          }}
+        >
+          <div className="stage-stepper" role="group" aria-label="排程流程引导">
+            {WORKFLOW_STEPS.map((item, idx) => {
+              const isActive = currentStage === item.step;
+              const isDone = item.step < currentStage;
+              return (
+                <React.Fragment key={item.step}>
+                  {idx > 0 && (
+                    <span className="stage-arrow" aria-hidden="true">
+                      ›
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className={isActive ? 'active' : ''}
+                    aria-current={isActive ? 'step' : undefined}
+                    title={item.title}
+                    onClick={() => handleStepClick(item.step)}
+                    style={
+                      isDone
+                        ? { color: 'var(--ok, #059669)', fontWeight: 500 }
+                        : isActive
+                        ? { color: 'var(--cp-accent-ink, var(--cp-ink, #18181b))' }
+                        : undefined
+                    }
+                  >
+                    <b>
+                      {isDone ? '✓ ' : ''}
+                      {item.label}
+                    </b>
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+          {stageHintText && (
+            <span
+              style={{
+                fontSize: 11.5,
+                color: 'var(--cp-ink-3, #71717a)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+              }}
+            >
+              {stageHintText}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 };

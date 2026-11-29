@@ -20,7 +20,7 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  background: var(--cp-accent, #0284c7);
+  background: var(--cp-accent);
   color: #ffffff;
 }
 
@@ -99,8 +99,8 @@
   gap: 8px;
   padding: 6px 14px;
   font-size: 12px;
-  background: var(--cp-accent-soft, rgba(2, 132, 199, 0.1));
-  border-bottom: 1px solid var(--cp-accent, #0284c7);
+  background: var(--cp-accent-soft);
+  border-bottom: 1px solid var(--cp-accent);
 }
 
 .wb-draft-drawer-body {
@@ -113,9 +113,9 @@
 }
 
 .wb-draft-group.is-batch {
-  border: 1px solid var(--cp-border-strong, #cbd5e1);
-  border-radius: 6px;
-  background: var(--cp-surface-subtle, #f8fafc);
+  border: 1px solid var(--cp-border-strong);
+  border-radius: var(--cp-radius-ctrl);
+  background: var(--cp-surface-subtle);
   padding: 8px;
 }
 
@@ -125,7 +125,7 @@
   gap: 5px;
   padding-bottom: 8px;
   margin-bottom: 8px;
-  border-bottom: 1px solid var(--cp-border, #e2e8f0);
+  border-bottom: 1px solid var(--cp-border);
 }
 
 .wb-draft-group-title,
@@ -148,18 +148,18 @@
 }
 
 .wb-draft-card {
-  border: 1px solid var(--cp-border, #cbd5e1);
-  border-radius: 5px;
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-ctrl);
   padding: 9px 10px;
-  background: var(--cp-surface, #ffffff);
+  background: var(--cp-surface);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .wb-draft-card.is-active {
-  border-color: var(--cp-accent, #0284c7);
-  box-shadow: 0 0 0 1px var(--cp-accent, #0284c7);
+  border-color: var(--cp-accent);
+  box-shadow: 0 0 0 1px var(--cp-accent-ring);
 }
 
 .wb-draft-card-top {
@@ -335,23 +335,23 @@
   background: var(--err-bg, rgba(220, 38, 38, 0.12));
 }
 
-/* Dark Theme 补充适配 */
+/* Dark Theme 补充适配（动态跟随 tokens.css 预设与对比度变量） */
 :root[data-theme="dark"] .wb-draft-drawer {
-  background: #0f172a;
-  color: #f8fafc;
-  border-left-color: #334155;
+  background: var(--cp-sidebar);
+  color: var(--cp-ink);
+  border-left-color: var(--cp-border-strong);
 }
 
 :root[data-theme="dark"] .wb-draft-drawer-head,
 :root[data-theme="dark"] .wb-draft-group.is-batch {
-  background: #111b2c;
-  border-color: #334155;
+  background: var(--cp-surface-subtle);
+  border-color: var(--cp-border-strong);
 }
 
 :root[data-theme="dark"] .wb-draft-card,
 :root[data-theme="dark"] .wb-draft-filter-bar {
-  background: #162133;
-  border-color: #334155;
+  background: var(--cp-surface);
+  border-color: var(--cp-border-strong);
 }
 
 .wb-draft-load-more {
@@ -360,20 +360,20 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px dashed var(--cp-border, #cbd5e1);
-  background: var(--cp-surface-subtle, #f8fafc);
+  border-radius: var(--cp-radius-sm);
+  border: 1px dashed var(--cp-border);
+  background: var(--cp-surface-subtle);
   font-size: 12px;
-  color: var(--cp-ink-2, #475569);
+  color: var(--cp-ink-2);
 }
 
 :root[data-theme="dark"] .wb-draft-load-more {
-  background: #162133;
-  border-color: #334155;
-  color: #cbd5e1;
+  background: var(--cp-surface);
+  border-color: var(--cp-border-strong);
+  color: var(--cp-ink-2);
 }
 
 :root[data-theme="dark"] .wb-draft-count-badge.is-zero {
-  background: #334155;
-  color: #cbd5e1;
+  background: var(--cp-border-strong);
+  color: var(--cp-ink-2);
 }

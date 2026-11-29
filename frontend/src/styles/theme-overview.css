@@ -56,7 +56,7 @@
   gap: 6px;
   height: 28px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--cp-radius-sm);
   border: 1px solid var(--cp-border);
   background: var(--cp-surface);
   color: var(--cp-ink-2);
@@ -67,26 +67,26 @@
 }
 
 .cp-ov-pill.is-ok {
-  border-color: rgba(16, 185, 129, 0.35);
+  border-color: color-mix(in srgb, var(--ok) 36%, transparent);
   background: var(--ok-bg);
   color: var(--ok);
 }
 
 .cp-ov-pill.is-warn {
-  border-color: rgba(245, 158, 11, 0.4);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
   background: var(--warn-bg);
   color: var(--warn);
 }
 
 .cp-ov-pill.is-err {
-  border-color: rgba(225, 29, 72, 0.38);
+  border-color: color-mix(in srgb, var(--err) 38%, transparent);
   background: var(--err-bg);
   color: var(--err);
 }
 
 .cp-ov-pill-btn {
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition: background-color var(--cp-dur-micro) ease, border-color var(--cp-dur-micro) ease;
 }
 
 .cp-ov-pill-btn:hover {
@@ -116,12 +116,12 @@
   min-height: 86px;
   text-decoration: none;
   color: inherit;
-  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--cp-dur-micro) ease, transform var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
 
 .cp-ov-kpi-card:hover {
   border-color: var(--cp-accent);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 0 0 1px var(--cp-accent-soft);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 0 0 1px var(--cp-accent-ring);
   transform: translateY(-1px);
 }
 
@@ -329,7 +329,6 @@
 .cp-ov-todo-list {
   display: flex;
   flex-direction: column;
-  divide-y: 1px solid var(--cp-divider);
 }
 
 .cp-ov-todo-row {

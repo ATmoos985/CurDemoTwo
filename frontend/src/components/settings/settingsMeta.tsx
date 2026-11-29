@@ -271,8 +271,10 @@ export interface SettingsSearchEntry {
 }
 
 export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
-  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-theme', title: '界面外观主题（浅色 / 暗色）', keywords: '主题 外观 暗色 浅色 护眼 dark light' },
-  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-accent', title: '全局强调色', keywords: '强调色 颜色 主题色 accent color' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-theme', title: '界面外观主题（浅色 / 暗色 / 跟随系统）', keywords: '主题 外观 暗色 浅色 护眼 跟随系统 dark light system' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-preset', title: '主题预设（经典简约 / 精密钴蓝 / 暖纸图纸 / 极简石墨 / 车间暗夜 / 高对比工控）', keywords: '主题 预设 经典简约 精密钴蓝 暖纸图纸 极简石墨 车间暗夜 高对比工控 preset classic cobalt paper graphite midnight high-contrast' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-accent', title: '全局强调色与自由取色', keywords: '强调色 颜色 主题色 取色 hex accent color' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-visual-tune', title: 'Theme Studio 实时调试（对比度 / 圆角 / 密度 / 动效速度 / 导入导出）', keywords: 'theme studio 实时调试 质感 对比度 圆角 密度 动效 速度 节奏 导入 导出 json contrast radius density motion' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-orient', title: '画布铺布视角（纵向 / 横向）', keywords: '画布 视角 纵向 横向 卷布 台板' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-corner', title: '机床起刀零点', keywords: '起刀 零点 坐标 左上 右上 左下 右下' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-dim', title: '尺寸与件号标注', keywords: '尺寸 件号 标注 图层' },

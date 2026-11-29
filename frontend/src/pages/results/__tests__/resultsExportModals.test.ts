@@ -173,7 +173,7 @@ describe('ResultsCenterPage 拆解与多格式导出弹窗 SSR 契约', () => {
     expect(paneMatch?.[1]).toMatch(/flex-direction:\s*column;/);
 
     const headMatch = css.match(/\.mp-res-pane-head\s*\{([^}]*)\}/);
-    expect(headMatch?.[1]).toMatch(/min-height:\s*40px;/);
+    expect(headMatch?.[1]).toMatch(/min-height:\s*(?:var\(--cp-pane-head-h,\s*)?40px\)?;/);
     expect(headMatch?.[1]).toMatch(/height:\s*auto;/);
     expect(headMatch?.[1]).toMatch(/flex-wrap:\s*wrap;/);
     expect(headMatch?.[1]).not.toMatch(/(?:^|[;\s])height:\s*40px;/);
