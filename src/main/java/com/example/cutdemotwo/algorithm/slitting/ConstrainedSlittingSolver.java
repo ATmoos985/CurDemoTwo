@@ -32,7 +32,7 @@ final class ConstrainedSlittingSolver {
 
     private ConstrainedSlittingSolver() {}
 
-    private record GroupKey(long lengthMm, String surfaceTreatment) implements Comparable<GroupKey> {
+    record GroupKey(long lengthMm, String surfaceTreatment) implements Comparable<GroupKey> {
         @Override
         public int compareTo(GroupKey other) {
             int cmp = Long.compare(this.lengthMm, other.lengthMm);
@@ -41,13 +41,13 @@ final class ConstrainedSlittingSolver {
         }
     }
 
-    private record RollSpec(int specIndex, int motherWidthMm, int usableWidthMm, Integer availableRolls, int[] legalRollWidths) {
+    record RollSpec(int specIndex, int motherWidthMm, int usableWidthMm, Integer availableRolls, int[] legalRollWidths) {
         int maxLegalRollWidth() {
             return legalRollWidths[legalRollWidths.length - 1];
         }
     }
 
-    private record FeasiblePattern(
+    record FeasiblePattern(
             GroupKey groupKey,
             int specIndex,
             int motherWidthMm,
@@ -131,8 +131,9 @@ final class ConstrainedSlittingSolver {
             enrichWithColumnGeneration(problem, groupDemands, rollSpecs, allPatterns, seenSignatures, deadlineNanos);
         }
 
-        // 5. 联合求解 OR-Tools 整数规划（全局超产上限 + 多宽母卷库存上限 + 最小化欠产与母卷耗用面积）
-        Map<Integer, Integer> selectedRepetitions = solveUnifiedMip(problem, groupDemands, rollSpecs, allPatterns, deadlineNanos);
+        // 5. 联合求解 OR-Tools 整数规划（全局超产上限 + 多宽母卷库存上限 + QUALITY 模式两阶段最小化排刀组数）
+        Map<Integer, Integer> selectedRepetitions = ConstrainedSlittingMipSolver.solveUnifiedMip(
+                problem, groupDemands, rollSpecs, allPatterns, deadlineNanos);
         if (selectedRepetitions.isEmpty()) {
             return buildEmptyResult(problem);
         }
@@ -578,130 +579,7 @@ final class ConstrainedSlittingSolver {
         return x == 0 ? 1 : x;
     }
 
-    private static Map<Integer, Integer> solveUnifiedMip(
-            SlittingProblem problem,
-            Map<GroupKey, TreeMap<Integer, Integer>> groupDemands,
-            List<RollSpec> rollSpecs,
-            List<FeasiblePattern> allPatterns,
-            long deadlineNanos
-    ) {
-        MPSolver mip = MPSolver.createSolver("SCIP");
-        if (mip == null) {
-            mip = MPSolver.createSolver("CBC");
-        }
-        if (mip == null) {
-            throw new IllegalStateException("无法创建 OR-Tools 整数规划求解器（SCIP/CBC）");
-        }
-        try {
-            long remainingMs = Math.max(500L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
-            mip.setTimeLimit(remainingMs);
-            mip.setNumThreads(1);
-
-            MPObjective objective = mip.objective();
-            objective.setMinimization();
-
-            // 面积尺度归一化，保证多长度/多宽幅目标数值稳定
-            double maxCarArea = 1.0;
-            for (FeasiblePattern fp : allPatterns) {
-                double area = (double) fp.motherWidthMm() * fp.groupKey().lengthMm();
-                if (area > maxCarArea) {
-                    maxCarArea = area;
-                }
-            }
-            double underWeight = problem.underPenalty() != null && problem.underPenalty() > 0.0
-                    ? Math.max(10_000.0, problem.underPenalty())
-                    : 100_000.0;
-
-            Map<GroupKey, Integer> groupMaxReps = new HashMap<>();
-            for (var e : groupDemands.entrySet()) {
-                int sumD = e.getValue().values().stream().mapToInt(Integer::intValue).sum();
-                groupMaxReps.put(e.getKey(), sumD + problem.totalOverCap());
-            }
-
-            // 创建花型车次变量
-            MPVariable[] xVars = new MPVariable[allPatterns.size()];
-            MPConstraint totalProducedConstraint = mip.makeConstraint(0.0, 100_000.0, "max_total_produced");
-            Map<Integer, MPConstraint> rollCapConstraints = new HashMap<>();
-            for (RollSpec spec : rollSpecs) {
-                if (spec.availableRolls() != null) {
-                    rollCapConstraints.put(spec.specIndex(),
-                            mip.makeConstraint(0.0, spec.availableRolls(), "roll_cap_" + spec.motherWidthMm()));
-                }
-            }
-
-            for (int i = 0; i < allPatterns.size(); i++) {
-                FeasiblePattern fp = allPatterns.get(i);
-                int ub = groupMaxReps.getOrDefault(fp.groupKey(), 1);
-                RollSpec spec = rollSpecs.get(fp.specIndex());
-                if (spec.availableRolls() != null) {
-                    ub = Math.min(ub, spec.availableRolls());
-                }
-                MPVariable x = mip.makeIntVar(0.0, ub, "x_" + i);
-                xVars[i] = x;
-
-                double normalizedMotherArea = ((double) fp.motherWidthMm() * fp.groupKey().lengthMm()) / maxCarArea;
-                // 主目标最小化母卷总耗用面积，极小次级惩罚抑制不必要碎车次与尾边
-                objective.setCoefficient(x, normalizedMotherArea + 1e-4 + (fp.tailEdgeMm() / (double) Math.max(1, fp.motherWidthMm())) * 1e-5);
-                totalProducedConstraint.setCoefficient(x, fp.totalStrips());
-
-                MPConstraint rollCap = rollCapConstraints.get(fp.specIndex());
-                if (rollCap != null) {
-                    rollCap.setCoefficient(x, 1.0);
-                }
-            }
-
-            // 创建逐组逐宽幅需求平衡约束与全局超产上限约束
-            MPConstraint globalOverCap = mip.makeConstraint(0.0, problem.totalOverCap(), "global_over_cap");
-            Map<String, MPConstraint> demandConstraints = new LinkedHashMap<>();
-
-            for (var entry : groupDemands.entrySet()) {
-                GroupKey gk = entry.getKey();
-                for (var wd : entry.getValue().entrySet()) {
-                    int width = wd.getKey();
-                    int demand = wd.getValue();
-                    String key = gk.lengthMm() + "|" + gk.surfaceTreatment() + "|" + width;
-                    MPConstraint c = mip.makeConstraint(demand, demand, "dem_" + key);
-                    MPVariable under = mip.makeIntVar(0.0, demand, "under_" + key);
-                    MPVariable over = mip.makeIntVar(0.0, problem.totalOverCap(), "over_" + key);
-                    c.setCoefficient(under, 1.0);
-                    c.setCoefficient(over, -1.0);
-                    objective.setCoefficient(under, underWeight);
-                    objective.setCoefficient(over, 1e-3);
-                    globalOverCap.setCoefficient(over, 1.0);
-                    demandConstraints.put(key, c);
-                }
-            }
-
-            for (int i = 0; i < allPatterns.size(); i++) {
-                FeasiblePattern fp = allPatterns.get(i);
-                for (int j = 0; j < fp.widths().length; j++) {
-                    if (fp.counts()[j] > 0) {
-                        String key = fp.groupKey().lengthMm() + "|" + fp.groupKey().surfaceTreatment() + "|" + fp.widths()[j];
-                        MPConstraint c = demandConstraints.get(key);
-                        if (c != null) {
-                            c.setCoefficient(xVars[i], fp.counts()[j]);
-                        }
-                    }
-                }
-            }
-
-            MPSolver.ResultStatus status = mip.solve();
-            if (status != MPSolver.ResultStatus.OPTIMAL && status != MPSolver.ResultStatus.FEASIBLE) {
-                return Map.of();
-            }
-
-            Map<Integer, Integer> selected = new LinkedHashMap<>();
-            for (int i = 0; i < xVars.length; i++) {
-                int reps = (int) Math.round(xVars[i].solutionValue());
-                if (reps > 0) {
-                    selected.put(i, reps);
-                }
-            }
-            return selected;
-        } finally {
-            mip.delete();
-        }
-    }
+    // MIP 建模与 QUALITY 二阶段最小化花型组数逻辑已独立收拢至 ConstrainedSlittingMipSolver。
 
     private static SlittingResult buildVerifiedResult(
             SlittingProblem problem,

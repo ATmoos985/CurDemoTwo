@@ -98,4 +98,37 @@ class ColumnGenerationIncrementalTests {
             assertEquals(0, (pc.getRollWidth() - 90_000) % 10, "生成卷宽必须对齐步长: " + pc);
         }
     }
+
+    @Test
+    void highUnderPenaltyAndLargeDemandRatioDoesNotAbortGlopPrematurely() {
+        com.google.ortools.Loader.loadNativeLibraries();
+        // 复现 T29-85 特征：多宽幅、极大需求比（250 vs 2）、zero overCap、默认 1e6 underPenalty；
+        // 修复前 GLOP 在第 2 轮即因目标跨度病态返回 ABNORMAL 提前中止（仅加 12 列）；修复后须稳定迭代收敛。
+        SolverParameters params = SolverParameters.createDefault();
+        params.setTotalWidth(4600);
+        params.setMinRollWidth(4200);
+        params.setMaxRollWidth(4400);
+        params.setStepSize(10);
+        params.setTotalOverCap(0);
+        params.setUnderPenalty(1_000_000.0);
+        params.setMaxDistinctWidths(4);
+        params.setMaxIterations(100);
+        params.setMaxPatterns(800);
+        params.sanitize();
+
+        var t2985 = SlittingQualityBenchmarkTest.realCases().stream()
+                .filter(c -> "film-t29-85".equals(c.name()))
+                .findFirst().orElseThrow().problem().orders();
+        Map<Integer, Integer> demands = new TreeMap<>();
+        for (var o : t2985) {
+            demands.merge(o.widthMm(), o.quantity(), Integer::sum);
+        }
+        List<PatternCandidate> initial = new changyang.cut.apsmodule.generator.NewSolver.pattern.PatternGenerator(params)
+                .generate(demands);
+        List<PatternCandidate> enriched = new ColumnGenerationSolver(params)
+                .solve(initial, demands, Set.of());
+        assertTrue(enriched.size() - initial.size() >= 30,
+                "T29-85 列生成不应在第 2 轮因 GLOP ABNORMAL 中止，应稳定生成 >=30 个新列，实际新增="
+                        + (enriched.size() - initial.size()));
+    }
 }

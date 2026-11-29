@@ -41,11 +41,12 @@ final class LegacyPatternStage1To3Mip {
             }
 
             int totalDemand = demands.values().stream().mapToInt(Integer::intValue).sum();
+            int maxRollsCap = totalDemand + params.getTotalOverCap();
             List<Integer> widthList = new ArrayList<>(demands.keySet());
 
-            List<MPVariable> xVars = new ArrayList<>();
+            List<MPVariable> xVars = new ArrayList<>(patterns.size());
             for (int i = 0; i < patterns.size(); i++) {
-                xVars.add(solver.makeIntVar(0, totalDemand + params.getTotalOverCap(), "x_" + i));
+                xVars.add(solver.makeIntVar(0, maxRollsCap, "x_" + i));
             }
 
             Map<Integer, MPVariable> overVars = new LinkedHashMap<>();
@@ -131,10 +132,11 @@ final class LegacyPatternStage1To3Mip {
             }
 
             int totalDemand = demands.values().stream().mapToInt(Integer::intValue).sum();
+            int maxRollsCap = totalDemand + params.getTotalOverCap();
 
-            List<MPVariable> xVars = new ArrayList<>();
+            List<MPVariable> xVars = new ArrayList<>(patterns.size());
             for (int i = 0; i < patterns.size(); i++) {
-                xVars.add(solver.makeIntVar(0, totalDemand + params.getTotalOverCap(), "x_" + i));
+                xVars.add(solver.makeIntVar(0, maxRollsCap, "x_" + i));
             }
 
             Map<Integer, MPVariable> overVars = new LinkedHashMap<>();
@@ -180,10 +182,16 @@ final class LegacyPatternStage1To3Mip {
             objective.setMinimization();
 
             if (incumbent != null && !incumbent.isEmpty()) {
+                Map<String, Integer> incBySig = new LinkedHashMap<>();
+                for (Map.Entry<PatternCandidate, Integer> entry : incumbent.entrySet()) {
+                    if (entry.getValue() != null && entry.getValue() > 0) {
+                        incBySig.merge(entry.getKey().signature(), entry.getValue(), Integer::sum);
+                    }
+                }
                 MPVariable[] hintVars = xVars.toArray(new MPVariable[0]);
                 double[] hintValues = new double[hintVars.length];
                 for (int i = 0; i < patterns.size(); i++) {
-                    hintValues[i] = incumbent.getOrDefault(patterns.get(i), 0);
+                    hintValues[i] = incBySig.getOrDefault(patterns.get(i).signature(), 0);
                 }
                 solver.setHint(hintVars, hintValues);
             }
@@ -212,13 +220,15 @@ final class LegacyPatternStage1To3Mip {
         }
     }
 
-    static StageSolution solveMIPStage3(
+    /**
+     * 零超产、零欠产纯洁直通 MIP（不含 underVars 与 1e6 数值病态权重）：
+     * 99.9% 的正常零超产请求可直接求得最小车数最优解，跳过 Stage1 与 Stage3；
+     * 若返回 null（物理不可行需允许欠产），调用方自动回退到经典 Stage1+Stage2。
+     */
+    static Stage1Result solveMIPStage2DirectZeroOver(
             SolverParameters params,
             List<PatternCandidate> patterns,
             Map<Integer, Integer> demands,
-            Set<Integer> allowOverSet,
-            int maxTotalOver,
-            int maxTotalRolls,
             long timeLimitMs) {
         MPSolver solver = null;
         try {
@@ -229,14 +239,79 @@ final class LegacyPatternStage1To3Mip {
 
             int totalDemand = demands.values().stream().mapToInt(Integer::intValue).sum();
 
-            List<MPVariable> xVars = new ArrayList<>();
+            List<MPVariable> xVars = new ArrayList<>(patterns.size());
+            for (int i = 0; i < patterns.size(); i++) {
+                xVars.add(solver.makeIntVar(0, totalDemand, "x_" + i));
+            }
+
+            for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
+                int width = demandEntry.getKey();
+                int demand = demandEntry.getValue();
+                MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
+                for (int i = 0; i < patterns.size(); i++) {
+                    int count = patterns.get(i).getPattern().getOrDefault(width, 0);
+                    if (count > 0) {
+                        constraint.setCoefficient(xVars.get(i), count);
+                    }
+                }
+            }
+
+            MPObjective objective = solver.objective();
+            for (MPVariable xVar : xVars) {
+                objective.setCoefficient(xVar, 1.0);
+            }
+            objective.setMinimization();
+
+            solver.setTimeLimit(Math.max(1000, timeLimitMs));
+            long startedAt = System.currentTimeMillis();
+            MPSolver.ResultStatus status = solver.solve();
+            log.info("Legacy Stage2-direct (zero-over, zero-under) solve: status={}, elapsedMs={}, nodes={}, wallLimitMs={}",
+                    status, System.currentTimeMillis() - startedAt,
+                    LegacyPatternMipSupport.safeNodes(solver), timeLimitMs);
+            if (status != MPSolver.ResultStatus.OPTIMAL && status != MPSolver.ResultStatus.FEASIBLE) {
+                return null;
+            }
+
+            return new Stage1Result(
+                    LegacyPatternMipSupport.extractSolution(patterns, xVars),
+                    0,
+                    0,
+                    status == MPSolver.ResultStatus.OPTIMAL);
+        } catch (Exception e) {
+            log.error("Legacy-order Stage2-direct (zero-over) failed", e);
+            return null;
+        } finally {
+            if (solver != null) {
+                solver.delete();
+            }
+        }
+    }
+
+    static StageSolution solveMIPStage3(
+            SolverParameters params,
+            List<PatternCandidate> patterns,
+            Map<Integer, Integer> demands,
+            Set<Integer> allowOverSet,
+            int maxTotalOver,
+            int maxTotalRolls,
+            Map<PatternCandidate, Integer> warmStart,
+            long timeLimitMs) {
+        MPSolver solver = null;
+        try {
+            solver = LegacyPatternMipSupport.createMIPSolver(params);
+            if (solver == null) {
+                return null;
+            }
+
+            int totalDemand = demands.values().stream().mapToInt(Integer::intValue).sum();
+            List<MPVariable> xVars = new ArrayList<>(patterns.size());
             for (int i = 0; i < patterns.size(); i++) {
                 xVars.add(solver.makeIntVar(0, totalDemand + params.getTotalOverCap(), "x_" + i));
             }
 
             Map<Integer, MPVariable> overVars = new LinkedHashMap<>();
             for (int width : demands.keySet()) {
-                double overUpperBound = allowOverSet.contains(width) ? params.getTotalOverCap() : 0;
+                double overUpperBound = allowOverSet.contains(width) ? maxTotalOver : 0;
                 overVars.put(width, solver.makeIntVar(0, overUpperBound, "over_" + width));
             }
 
@@ -269,6 +344,21 @@ final class LegacyPatternStage1To3Mip {
                 objective.setCoefficient(xVars.get(i), patterns.get(i).getRealWaste(params.getTotalWidth()));
             }
             objective.setMinimization();
+
+            if (warmStart != null && !warmStart.isEmpty()) {
+                Map<String, Integer> warmBySig = new LinkedHashMap<>();
+                for (Map.Entry<PatternCandidate, Integer> entry : warmStart.entrySet()) {
+                    if (entry.getValue() != null && entry.getValue() > 0) {
+                        warmBySig.merge(entry.getKey().signature(), entry.getValue(), Integer::sum);
+                    }
+                }
+                MPVariable[] hintVars = xVars.toArray(new MPVariable[0]);
+                double[] hintValues = new double[hintVars.length];
+                for (int i = 0; i < patterns.size(); i++) {
+                    hintValues[i] = warmBySig.getOrDefault(patterns.get(i).signature(), 0);
+                }
+                solver.setHint(hintVars, hintValues);
+            }
 
             solver.setTimeLimit(Math.max(1000, timeLimitMs));
             long startedAt = System.currentTimeMillis();

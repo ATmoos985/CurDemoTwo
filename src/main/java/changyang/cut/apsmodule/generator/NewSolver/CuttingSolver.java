@@ -275,7 +275,11 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
         }
         long now = System.currentTimeMillis();
         long remainingMs = Math.max(1_000L, groupDeadlineMs - now);
-        return now + Math.max(2_000L, remainingMs * 55 / 100);
+        // 短时限优先保障 A 层车数与排刀组数（至少 75%），避免 A 层预算过紧导致 QUALITY 劣于 FAST
+        long shareMs = remainingMs <= 12_000L
+                ? remainingMs * 75 / 100
+                : remainingMs * 60 / 100;
+        return now + Math.max(2_000L, shareMs);
     }
 
     static Map<String, String> buildControlledLnsOverrides(long remainingBudgetMs) {

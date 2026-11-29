@@ -808,17 +808,17 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         config.setMode(p.minWidthMm() == p.maxWidthMm() ? "fixed" : "variable");
 
         long stageLimitMs = p.stageTimeLimitMs() != null ? p.stageTimeLimitMs() : 120_000L;
-        // 隔离进程内多阶段串行共享总时限：精修模式须先保底与 FAST 同等强度的 A 层基线（避免截断倒挂），
-        // 再将剩余预算用于多候选选型与 B 层受控 LNS 压缩序号组。
+        // 隔离进程内多阶段串行共享总时限：精修模式须先保底不低于 FAST 强度的 A 层基线（避免短时限倒挂），
+        // 再将剩余预算用于 Stage4 渐进压组与 B 层受控 LNS 压缩序号组。
         long effectiveStageMs = fast
                 ? Math.max(1_000L, Math.min(stageLimitMs, internalBudgetMs))
-                : Math.max(2_000L, Math.min(stageLimitMs, Math.min(internalBudgetMs, Math.max(25_000L, internalBudgetMs / 3))));
+                : Math.max(2_000L, Math.min(stageLimitMs, Math.min(internalBudgetMs, Math.max(25_000L, internalBudgetMs * 75 / 100))));
         long effectiveStage4Ms = fast
                 ? Math.max(1_000L, Math.min(30_000L, effectiveStageMs / 2))
                 : Math.max(1_500L, Math.min(15_000L, effectiveStageMs / 2));
         long effectiveFastBudgetMs = fast
                 ? internalBudgetMs
-                : Math.min(internalBudgetMs, Math.max(effectiveStageMs, internalBudgetMs / 2));
+                : Math.min(internalBudgetMs, Math.max(effectiveStageMs, internalBudgetMs * 75 / 100));
 
         config.setTotalOverCap(p.totalOverCap());
         config.setTimeoutMs(effectiveStageMs);
@@ -866,7 +866,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         options.put("cutting.quality.legacyPipeline", "false");
         options.put("cutting.fast.budgetMs", Long.toString(effectiveFastBudgetMs));
         options.put("cutting.quality.budgetMs", Long.toString(internalBudgetMs));
-        options.put("cutting.aLayerParityPenalties", fast ? "0" : "0,0.1");
+        options.put("cutting.aLayerParityPenalties", "0");
         options.put("cutting.aLayerAlignmentLambdas", "0");
         options.put("cutting.nestedWidthCandidateSteps", "0");
         options.put("cutting.candidateOrders", "1");
@@ -907,27 +907,32 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     }
     static SlittingResult convert(SlittingProblem p,List<CuttingInstruction> instructions) {
         var orders=new LinkedHashMap<String,SlittingProblem.Order>();p.orders().forEach(o->orders.put(o.id(),o));
-        var patterns=new ArrayList<SlittingResult.Pattern>();var counts=new HashMap<String,Integer>();
-        long mother=0,usable=0,piece=0;
-        long lengthUnit=lengthUnitMm(p);
+        record MergedKey(int rollWidth,long length,String surface,List<SlittingResult.Station> stations){}
+        record MergedAcc(int rollWidth,int width,long length,String surface,List<SlittingResult.Station> stations,int[] reps,LinkedHashMap<String,Integer> allocations){}
+        var merged=new LinkedHashMap<MergedKey,MergedAcc>();var counts=new HashMap<String,Integer>();
+        long mother=0,usable=0,piece=0;long lengthUnit=lengthUnitMm(p);
         for(var i:instructions) {
-            var allocations=new LinkedHashMap<String,Integer>();
-            for(var a:i.getStationAssignments()) {
-                var o=orders.get(a.getMessageText());
-                if(o==null || a.getWidth()!=o.widthMm())throw new SlittingValidation.ValidationException("INVALID_RESULT","内核订单身份或工位宽度不匹配");
-                allocations.merge(o.id(),1,Math::addExact);counts.merge(o.id(),1,Math::addExact);
-            }
             var stations=i.getSubRolls().entrySet().stream().sorted(Map.Entry.comparingByKey())
                     .map(e->new SlittingResult.Station(e.getKey(),e.getValue())).toList();
             int width=Math.toIntExact(stations.stream().mapToLong(s->Math.multiplyExact((long)s.widthMm(),s.countPerRepetition())).sum());
             long length=Math.multiplyExact((long)i.getLength(),lengthUnit);
-            patterns.add(new SlittingResult.Pattern("PAT-"+(patterns.size()+1),i.getRollWidth(),width,length,
-                    i.getSurfaceTreatment(),i.getUsageCount(),stations,
-                    allocations.entrySet().stream().map(e->new SlittingResult.Allocation(e.getKey(),e.getValue())).toList()));
+            var key=new MergedKey(i.getRollWidth(),length,i.getSurfaceTreatment(),stations);
+            var acc=merged.computeIfAbsent(key,k->new MergedAcc(k.rollWidth(),width,k.length(),k.surface(),k.stations(),new int[]{0},new LinkedHashMap<>()));
+            acc.reps()[0]=Math.addExact(acc.reps()[0],i.getUsageCount());
+            for(var a:i.getStationAssignments()) {
+                var o=orders.get(a.getMessageText());
+                if(o==null || a.getWidth()!=o.widthMm())throw new SlittingValidation.ValidationException("INVALID_RESULT","内核订单身份或工位宽度不匹配");
+                acc.allocations().merge(o.id(),1,Math::addExact);counts.merge(o.id(),1,Math::addExact);
+            }
             long repeated=Math.multiplyExact(length,i.getUsageCount());
             mother=Math.addExact(mother,Math.multiplyExact((long)p.motherWidthMm(),repeated));
             usable=Math.addExact(usable,Math.multiplyExact((long)p.motherWidthMm()-p.leftTrimMm()-p.rightTrimMm(),repeated));
             piece=Math.addExact(piece,Math.multiplyExact((long)width,repeated));
+        }
+        var patterns=new ArrayList<SlittingResult.Pattern>(merged.size());
+        for(var acc:merged.values()) {
+            patterns.add(new SlittingResult.Pattern("PAT-"+(patterns.size()+1),acc.rollWidth(),acc.width(),acc.length(),acc.surface(),acc.reps()[0],acc.stations(),
+                    acc.allocations().entrySet().stream().map(e->new SlittingResult.Allocation(e.getKey(),e.getValue())).toList()));
         }
         var knifeOptimized = KnifeSetupSequenceOptimizer.optimize(patterns, p.leftTrimMm(), p.effectiveKerfMm());
         var orderedPatterns = ConstrainedSlittingSolver.renumberPatterns(knifeOptimized.orderedPatterns());

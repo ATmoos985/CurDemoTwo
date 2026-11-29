@@ -181,11 +181,38 @@ final class BLayerCandidateEvaluator {
                     bestRes.getTotalOverProduction(), bestRes.getTotalRolls());
         }
 
-        List<CandidateTask> primaryTasks = new ArrayList<>(dominantCandidates.size());
+        // 进一步剔除明显劣质的重复高花型/高废边候选，避免把 B 层 Stage5+LNS 预算白白消耗在必输基线上；
+        // 被剪枝候选自动沉降到 fallbackTasks（兜底防空），且主候选均具备更优或同梯度的花型数与利用率。
+        List<MultiStageMIPSolver.SolveCandidate> refinedDominant = dominantCandidates;
+        if (dominantCandidates.size() > 1 && SolverRuntimeProperties.isQualityMode()) {
+            int minWaste = dominantCandidates.stream()
+                    .mapToInt(c -> c.result().getTotalWaste())
+                    .min()
+                    .orElse(Integer.MAX_VALUE);
+            List<MultiStageMIPSolver.SolveCandidate> minWasteCandidates = dominantCandidates.stream()
+                    .filter(c -> c.result().getTotalWaste() == minWaste)
+                    .toList();
+            int minPatternCount = minWasteCandidates.stream()
+                    .mapToInt(c -> c.result().getPatternCount())
+                    .min()
+                    .orElse(Integer.MAX_VALUE);
+            refinedDominant = minWasteCandidates.stream()
+                    .filter(c -> c.result().getPatternCount() <= minPatternCount + 1)
+                    .toList();
+            if (refinedDominant.size() < dominantCandidates.size()) {
+                log.info("B-layer pattern-count shortlist: kept {}/{} candidates (minWaste={}mm, minPatterns={})",
+                        refinedDominant.size(), dominantCandidates.size(), minWaste, minPatternCount);
+            }
+        }
+        Set<MultiStageMIPSolver.SolveCandidate> shortlistedSet =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+        shortlistedSet.addAll(refinedDominant);
+
+        List<CandidateTask> primaryTasks = new ArrayList<>(refinedDominant.size());
         List<CandidateTask> fallbackTasks = new ArrayList<>();
         for (int i = 0; i < solveCandidates.size(); i++) {
             MultiStageMIPSolver.SolveCandidate candidate = solveCandidates.get(i);
-            if (dominantSet.contains(candidate)) {
+            if (shortlistedSet.contains(candidate)) {
                 primaryTasks.add(new CandidateTask(i, candidate));
             } else {
                 fallbackTasks.add(new CandidateTask(i, candidate));
@@ -428,17 +455,17 @@ final class BLayerCandidateEvaluator {
         int maxIterations;
         int maxNoImprove;
         if (effectiveTierBudgetMs >= 35_000L) {
-            nodeLimit = 5_000L;
-            maxIterations = 24;
-            maxNoImprove = 5;
-        } else if (effectiveTierBudgetMs >= 15_000L) {
             nodeLimit = 3_000L;
-            maxIterations = 16;
-            maxNoImprove = 4;
-        } else {
-            nodeLimit = 1_500L;
-            maxIterations = 10;
+            maxIterations = 12;
             maxNoImprove = 3;
+        } else if (effectiveTierBudgetMs >= 15_000L) {
+            nodeLimit = 2_000L;
+            maxIterations = 8;
+            maxNoImprove = 3;
+        } else {
+            nodeLimit = 1_200L;
+            maxIterations = 6;
+            maxNoImprove = 2;
         }
         if (SolverRuntimeProperties.get("cutting.lns.scipNodeLimit") == null) {
             overrides.put("cutting.lns.scipNodeLimit", Long.toString(nodeLimit));
@@ -483,7 +510,7 @@ final class BLayerCandidateEvaluator {
                 plan.oddCarGroups(),
                 plan.oneCarGroups(),
                 plan.smallCarGroups(),
-                plan.result().getPatternCount(),
+                distinctPatternCount(plan.instructions(), plan.result().getPatternCount()),
                 plan.result().getTotalWaste(),
                 plan.order());
     }
@@ -499,10 +526,10 @@ final class BLayerCandidateEvaluator {
         PlanQuality qualityScore = conversionQuality(result, quality, order * 2);
         PlanQuality fastScore = conversionQuality(result, fast, order * 2 + 1);
         boolean qualityWins = PLAN_SELECTOR.isBetter(qualityScore, fastScore);
-        log.info("Quality baseline selection: fast={}/{}/{}/{} quality={}/{}/{}/{} -> {}",
-                fastScore.sequenceGroups(), fastScore.oddCarGroups(),
+        log.info("Quality baseline selection: fast=p{}/g{}/{}/{}/{} quality=p{}/g{}/{}/{}/{} -> {}",
+                fastScore.patternCount(), fastScore.sequenceGroups(), fastScore.oddCarGroups(),
                 fastScore.oneCarGroups(), fastScore.smallCarGroups(),
-                qualityScore.sequenceGroups(), qualityScore.oddCarGroups(),
+                qualityScore.patternCount(), qualityScore.sequenceGroups(), qualityScore.oddCarGroups(),
                 qualityScore.oneCarGroups(), qualityScore.smallCarGroups(),
                 qualityWins ? quality.selectedName() : fast.selectedName());
         return qualityWins ? quality : fast;
@@ -521,8 +548,29 @@ final class BLayerCandidateEvaluator {
                 stats.oddCarGroups(),
                 stats.oneCarGroups(),
                 stats.smallCarGroups(),
-                result.getPatternCount(),
+                distinctPatternCount(conversion.instructions(), result.getPatternCount()),
                 result.getTotalWaste(),
                 sourceOrder);
+    }
+
+    private static int distinctPatternCount(List<CuttingInstruction> instructions, int fallback) {
+        if (instructions == null || instructions.isEmpty()) {
+            return fallback;
+        }
+        java.util.Set<String> signatures = new java.util.HashSet<>(instructions.size() * 2);
+        for (CuttingInstruction inst : instructions) {
+            if (inst == null || inst.getUsageCount() <= 0 || inst.getSubRolls() == null || inst.getSubRolls().isEmpty()) {
+                continue;
+            }
+            StringBuilder sig = new StringBuilder();
+            sig.append(inst.getRollWidth()).append('|')
+                    .append(inst.getLength()).append('|')
+                    .append(Objects.toString(inst.getSurfaceTreatment(), "")).append('|');
+            inst.getSubRolls().entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(e -> sig.append(e.getKey()).append('x').append(e.getValue()).append(','));
+            signatures.add(sig.toString());
+        }
+        return signatures.isEmpty() ? fallback : signatures.size();
     }
 }

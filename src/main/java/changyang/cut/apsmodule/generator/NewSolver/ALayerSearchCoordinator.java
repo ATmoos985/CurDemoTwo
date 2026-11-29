@@ -82,10 +82,18 @@ final class ALayerSearchCoordinator {
                 final ALayerTask establishedBaselineTask = baselineTask;
                 final MultiStageMIPSolver.SolveCandidate establishedBaseline = baseline;
                 final boolean hasBaseline = establishedBaseline != null;
+                final ALayerTask firstTask = aLayerTasks.get(0);
                 rawCandidates.addAll(executor.mapOrdered(aLayerTasks,
                                 task -> {
-                                    if (hasBaseline && aLayerDeadlineMs != Long.MAX_VALUE
-                                            && System.currentTimeMillis() >= aLayerDeadlineMs) {
+                                    boolean budgetExhausted = hasBaseline && aLayerDeadlineMs != Long.MAX_VALUE
+                                            && System.currentTimeMillis() >= aLayerDeadlineMs;
+                                    if (budgetExhausted) {
+                                        // 首条 QUALITY 任务允许保底完成一次快速 Stage4 基线消元，防止短时限下 QUALITY 跳过消元导致组数劣于 FAST
+                                        if (task == firstTask && quality && establishedBaseline.result().getPatternCount() > 2) {
+                                            long fallbackDeadline = System.currentTimeMillis() + 1_500L;
+                                            return solveALayerStage4FromBaseline(
+                                                    task, establishedBaseline, params, fallbackDeadline);
+                                        }
                                         log.info("Skipping A-layer task {} because A-layer budget is exhausted",
                                                 task.namePrefix());
                                         return null;

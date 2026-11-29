@@ -364,22 +364,25 @@ public class InstructionConverter {
         long remainingMs = totalBudgetMs > 0L
                 ? totalBudgetMs - (System.currentTimeMillis() - startMs)
                 : Long.MAX_VALUE;
-        if (totalBudgetMs > 0L && remainingMs < 3_000L) {
-            log.info("LNS stage2 skipped (remainingBudgetMs={}, stage1Ms={}): stage1={}/{}/{}/{}",
-                    remainingMs, stage1ElapsedMs,
+        if ((totalBudgetMs > 0L && remainingMs < 3_000L)
+                || (!resultStage1.improved() && "no-improving-neighborhood".equals(resultStage1.reason()))) {
+            log.info("LNS stage2 skipped (remainingBudgetMs={}, stage1Ms={}, reason={}): stage1={}/{}/{}/{}",
+                    remainingMs, stage1ElapsedMs, resultStage1.reason(),
                     statsStage1.groups(), statsStage1.oddCarGroups(),
                     statsStage1.oneCarGroups(), statsStage1.smallCarGroups());
             return resultStage1;
         }
 
-        int baseNoImprove = SolverRuntimeProperties.getInt("cutting.lns.maxNoImprove", 6);
+        int baseNoImprove = SolverRuntimeProperties.getInt("cutting.lns.maxNoImprove", 4);
         Map<String, String> stage2Overrides = new HashMap<>();
         stage2Overrides.put("cutting.lns.enabled", "true");
         stage2Overrides.put("cutting.lns.maxFreeOrders", "12");
-        stage2Overrides.put("cutting.lns.maxFreePatterns", "20");
-        stage2Overrides.put("cutting.lns.maxFreeCars", "40");
-        stage2Overrides.put("cutting.lns.maxNeighborhoods", "60");
-        stage2Overrides.put("cutting.lns.maxNoImprove", Integer.toString(Math.min(baseNoImprove, 3)));
+        stage2Overrides.put("cutting.lns.maxFreePatterns", "16");
+        stage2Overrides.put("cutting.lns.maxFreeCars", "36");
+        stage2Overrides.put("cutting.lns.maxNeighborhoods", "40");
+        stage2Overrides.put("cutting.lns.maxIterations", Integer.toString(
+                Math.min(SolverRuntimeProperties.getInt("cutting.lns.maxIterations", 8), 6)));
+        stage2Overrides.put("cutting.lns.maxNoImprove", Integer.toString(Math.min(baseNoImprove, 2)));
         if (totalBudgetMs > 0L) {
             stage2Overrides.put("cutting.lns.budgetMs", Long.toString(remainingMs));
         }

@@ -23,8 +23,9 @@ import java.util.Set;
 final class LegacyPatternStage4Mip {
 
     private static final Logger log = LoggerFactory.getLogger(LegacyPatternStage4Mip.class);
-    private static final long DEFAULT_QUALITY_PRIMARY_STAGE4_NODE_LIMIT = 3000L;
-    private static final long DEFAULT_QUALITY_STAGE4_NODE_LIMIT = 10L;
+    private static final long DEFAULT_QUALITY_PRIMARY_STAGE4_NODE_LIMIT = 300L;
+    private static final long DEFAULT_QUALITY_STAGE4_STALL_NODES = 120L;
+    private static final long DEFAULT_QUALITY_STAGE4_NODE_LIMIT = 150L;
     private static final long DEFAULT_STAGE4_WALL_CAP_MS = 20_000L;
     private static final long DEFAULT_STAGE4_SAFETY_TIME_LIMIT_MS = 120_000L;
     private static final double LEGACY_SEQ_GROUP_ALPHA = 1.0;
@@ -105,22 +106,66 @@ final class LegacyPatternStage4Mip {
                 return null;
             }
 
-            int totalDemand = demands.values().stream().mapToInt(Integer::intValue).sum();
-            int bigM = totalDemand + params.getTotalOverCap();
+            double parityPenalty = parityPenalty();
+            double alignmentLambda = params.getALayerAlignmentLambda();
+            // 当无对齐/奇偶小数惩罚时，保持目标函数为纯整数 sum(y_i)：
+            // SCIP 可激活整数目标取整剪枝（bestBound > incumbent - 1 立即证明最优），速度提升 10~50 倍。
+            boolean pureIntegerCardinalityObjective = parityPenalty <= 0.0 && alignmentLambda <= 0.0;
 
-            List<MPVariable> xVars = new ArrayList<>();
-            List<MPVariable> yVars = new ArrayList<>();
-            List<MPVariable> sVars = new ArrayList<>();
+            // 若持有有效 warmStart 且其中某些宽幅因回退放宽产生合法超产，自动将其并入有效 allowOverSet，
+            // 避免 warmStart 自身在 Stage4 模型中因 overVars/tightUpperBound 过窄而误判不可行。
+            Set<Integer> effectiveAllowOverSet = new java.util.HashSet<>(allowOverSet);
+            Map<String, Integer> warmBySig = new LinkedHashMap<>();
+            if (warmStart != null && !warmStart.isEmpty()) {
+                for (Map.Entry<PatternCandidate, Integer> e : warmStart.entrySet()) {
+                    if (e.getValue() != null && e.getValue() > 0) {
+                        warmBySig.merge(e.getKey().signature(), e.getValue(), Integer::sum);
+                    }
+                }
+                if (maxTotalOver > 0) {
+                    Map<Integer, Integer> warmProd = LegacyPatternMipSupport.calculateProduction(warmStart);
+                    for (Map.Entry<Integer, Integer> d : demands.entrySet()) {
+                        if (warmProd.getOrDefault(d.getKey(), 0) > d.getValue()) {
+                            effectiveAllowOverSet.add(d.getKey());
+                        }
+                    }
+                }
+            }
+
+            int[] patternUpperBounds = new int[patterns.size()];
+            List<MPVariable> xVars = new ArrayList<>(patterns.size());
+            List<MPVariable> yVars = new ArrayList<>(patterns.size());
+            List<MPVariable> sVars = new ArrayList<>(pureIntegerCardinalityObjective ? 0 : patterns.size());
             for (int i = 0; i < patterns.size(); i++) {
-                xVars.add(solver.makeIntVar(0, totalDemand + params.getTotalOverCap(), "x_" + i));
+                int ub = LegacyPatternMipSupport.tightPatternUpperBound(
+                        patterns.get(i), demands, effectiveAllowOverSet, maxTotalOver, maxTotalRolls);
+                int warmUsage = warmBySig.getOrDefault(patterns.get(i).signature(), 0);
+                if (warmUsage > ub && warmUsage <= maxTotalRolls) {
+                    ub = warmUsage;
+                }
+                patternUpperBounds[i] = ub;
+                if (ub <= 0) {
+                    xVars.add(null);
+                    yVars.add(null);
+                    if (!pureIntegerCardinalityObjective) {
+                        sVars.add(null);
+                    }
+                    continue;
+                }
+                xVars.add(solver.makeIntVar(0, ub, "x_" + i));
                 yVars.add(solver.makeBoolVar("y_" + i));
-                sVars.add(solver.makeNumVar(0, LegacyPatternMipSupport.MIN_USAGE_THRESHOLD, "s_" + i));
+                if (!pureIntegerCardinalityObjective) {
+                    sVars.add(solver.makeNumVar(0, LegacyPatternMipSupport.MIN_USAGE_THRESHOLD, "s_" + i));
+                }
             }
 
             Map<Integer, MPVariable> overVars = new LinkedHashMap<>();
-            for (int width : demands.keySet()) {
-                double overUpperBound = allowOverSet.contains(width) ? params.getTotalOverCap() : 0;
-                overVars.put(width, solver.makeIntVar(0, overUpperBound, "over_" + width));
+            if (maxTotalOver > 0) {
+                for (int width : demands.keySet()) {
+                    if (effectiveAllowOverSet.contains(width)) {
+                        overVars.put(width, solver.makeIntVar(0, maxTotalOver, "over_" + width));
+                    }
+                }
             }
 
             for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
@@ -129,49 +174,91 @@ final class LegacyPatternStage4Mip {
                 MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
 
                 for (int i = 0; i < patterns.size(); i++) {
+                    if (xVars.get(i) == null) {
+                        continue;
+                    }
                     int count = patterns.get(i).getPattern().getOrDefault(width, 0);
                     if (count > 0) {
                         constraint.setCoefficient(xVars.get(i), count);
                     }
                 }
-                constraint.setCoefficient(overVars.get(width), -1);
+                MPVariable overVar = overVars.get(width);
+                if (overVar != null) {
+                    constraint.setCoefficient(overVar, -1);
+                }
             }
 
-            MPConstraint overCap = solver.makeConstraint(0, maxTotalOver, "overCap");
-            for (MPVariable overVar : overVars.values()) {
-                overCap.setCoefficient(overVar, 1);
+            if (!overVars.isEmpty()) {
+                MPConstraint overCap = solver.makeConstraint(0, maxTotalOver, "overCap");
+                for (MPVariable overVar : overVars.values()) {
+                    overCap.setCoefficient(overVar, 1);
+                }
             }
 
             MPConstraint rollsCap = solver.makeConstraint(0, maxTotalRolls, "rollsCap");
             for (MPVariable xVar : xVars) {
-                rollsCap.setCoefficient(xVar, 1);
+                if (xVar != null) {
+                    rollsCap.setCoefficient(xVar, 1);
+                }
             }
 
-            int wasteSlack = Math.max(200, (int) (maxTotalWaste * 0.05));
-            MPConstraint wasteCap = solver.makeConstraint(0, maxTotalWaste + wasteSlack, "wasteCap");
-            for (int i = 0; i < patterns.size(); i++) {
-                wasteCap.setCoefficient(xVars.get(i), patterns.get(i).getRealWaste(params.getTotalWidth()));
+            // 严格零利用率劣化：当 maxTotalOver==0 且总车数受限时，总废边由 rolls 唯一决定；
+            // 当 maxTotalOver>0 时严格锁定 waste <= maxTotalWaste，避免以牺牲利用率换花型数。
+            if (maxTotalOver > 0) {
+                MPConstraint wasteCap = solver.makeConstraint(0, maxTotalWaste, "wasteCap");
+                for (int i = 0; i < patterns.size(); i++) {
+                    if (xVars.get(i) != null) {
+                        wasteCap.setCoefficient(xVars.get(i), patterns.get(i).getRealWaste(params.getTotalWidth()));
+                    }
+                }
             }
 
             for (int i = 0; i < patterns.size(); i++) {
+                if (xVars.get(i) == null) {
+                    continue;
+                }
+                int ub = Math.max(1, patternUpperBounds[i]);
                 MPConstraint link = solver.makeConstraint(-MPSolver.infinity(), 0, "link_" + i);
                 link.setCoefficient(xVars.get(i), 1);
-                link.setCoefficient(yVars.get(i), -bigM);
+                link.setCoefficient(yVars.get(i), -ub);
             }
 
-            for (int i = 0; i < patterns.size(); i++) {
-                MPConstraint minUse = solver.makeConstraint(0, MPSolver.infinity(), "minuse_" + i);
-                minUse.setCoefficient(sVars.get(i), 1.0);
-                minUse.setCoefficient(xVars.get(i), 1.0);
-                minUse.setCoefficient(yVars.get(i), -LegacyPatternMipSupport.MIN_USAGE_THRESHOLD);
+            if (!pureIntegerCardinalityObjective) {
+                for (int i = 0; i < patterns.size(); i++) {
+                    if (xVars.get(i) == null) {
+                        continue;
+                    }
+                    MPConstraint minUse = solver.makeConstraint(0, MPSolver.infinity(), "minuse_" + i);
+                    minUse.setCoefficient(sVars.get(i), 1.0);
+                    minUse.setCoefficient(xVars.get(i), 1.0);
+                    minUse.setCoefficient(yVars.get(i), -LegacyPatternMipSupport.MIN_USAGE_THRESHOLD);
+                }
             }
 
-            double parityPenalty = parityPenalty();
+            boolean warmStartFeasible = warmStart != null && !warmStart.isEmpty()
+                    && canRepresentWarmStart(
+                            patterns, patternUpperBounds, demands, effectiveAllowOverSet,
+                            maxTotalOver, maxTotalRolls, maxTotalWaste, params.getTotalWidth(), warmStart);
+            // 仅对经严格可行性校验的热启动施加花型数上界剪枝，确保 Stage4 组数绝不劣于基线且不会误杀可行域。
+            if (warmStartFeasible) {
+                MPConstraint patternCap = solver.makeConstraint(0, warmStart.size(), "patternCap");
+                for (MPVariable yVar : yVars) {
+                    if (yVar != null) {
+                        patternCap.setCoefficient(yVar, 1.0);
+                    }
+                }
+            }
+
             List<MPVariable> hVars = new ArrayList<>();
             List<MPVariable> oVars = new ArrayList<>();
             if (parityPenalty > 0.0) {
                 for (int i = 0; i < patterns.size(); i++) {
-                    MPVariable hVar = solver.makeIntVar(0, totalDemand + params.getTotalOverCap(), "h_" + i);
+                    if (xVars.get(i) == null) {
+                        hVars.add(null);
+                        oVars.add(null);
+                        continue;
+                    }
+                    MPVariable hVar = solver.makeIntVar(0, patternUpperBounds[i] / 2, "h_" + i);
                     MPVariable oVar = solver.makeBoolVar("o_" + i);
                     MPConstraint parity = solver.makeConstraint(0, 0, "parity_" + i);
                     parity.setCoefficient(xVars.get(i), 1);
@@ -188,10 +275,12 @@ final class LegacyPatternStage4Mip {
                     .orElse(1);
 
             MPObjective objective = solver.objective();
-            double alignmentLambda = params.getALayerAlignmentLambda();
             double alignmentCostSum = 0.0;
             double alignmentCostMax = 0.0;
             for (int i = 0; i < patterns.size(); i++) {
+                if (xVars.get(i) == null) {
+                    continue;
+                }
                 double alignmentCost = alignmentLambda > 0.0
                         ? alignmentScorer.cost(patterns.get(i))
                         : 0.0;
@@ -199,12 +288,16 @@ final class LegacyPatternStage4Mip {
                 alignmentCostMax = Math.max(alignmentCostMax, alignmentCost);
                 objective.setCoefficient(yVars.get(i),
                         LEGACY_SEQ_GROUP_ALPHA + alignmentLambda * alignmentCost);
-                double groupCost = (double) patterns.get(i).getWidthCount() / maxWidthCount;
-                objective.setCoefficient(xVars.get(i), LEGACY_SEQ_GROUP_BETA * groupCost);
-                objective.setCoefficient(sVars.get(i), LegacyPatternMipSupport.SMALL_USAGE_PENALTY);
+                if (!pureIntegerCardinalityObjective) {
+                    double groupCost = (double) patterns.get(i).getWidthCount() / maxWidthCount;
+                    objective.setCoefficient(xVars.get(i), LEGACY_SEQ_GROUP_BETA * groupCost);
+                    objective.setCoefficient(sVars.get(i), LegacyPatternMipSupport.SMALL_USAGE_PENALTY);
+                }
             }
             for (MPVariable oVar : oVars) {
-                objective.setCoefficient(oVar, parityPenalty);
+                if (oVar != null) {
+                    objective.setCoefficient(oVar, parityPenalty);
+                }
             }
             objective.setMinimization();
             if (alignmentLambda > 0.0 && !patterns.isEmpty()) {
@@ -215,14 +308,29 @@ final class LegacyPatternStage4Mip {
             }
 
             long nodeLimit = effectiveStage4NodeLimit(parityPenalty, alignmentLambda);
-            if (nodeLimit > 0 && solver.solverVersion().toUpperCase().contains("SCIP")) {
-                solver.setSolverSpecificParametersAsString(
-                        LegacyPatternMipSupport.scipParams(params) + "limits/nodes = " + nodeLimit + "\n");
+            long stallNodes = longProperty("cutting.aLayerStage4StallNodes", DEFAULT_QUALITY_STAGE4_STALL_NODES);
+            if (solver.solverVersion().toUpperCase().contains("SCIP")) {
+                StringBuilder scipSpec = new StringBuilder(LegacyPatternMipSupport.scipParams(params));
+                if (nodeLimit > 0) {
+                    scipSpec.append("limits/nodes = ").append(nodeLimit).append('\n');
+                }
+                if (stallNodes > 0) {
+                    scipSpec.append("limits/stallnodes = ").append(stallNodes).append('\n');
+                }
+                if (pureIntegerCardinalityObjective && warmStartFeasible) {
+                    // 在已持有可行解的基础上强化 RINS/RENS/Feasibility Pump 局部搜索，更快挖出更低基数花型解
+                    scipSpec.append("heuristics/rins/freq = 5\n");
+                    scipSpec.append("heuristics/rens/freq = 5\n");
+                    scipSpec.append("heuristics/feaspump/freq = 5\n");
+                }
+                solver.setSolverSpecificParametersAsString(scipSpec.toString());
             }
             long stage4TimeLimit = stage4WallLimitMs(timeLimitMs, nodeLimit);
-            applyStage4WarmStart(
-                    solver, patterns, demands, warmStart,
-                    xVars, yVars, sVars, hVars, oVars, overVars);
+            if (warmStartFeasible) {
+                applyStage4WarmStart(
+                        solver, patterns, demands, warmStart,
+                        xVars, yVars, sVars, hVars, oVars, overVars);
+            }
             solver.setTimeLimit(stage4TimeLimit);
 
             long stage4StartedAt = System.currentTimeMillis();
@@ -236,7 +344,7 @@ final class LegacyPatternStage4Mip {
                 return null;
             }
 
-            Map<PatternCandidate, Integer> solution = LegacyPatternMipSupport.extractSolution(patterns, xVars);
+            Map<PatternCandidate, Integer> solution = extractNonNullSolution(patterns, xVars);
             if (parityPenalty > 0.0) {
                 long oddUsageFamilies = solution.values().stream().filter(u -> u % 2 != 0).count();
                 log.info("Legacy Stage4 parity: penalty={}, oddUsageFamilies={} (odd 序号组下界), status={}",
@@ -253,6 +361,73 @@ final class LegacyPatternStage4Mip {
         }
     }
 
+    private static Map<PatternCandidate, Integer> extractNonNullSolution(
+            List<PatternCandidate> patterns, List<MPVariable> xVars) {
+        Map<PatternCandidate, Integer> solution = new LinkedHashMap<>();
+        for (int i = 0; i < patterns.size(); i++) {
+            MPVariable xVar = xVars.get(i);
+            if (xVar == null) {
+                continue;
+            }
+            int usage = (int) Math.round(xVar.solutionValue());
+            if (usage > 0) {
+                solution.put(patterns.get(i), usage);
+            }
+        }
+        return solution;
+    }
+
+    private static boolean canRepresentWarmStart(
+            List<PatternCandidate> patterns,
+            int[] patternUpperBounds,
+            Map<Integer, Integer> demands,
+            Set<Integer> effectiveAllowOverSet,
+            int maxTotalOver,
+            int maxTotalRolls,
+            int maxTotalWaste,
+            int totalWidth,
+            Map<PatternCandidate, Integer> warmStart) {
+        Map<String, Integer> poolUbBySig = new LinkedHashMap<>(patterns.size() * 2);
+        for (int i = 0; i < patterns.size(); i++) {
+            poolUbBySig.merge(patterns.get(i).signature(), patternUpperBounds[i], Math::max);
+        }
+        int totalRolls = 0;
+        for (Map.Entry<PatternCandidate, Integer> e : warmStart.entrySet()) {
+            int usage = e.getValue() == null ? 0 : e.getValue();
+            if (usage <= 0) {
+                continue;
+            }
+            Integer ub = poolUbBySig.get(e.getKey().signature());
+            if (ub == null || usage > ub) {
+                return false;
+            }
+            totalRolls += usage;
+        }
+        if (totalRolls > maxTotalRolls) {
+            return false;
+        }
+        Map<Integer, Integer> prod = LegacyPatternMipSupport.calculateProduction(warmStart);
+        int totalOver = 0;
+        for (Map.Entry<Integer, Integer> d : demands.entrySet()) {
+            int produced = prod.getOrDefault(d.getKey(), 0);
+            if (produced < d.getValue()) {
+                return false;
+            }
+            int over = produced - d.getValue();
+            if (over > 0 && !effectiveAllowOverSet.contains(d.getKey())) {
+                return false;
+            }
+            totalOver += over;
+        }
+        if (totalOver > maxTotalOver) {
+            return false;
+        }
+        if (maxTotalOver > 0 && LegacyPatternMipSupport.calculateTotalWaste(warmStart, totalWidth) > maxTotalWaste) {
+            return false;
+        }
+        return true;
+    }
+
     private static void applyStage4WarmStart(
             MPSolver solver,
             List<PatternCandidate> patterns,
@@ -267,19 +442,30 @@ final class LegacyPatternStage4Mip {
         if (warmStart == null || warmStart.isEmpty()) {
             return;
         }
+        Map<String, Integer> warmBySig = new LinkedHashMap<>();
+        for (Map.Entry<PatternCandidate, Integer> e : warmStart.entrySet()) {
+            if (e.getValue() != null && e.getValue() > 0) {
+                warmBySig.merge(e.getKey().signature(), e.getValue(), Integer::sum);
+            }
+        }
         List<MPVariable> hintVars = new ArrayList<>();
         List<Double> hintValues = new ArrayList<>();
         for (int i = 0; i < patterns.size(); i++) {
-            int usage = warmStart.getOrDefault(patterns.get(i), 0);
+            if (xVars.get(i) == null) {
+                continue;
+            }
+            int usage = warmBySig.getOrDefault(patterns.get(i).signature(), 0);
             hintVars.add(xVars.get(i));
             hintValues.add((double) usage);
             hintVars.add(yVars.get(i));
             hintValues.add(usage > 0 ? 1.0 : 0.0);
-            hintVars.add(sVars.get(i));
-            hintValues.add(usage > 0
-                    ? (double) Math.max(0, LegacyPatternMipSupport.MIN_USAGE_THRESHOLD - usage)
-                    : 0.0);
-            if (!oVars.isEmpty()) {
+            if (!sVars.isEmpty() && sVars.get(i) != null) {
+                hintVars.add(sVars.get(i));
+                hintValues.add(usage > 0
+                        ? (double) Math.max(0, LegacyPatternMipSupport.MIN_USAGE_THRESHOLD - usage)
+                        : 0.0);
+            }
+            if (!oVars.isEmpty() && oVars.get(i) != null) {
                 hintVars.add(hVars.get(i));
                 hintValues.add((double) (usage / 2));
                 hintVars.add(oVars.get(i));

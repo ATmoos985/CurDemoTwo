@@ -71,7 +71,9 @@ public class ColumnGenerationSolver {
                     initialPatternCount, configuredMaxPatterns, softLimit);
         }
 
-        try (IncrementalMasterLP masterLP = IncrementalMasterLP.create(demands, allowOverSet, params)) {
+        IncrementalMasterLP masterLP = IncrementalMasterLP.create(demands, allowOverSet, params);
+        boolean lpRebuiltThisIter = false;
+        try {
             if (masterLP == null) {
                 log.info("  主问题LP求解器(GLOP)不可用");
             } else {
@@ -90,10 +92,28 @@ public class ColumnGenerationSolver {
 
                     long lpLimitMs = Math.max(50L, TimeUnit.NANOSECONDS.toMillis(remainingNanos));
                     MasterLPResult masterResult = masterLP.solve(lpLimitMs);
+                    if (!masterResult.feasible && !lpRebuiltThisIter
+                            && !Thread.currentThread().isInterrupted()
+                            && System.nanoTime() < deadlineNanos) {
+                        // GLOP 增量加列后偶发基矩阵数值异常（ABNORMAL），重建干净 LP（优先切 CLP 兜底）重试一次。
+                        log.info("  Iteration {}: 增量主问题LP未收敛，重建干净LP（CLP兜底）重试", iterationCount);
+                        masterLP.close();
+                        masterLP = IncrementalMasterLP.create(demands, allowOverSet, params, true);
+                        if (masterLP == null) {
+                            break;
+                        }
+                        for (PatternCandidate existing : patterns) {
+                            masterLP.addPattern(existing);
+                        }
+                        lpRebuiltThisIter = true;
+                        long retryLimitMs = Math.max(50L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
+                        masterResult = masterLP.solve(retryLimitMs);
+                    }
                     if (!masterResult.feasible) {
                         log.info("  主问题LP不可行或求解超时");
                         break;
                     }
+                    lpRebuiltThisIter = false;
 
                     if (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadlineNanos) {
                         log.info("  列生成定价前达到时限，停止于第 {} 轮", iterationCount);
@@ -130,6 +150,10 @@ public class ColumnGenerationSolver {
                         break;
                     }
                 }
+            }
+        } finally {
+            if (masterLP != null) {
+                masterLP.close();
             }
         }
 
@@ -180,24 +204,45 @@ public class ColumnGenerationSolver {
         static IncrementalMasterLP create(Map<Integer, Integer> demands,
                 Set<Integer> allowOverSet,
                 SolverParameters params) {
-            MPSolver solver = MPSolver.createSolver("GLOP");
+            return create(demands, allowOverSet, params, false);
+        }
+
+        static IncrementalMasterLP create(Map<Integer, Integer> demands,
+                Set<Integer> allowOverSet,
+                SolverParameters params,
+                boolean preferClpFallback) {
+            MPSolver solver = preferClpFallback ? MPSolver.createSolver("CLP") : MPSolver.createSolver("GLOP");
+            if (solver == null) {
+                solver = preferClpFallback ? MPSolver.createSolver("GLOP") : MPSolver.createSolver("CLP");
+            }
             if (solver == null) {
                 return null;
             }
             try {
                 int totalDemand = demands.values().stream().mapToInt(Integer::intValue).sum();
                 int maxDemand = demands.values().stream().mapToInt(Integer::intValue).max().orElse(1);
-                int totalOverCap = params.getTotalOverCap();
+                int totalOverCap = Math.max(0, params.getTotalOverCap());
+
+                // 数值良态惩罚系数：保证欠产惩罚严格主导所有列成本（>=500x），同时避免 1e6+ 跨度引发 GLOP ABNORMAL。
+                double maxColumnCost = 1.0 + EPS_WASTE * Math.max(1, params.getTotalWidth());
+                double wellConditionedUnderCap = Math.max(10_000.0, maxColumnCost * 500.0);
+                double lpUnderPenalty = params.getUnderPenalty() > 0.0
+                        ? Math.min(params.getUnderPenalty(), wellConditionedUnderCap)
+                        : wellConditionedUnderCap;
 
                 Map<Integer, MPVariable> underVars = new HashMap<>();
                 for (int width : demands.keySet()) {
                     underVars.put(width, solver.makeNumVar(0, totalDemand, "under_" + width));
                 }
 
+                // 仅对允许超产且 totalOverCap > 0 的宽幅创建 overVar，消除零上界变量上的病态巨额惩罚系数。
                 Map<Integer, MPVariable> overVars = new HashMap<>();
-                for (int width : demands.keySet()) {
-                    double overUpperBound = allowOverSet.contains(width) ? totalOverCap : 0;
-                    overVars.put(width, solver.makeNumVar(0, overUpperBound, "over_" + width));
+                if (totalOverCap > 0) {
+                    for (int width : demands.keySet()) {
+                        if (allowOverSet.contains(width)) {
+                            overVars.put(width, solver.makeNumVar(0, totalOverCap, "over_" + width));
+                        }
+                    }
                 }
 
                 Map<Integer, MPConstraint> demandConstraints = new HashMap<>();
@@ -206,28 +251,31 @@ public class ColumnGenerationSolver {
                     int demand = demandEntry.getValue();
                     MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
                     constraint.setCoefficient(underVars.get(width), 1);
-                    constraint.setCoefficient(overVars.get(width), -1);
+                    MPVariable overVar = overVars.get(width);
+                    if (overVar != null) {
+                        constraint.setCoefficient(overVar, -1);
+                    }
                     demandConstraints.put(width, constraint);
                 }
 
-                MPConstraint overCapConstraint = solver.makeConstraint(0, totalOverCap, "overCap");
-                for (MPVariable overVar : overVars.values()) {
-                    overCapConstraint.setCoefficient(overVar, 1);
+                if (!overVars.isEmpty()) {
+                    MPConstraint overCapConstraint = solver.makeConstraint(0, totalOverCap, "overCap");
+                    for (MPVariable overVar : overVars.values()) {
+                        overCapConstraint.setCoefficient(overVar, 1);
+                    }
                 }
 
                 MPObjective objective = solver.objective();
                 for (MPVariable underVar : underVars.values()) {
-                    objective.setCoefficient(underVar, params.getUnderPenalty());
+                    objective.setCoefficient(underVar, lpUnderPenalty);
                 }
-                for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
-                    int width = demandEntry.getKey();
-                    int demand = demandEntry.getValue();
+                double maxOverPenalty = lpUnderPenalty * 0.1;
+                for (Map.Entry<Integer, MPVariable> overEntry : overVars.entrySet()) {
+                    int width = overEntry.getKey();
+                    int demand = demands.getOrDefault(width, 1);
                     double ratio = (double) maxDemand / Math.max(demand, 1);
-                    double penalty = OVER_PENALTY_BASE * ratio * ratio;
-                    if (!allowOverSet.contains(width)) {
-                        penalty *= 100;
-                    }
-                    objective.setCoefficient(overVars.get(width), penalty);
+                    double penalty = Math.min(maxOverPenalty, OVER_PENALTY_BASE * ratio * ratio);
+                    objective.setCoefficient(overEntry.getValue(), penalty);
                 }
                 objective.setMinimization();
 

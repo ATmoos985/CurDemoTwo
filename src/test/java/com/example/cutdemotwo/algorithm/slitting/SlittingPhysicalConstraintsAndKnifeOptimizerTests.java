@@ -326,4 +326,88 @@ class SlittingPhysicalConstraintsAndKnifeOptimizerTests {
             assertFalse(tail > 0 && tail <= 25);
         }
     }
+
+    @Test
+    void constrainedQualityModeMinimizesPatternGroupsWithoutDegradingAreaOrCars() {
+        var orders = List.of(
+                new SlittingProblem.Order("A", 300, 5000L, 12, "涂层"),
+                new SlittingProblem.Order("B", 400, 5000L, 10, "涂层"),
+                new SlittingProblem.Order("C", 500, 5000L, 8, "涂层"),
+                new SlittingProblem.Order("D", 600, 5000L, 6, "涂层")
+        );
+        var fastProblem = new SlittingProblem(
+                "1", "mm", 1600, 10, 10, 1200, 1580, 10, 0, "FAST", orders, 20,
+                null, null, null, null, null, null, null, null, null, null,
+                4, null, null, null, 2, null
+        );
+        var qualityProblem = new SlittingProblem(
+                "1", "mm", 1600, 10, 10, 1200, 1580, 10, 0, "QUALITY", orders, 20,
+                null, null, null, null, null, null, null, null, null, null,
+                4, null, null, null, 2, null
+        );
+
+        var fastRes = engine.solve(fastProblem);
+        var qualityRes1 = engine.solve(qualityProblem);
+        var qualityRes2 = engine.solve(qualityProblem);
+
+        assertEquals("FEASIBLE", fastRes.status());
+        assertEquals("FEASIBLE", qualityRes1.status());
+        assertEquals(qualityRes1, qualityRes2, "物理约束 QUALITY 求解应 100% 确定性一致");
+
+        int fastCars = fastRes.patterns().stream().mapToInt(SlittingResult.Pattern::repetitions).sum();
+        int qualityCars = qualityRes1.patterns().stream().mapToInt(SlittingResult.Pattern::repetitions).sum();
+        assertTrue(qualityRes1.totalOverproduced() <= fastRes.totalOverproduced());
+        assertTrue(qualityRes1.motherAreaMm2() <= fastRes.motherAreaMm2(),
+                "QUALITY 母卷耗用面积不应高于 FAST");
+        assertTrue(qualityCars <= fastCars, "QUALITY 车数不应高于 FAST");
+        assertTrue(qualityRes1.patterns().size() <= fastRes.patterns().size(),
+                "物理约束 QUALITY 排刀组数不应多于 FAST: quality="
+                        + qualityRes1.patterns().size() + ", fast=" + fastRes.patterns().size());
+    }
+
+    @Test
+    void constrainedQualityHandlesHugeLengthAreaAndMultiRollOverWithoutOverflowOrDegradation() {
+        // 1. 合法超大长度/高幅宽（单车面积 9e13，总面积 > 3e18，接近 Long.MAX_VALUE）检验 BigInteger 面积校验无溢出
+        var hugeOrders = List.of(
+                new SlittingProblem.Order("H1", 30_000, 1_000_000_000L, 40_000, "涂层"),
+                new SlittingProblem.Order("H2", 40_000, 1_000_000_000L, 40_000, "涂层"),
+                new SlittingProblem.Order("H3", 20_000, 1_000_000_000L, 20_000, "涂层")
+        );
+        var hugeProblem = new SlittingProblem(
+                "1", "mm", 90_000, 0, 0, 80_000, 90_000, 10_000, 0, "QUALITY", hugeOrders, 15,
+                null, null, null, null, null, null, null, null, null, null,
+                4, null, null, null, 0, null
+        );
+        var hugeRes = LinearSlittingSolverEngine.solveKernel(hugeProblem);
+        assertEquals("FEASIBLE", hugeRes.status());
+        assertTrue(hugeRes.motherAreaMm2() > 3_000_000_000_000_000_000L);
+
+        // 2. 多宽母卷 + 允许超产（检验 Stage2 over 变量完整热启动与零劣化）
+        var multiOrders = List.of(
+                new SlittingProblem.Order("A1", 310, 5000L, 17, "T"),
+                new SlittingProblem.Order("A2", 420, 5000L, 13, "T"),
+                new SlittingProblem.Order("A3", 530, 5000L, 11, "T"),
+                new SlittingProblem.Order("A4", 640, 5000L, 9, "T"),
+                new SlittingProblem.Order("A5", 750, 5000L, 7, "T")
+        );
+        var candidates = List.of(
+                new SlittingProblem.CandidateRollWidth(1600, null),
+                new SlittingProblem.CandidateRollWidth(1900, null),
+                new SlittingProblem.CandidateRollWidth(2200, null)
+        );
+        var fastRes = LinearSlittingSolverEngine.solveKernel(new SlittingProblem(
+                "1", "mm", 1600, 10, 10, 1200, 1580, 10, 5, "FAST", multiOrders, 15,
+                null, null, null, null, null, null, null, null, null, null,
+                4, null, null, null, 2, candidates));
+        var qualRes = LinearSlittingSolverEngine.solveKernel(new SlittingProblem(
+                "1", "mm", 1600, 10, 10, 1200, 1580, 10, 5, "QUALITY", multiOrders, 15,
+                null, null, null, null, null, null, null, null, null, null,
+                4, null, null, null, 2, candidates));
+        assertEquals("FEASIBLE", fastRes.status());
+        assertEquals("FEASIBLE", qualRes.status());
+        assertTrue(qualRes.totalOverproduced() <= fastRes.totalOverproduced());
+        assertTrue(qualRes.motherAreaMm2() <= fastRes.motherAreaMm2());
+        assertTrue(qualRes.patterns().size() <= fastRes.patterns().size(),
+                "多宽母卷 QUALITY 组数不应多于 FAST: q=" + qualRes.patterns().size() + ", f=" + fastRes.patterns().size());
+    }
 }

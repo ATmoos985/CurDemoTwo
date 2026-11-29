@@ -22,12 +22,15 @@ final class LegacyPatternMipSupport {
     static final double SMALL_USAGE_PENALTY = 0.02;
 
     /**
-     * 固定 SCIP 随机化种子，保证相同输入 → 相同解。
+     * 固定 SCIP 随机化种子并使用 CPU 时钟（timing/clocktype=1）：
+     * 1. 保证相同输入 -> 相同解；
+     * 2. 在 Windows 上规避 wallclock(time(NULL)) 的 1 秒整数粒度导致的短时限整点暴毙问题。
      */
     static final String SCIP_DETERMINISTIC_PARAMS =
             "randomization/randomseedshift = 0\n"
           + "randomization/permutationseed = 0\n"
-          + "randomization/lpseed = 0\n";
+          + "randomization/lpseed = 0\n"
+          + "timing/clocktype = 1\n";
 
     record Stage1Result(
             Map<PatternCandidate, Integer> solution,
@@ -55,7 +58,8 @@ final class LegacyPatternMipSupport {
         }
         return "randomization/randomseedshift = " + s + "\n"
              + "randomization/permutationseed = " + s + "\n"
-             + "randomization/lpseed = " + s + "\n";
+             + "randomization/lpseed = " + s + "\n"
+             + "timing/clocktype = 1\n";
     }
 
     static MPSolver createMIPSolver(SolverParameters params) {
@@ -149,6 +153,39 @@ final class LegacyPatternMipSupport {
             a = temp;
         }
         return a;
+    }
+
+    /**
+     * 计算单花型使用次数的数学精确紧上界 U_i：
+     * 任意可行解中，对花型包含的每个宽幅 w 均满足 a_{i,w} * x_i <= demand_w + overCap_w，
+     * 收紧 x_i 上界与 Stage4 的 bigM (x_i <= U_i * y_i) 不损失任何合法解，但可显著强化 LP 松弛与 SCIP 剪枝。
+     */
+    static int tightPatternUpperBound(
+            PatternCandidate pattern,
+            Map<Integer, Integer> demands,
+            Set<Integer> allowOverSet,
+            int maxOverCap,
+            int maxTotalRollsCap) {
+        int ub = Math.max(0, maxTotalRollsCap);
+        int safeOverCap = Math.max(0, maxOverCap);
+        for (Map.Entry<Integer, Integer> cut : pattern.getPattern().entrySet()) {
+            int count = cut.getValue();
+            if (count <= 0) {
+                continue;
+            }
+            int width = cut.getKey();
+            long allowed = (long) demands.getOrDefault(width, 0)
+                    + (allowOverSet.contains(width) ? (long) safeOverCap : 0L);
+            long widthUbLong = allowed <= 0L ? 0L : allowed / count;
+            int widthUb = (int) Math.min(ub, widthUbLong);
+            if (widthUb < ub) {
+                ub = widthUb;
+                if (ub == 0) {
+                    return 0;
+                }
+            }
+        }
+        return ub;
     }
 
     static int ceilToStep(int value, int step) {
