@@ -11,11 +11,13 @@ import {
   type UseWorkbenchSolverOptions
 } from './solverRequestBuilders';
 import {
+  DEFAULT_MAX_EXTRA_ROLLS,
   buildSlittingBatchRegularizationFields,
   computeSlittingPatternBatchStats,
   describeBatchRegularizationBadge,
   estimateEvenHalfspaceMinOverproduction,
   extractSlittingBatchRegularization,
+  formatBatchRegularizationUtilizationNote,
   validateSlittingBatchRegularization
 } from './slittingBatchRegUtils';
 import { executeSolve2D } from './workbenchSolve2D';
@@ -24,12 +26,14 @@ import { executeConfirmScheme1D, executeConfirmScheme2D } from './workbenchSchem
 
 export type { BuildSlittingOptimizationRequestParams, UseWorkbenchSolverOptions };
 export {
+  DEFAULT_MAX_EXTRA_ROLLS,
   buildSlittingOptimizationRequest,
   buildSlittingBatchRegularizationFields,
   computeSlittingPatternBatchStats,
   describeBatchRegularizationBadge,
   estimateEvenHalfspaceMinOverproduction,
   extractSlittingBatchRegularization,
+  formatBatchRegularizationUtilizationNote,
   validateSlittingBatchRegularization,
   hasContourOrHolesShape,
   shouldPersistConfirm2DShape,

@@ -21,7 +21,7 @@ export function createWorkbench1DSlice(
     slitForbiddenNarrowEdgeMaxMm: 0,
     slitBatchRegularizationMode: 'OFF',
     slitMinRepetitionsPerPattern: 4,
-    slitMaxExtraRolls: 4,
+    slitMaxExtraRolls: 0,
     slitFixedLengthMm: 2000,
     slitAvoidDefects: false,
     slitRollId: '',

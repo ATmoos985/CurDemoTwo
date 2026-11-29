@@ -109,7 +109,7 @@ export function createDemandPoolSlice(): StudioSliceCreator<DemandPoolSlice> {
           ),
           slitBatchRegularizationMode: preset?.slitBatchRegularizationMode ?? 'OFF',
           slitMinRepetitionsPerPattern: preset?.slitMinRepetitionsPerPattern ?? 4,
-          slitMaxExtraRolls: preset?.slitMaxExtraRolls ?? 4,
+          slitMaxExtraRolls: preset?.slitMaxExtraRolls ?? 0,
           slitFixedLengthMm: fixedLen,
           ...(preset?.scenario1D ? { scenario1D: preset.scenario1D } : {}),
           slitOrders: allLines.map((l) => mapFamilyLineToSlitOrder(family, l)),

@@ -301,8 +301,11 @@ public final class SlittingBatchRegularizationPlanner {
                     "极小偶数宽幅无法以零超产紧凑合切，已自动回退标准精确解");
         }
 
+        int prepackedRolls = sumRolls(prepacked);
+        int requiredOddParity = (maxExtraRolls == 0) ? ((origRollsLb - prepackedRolls) & 1) : -1;
         List<SlittingParityDecomposer.OddNeutralizationCandidate> candidates =
-                SlittingParityDecomposer.findOddNeutralizationCandidates(ep, rem, minReps, problem.maxWidthMm());
+                SlittingParityDecomposer.findOddNeutralizationCandidates(
+                        ep, rem, minReps, problem.maxWidthMm(), requiredOddParity);
         if (candidates.isEmpty()) {
             return GroupPlanOutcome.fallback(origRollsLb, ep.patternCount(), 0,
                     "未能在合法花型空间找到满足零超产的 GF(2) 奇偶中和基，已自动回退标准精确解");

@@ -35,6 +35,23 @@ class SlittingBatchRegularizationTests {
         assertEquals(585, totalCars(baseRes), "默认 OFF 基线必须保持 585 车");
         assertEquals(0, baseRes.totalOverproduced(), "默认 OFF 基线必须 0 超产");
 
+        // 0b. 开启 ZERO_OVER_EVEN 但不传 maxExtraRolls -> 默认 0 涨车，严格死守 585 车最高利用率
+        SlittingProblem mode1StrictProblem = baseProblem.withBatchRegularization(
+                SlittingProblem.BATCH_REG_ZERO_OVER_EVEN, null, null);
+        assertEquals(0, mode1StrictProblem.effectiveMaxExtraRolls(), "批量规整默认 maxExtraRolls 必须为 0");
+        long t0b = System.nanoTime();
+        SlittingResult res0b = engine.solve(mode1StrictProblem);
+        long ms0b = (System.nanoTime() - t0b) / 1_000_000L;
+        SlittingValidation.validateResult(mode1StrictProblem, res0b);
+        printReport("T29-85(d5) ZERO_STRICT(0)", res0b, ms0b);
+        assertNotNull(res0b.batchRegularization());
+        assertEquals("ZERO_OVER_EVEN", res0b.batchRegularization().appliedMode());
+        assertFalse(res0b.batchRegularization().fallbackTriggered());
+        assertEquals(585, totalCars(res0b), "默认 maxExtraRolls=0 必须严格保持 585 车满分利用率");
+        assertEquals(0, res0b.totalOverproduced());
+        assertEquals(0, countRepEquals(res0b, 1), "严格 0 涨车也必须 0 个 1 车");
+        assertEquals(0, countRepEquals(res0b, 3), "严格 0 涨车也必须 0 个 3 车");
+
         // 1. 模式 1：ZERO_OVER_EVEN（0 超产 GF(2) 奇偶分解 + 偶数半空间）
         SlittingProblem mode1Problem = baseProblem.withBatchRegularization(
                 SlittingProblem.BATCH_REG_ZERO_OVER_EVEN, 4, 4);

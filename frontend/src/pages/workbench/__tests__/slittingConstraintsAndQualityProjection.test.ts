@@ -6,6 +6,7 @@ import {
   validateSlittingPhysicalConstraints
 } from '../../../store/studioSettings';
 import {
+  DEFAULT_MAX_EXTRA_ROLLS,
   buildSlittingBatchRegularizationFields,
   buildSlittingOptimizationRequest,
   computeSlittingPatternBatchStats,
@@ -13,6 +14,7 @@ import {
   estimateEvenHalfspaceMinOverproduction,
   extractSlittingBatchRegularization,
   extractSlittingKnifeMetrics,
+  formatBatchRegularizationUtilizationNote,
   shouldPersistConfirm2DShape,
   validateSlittingBatchRegularization
 } from '../useWorkbenchSolver';
@@ -344,6 +346,27 @@ describe('一维批量规整（去奇数车/去零碎车）请求构建、最小
     expect(reqZero.problem.minRepetitionsPerPattern).toBe(4);
     expect(reqZero.problem.maxExtraRolls).toBe(2);
 
+    const reqDefaultZeroExtra = buildSlittingOptimizationRequest({
+      profile: 'QUALITY',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 0,
+      timeLimitSeconds: 60,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions(DEFAULT_STUDIO_SETTINGS),
+      batchRegularization: {
+        batchRegularizationMode: 'ZERO_OVER_EVEN'
+      },
+      clientRequestId: 'slit-breg-default-0'
+    });
+    expect(DEFAULT_MAX_EXTRA_ROLLS).toBe(0);
+    expect(reqDefaultZeroExtra.problem.maxExtraRolls).toBe(0);
+
     const reqEven = buildSlittingOptimizationRequest({
       profile: 'FAST',
       motherWidthMm: 4600,
@@ -441,13 +464,16 @@ describe('一维批量规整（去奇数车/去零碎车）请求构建、最小
         oddPatternCount: 2,
         smallPatternCount: 1,
         minRepetitionsObserved: 2,
-        extraRollsUsed: 1,
+        extraRollsUsed: 0,
         fallbackTriggered: false
       }
     });
     const zeroBadge = describeBatchRegularizationBadge(zeroOver!);
     expect(zeroBadge.tone).toBe('info');
     expect(zeroBadge.label).toBe('零超产规整 · 仅 2 组奇数');
+    expect(zeroBadge.title).toContain('0 涨车（利用率无损）');
+    expect(formatBatchRegularizationUtilizationNote(zeroOver, 585, 95.64)).toBe('0 涨车 · 利用率无损');
+    expect(formatBatchRegularizationUtilizationNote(perfect, 588, 95.16)).toContain('+3车（利用率约 -0.49%）');
 
     const fallback = extractSlittingBatchRegularization({
       batchRegularization: {

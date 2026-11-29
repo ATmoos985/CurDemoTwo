@@ -136,9 +136,11 @@ class SlittingValidationTests {
         assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
                 base.withBatchRegularization("INVALID_MODE", 4, 4)));
 
-        // 2. 开启模式参数边界（minReps 须为 2..50 偶数；maxExtraRolls 须在 0..100）
-        assertDoesNotThrow(() -> SlittingValidation.validateProblem(
-                base.withBatchRegularization("ZERO_OVER_EVEN", null, null)));
+        // 2. 开启模式参数边界（minReps 须为 2..50 偶数；maxExtraRolls 默认 0，范围 0..100）
+        var defaultEnabled = base.withBatchRegularization("ZERO_OVER_EVEN", null, null);
+        assertEquals(4, defaultEnabled.effectiveMinRepetitionsPerPattern());
+        assertEquals(0, defaultEnabled.effectiveMaxExtraRolls());
+        assertDoesNotThrow(() -> SlittingValidation.validateProblem(defaultEnabled));
         assertDoesNotThrow(() -> SlittingValidation.validateProblem(
                 base.withBatchRegularization("EVEN_HALFSPACE", 4, 4)));
         assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(

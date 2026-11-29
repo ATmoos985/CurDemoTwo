@@ -148,7 +148,7 @@ export const SlittingBatchRegFold: React.FC<SlittingBatchRegFoldProps> = ({
             </label>
             <label
               className="wb-field"
-              title="允许总车数相对无约束下界最多微涨 N 车，以换取 0 奇数车与更少换刀组数（0–100，默认 4 车）"
+              title="允许总车数相对理论最优下界最多微涨 N 车（0–100，默认 0 车严守最高利用率；如需进一步压少换刀组数可手动调至 1–3 车）"
             >
               <span>允许微涨车数</span>
               <div className="wb-input-unit">

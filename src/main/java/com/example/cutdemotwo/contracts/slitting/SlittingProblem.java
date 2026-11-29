@@ -44,7 +44,7 @@ public record SlittingProblem(
     public static final String BATCH_REG_ZERO_OVER_EVEN = "ZERO_OVER_EVEN";
     public static final String BATCH_REG_EVEN_HALFSPACE = "EVEN_HALFSPACE";
     public static final int DEFAULT_MIN_REPETITIONS_PER_PATTERN = 4;
-    public static final int DEFAULT_MAX_EXTRA_ROLLS = 4;
+    public static final int DEFAULT_MAX_EXTRA_ROLLS = 0;
 
     public SlittingProblem {
         orders = orders == null ? List.of() : List.copyOf(orders);

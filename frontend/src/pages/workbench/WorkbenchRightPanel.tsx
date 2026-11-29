@@ -26,7 +26,10 @@ import { RoleGuardedButton } from '../../components/RoleGuardedAction';
 import type { AuthSession } from '../../utils/authClient';
 import { SlittingConfigCard } from './SlittingConfigCard';
 import { MultiMaterialRightSection } from './MultiMaterialRightSection';
-import { describeBatchRegularizationBadge } from './slittingBatchRegUtils';
+import {
+  describeBatchRegularizationBadge,
+  formatBatchRegularizationUtilizationNote
+} from './slittingBatchRegUtils';
 
 export interface WorkbenchRightPanelProps {
   auth?: AuthSession | null;
@@ -438,14 +441,32 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             </div>
 
             <div className="value-kpi-grid num">
-              <div className="value-kpi-cell highlight">
+              <div
+                className="value-kpi-cell highlight"
+                title={
+                  formatBatchRegularizationUtilizationNote(
+                    br,
+                    activeScheme1D.totalCars,
+                    activeScheme1D.avgUtilizationPct
+                  ) ?? undefined
+                }
+              >
                 <small>利用率</small>
                 <b>
                   {activeScheme1D.avgUtilizationPct}
                   <em>%</em>
                 </b>
               </div>
-              <div className="value-kpi-cell">
+              <div
+                className="value-kpi-cell"
+                title={
+                  formatBatchRegularizationUtilizationNote(
+                    br,
+                    activeScheme1D.totalCars,
+                    activeScheme1D.avgUtilizationPct
+                  ) ?? undefined
+                }
+              >
                 <small>排产车数</small>
                 <b>
                   {activeScheme1D.totalCars}
@@ -510,9 +531,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   <div
                     className="value-kpi-cell"
                     title={
-                      br.extraRollsUsed > 0
-                        ? `规整模式多用 +${br.extraRollsUsed} 车`
-                        : '规整模式未增加额外车数'
+                      formatBatchRegularizationUtilizationNote(
+                        br,
+                        activeScheme1D.totalCars,
+                        activeScheme1D.avgUtilizationPct
+                      ) ?? undefined
                     }
                   >
                     <small>最小批量</small>
@@ -526,6 +549,15 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                       {br.minRepetitionsObserved > 0 ? `≥${br.minRepetitionsObserved}` : '—'}
                       <em>车</em>
                     </b>
+                    {!br.fallbackTriggered && (
+                      <small style={{ marginTop: 2, opacity: 0.85, fontSize: 10 }}>
+                        {formatBatchRegularizationUtilizationNote(
+                          br,
+                          activeScheme1D.totalCars,
+                          activeScheme1D.avgUtilizationPct
+                        )}
+                      </small>
+                    )}
                   </div>
                 </>
               )}

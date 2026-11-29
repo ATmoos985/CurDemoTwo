@@ -158,6 +158,17 @@ final class SlittingParityDecomposer {
             int minReps,
             int maxWidthMm
     ) {
+        return findOddNeutralizationCandidates(ep, rem, minReps, maxWidthMm, -1);
+    }
+
+    /** Step 2：带目标奇偶性约束的 GF(2) 异或最小基搜索（requiredOddGroupParity: -1不限, 0偶, 1奇）。 */
+    static List<OddNeutralizationCandidate> findOddNeutralizationCandidates(
+            HighsPatternEnumerator.EnumeratedPatterns ep,
+            int[] rem,
+            int minReps,
+            int maxWidthMm,
+            int requiredOddGroupParity
+    ) {
         int m = ep.widthCount();
         BitSet targetMask = new BitSet(m);
         int oddWidthCount = 0;
@@ -249,11 +260,13 @@ final class SlittingParityDecomposer {
             }
         }
 
-        // 3. r = 3：仅当 r <= 2 未找到洁净大批量组合时，在 Top 220 高质量桶上搜 3 组异或
+        // 3. r = 3：未找到洁净大批量组合，或需要奇数组数匹配总车数奇偶性时，在 Top 220 高质量桶上搜 3 组异或
         final int minOddThreshold = minOddDemand;
         boolean hasCleanTwoOrLess = found.stream().anyMatch(
                 c -> c.awkwardSmallCount() == 0 && (minOddThreshold < desiredMinOdd || c.smallOddCount() == 0));
-        if (!hasCleanTwoOrLess) {
+        boolean needTripleForParity = (requiredOddGroupParity == 1)
+                && found.stream().noneMatch(c -> (c.patternCount() & 1) == 1);
+        if (!hasCleanTwoOrLess || needTripleForParity) {
             List<Map.Entry<BitSet, List<BucketCol>>> topBuckets = new ArrayList<>(buckets.entrySet());
             topBuckets.sort(Comparator
                     .comparingInt((Map.Entry<BitSet, List<BucketCol>> e) -> e.getValue().get(0).supportsLargeOdd() ? 0 : 1)
@@ -293,7 +306,10 @@ final class SlittingParityDecomposer {
         }
 
         found.sort(Comparator
-                .comparingInt(OddNeutralizationCandidate::awkwardSmallCount)
+                .comparingInt((OddNeutralizationCandidate c) -> requiredOddGroupParity >= 0
+                        ? (((c.patternCount() & 1) == requiredOddGroupParity) ? 0 : 1)
+                        : 0)
+                .thenComparingInt(OddNeutralizationCandidate::awkwardSmallCount)
                 .thenComparingInt(OddNeutralizationCandidate::smallOddCount)
                 .thenComparingInt(OddNeutralizationCandidate::patternCount)
                 .thenComparingLong(OddNeutralizationCandidate::totalSlackWaste)

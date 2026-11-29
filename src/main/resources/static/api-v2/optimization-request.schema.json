@@ -794,7 +794,7 @@
           ],
           "minimum": 0,
           "maximum": 100,
-          "description": "Optional maximum extra mother rolls allowed above L1 lower bound for regularization (0-100, default 4 when enabled)."
+          "description": "Optional maximum extra mother rolls allowed above L1 lower bound for regularization (0-100, default 0 when enabled; preserves peak utilization unless explicitly raised)."
         }
       },
       "required": [

@@ -5,7 +5,7 @@ import type {
 } from '../../store/studioTypes';
 
 export const DEFAULT_MIN_REPETITIONS_PER_PATTERN = 4;
-export const DEFAULT_MAX_EXTRA_ROLLS = 4;
+export const DEFAULT_MAX_EXTRA_ROLLS = 0;
 
 /** 一维批量规整（去奇数车 / 去零碎车）可选输入配置。 */
 export interface SlittingBatchRegularizationInput {
@@ -248,7 +248,8 @@ export function describeBatchRegularizationBadge(
   }
 
   const minReps = summary.minRepetitionsObserved;
-  const extraHint = summary.extraRollsUsed > 0 ? ` · +${summary.extraRollsUsed}车` : '';
+  const extraHint =
+    summary.extraRollsUsed > 0 ? ` · 多用 +${summary.extraRollsUsed} 车` : ' · 0 涨车（利用率无损）';
 
   if (summary.oddPatternCount === 0 && summary.smallPatternCount === 0) {
     return {
@@ -276,4 +277,22 @@ export function describeBatchRegularizationBadge(
     tone: 'info',
     title: `模式 ${batchRegularizationModeLabel(summary.appliedMode)}：奇数 ${summary.oddPatternCount} 组、零碎 ${summary.smallPatternCount} 组、最小 ${minReps} 车/组${extraHint}`
   };
+}
+
+/** 格式化批量规整对利用率与总车数的精确经济影响说明。 */
+export function formatBatchRegularizationUtilizationNote(
+  summary: SlittingBatchRegularizationSummary | null | undefined,
+  totalCars: number,
+  avgUtilizationPct: number
+): string | null {
+  if (!summary || summary.fallbackTriggered) return null;
+  if (summary.extraRollsUsed <= 0) {
+    return '0 涨车 · 利用率无损';
+  }
+  const baseCars = totalCars - summary.extraRollsUsed;
+  if (baseCars > 0 && avgUtilizationPct > 0) {
+    const deltaPct = avgUtilizationPct * (totalCars / baseCars - 1);
+    return `+${summary.extraRollsUsed}车（利用率约 -${deltaPct.toFixed(2)}%）`;
+  }
+  return `+${summary.extraRollsUsed}车`;
 }
