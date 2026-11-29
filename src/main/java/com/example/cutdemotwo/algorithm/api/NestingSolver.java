@@ -4,6 +4,8 @@ import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
 import com.example.cutdemotwo.contracts.jobs.ProblemCheck;
 import com.example.cutdemotwo.contracts.jobs.OptimizationRequest.InitialPlacement;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
+import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import java.util.List;
@@ -17,6 +19,10 @@ public interface NestingSolver {
     String fallbackFor(String engine);
     ProblemCheck validateProblem(NestingProblem problem, boolean allowFallback);
     NestingResult solve(NestingProblem problem, boolean allowFallback);
+    /** 多板/多卷联合排料求解入口；默认返回空表示当前实现未启用原生多板求解。 */
+    default Optional<MultiBinResult> solveMultiBin(MultiBinProblem problem) {
+        return Optional.empty();
+    }
     /** The selected engine may also search directly for a minimum occupied sheet length. */
     default Optional<Function<NestingProblem, NestingResult>> stripSearch(NestingProblem problem, boolean allowFallback) {
         return Optional.empty();

@@ -45,9 +45,12 @@ public final class IndustryConstraintPackRegistry {
         NestingValidation.require(isNonNegativeFinite(pack.trimBottomMm()), "下修边 trimBottomMm 必须为非负有限数值");
         NestingValidation.require(isNonNegativeFinite(pack.commonEdgeBonus()), "共边激励 commonEdgeBonus 必须为非负有限数值");
         NestingValidation.require(pack.stagnationMs() >= 0L, "停滞早停窗口 stagnationMs 不能为负数");
+        NestingValidation.require(isNonNegativeFinite(pack.leadInMm()), "引入线长度 leadInMm 必须为非负有限数值");
+        NestingValidation.require(isNonNegativeFinite(pack.thermalSpreadRadiusMm()), "激光热影响分散半径 thermalSpreadRadiusMm 必须为非负有限数值");
+        NestingValidation.require(isNonNegativeFinite(pack.edgeBandingAllowanceMm()), "板材封边留量 edgeBandingAllowanceMm 必须为非负有限数值");
     }
 
-    /** 校验求解输入中的契约包与裁片成套齐套参数合法性。 */
+    /** 校验求解输入中的契约包、裁片成套齐套与封边参数合法性。 */
     public static void validateProblem(NestingProblem problem) {
         if (problem == null) return;
         ConstraintPack pack = problem.constraintPack();
@@ -77,6 +80,11 @@ public final class IndustryConstraintPackRegistry {
             }
             if (rule.kitGroupId() != null && rule.kitGroupId().trim().length() > 128) {
                 NestingValidation.require(false, "kitGroupId 长度不能超过 128 个字符：" + part.name());
+            }
+            if (rule.edgeBandingMm() != null) {
+                double edgeBanding = rule.edgeBandingMm();
+                NestingValidation.require(isNonNegativeFinite(edgeBanding) && edgeBanding <= 100.0,
+                        "单件封边留量 edgeBandingMm 必须为 [0, 100.0] mm 范围内的有限数值：" + part.name());
             }
         }
     }
@@ -149,7 +157,8 @@ public final class IndustryConstraintPackRegistry {
         for (NestingProblem.Part part : problem.parts()) {
             if (part == null || part.rule() == null) continue;
             if ((part.rule().kitGroupId() != null && !part.rule().kitGroupId().isBlank())
-                    || part.rule().kitRatio() != null) {
+                    || part.rule().kitRatio() != null
+                    || part.rule().edgeBandingMm() != null) {
                 return true;
             }
         }

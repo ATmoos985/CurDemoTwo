@@ -22,7 +22,7 @@ public record ConstraintPackDescriptor(
             descriptor(
                     ConstraintPack.board(),
                     List.of("GUILLOTINE", "CROSSCUT"),
-                    "板材开料契约包：四边修边（10mm）、共边直切激励（1.0）与同单柜体成套齐套绑定。"
+                    "板材开料契约包：四边修边（10mm）、共边直切激励（1.0）、同单柜体成套齐套绑定、强制顺纹锁定旋转及封边留量（1.0mm）。"
             ),
             descriptor(
                     ConstraintPack.garment(),
@@ -32,7 +32,7 @@ public record ConstraintPackDescriptor(
             descriptor(
                     ConstraintPack.sheetMetal(),
                     List.of("CONTOUR", "GUILLOTINE"),
-                    "钣金激光契约包：四边板边修边（5mm）与高权重共边切割激励（2.5），降低穿孔与空程。"
+                    "钣金激光契约包：四边板边修边（5mm）、高权重共边切割激励（2.5）、引入线（3.0mm）与激光热影响分散半径（40.0mm），降低穿孔、空程与热变形。"
             )
     );
 

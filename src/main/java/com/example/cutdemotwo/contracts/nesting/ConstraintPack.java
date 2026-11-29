@@ -1,7 +1,7 @@
 package com.example.cutdemotwo.contracts.nesting;
 
 /**
- * 行业统一声明式约束契约包：封装四边修边、共边激励、停滞早停与成套齐套绑定等跨端原语参数。
+ * 行业统一声明式约束契约包：封装四边修边、共边激励、停滞早停、成套齐套绑定及行业深度工艺原语。
  */
 public record ConstraintPack(
         String packId,
@@ -12,12 +12,45 @@ public record ConstraintPack(
         double trimBottomMm,
         double commonEdgeBonus,
         long stagnationMs,
-        boolean kitBindingEnabled
+        boolean kitBindingEnabled,
+        double leadInMm,
+        double thermalSpreadRadiusMm,
+        boolean enforceWoodGrain,
+        double edgeBandingAllowanceMm
 ) {
     public static final String ID_CURTAIN = "curtain";
     public static final String ID_BOARD = "board";
     public static final String ID_GARMENT = "garment";
     public static final String ID_SHEET_METAL = "sheet-metal";
+
+    /** 向后兼容 9 参数构造器：默认关闭引入线、热分散半径、板材顺纹锁角与封边留量。 */
+    public ConstraintPack(
+            String packId,
+            String name,
+            double trimLeftMm,
+            double trimRightMm,
+            double trimTopMm,
+            double trimBottomMm,
+            double commonEdgeBonus,
+            long stagnationMs,
+            boolean kitBindingEnabled
+    ) {
+        this(
+                packId,
+                name,
+                trimLeftMm,
+                trimRightMm,
+                trimTopMm,
+                trimBottomMm,
+                commonEdgeBonus,
+                stagnationMs,
+                kitBindingEnabled,
+                0.0,
+                0.0,
+                false,
+                0.0
+        );
+    }
 
     /** 窗帘家纺标准契约包：侧重左右布边修边，关闭成套绑定。 */
     public static ConstraintPack curtain() {
@@ -30,11 +63,15 @@ public record ConstraintPack(
                 0.0,
                 0.0,
                 1500L,
-                false
+                false,
+                0.0,
+                0.0,
+                false,
+                0.0
         );
     }
 
-    /** 板材开料标准契约包：四边均等修边，启用共边激励与成套齐套绑定。 */
+    /** 板材开料标准契约包：四边均等修边，启用共边激励、成套齐套绑定、顺纹锁角与 1.0mm 封边留量。 */
     public static ConstraintPack board() {
         return new ConstraintPack(
                 ID_BOARD,
@@ -45,7 +82,11 @@ public record ConstraintPack(
                 10.0,
                 1.0,
                 1200L,
-                true
+                true,
+                0.0,
+                0.0,
+                true,
+                1.0
         );
     }
 
@@ -60,11 +101,15 @@ public record ConstraintPack(
                 0.0,
                 0.0,
                 2000L,
-                true
+                true,
+                0.0,
+                0.0,
+                false,
+                0.0
         );
     }
 
-    /** 钣金切割标准契约包：四边小幅板边修边，强化共边切割激励。 */
+    /** 钣金切割标准契约包：四边小幅板边修边，强化共边切割激励、3.0mm 引入线与 40.0mm 热影响分散半径。 */
     public static ConstraintPack sheetMetal() {
         return new ConstraintPack(
                 ID_SHEET_METAL,
@@ -75,7 +120,11 @@ public record ConstraintPack(
                 5.0,
                 2.5,
                 1500L,
-                false
+                false,
+                3.0,
+                40.0,
+                false,
+                0.0
         );
     }
 }

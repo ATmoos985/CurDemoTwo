@@ -113,7 +113,7 @@ public record NestingProblem(
         }
     }
 
-    /** Optional per-part rule (role, bi-axial pattern matching, custom discrete angles, consistent grain group, and kit binding). */
+    /** Optional per-part rule (role, bi-axial pattern matching, custom discrete angles, consistent grain group, kit binding, grain lock, and edge banding). */
     public record PartRule(
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             String role,
@@ -132,7 +132,11 @@ public record NestingProblem(
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             String kitGroupId,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            Integer kitRatio
+            Integer kitRatio,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            Boolean grainLocked,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            Double edgeBandingMm
     ) {
         public PartRule {
             allowedAnglesDeg = allowedAnglesDeg == null
@@ -140,15 +144,20 @@ public record NestingProblem(
                     : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(allowedAnglesDeg));
         }
         public PartRule(String role, Boolean patternMatch, Double patternAnchorYMm, Double patternToleranceMm) {
-            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, null, null, null, null, null);
+            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, null, null, null, null, null, null, null);
         }
         public PartRule(String role, Boolean patternMatch, Double patternAnchorYMm, Double patternToleranceMm,
                         List<Integer> allowedAnglesDeg) {
-            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, null, null, null, null);
+            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, null, null, null, null, null, null);
         }
         public PartRule(String role, Boolean patternMatch, Double patternAnchorYMm, Double patternToleranceMm,
                         List<Integer> allowedAnglesDeg, Double patternAnchorXMm, String grainGroupId) {
-            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, patternAnchorXMm, grainGroupId, null, null);
+            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, patternAnchorXMm, grainGroupId, null, null, null, null);
+        }
+        public PartRule(String role, Boolean patternMatch, Double patternAnchorYMm, Double patternToleranceMm,
+                        List<Integer> allowedAnglesDeg, Double patternAnchorXMm, String grainGroupId,
+                        String kitGroupId, Integer kitRatio) {
+            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, patternAnchorXMm, grainGroupId, kitGroupId, kitRatio, null, null);
         }
     }
 

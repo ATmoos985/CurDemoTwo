@@ -1,19 +1,28 @@
 package com.example.cutdemotwo;
 
+import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.algorithm.geometry.NestingValidation;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
 import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
 import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.business.cutting.RemnantService;
+import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
+import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
+import com.example.cutdemotwo.contracts.jobs.ProblemCheck;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
+import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
+import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
+import com.example.cutdemotwo.contracts.nesting.NestingProblem.Exclusion;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.FabricRule;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Material;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Part;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.PartRule;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Process;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape;
+import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +40,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -205,5 +216,179 @@ class IndustryConstraintPackTests {
         assertTrue(schemas.path("NestingProblem").path("properties").has("constraintPack"));
         assertTrue(schemas.path("PartRule").path("properties").has("kitGroupId"));
         assertTrue(schemas.path("PartRule").path("properties").has("kitRatio"));
+    }
+
+    @Test
+    void extendedConstraintPackPrimitivesAndLegacyConstructorsWorkAsExpected() {
+        ConstraintPack curtain = ConstraintPack.curtain();
+        assertEquals(0.0, curtain.leadInMm());
+        assertEquals(0.0, curtain.thermalSpreadRadiusMm());
+        assertFalse(curtain.enforceWoodGrain());
+        assertEquals(0.0, curtain.edgeBandingAllowanceMm());
+
+        ConstraintPack board = ConstraintPack.board();
+        assertEquals(0.0, board.leadInMm());
+        assertEquals(0.0, board.thermalSpreadRadiusMm());
+        assertTrue(board.enforceWoodGrain());
+        assertEquals(1.0, board.edgeBandingAllowanceMm());
+
+        ConstraintPack garment = ConstraintPack.garment();
+        assertEquals(0.0, garment.leadInMm());
+        assertEquals(0.0, garment.thermalSpreadRadiusMm());
+        assertFalse(garment.enforceWoodGrain());
+        assertEquals(0.0, garment.edgeBandingAllowanceMm());
+
+        ConstraintPack sheetMetal = ConstraintPack.sheetMetal();
+        assertEquals(3.0, sheetMetal.leadInMm());
+        assertEquals(40.0, sheetMetal.thermalSpreadRadiusMm());
+        assertFalse(sheetMetal.enforceWoodGrain());
+        assertEquals(0.0, sheetMetal.edgeBandingAllowanceMm());
+
+        ConstraintPack legacy9 = new ConstraintPack("custom", "兼容旧构造器", 5.0, 5.0, 0.0, 0.0, 1.0, 800L, true);
+        assertEquals(0.0, legacy9.leadInMm());
+        assertEquals(0.0, legacy9.thermalSpreadRadiusMm());
+        assertFalse(legacy9.enforceWoodGrain());
+        assertEquals(0.0, legacy9.edgeBandingAllowanceMm());
+
+        ConstraintPackDescriptor boardDesc = IndustryConstraintPackRegistry.findById("board").orElseThrow();
+        assertTrue(boardDesc.description().contains("顺纹"));
+        assertTrue(boardDesc.description().contains("封边"));
+
+        ConstraintPackDescriptor sheetMetalDesc = IndustryConstraintPackRegistry.findById("sheet-metal").orElseThrow();
+        assertTrue(sheetMetalDesc.description().contains("引入线"));
+        assertTrue(sheetMetalDesc.description().contains("热影响"));
+    }
+
+    @Test
+    void partRuleNewFieldsValidateAndRoundTripWhilePreservingNineArgConstructor() throws Exception {
+        var legacy9 = new PartRule("MAIN", false, null, null, List.of(0, 180), null, "G1", "KIT-1", 2);
+        assertNull(legacy9.grainLocked());
+        assertNull(legacy9.edgeBandingMm());
+        String legacyJson = strictJson.writeValueAsString(legacy9);
+        assertFalse(legacyJson.contains("grainLocked"), "未设置 grainLocked 时应省略：" + legacyJson);
+        assertFalse(legacyJson.contains("edgeBandingMm"), "未设置 edgeBandingMm 时应省略：" + legacyJson);
+
+        var extendedRule = new PartRule("MAIN", false, null, null, List.of(0), null, "G-WOOD", "KIT-CAB", 1, true, 1.5);
+        String extendedJson = strictJson.writeValueAsString(extendedRule);
+        PartRule restored = strictJson.readValue(extendedJson, PartRule.class);
+        assertEquals(Boolean.TRUE, restored.grainLocked());
+        assertEquals(1.5, restored.edgeBandingMm());
+
+        assertThrows(NestingValidation.Rejected.class,
+                () -> IndustryConstraintPackRegistry.validate(
+                        new ConstraintPack("bad", "负引入线", 0, 0, 0, 0, 0, 0, false, -0.5, 0, false, 0)));
+        assertThrows(NestingValidation.Rejected.class,
+                () -> IndustryConstraintPackRegistry.validate(
+                        new ConstraintPack("bad", "非有限热半径", 0, 0, 0, 0, 0, 0, false, 0, Double.NaN, false, 0)));
+        assertThrows(NestingValidation.Rejected.class,
+                () -> IndustryConstraintPackRegistry.validate(
+                        new ConstraintPack("bad", "负封边留量", 0, 0, 0, 0, 0, 0, false, 0, 0, true, -1.0)));
+
+        var mat = new Material("mat-board", Shape.rectangle(2440, 1220), List.of(), false);
+        var process = new Process("GUILLOTINE", "SHEET", "left-top", "horizontal", 0, 200, 300, 4.0, "MAXIMIZE_PIECE_AREA");
+
+        var negEdgeProblem = new NestingProblem(
+                "1", "mm", mat,
+                List.of(new Part(1, "门板", Shape.rectangle(600, 400), 1, false, false,
+                        new PartRule("MAIN", null, null, null, null, null, null, null, null, true, -0.1))),
+                process, "auto", 5
+        );
+        assertThrows(NestingValidation.Rejected.class,
+                () -> IndustryConstraintPackRegistry.forProblem(negEdgeProblem).checkProblem(negEdgeProblem));
+
+        var overMaxEdgeProblem = new NestingProblem(
+                "1", "mm", mat,
+                List.of(new Part(1, "门板", Shape.rectangle(600, 400), 1, false, false,
+                        new PartRule("MAIN", null, null, null, null, null, null, null, null, true, 100.1))),
+                process, "auto", 5
+        );
+        assertThrows(NestingValidation.Rejected.class,
+                () -> IndustryConstraintPackRegistry.validateProblem(overMaxEdgeProblem));
+
+        var validBoundaryProblem = new NestingProblem(
+                "1", "mm", mat,
+                List.of(new Part(1, "门板", Shape.rectangle(600, 400), 1, false, false,
+                        new PartRule("MAIN", null, null, null, null, null, null, null, null, true, 100.0))),
+                process, "auto", 5, ConstraintPack.board()
+        );
+        assertDoesNotThrow(() -> IndustryConstraintPackRegistry.validateProblem(validBoundaryProblem));
+    }
+
+    @Test
+    void multiBinContractsAreDeeplyImmutableAndSolverDefaultsToEmpty() throws Exception {
+        var exclusions = new ArrayList<>(List.of(
+                new Exclusion(1, 100.0, 100.0, Shape.rectangle(50.0, 50.0), 5.0)));
+        var binInput = new MultiBinProblem.BinInput(
+                "REM-001", 2440.0, 1220.0, 1, 120.0, true, 10, false, exclusions, null);
+        var bins = new ArrayList<>(List.of(binInput));
+        var parts = new ArrayList<>(List.of(
+                new Part(1, "侧板", Shape.rectangle(800.0, 500.0), 2, true)));
+        var process = new Process("GUILLOTINE", "SHEET", "left-top", "horizontal", 0, 200, 300, 4.0, "MAXIMIZE_PIECE_AREA");
+
+        var problem = new MultiBinProblem(
+                "1",
+                MultiBinProblem.STRATEGY_REMNANT_FIRST,
+                bins,
+                parts,
+                process,
+                "auto",
+                5,
+                ConstraintPack.board()
+        );
+
+        exclusions.clear();
+        bins.clear();
+        parts.clear();
+        assertEquals(1, problem.bins().size());
+        assertEquals(1, problem.parts().size());
+        assertEquals(1, problem.bins().get(0).exclusions().size());
+        assertThrows(UnsupportedOperationException.class, () -> problem.bins().add(binInput));
+        assertThrows(UnsupportedOperationException.class, () -> problem.parts().clear());
+        assertThrows(UnsupportedOperationException.class, () -> problem.bins().get(0).exclusions().clear());
+
+        String problemJson = strictJson.writeValueAsString(problem);
+        MultiBinProblem restoredProblem = strictJson.readValue(problemJson, MultiBinProblem.class);
+        assertEquals(problem, restoredProblem);
+
+        var placements = new ArrayList<>(List.of(
+                new NestingResult.Placement(1, 1, "侧板", 0.0, 0.0, Shape.rectangle(800.0, 500.0), 0)));
+        var cuts = new ArrayList<>(List.of(
+                new MultiBinResult.CutStep(1, "横切", 500.0, 0.0, 2440.0, "第 1 阶段横切", 1)));
+        var remnants = new ArrayList<>(List.of(
+                new MultiBinResult.RemnantPiece("REM-OUT-1", "可用料头", 0.0, 504.0, 2440.0, 716.0, 1747040.0, false)));
+        var allocation = new MultiBinResult.BinAllocation(
+                "REM-001", 1, 2440.0, 1220.0, 500.0, 120.0, true, 65.57, placements, cuts, remnants);
+        var allocations = new ArrayList<>(List.of(allocation));
+
+        var result = new MultiBinResult(
+                "FEASIBLE", true, "cutkernel-guillotine", 42L, 2, 2, 1, 120.0, 65.57, allocations, "OK");
+
+        placements.clear();
+        cuts.clear();
+        remnants.clear();
+        allocations.clear();
+        assertEquals(1, result.allocations().size());
+        assertEquals(1, result.allocations().get(0).placements().size());
+        assertEquals(1, result.allocations().get(0).cuts().size());
+        assertEquals(1, result.allocations().get(0).remnants().size());
+        assertThrows(UnsupportedOperationException.class, () -> result.allocations().add(allocation));
+        assertThrows(UnsupportedOperationException.class, () -> result.allocations().get(0).placements().clear());
+        assertThrows(UnsupportedOperationException.class, () -> result.allocations().get(0).cuts().clear());
+        assertThrows(UnsupportedOperationException.class, () -> result.allocations().get(0).remnants().clear());
+
+        String resultJson = strictJson.writeValueAsString(result);
+        MultiBinResult restoredResult = strictJson.readValue(resultJson, MultiBinResult.class);
+        assertEquals(result, restoredResult);
+
+        NestingSolver minimalSolver = new NestingSolver() {
+            @Override public List<EngineCapabilities> capabilities() { return List.of(); }
+            @Override public String fallbackFor(String engine) { return engine; }
+            @Override public ProblemCheck validateProblem(NestingProblem p, boolean allowFallback) { return null; }
+            @Override public NestingResult solve(NestingProblem p, boolean allowFallback) { return null; }
+            @Override public NestingResult validateMarkerSeed(NestingProblem p, List<OptimizationRequest.InitialPlacement> poses) { return null; }
+            @Override public NestingResult validateAdjustment(NestingProblem p, List<PlacedPiece> pieces) { return null; }
+            @Override public List<NestingResult.Placement> validateContourAdjustment(NestingProblem p, List<PlacedPiece> pieces) { return List.of(); }
+        };
+        assertEquals(Optional.empty(), minimalSolver.solveMultiBin(problem));
     }
 }
