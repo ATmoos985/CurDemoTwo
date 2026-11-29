@@ -187,6 +187,19 @@ export interface SlittingOrderLine {
   surfaceTreatment?: string;
 }
 
+export type SlittingBatchRegularizationMode = 'OFF' | 'ZERO_OVER_EVEN' | 'EVEN_HALFSPACE';
+
+export interface SlittingBatchRegularizationSummary {
+  requestedMode: string;
+  appliedMode: string;
+  oddPatternCount: number;
+  smallPatternCount: number;
+  minRepetitionsObserved: number;
+  extraRollsUsed: number;
+  fallbackTriggered: boolean;
+  fallbackReason?: string | null;
+}
+
 export interface SlittingSchemeRun {
   id: string;
   strategyId: 'BASELINE' | 'FAST' | 'QUALITY';
@@ -203,6 +216,8 @@ export interface SlittingSchemeRun {
   estimatedKnifeChanges?: number | null;
   /** 后端换刀顺序优化器返回的较原序节省换刀次数（未返回时为 null/undefined）。 */
   knifeChangesSaved?: number | null;
+  /** 后端批量规整（去奇数车/去零碎车）执行摘要（未启用时为 null/undefined）。 */
+  batchRegularization?: SlittingBatchRegularizationSummary | null;
   elapsedMs?: number;
   errorMessage?: string;
   patterns: {
@@ -306,6 +321,9 @@ export interface WorkbenchLaunchPreset {
   slitKerfMm?: number;
   slitForbiddenNarrowEdgeMinMm?: number;
   slitForbiddenNarrowEdgeMaxMm?: number;
+  slitBatchRegularizationMode?: SlittingBatchRegularizationMode;
+  slitMinRepetitionsPerPattern?: number;
+  slitMaxExtraRolls?: number;
   scenario1D?: Scenario1DType;
 }
 

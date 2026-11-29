@@ -10,6 +10,14 @@ import {
   type BuildSlittingOptimizationRequestParams,
   type UseWorkbenchSolverOptions
 } from './solverRequestBuilders';
+import {
+  buildSlittingBatchRegularizationFields,
+  computeSlittingPatternBatchStats,
+  describeBatchRegularizationBadge,
+  estimateEvenHalfspaceMinOverproduction,
+  extractSlittingBatchRegularization,
+  validateSlittingBatchRegularization
+} from './slittingBatchRegUtils';
 import { executeSolve2D } from './workbenchSolve2D';
 import { executeSolve1D } from './workbenchSolve1D';
 import { executeConfirmScheme1D, executeConfirmScheme2D } from './workbenchSchemeConfirm';
@@ -17,6 +25,12 @@ import { executeConfirmScheme1D, executeConfirmScheme2D } from './workbenchSchem
 export type { BuildSlittingOptimizationRequestParams, UseWorkbenchSolverOptions };
 export {
   buildSlittingOptimizationRequest,
+  buildSlittingBatchRegularizationFields,
+  computeSlittingPatternBatchStats,
+  describeBatchRegularizationBadge,
+  estimateEvenHalfspaceMinOverproduction,
+  extractSlittingBatchRegularization,
+  validateSlittingBatchRegularization,
   hasContourOrHolesShape,
   shouldPersistConfirm2DShape,
   extractSlittingKnifeMetrics

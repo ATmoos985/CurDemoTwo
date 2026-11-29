@@ -6,6 +6,7 @@ import type {
   SavedScheme2D,
   Scenario1DType,
   Scenario2DType,
+  SlittingBatchRegularizationMode,
   SlittingOrderLine,
   SlittingSchemeRun,
   StrategyJobRun
@@ -18,6 +19,10 @@ import {
   StudioSettings,
   buildSlittingPhysicalConstraintFields
 } from '../../store/studioSettings';
+import {
+  buildSlittingBatchRegularizationFields,
+  type SlittingBatchRegularizationInput
+} from './slittingBatchRegUtils';
 import { LastConfirmSummary, SolverStrategyDef } from './workbenchTypes';
 import {
   buildConfirm1DIdempotencyKey,
@@ -40,13 +45,14 @@ export interface BuildSlittingOptimizationRequestParams {
   orders: SlittingOrderLine[];
   advOpts: SlittingSolverOptions;
   physicalConstraints?: SlittingPhysicalConstraintInput | null;
+  batchRegularization?: SlittingBatchRegularizationInput | null;
   clientRequestId?: string;
 }
 
 /**
  * 构造严格符合 POST /api/v2/optimization-jobs (SLITTING_1D) 契约的请求体：
  * - 物理刀架硬约束默认全 0/留空时不写入 problem，保证历史默认请求体与幂等输入哈希零变更；
- * - 用户显式配置正值或成对细边丝禁区时，严格按 SlittingProblem.java 精确字段名透传。
+ * - 批量规整默认 OFF 时严格省略，开启后按 SlittingProblem.java 精确字段名透传。
  */
 export function buildSlittingOptimizationRequest(params: BuildSlittingOptimizationRequestParams) {
   const {
@@ -63,9 +69,11 @@ export function buildSlittingOptimizationRequest(params: BuildSlittingOptimizati
     orders,
     advOpts,
     physicalConstraints,
+    batchRegularization,
     clientRequestId
   } = params;
   const physicalFields = buildSlittingPhysicalConstraintFields(physicalConstraints);
+  const batchRegFields = buildSlittingBatchRegularizationFields(batchRegularization);
 
   return {
     schemaVersion: '2.0',
@@ -96,6 +104,7 @@ export function buildSlittingOptimizationRequest(params: BuildSlittingOptimizati
       seqGroupBeta: advOpts.seqGroupBeta,
       lnsEnabled: advOpts.lnsEnabled,
       ...physicalFields,
+      ...batchRegFields,
       orders: orders.map((o) => ({
         id: o.id,
         widthMm: Math.floor(o.widthMm),
@@ -193,6 +202,9 @@ export interface UseWorkbenchSolverOptions {
   slitKerfMm?: number;
   slitForbiddenNarrowEdgeMinMm?: number;
   slitForbiddenNarrowEdgeMaxMm?: number;
+  slitBatchRegularizationMode?: SlittingBatchRegularizationMode;
+  slitMinRepetitionsPerPattern?: number;
+  slitMaxExtraRolls?: number;
   slitFixedLengthMm: number;
   slitAvoidDefects: boolean;
   slitMaterialModel: string;

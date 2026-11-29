@@ -10,6 +10,7 @@ import type {
   SavedScheme2D,
   Scenario1DType,
   Scenario2DType,
+  SlittingBatchRegularizationMode,
   SlittingOrderLine,
   SlittingSchemeRun,
   StrategyJobRun,
@@ -114,6 +115,10 @@ export interface Workbench1DSlice {
   slitKerfMm: number;
   slitForbiddenNarrowEdgeMinMm: number;
   slitForbiddenNarrowEdgeMaxMm: number;
+  /** 一维批量规整（去奇数车 / 去零碎车，默认 OFF 不透传后端） */
+  slitBatchRegularizationMode: SlittingBatchRegularizationMode;
+  slitMinRepetitionsPerPattern: number;
+  slitMaxExtraRolls: number;
   slitFixedLengthMm: number;
   slitAvoidDefects: boolean;
   slitRollId: string;

@@ -17,6 +17,7 @@ import { DefectScheduleRow } from './workbenchTypes';
 import { WorkbenchContextMenu } from './WorkbenchContextMenu';
 import { ToolpathPlayerBar } from './ToolpathPlayerBar';
 import { ExpandLeftIcon, ExpandRightIcon } from '../../components/ui/LayoutIcons';
+import { describeBatchRegularizationBadge } from './slittingBatchRegUtils';
 
 export interface WorkbenchCenterPanelProps {
   is2D: boolean;
@@ -688,6 +689,17 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                           <span>{s.avgUtilizationPct}%</span>
                           <span>·</span>
                           <span>{s.patterns?.length ?? 0} 组</span>
+                          {s.batchRegularization && (() => {
+                            const badge = describeBatchRegularizationBadge(s.batchRegularization);
+                            return (
+                              <span
+                                className={`slit-breg-pill is-${badge.tone}`}
+                                title={badge.title}
+                              >
+                                {badge.compactLabel}
+                              </span>
+                            );
+                          })()}
                           {s.missingRolls > 0 && (
                             <span className="slit-warn-pill is-err">缺 {s.missingRolls}</span>
                           )}
@@ -708,6 +720,20 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                   <span>
                     刀组排布 · {activeScheme1D.patterns.length} 组 · {activeScheme1D.totalCars} 车
                   </span>
+                  {activeScheme1D.batchRegularization && (() => {
+                    const br = activeScheme1D.batchRegularization;
+                    const badge = describeBatchRegularizationBadge(br);
+                    const allZero = br.oddPatternCount === 0 && br.smallPatternCount === 0;
+                    return (
+                      <span
+                        className={`slit-breg-pill is-${allZero ? 'ok' : badge.tone} num`}
+                        style={{ marginLeft: 8 }}
+                        title={badge.title}
+                      >
+                        奇数 {br.oddPatternCount} 组 · 零碎(&lt;4车) {br.smallPatternCount} 组
+                      </span>
+                    );
+                  })()}
                   <span className="sp" />
                   <span className="slit-legend" aria-label="条带图例">
                     <span className="slit-legend-item" title="色阶深浅对应条宽由窄到宽">

@@ -1734,3 +1734,106 @@
     touch-action: manipulation;
   }
 }
+
+/* 1D 批量规整（去奇数车 / 去零碎车）紧凑控件与结果高亮徽标 */
+.studio-2d-page.wb-v2 .slit-breg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 7px;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-opt {
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #ffffff;
+  color: var(--cp-ink-2, #52525b);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-opt:hover {
+  border-color: rgba(2, 132, 199, 0.45);
+  color: var(--cp-ink, #18181b);
+}
+
+.studio-2d-page.wb-v2 .slit-breg-opt.is-active {
+  background: #eff6ff;
+  border-color: #0284c7;
+  color: #0369a1;
+  font-weight: 600;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-warn {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #fffbeb;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  border-left: 3px solid #d97706;
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-fix-btn {
+  align-self: flex-start;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-color: rgba(217, 119, 6, 0.45);
+  background: #ffffff;
+  color: #b45309;
+}
+
+.studio-2d-page.wb-v2 .slit-hero-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-pill.is-ok {
+  background: #ecfdf5;
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  color: #047857;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-pill.is-info {
+  background: #eff6ff;
+  border: 1px solid rgba(2, 132, 199, 0.28);
+  color: #0369a1;
+}
+
+.studio-2d-page.wb-v2 .slit-breg-pill.is-warn {
+  background: #fef3c7;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  color: #b45309;
+}

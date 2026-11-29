@@ -433,6 +433,9 @@ describe('workbenchDeeplinkUtils 外部试排结果与持久化草案映射', ()
           totalOverCap: 5,
           profile: 'QUALITY',
           maxKnives: 8,
+          batchRegularizationMode: 'EVEN_HALFSPACE',
+          minRepetitionsPerPattern: 4,
+          maxExtraRolls: 3,
           orders: [
             { id: '1', widthMm: 1000, lengthMm: 3000, quantity: 6, surfaceTreatment: '双面电晕' },
             { id: '2', widthMm: 1200, lengthMm: 3000, quantity: 4, surfaceTreatment: '双面电晕' }
@@ -451,6 +454,16 @@ describe('workbenchDeeplinkUtils 外部试排结果与持久化草案映射', ()
           totalOverproduced: 0,
           estimatedKnifeChanges: 2,
           knifeChangesSaved: 1,
+          batchRegularization: {
+            requestedMode: 'EVEN_HALFSPACE',
+            appliedMode: 'EVEN_HALFSPACE',
+            oddPatternCount: 0,
+            smallPatternCount: 0,
+            minRepetitionsObserved: 4,
+            extraRollsUsed: 2,
+            fallbackTriggered: false,
+            fallbackReason: null
+          },
           patterns: [
             {
               id: 'PAT-1',
@@ -502,6 +515,16 @@ describe('workbenchDeeplinkUtils 外部试排结果与持久化草案映射', ()
     expect(s1.avgUtilizationPct).toBe(95.65);
     expect(s1.estimatedKnifeChanges).toBe(2);
     expect(s1.knifeChangesSaved).toBe(1);
+    expect(s1.batchRegularization).toEqual({
+      requestedMode: 'EVEN_HALFSPACE',
+      appliedMode: 'EVEN_HALFSPACE',
+      oddPatternCount: 0,
+      smallPatternCount: 0,
+      minRepetitionsObserved: 4,
+      extraRollsUsed: 2,
+      fallbackTriggered: false,
+      fallbackReason: null
+    });
     expect(s1.patterns[0].spareWidthMm).toBe(0);
     expect(s1.patterns[1].spareWidthMm).toBe(2400);
     expect(s1.fulfillment[0]).toMatchObject({
@@ -519,7 +542,10 @@ describe('workbenchDeeplinkUtils 外部试排结果与持久化草案映射', ()
       slitRightTrimMm: 100,
       slitFixedLengthMm: 3000,
       slitMaxKnives: 8,
-      slitAvoidDefects: true
+      slitAvoidDefects: true,
+      slitBatchRegularizationMode: 'EVEN_HALFSPACE',
+      slitMinRepetitionsPerPattern: 4,
+      slitMaxExtraRolls: 3
     });
   });
 

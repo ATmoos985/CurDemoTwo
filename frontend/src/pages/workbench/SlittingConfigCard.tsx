@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import type { SlittingBatchRegularizationMode, SlittingOrderLine } from '../../store/studioTypes';
 import {
   SlittingWidthMode,
   SlittingWidthPreset,
@@ -8,6 +9,7 @@ import {
 } from '../../store/studioSettings';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { toast } from '../../lib/core/util.js';
+import { SlittingBatchRegFold } from './SlittingBatchRegFold';
 
 export interface SlittingConfigCardProps {
   slitWidthMode: SlittingWidthMode;
@@ -23,6 +25,11 @@ export interface SlittingConfigCardProps {
   slitKerfMm: number;
   slitForbiddenNarrowEdgeMinMm: number;
   slitForbiddenNarrowEdgeMaxMm: number;
+  slitBatchRegularizationMode: SlittingBatchRegularizationMode;
+  slitMinRepetitionsPerPattern: number;
+  slitMaxExtraRolls: number;
+  slitOrders: SlittingOrderLine[];
+  slitFixedLengthMm: number;
   setSlitSpec: (spec: Record<string, any>) => void;
   settings: StudioSettings;
   updateStudioSettings: (next: StudioSettings) => void;
@@ -42,6 +49,11 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
   slitKerfMm,
   slitForbiddenNarrowEdgeMinMm,
   slitForbiddenNarrowEdgeMaxMm,
+  slitBatchRegularizationMode,
+  slitMinRepetitionsPerPattern,
+  slitMaxExtraRolls,
+  slitOrders,
+  slitFixedLengthMm,
   setSlitSpec,
   settings,
   updateStudioSettings
@@ -327,6 +339,17 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
           </div>
         </label>
       </div>
+
+      {/* Collapsible Batch Regularization (默认关闭，支持零超产奇偶分解与全偶数半空间) */}
+      <SlittingBatchRegFold
+        mode={slitBatchRegularizationMode}
+        minRepetitionsPerPattern={slitMinRepetitionsPerPattern}
+        maxExtraRolls={slitMaxExtraRolls}
+        slitOverCap={slitOverCap}
+        slitOrders={slitOrders}
+        slitFixedLengthMm={slitFixedLengthMm}
+        setSlitSpec={setSlitSpec}
+      />
 
       {/* Collapsible Physical Slitting Knife Constraints (默认 0 表示不限制) */}
       {(() => {

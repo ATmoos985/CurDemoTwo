@@ -10,6 +10,12 @@ import {
   extractSlittingKnifeMetrics,
   type UseWorkbenchSolverOptions
 } from './solverRequestBuilders';
+import {
+  DEFAULT_MAX_EXTRA_ROLLS,
+  DEFAULT_MIN_REPETITIONS_PER_PATTERN,
+  extractSlittingBatchRegularization,
+  validateSlittingBatchRegularization
+} from './slittingBatchRegUtils';
 import { OptimizationSession } from '../../lib/domain/job-client.js';
 import { independentBaseline, planSummary } from '../../lib/domain/linear-model.js';
 import { toast } from '../../lib/core/util.js';
@@ -40,6 +46,9 @@ export async function executeSolve1D(
     slitKerfMm = 0,
     slitForbiddenNarrowEdgeMinMm = 0,
     slitForbiddenNarrowEdgeMaxMm = 0,
+    slitBatchRegularizationMode = 'OFF',
+    slitMinRepetitionsPerPattern = DEFAULT_MIN_REPETITIONS_PER_PATTERN,
+    slitMaxExtraRolls = DEFAULT_MAX_EXTRA_ROLLS,
     slitFixedLengthMm,
     scenario1D,
     currentRoll1D,
@@ -115,6 +124,16 @@ export async function executeSolve1D(
   const physicalErr = validateSlittingPhysicalConstraints(physicalConstraints, minOrderW);
   if (physicalErr) {
     toast(physicalErr, true);
+    return;
+  }
+  const batchRegularization = {
+    batchRegularizationMode: slitBatchRegularizationMode,
+    minRepetitionsPerPattern: slitMinRepetitionsPerPattern,
+    maxExtraRolls: slitMaxExtraRolls
+  };
+  const batchRegErr = validateSlittingBatchRegularization(batchRegularization);
+  if (batchRegErr) {
+    toast(batchRegErr, true);
     return;
   }
 
@@ -246,7 +265,8 @@ export async function executeSolve1D(
         fixedLengthMm: slitFixedLengthMm,
         orders: validOrders,
         advOpts,
-        physicalConstraints
+        physicalConstraints,
+        batchRegularization
       });
       try {
         const { result } = await (session as any).solve(req, {
@@ -270,6 +290,7 @@ export async function executeSolve1D(
         });
         const s = result.slitting;
         const knifeMetrics = extractSlittingKnifeMetrics(s);
+        const batchRegSummary = extractSlittingBatchRegularization(s);
         const utilMetric =
           result.metrics?.find((m: any) => m.name === 'motherAreaUtilization')?.value || 0;
         const totalCars = s.patterns.reduce((n: number, p: any) => n + p.repetitions, 0);
@@ -292,6 +313,7 @@ export async function executeSolve1D(
           avgUtilizationPct: Number(utilMetric.toFixed(2)),
           estimatedKnifeChanges: knifeMetrics.estimatedKnifeChanges,
           knifeChangesSaved: knifeMetrics.knifeChangesSaved,
+          batchRegularization: batchRegSummary,
           elapsedMs: Math.round(performance.now() - t0),
           patterns: s.patterns.map((p: any) => ({
             id: p.id,

@@ -2,6 +2,7 @@ import type {
   CanvasSpecPatch,
   DemandItem,
   SavedScheme2D,
+  SlittingBatchRegularizationMode,
   SlittingOrderLine,
   SlittingSchemeRun
 } from '../../store/studioTypes';
@@ -179,6 +180,9 @@ export interface WorkbenchSlitSpecPatch {
   slitKerfMm?: number;
   slitForbiddenNarrowEdgeMinMm?: number;
   slitForbiddenNarrowEdgeMaxMm?: number;
+  slitBatchRegularizationMode?: SlittingBatchRegularizationMode;
+  slitMinRepetitionsPerPattern?: number;
+  slitMaxExtraRolls?: number;
   slitOrders?: SlittingOrderLine[];
 }
 

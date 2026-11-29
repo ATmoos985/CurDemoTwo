@@ -6,9 +6,15 @@ import {
   validateSlittingPhysicalConstraints
 } from '../../../store/studioSettings';
 import {
+  buildSlittingBatchRegularizationFields,
   buildSlittingOptimizationRequest,
+  computeSlittingPatternBatchStats,
+  describeBatchRegularizationBadge,
+  estimateEvenHalfspaceMinOverproduction,
+  extractSlittingBatchRegularization,
   extractSlittingKnifeMetrics,
-  shouldPersistConfirm2DShape
+  shouldPersistConfirm2DShape,
+  validateSlittingBatchRegularization
 } from '../useWorkbenchSolver';
 import {
   annotateBoardPiecesWithReinspection,
@@ -273,5 +279,204 @@ describe('工作台报工与复检判废实绩投影（与质检页 / 履约账�
     expect(shouldPersistConfirm2DShape(rectWithHole)).toBe(true);
     expect(shouldPersistConfirm2DShape(polygonDemand)).toBe(true);
     expect(shouldPersistConfirm2DShape(rectWithoutHole, rectWithHole)).toBe(true);
+  });
+});
+
+describe('一维批量规整（去奇数车/去零碎车）请求构建、最小凑偶估算与结果投影', () => {
+  const sampleOrders = [
+    { id: '1', name: '宽条A', widthMm: 1080, lengthMm: 2000, quantity: 7, surfaceTreatment: '单面电晕' },
+    { id: '2', name: '宽条B', widthMm: 760, lengthMm: 2000, quantity: 2, surfaceTreatment: '单面电晕' },
+    { id: '3', name: '宽条C', widthMm: 520, lengthMm: 2000, quantity: 10, surfaceTreatment: '单面电晕' }
+  ];
+
+  it('模式为 OFF 或未配置时，SLITTING_1D problem 严格省略全部批量规整字段（零哈希变化）', () => {
+    expect(buildSlittingBatchRegularizationFields({ batchRegularizationMode: 'OFF' })).toEqual({});
+    expect(validateSlittingBatchRegularization({ batchRegularizationMode: 'OFF', minRepetitionsPerPattern: 3 })).toBeNull();
+
+    const req = buildSlittingOptimizationRequest({
+      profile: 'QUALITY',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 0,
+      timeLimitSeconds: 60,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions(DEFAULT_STUDIO_SETTINGS),
+      batchRegularization: {
+        batchRegularizationMode: 'OFF',
+        minRepetitionsPerPattern: 4,
+        maxExtraRolls: 4
+      },
+      clientRequestId: 'slit-breg-off'
+    });
+
+    expect(req.problem).not.toHaveProperty('batchRegularizationMode');
+    expect(req.problem).not.toHaveProperty('minRepetitionsPerPattern');
+    expect(req.problem).not.toHaveProperty('maxExtraRolls');
+  });
+
+  it('启用 ZERO_OVER_EVEN 与 EVEN_HALFSPACE 时精确透传 3 个契约字段，并拦截非法批量与微涨上限', () => {
+    const reqZero = buildSlittingOptimizationRequest({
+      profile: 'QUALITY',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 0,
+      timeLimitSeconds: 60,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions(DEFAULT_STUDIO_SETTINGS),
+      batchRegularization: {
+        batchRegularizationMode: 'ZERO_OVER_EVEN',
+        minRepetitionsPerPattern: 4,
+        maxExtraRolls: 2
+      },
+      clientRequestId: 'slit-breg-zero'
+    });
+    expect(reqZero.problem.batchRegularizationMode).toBe('ZERO_OVER_EVEN');
+    expect(reqZero.problem.minRepetitionsPerPattern).toBe(4);
+    expect(reqZero.problem.maxExtraRolls).toBe(2);
+
+    const reqEven = buildSlittingOptimizationRequest({
+      profile: 'FAST',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 15,
+      timeLimitSeconds: 30,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions(DEFAULT_STUDIO_SETTINGS),
+      batchRegularization: {
+        batchRegularizationMode: 'EVEN_HALFSPACE',
+        minRepetitionsPerPattern: 6,
+        maxExtraRolls: 5
+      },
+      clientRequestId: 'slit-breg-even'
+    });
+    expect(reqEven.problem.batchRegularizationMode).toBe('EVEN_HALFSPACE');
+    expect(reqEven.problem.minRepetitionsPerPattern).toBe(6);
+    expect(reqEven.problem.maxExtraRolls).toBe(5);
+
+    expect(
+      validateSlittingBatchRegularization({
+        batchRegularizationMode: 'EVEN_HALFSPACE',
+        minRepetitionsPerPattern: 3,
+        maxExtraRolls: 4
+      })
+    ).toContain('偶数');
+    expect(
+      validateSlittingBatchRegularization({
+        batchRegularizationMode: 'ZERO_OVER_EVEN',
+        minRepetitionsPerPattern: 4,
+        maxExtraRolls: 101
+      })
+    ).toContain('0–100');
+  });
+
+  it('按工艺组(卷长+表面处理+宽幅)聚合准确估算 EVEN_HALFSPACE 最小凑偶超产', () => {
+    const orders = [
+      // 同组同宽 1080mm 两笔订单 3+4=7 -> 凑偶到 8 (+1)
+      { widthMm: 1080, lengthMm: 2000, quantity: 3, surfaceTreatment: '电晕' },
+      { widthMm: 1080, lengthMm: 2000, quantity: 4, surfaceTreatment: '电晕' },
+      // 极小偶数需求 2 (< 4) -> 补到 4 (+2)
+      { widthMm: 760, lengthMm: 2000, quantity: 2, surfaceTreatment: '电晕' },
+      // 极小奇数需求 1 (< 4) -> 补到 4 (+3)
+      { widthMm: 620, lengthMm: 2000, quantity: 1, surfaceTreatment: '电晕' },
+      // 已达标偶数 10 -> +0
+      { widthMm: 520, lengthMm: 2000, quantity: 10, surfaceTreatment: '电晕' }
+    ];
+    const est = estimateEvenHalfspaceMinOverproduction(orders, 4, 2000);
+    expect(est).toEqual({
+      minOverproductionRolls: 6,
+      oddWidthGroupCount: 2,
+      smallDemandGroupCount: 2
+    });
+  });
+
+  it('准确提取 SlittingResult.batchRegularization 摘要并映射结果徽标（含 0 奇 0 碎、零超产与自动回退）', () => {
+    expect(extractSlittingBatchRegularization({})).toBeNull();
+
+    const perfect = extractSlittingBatchRegularization({
+      batchRegularization: {
+        requestedMode: 'EVEN_HALFSPACE',
+        appliedMode: 'EVEN_HALFSPACE',
+        oddPatternCount: 0,
+        smallPatternCount: 0,
+        minRepetitionsObserved: 4,
+        extraRollsUsed: 3,
+        fallbackTriggered: false,
+        fallbackReason: null
+      }
+    });
+    expect(perfect).toEqual({
+      requestedMode: 'EVEN_HALFSPACE',
+      appliedMode: 'EVEN_HALFSPACE',
+      oddPatternCount: 0,
+      smallPatternCount: 0,
+      minRepetitionsObserved: 4,
+      extraRollsUsed: 3,
+      fallbackTriggered: false,
+      fallbackReason: null
+    });
+    const perfectBadge = describeBatchRegularizationBadge(perfect!);
+    expect(perfectBadge.tone).toBe('ok');
+    expect(perfectBadge.label).toBe('0 奇数 · 0 零碎');
+    expect(perfectBadge.compactLabel).toBe('全偶≥4车');
+
+    const zeroOver = extractSlittingBatchRegularization({
+      batchRegularization: {
+        requestedMode: 'ZERO_OVER_EVEN',
+        appliedMode: 'ZERO_OVER_EVEN',
+        oddPatternCount: 2,
+        smallPatternCount: 1,
+        minRepetitionsObserved: 2,
+        extraRollsUsed: 1,
+        fallbackTriggered: false
+      }
+    });
+    const zeroBadge = describeBatchRegularizationBadge(zeroOver!);
+    expect(zeroBadge.tone).toBe('info');
+    expect(zeroBadge.label).toBe('零超产规整 · 仅 2 组奇数');
+
+    const fallback = extractSlittingBatchRegularization({
+      batchRegularization: {
+        requestedMode: 'EVEN_HALFSPACE',
+        appliedMode: 'OFF',
+        oddPatternCount: 5,
+        smallPatternCount: 3,
+        minRepetitionsObserved: 1,
+        extraRollsUsed: 0,
+        fallbackTriggered: true,
+        fallbackReason: '所需最小凑偶超产 11 卷超过当前超产上限 0 卷'
+      }
+    });
+    const fbBadge = describeBatchRegularizationBadge(fallback!);
+    expect(fbBadge.tone).toBe('warn');
+    expect(fbBadge.label).toBe('已自动回退标准解');
+    expect(fbBadge.title).toContain('超过当前超产上限');
+
+    expect(
+      computeSlittingPatternBatchStats([
+        { repetitions: 6 },
+        { repetitions: 4 },
+        { repetitions: 7 },
+        { repetitions: 2 }
+      ])
+    ).toEqual({
+      oddPatternCount: 1,
+      smallPatternCount: 1,
+      minRepetitionsObserved: 2
+    });
   });
 });

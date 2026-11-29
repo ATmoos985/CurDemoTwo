@@ -14,6 +14,10 @@ import type {
 } from './workbenchDeeplinkTypes';
 import { cleanText, nonNegNum, positiveNum, round2 } from './workbenchDeeplinkGeometry';
 import { buildBannerMeta, formatMaterialLabel } from './workbenchDeeplinkBanner';
+import {
+  extractSlittingBatchRegularization,
+  normalizeSlittingBatchRegularizationMode
+} from './slittingBatchRegUtils';
 
 export interface Map1DResultContextParams {
   context: WorkbenchResultContextDto;
@@ -173,6 +177,7 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
     typeof rawSavedKnives === 'number' && Number.isFinite(rawSavedKnives) && rawSavedKnives >= 0
       ? Math.round(rawSavedKnives)
       : null;
+  const batchRegularization = extractSlittingBatchRegularization(slitting);
 
   const rawProfile = cleanText(problem.profile || source?.strategyId).toUpperCase();
   const strategyId: 'FAST' | 'QUALITY' = rawProfile === 'FAST' ? 'FAST' : 'QUALITY';
@@ -194,6 +199,7 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
     avgUtilizationPct,
     estimatedKnifeChanges,
     knifeChangesSaved,
+    ...(batchRegularization ? { batchRegularization } : {}),
     elapsedMs:
       typeof job?.elapsedMs === 'number' && Number.isFinite(job.elapsedMs)
         ? Math.round(job.elapsedMs)
@@ -289,6 +295,19 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
       : {}),
     ...(problem.forbiddenNarrowEdgeMaxMm != null
       ? { slitForbiddenNarrowEdgeMaxMm: nonNegNum(problem.forbiddenNarrowEdgeMaxMm, 0) }
+      : {}),
+    ...(problem.batchRegularizationMode != null
+      ? {
+          slitBatchRegularizationMode: normalizeSlittingBatchRegularizationMode(
+            problem.batchRegularizationMode
+          )
+        }
+      : {}),
+    ...(problem.minRepetitionsPerPattern != null
+      ? { slitMinRepetitionsPerPattern: Math.max(2, nonNegNum(problem.minRepetitionsPerPattern, 4)) }
+      : {}),
+    ...(problem.maxExtraRolls != null
+      ? { slitMaxExtraRolls: nonNegNum(problem.maxExtraRolls, 4) }
       : {})
   };
 

@@ -5,6 +5,8 @@ import type {
   SavedScheme2D,
   Scenario1DType,
   Scenario2DType,
+  SlittingBatchRegularizationMode,
+  SlittingOrderLine,
   SlittingSchemeRun,
   StrategyJobRun
 } from '../../store/studioTypes';
@@ -24,6 +26,7 @@ import { RoleGuardedButton } from '../../components/RoleGuardedAction';
 import type { AuthSession } from '../../utils/authClient';
 import { SlittingConfigCard } from './SlittingConfigCard';
 import { MultiMaterialRightSection } from './MultiMaterialRightSection';
+import { describeBatchRegularizationBadge } from './slittingBatchRegUtils';
 
 export interface WorkbenchRightPanelProps {
   auth?: AuthSession | null;
@@ -84,6 +87,11 @@ export interface WorkbenchRightPanelProps {
   slitKerfMm: number;
   slitForbiddenNarrowEdgeMinMm: number;
   slitForbiddenNarrowEdgeMaxMm: number;
+  slitBatchRegularizationMode: SlittingBatchRegularizationMode;
+  slitMinRepetitionsPerPattern: number;
+  slitMaxExtraRolls: number;
+  slitOrders: SlittingOrderLine[];
+  slitFixedLengthMm: number;
   currentRoll1D: any;
   setSlitSpec: (spec: Record<string, any>) => void;
   settings: StudioSettings;
@@ -152,6 +160,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
   slitKerfMm,
   slitForbiddenNarrowEdgeMinMm,
   slitForbiddenNarrowEdgeMaxMm,
+  slitBatchRegularizationMode,
+  slitMinRepetitionsPerPattern,
+  slitMaxExtraRolls,
+  slitOrders,
+  slitFixedLengthMm,
   currentRoll1D,
   setSlitSpec,
   settings,
@@ -402,11 +415,26 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
               </div>
             </div>
           </div>
-        ) : !is2D && activeScheme1D && activeScheme1D.state === 'SUCCEEDED' ? (
+        ) : !is2D && activeScheme1D && activeScheme1D.state === 'SUCCEEDED' ? (() => {
+          const br = activeScheme1D.batchRegularization ?? null;
+          const brBadge = br ? describeBatchRegularizationBadge(br) : null;
+          const zeroOddAndSmall =
+            br != null && br.oddPatternCount === 0 && br.smallPatternCount === 0;
+          return (
           <div className="value-hero-panel">
             <div className="value-hero-head">
               <div className="value-hero-title">{activeScheme1D.strategyName}</div>
-              <span className="tag ok">已验证</span>
+              <div className="slit-hero-badges">
+                {brBadge && (
+                  <span
+                    className={`slit-breg-pill is-${brBadge.tone} num`}
+                    title={brBadge.title}
+                  >
+                    {brBadge.label}
+                  </span>
+                )}
+                <span className="tag ok">已验证</span>
+              </div>
             </div>
 
             <div className="value-kpi-grid num">
@@ -466,6 +494,41 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   </div>
                 </>
               )}
+              {br && (
+                <>
+                  <div className="value-kpi-cell" title={brBadge?.title}>
+                    <small>奇数 / 零碎组</small>
+                    <b
+                      style={
+                        zeroOddAndSmall ? { color: 'var(--ok, #059669)' } : undefined
+                      }
+                    >
+                      {br.oddPatternCount}/{br.smallPatternCount}
+                      <em>组</em>
+                    </b>
+                  </div>
+                  <div
+                    className="value-kpi-cell"
+                    title={
+                      br.extraRollsUsed > 0
+                        ? `规整模式多用 +${br.extraRollsUsed} 车`
+                        : '规整模式未增加额外车数'
+                    }
+                  >
+                    <small>最小批量</small>
+                    <b
+                      style={
+                        zeroOddAndSmall && br.minRepetitionsObserved >= 4
+                          ? { color: 'var(--ok, #059669)' }
+                          : undefined
+                      }
+                    >
+                      {br.minRepetitionsObserved > 0 ? `≥${br.minRepetitionsObserved}` : '—'}
+                      <em>车</em>
+                    </b>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="value-actions">
@@ -490,7 +553,8 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
               </RoleGuardedButton>
             </div>
           </div>
-        ) : null}
+          );
+        })() : null}
 
         {/* Live Solve Progress Strip (minimal status dots + live metrics, zero verbose copy) */}
         {is2D &&
@@ -579,6 +643,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             slitKerfMm={slitKerfMm}
             slitForbiddenNarrowEdgeMinMm={slitForbiddenNarrowEdgeMinMm}
             slitForbiddenNarrowEdgeMaxMm={slitForbiddenNarrowEdgeMaxMm}
+            slitBatchRegularizationMode={slitBatchRegularizationMode}
+            slitMinRepetitionsPerPattern={slitMinRepetitionsPerPattern}
+            slitMaxExtraRolls={slitMaxExtraRolls}
+            slitOrders={slitOrders}
+            slitFixedLengthMm={slitFixedLengthMm}
             setSlitSpec={setSlitSpec}
             settings={settings}
             updateStudioSettings={updateStudioSettings}
