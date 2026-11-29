@@ -187,6 +187,16 @@ final class SlittingInternalJson {
             if (b.fallbackReason() != null) field(sb, "fallbackReason", b.fallbackReason(), false);
             sb.append('}');
         }
+        if (r.sequenceGroupSummary() != null) {
+            SlittingResult.SequenceGroupSummary sg = r.sequenceGroupSummary();
+            sb.append(",\"sequenceGroupSummary\":{");
+            sb.append("\"totalSequenceGroups\":").append(sg.totalSequenceGroups());
+            fieldInt(sb, "distinctOrderCount", sg.distinctOrderCount());
+            fieldInt(sb, "oddCarGroups", sg.oddCarGroups());
+            fieldInt(sb, "oneCarGroups", sg.oneCarGroups());
+            fieldInt(sb, "smallCarGroups", sg.smallCarGroups());
+            sb.append('}');
+        }
         sb.append('}');
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -227,6 +237,14 @@ final class SlittingInternalJson {
                     asInt(b.get("minRepetitionsObserved")), asInt(b.get("extraRollsUsed")),
                     asBool(b.get("fallbackTriggered")), asStr(b.get("fallbackReason")));
         }
+        SlittingResult.SequenceGroupSummary seqSummary = null;
+        if (m.get("sequenceGroupSummary") != null) {
+            Map<String, Object> sg = asObj(m.get("sequenceGroupSummary"));
+            seqSummary = new SlittingResult.SequenceGroupSummary(
+                    asInt(sg.get("totalSequenceGroups")), asInt(sg.get("distinctOrderCount")),
+                    asInt(sg.get("oddCarGroups")), asInt(sg.get("oneCarGroups")),
+                    asInt(sg.get("smallCarGroups")));
+        }
         return new SlittingResult(
                 asStr(m.get("schemaVersion")), asStr(m.get("unit")),
                 asStr(m.get("engine")), asStr(m.get("engineVersion")),
@@ -234,7 +252,7 @@ final class SlittingInternalJson {
                 patterns, fulfillment,
                 asLong(m.get("pieceAreaMm2")), asLong(m.get("motherAreaMm2")), asLong(m.get("usableAreaMm2")),
                 asInt(m.get("totalOverproduced")),
-                asOptInt(m.get("estimatedKnifeChanges")), asOptInt(m.get("knifeChangesSaved")), summary);
+                asOptInt(m.get("estimatedKnifeChanges")), asOptInt(m.get("knifeChangesSaved")), summary, seqSummary);
     }
 
     static byte[] writeDiagnostics(OrToolsSlittingDiagnostics d) {

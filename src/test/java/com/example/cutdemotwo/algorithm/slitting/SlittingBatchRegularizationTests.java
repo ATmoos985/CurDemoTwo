@@ -291,7 +291,7 @@ class SlittingBatchRegularizationTests {
     void fastPreviewProfileSkipsBatchRegularizationOnBothEngines() {
         SlittingProblem fastWithReg = new SlittingProblem(
                 "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "FAST",
-                SlittingQualityBenchmarkTest.t2985Orders(), 15,
+                SlittingQualityBenchmarkTest.t2985Orders(), 45,
                 null, null, null, 5, null, null, null, null, null, null)
                 .withBatchRegularization(SlittingProblem.BATCH_REG_ZERO_OVER_EVEN, 4, 0);
 

@@ -208,5 +208,28 @@ class SlittingValidationTests {
         assertDoesNotThrow(() -> SlittingValidation.validateProblem(base.withEngine(SlittingProblem.ENGINE_HIGHS)));
         assertThrows(SlittingValidation.ValidationException.class,
                 () -> SlittingValidation.validateProblem(base.withEngine("unknown-1d")));
+
+        // 6. sequenceGroupSummary 独立不变量验真
+        var validSeq = new SlittingResult.SequenceGroupSummary(1, 2, 1, 0, 1);
+        var withSeq = new SlittingResult(
+                baseRes.schemaVersion(), baseRes.unit(), baseRes.engine(), baseRes.engineVersion(),
+                baseRes.status(), baseRes.optimalityProven(), baseRes.patterns(), baseRes.fulfillment(),
+                baseRes.pieceAreaMm2(), baseRes.motherAreaMm2(), baseRes.usableAreaMm2(), baseRes.totalOverproduced(),
+                null, null, null, validSeq);
+        assertDoesNotThrow(() -> SlittingValidation.validateResult(base, withSeq));
+
+        // 伪造涉及序号数或 1车 > 奇数车 -> 拒收
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateResult(
+                base, new SlittingResult(
+                        baseRes.schemaVersion(), baseRes.unit(), baseRes.engine(), baseRes.engineVersion(),
+                        baseRes.status(), baseRes.optimalityProven(), baseRes.patterns(), baseRes.fulfillment(),
+                        baseRes.pieceAreaMm2(), baseRes.motherAreaMm2(), baseRes.usableAreaMm2(), baseRes.totalOverproduced(),
+                        null, null, null, new SlittingResult.SequenceGroupSummary(1, 99, 1, 0, 1))));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateResult(
+                base, new SlittingResult(
+                        baseRes.schemaVersion(), baseRes.unit(), baseRes.engine(), baseRes.engineVersion(),
+                        baseRes.status(), baseRes.optimalityProven(), baseRes.patterns(), baseRes.fulfillment(),
+                        baseRes.pieceAreaMm2(), baseRes.motherAreaMm2(), baseRes.usableAreaMm2(), baseRes.totalOverproduced(),
+                        null, null, null, new SlittingResult.SequenceGroupSummary(1, 2, 0, 1, 1))));
     }
 }

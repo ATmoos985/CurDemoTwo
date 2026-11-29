@@ -200,6 +200,14 @@ export interface SlittingBatchRegularizationSummary {
   fallbackReason?: string | null;
 }
 
+export interface SlittingSequenceGroupSummary {
+  totalSequenceGroups: number;
+  distinctOrderCount: number;
+  oddCarGroups: number;
+  oneCarGroups: number;
+  smallCarGroups: number;
+}
+
 export interface SlittingSchemeRun {
   id: string;
   strategyId: 'FAST' | 'QUALITY';
@@ -219,6 +227,8 @@ export interface SlittingSchemeRun {
   knifeChangesSaved?: number | null;
   /** 后端批量规整（去奇数车/去零碎车）执行摘要（未启用时为 null/undefined）。 */
   batchRegularization?: SlittingBatchRegularizationSummary | null;
+  /** 后端统一逐车序号组统计摘要（含总序号组数、涉及订单序号数及奇数/1车/零碎组分布）。 */
+  sequenceGroupSummary?: SlittingSequenceGroupSummary | null;
   elapsedMs?: number;
   errorMessage?: string;
   patterns: {

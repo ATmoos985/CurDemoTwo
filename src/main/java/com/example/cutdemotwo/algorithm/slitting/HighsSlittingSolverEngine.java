@@ -143,7 +143,8 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
                 raw.totalOverproduced(),
                 raw.estimatedKnifeChanges(),
                 raw.knifeChangesSaved(),
-                regFallback
+                regFallback,
+                raw.sequenceGroupSummary()
         );
         SlittingValidation.validateResult(problem, tagged);
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);

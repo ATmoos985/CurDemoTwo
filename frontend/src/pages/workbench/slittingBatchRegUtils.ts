@@ -1,7 +1,8 @@
 import type {
   SlittingBatchRegularizationMode,
   SlittingBatchRegularizationSummary,
-  SlittingOrderLine
+  SlittingOrderLine,
+  SlittingSequenceGroupSummary
 } from '../../store/studioTypes';
 
 export const DEFAULT_MIN_REPETITIONS_PER_PATTERN = 4;
@@ -336,4 +337,59 @@ export function formatBatchRegularizationUtilizationNote(
     return `+${summary.extraRollsUsed}车（利用率约 -${deltaPct.toFixed(2)}%）`;
   }
   return `+${summary.extraRollsUsed}车`;
+}
+
+/** 从后端 SlittingResult 安全提取逐车序号组统计摘要（缺失或无效返回 null）。 */
+export function extractSlittingSequenceGroupSummary(
+  slittingResult: any
+): SlittingSequenceGroupSummary | null {
+  const raw = slittingResult?.sequenceGroupSummary;
+  if (!raw || typeof raw !== 'object') return null;
+  const nonNegInt = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+  };
+  return {
+    totalSequenceGroups: nonNegInt(raw.totalSequenceGroups),
+    distinctOrderCount: nonNegInt(raw.distinctOrderCount),
+    oddCarGroups: nonNegInt(raw.oddCarGroups),
+    oneCarGroups: nonNegInt(raw.oneCarGroups),
+    smallCarGroups: nonNegInt(raw.smallCarGroups)
+  };
+}
+
+/** 解析方案的序号组统计摘要：优先使用后端精准统计，历史归档缺失时按刀组与履约安全降级计算。 */
+export function resolveSlittingSequenceGroupSummary(scheme: {
+  sequenceGroupSummary?: SlittingSequenceGroupSummary | null;
+  patterns?: ReadonlyArray<{ repetitions: number; allocations?: ReadonlyArray<{ orderId: string; quantity: number }> }> | null;
+  fulfillment?: ReadonlyArray<{ orderId: string; produced: number }> | null;
+}): SlittingSequenceGroupSummary {
+  if (scheme.sequenceGroupSummary) {
+    return scheme.sequenceGroupSummary;
+  }
+  const patterns = Array.isArray(scheme.patterns) ? scheme.patterns : [];
+  let oddCarGroups = 0;
+  let oneCarGroups = 0;
+  let smallCarGroups = 0;
+  const allocOrderIds = new Set<string>();
+  for (const p of patterns) {
+    const reps = Math.max(0, Math.floor(Number(p.repetitions) || 0));
+    if (reps % 2 !== 0) oddCarGroups += 1;
+    if (reps === 1) oneCarGroups += 1;
+    if (reps > 0 && reps < DEFAULT_MIN_REPETITIONS_PER_PATTERN) smallCarGroups += 1;
+    if (Array.isArray(p.allocations)) {
+      for (const a of p.allocations) {
+        if ((Number(a.quantity) || 0) > 0 && a.orderId) allocOrderIds.add(String(a.orderId));
+      }
+    }
+  }
+  const fulfillment = Array.isArray(scheme.fulfillment) ? scheme.fulfillment : [];
+  const fulfilledCount = fulfillment.filter((f) => (Number(f.produced) || 0) > 0).length;
+  return {
+    totalSequenceGroups: patterns.length,
+    distinctOrderCount: fulfilledCount > 0 ? fulfilledCount : allocOrderIds.size,
+    oddCarGroups,
+    oneCarGroups,
+    smallCarGroups
+  };
 }

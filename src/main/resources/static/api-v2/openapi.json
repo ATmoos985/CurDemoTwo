@@ -9860,6 +9860,42 @@
               "extraRollsUsed",
               "fallbackTriggered"
             ]
+          },
+          "sequenceGroupSummary": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "totalSequenceGroups": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "distinctOrderCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "oddCarGroups": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "oneCarGroups": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "smallCarGroups": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "totalSequenceGroups",
+              "distinctOrderCount",
+              "oddCarGroups",
+              "oneCarGroups",
+              "smallCarGroups"
+            ]
           }
         },
         "required": [

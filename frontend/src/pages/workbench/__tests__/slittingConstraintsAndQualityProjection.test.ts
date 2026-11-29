@@ -14,7 +14,9 @@ import {
   estimateEvenHalfspaceMinOverproduction,
   extractSlittingBatchRegularization,
   extractSlittingKnifeMetrics,
+  extractSlittingSequenceGroupSummary,
   formatBatchRegularizationUtilizationNote,
+  resolveSlittingSequenceGroupSummary,
   shouldPersistConfirm2DShape,
   validateSlittingBatchRegularization
 } from '../useWorkbenchSolver';
@@ -538,5 +540,47 @@ describe('一维批量规整（去奇数车/去零碎车）请求构建、最小
       clientRequestId: 'slit-eng-highs'
     });
     expect(reqHighsEngine.problem.engine).toBe('highs-1d');
+
+    expect(extractSlittingSequenceGroupSummary({})).toBeNull();
+    const extractedSeq = extractSlittingSequenceGroupSummary({
+      sequenceGroupSummary: {
+        totalSequenceGroups: 34,
+        distinctOrderCount: 29,
+        oddCarGroups: 8,
+        oneCarGroups: 2,
+        smallCarGroups: 10
+      }
+    });
+    expect(extractedSeq).toEqual({
+      totalSequenceGroups: 34,
+      distinctOrderCount: 29,
+      oddCarGroups: 8,
+      oneCarGroups: 2,
+      smallCarGroups: 10
+    });
+    expect(
+      resolveSlittingSequenceGroupSummary({
+        sequenceGroupSummary: extractedSeq,
+        patterns: [{ repetitions: 10 }],
+        fulfillment: [{ orderId: 'O1', produced: 20 }]
+      })
+    ).toEqual(extractedSeq);
+    expect(
+      resolveSlittingSequenceGroupSummary({
+        sequenceGroupSummary: null,
+        patterns: [{ repetitions: 6 }, { repetitions: 1 }, { repetitions: 3 }],
+        fulfillment: [
+          { orderId: 'O1', produced: 10 },
+          { orderId: 'O2', produced: 5 },
+          { orderId: 'O3', produced: 0 }
+        ]
+      })
+    ).toEqual({
+      totalSequenceGroups: 3,
+      distinctOrderCount: 2,
+      oddCarGroups: 2,
+      oneCarGroups: 1,
+      smallCarGroups: 2
+    });
   });
 });

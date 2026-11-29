@@ -365,6 +365,29 @@ public final class SlittingValidation {
                         "EVEN_HALFSPACE 未回退结果必须满足 0 奇数车且全部刀组 >= minRepetitionsPerPattern");
             }
         }
+
+        var seqSummary = r.sequenceGroupSummary();
+        if (seqSummary != null) {
+            int producedOrderCount = (int) r.fulfillment().stream().filter(f -> f.produced() > 0).count();
+            if (r.patterns().isEmpty()) {
+                check(seqSummary.totalSequenceGroups() == 0
+                                && seqSummary.distinctOrderCount() == 0
+                                && seqSummary.oddCarGroups() == 0
+                                && seqSummary.oneCarGroups() == 0
+                                && seqSummary.smallCarGroups() == 0,
+                        "无排刀结果时 sequenceGroupSummary 各项计数必须为 0");
+            } else {
+                check(seqSummary.totalSequenceGroups() >= 1, "有效排刀结果的序号组数必须 >= 1");
+                check(seqSummary.distinctOrderCount() == producedOrderCount, "序号组摘要中的涉及序号数与履约统计不一致");
+                check(seqSummary.oddCarGroups() >= 0 && seqSummary.oddCarGroups() <= seqSummary.totalSequenceGroups(),
+                        "奇数车序号组数越界");
+                check(seqSummary.oneCarGroups() >= 0 && seqSummary.oneCarGroups() <= seqSummary.oddCarGroups(),
+                        "1 车序号组数不能大于奇数车序号组数或为负");
+                check(seqSummary.smallCarGroups() >= seqSummary.oneCarGroups()
+                                && seqSummary.smallCarGroups() <= seqSummary.totalSequenceGroups(),
+                        "零碎车序号组数统计范围越界");
+            }
+        }
     }
 
     private static void check(boolean valid, String message) {

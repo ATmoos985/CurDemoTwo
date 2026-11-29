@@ -161,7 +161,8 @@ final class OrToolsBatchRegularizationAdapter {
                 base.totalOverproduced(),
                 base.estimatedKnifeChanges(),
                 base.knifeChangesSaved(),
-                summary
+                summary,
+                base.sequenceGroupSummary()
         );
         SlittingValidation.validateResult(problem, wrapped);
         return wrapped;
@@ -354,12 +355,14 @@ final class OrToolsBatchRegularizationAdapter {
         int totalOver = fulfillment.stream().mapToInt(SlittingResult.Fulfillment::overproduced).sum();
         SlittingResult.BatchRegularizationSummary regSummary = SlittingBatchRegularizationPlanner.buildSummary(
                 problem, appliedMode, orderedPatterns, totalOrigRollsLb, false, null);
+        SlittingResult.SequenceGroupSummary seqSummary = SlittingSequenceGroupSupport.computeSummary(
+                problem, orderedPatterns, fulfillment);
 
         SlittingResult result = new SlittingResult(
                 "1", "mm", "ortools-1d", "newsolver-ortools-9.10",
                 orderedPatterns.isEmpty() ? "NO_SOLUTION_FOUND" : "FEASIBLE",
                 false, orderedPatterns, fulfillment, pieceArea, motherArea, usableArea, totalOver,
-                knifeOptimized.estimatedKnifeChanges(), knifeOptimized.knifeChangesSaved(), regSummary);
+                knifeOptimized.estimatedKnifeChanges(), knifeOptimized.knifeChangesSaved(), regSummary, seqSummary);
         SlittingValidation.validateResult(problem, result);
         return result;
     }

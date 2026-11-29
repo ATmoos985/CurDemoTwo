@@ -16,6 +16,7 @@ import { cleanText, nonNegNum, positiveNum, round2 } from './workbenchDeeplinkGe
 import { buildBannerMeta, formatMaterialLabel } from './workbenchDeeplinkBanner';
 import {
   extractSlittingBatchRegularization,
+  extractSlittingSequenceGroupSummary,
   normalizeSlittingBatchRegularizationMode
 } from './slittingBatchRegUtils';
 
@@ -178,6 +179,7 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
       ? Math.round(rawSavedKnives)
       : null;
   const batchRegularization = extractSlittingBatchRegularization(slitting);
+  const sequenceGroupSummary = extractSlittingSequenceGroupSummary(slitting);
 
   const rawProfile = cleanText(problem.profile || source?.strategyId).toUpperCase();
   const strategyId: 'FAST' | 'QUALITY' = rawProfile === 'FAST' ? 'FAST' : 'QUALITY';
@@ -200,6 +202,7 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
     estimatedKnifeChanges,
     knifeChangesSaved,
     ...(batchRegularization ? { batchRegularization } : {}),
+    ...(sequenceGroupSummary ? { sequenceGroupSummary } : {}),
     elapsedMs:
       typeof job?.elapsedMs === 'number' && Number.isFinite(job.elapsedMs)
         ? Math.round(job.elapsedMs)

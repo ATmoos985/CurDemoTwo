@@ -20,7 +20,8 @@ import { ExpandLeftIcon, ExpandRightIcon } from '../../components/ui/LayoutIcons
 import {
   describeBatchRegularizationBadge,
   describeSlittingFastPreviewStatus,
-  formatSlittingEngineShortLabel
+  formatSlittingEngineShortLabel,
+  resolveSlittingSequenceGroupSummary
 } from './slittingBatchRegUtils';
 
 export interface WorkbenchCenterPanelProps {
@@ -621,6 +622,8 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                 const isFailed = s.state === 'FAILED' || s.state === 'TIMED_OUT';
                 const isSolved = s.state === 'SUCCEEDED';
                 const isBest = isSolved && s.id === bestSolved1DId;
+                const seq = isSolved ? resolveSlittingSequenceGroupSummary(s) : null;
+                const seqDiff = seq ? seq.totalSequenceGroups - (s.patterns?.length ?? 0) : 0;
                 const fastPreviewBadge =
                   s.strategyId === 'FAST' && isSolved
                     ? describeSlittingFastPreviewStatus(s.missingRolls, s.overproducedRolls)
@@ -684,7 +687,21 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                         <div className="d num slit-card-meta">
                           <span>{s.avgUtilizationPct}%</span>
                           <span>·</span>
-                          <span>{s.patterns?.length ?? 0} 组</span>
+                          <span>{s.patterns?.length ?? 0} 刀组</span>
+                          {seq && (
+                            <>
+                              <span>·</span>
+                              <span
+                                title={
+                                  `连续相同「幅宽+订单序号」合并为 1 个序号组：共 ${seq.totalSequenceGroups} 组（涉 ${seq.distinctOrderCount} 个序号）` +
+                                  (seqDiff > 0 ? `；同宽多单多拆出 +${seqDiff} 组` : '') +
+                                  `；奇数 ${seq.oddCarGroups} · 1车 ${seq.oneCarGroups} · 零碎(<4车) ${seq.smallCarGroups}`
+                                }
+                              >
+                                {seq.totalSequenceGroups} 序号组 · {seq.distinctOrderCount} 序号
+                              </span>
+                            </>
+                          )}
                           {fastPreviewBadge && (
                             <span
                               className={
@@ -724,23 +741,34 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
               })}
             </div>
 
-            {activeScheme1D && activeScheme1D.state === 'SUCCEEDED' && (
+            {activeScheme1D && activeScheme1D.state === 'SUCCEEDED' && (() => {
+              const activeSeq = resolveSlittingSequenceGroupSummary(activeScheme1D);
+              const allZeroSeq = activeSeq.oddCarGroups === 0 && activeSeq.smallCarGroups === 0;
+              return (
               <div className="box" style={{ margin: '12px 0 0' }}>
                 <div className="pane-h">
                   <span>
-                    刀组排布 · {activeScheme1D.patterns.length} 组 · {activeScheme1D.totalCars} 车
+                    刀组排布 · {activeScheme1D.patterns.length} 刀组 · {activeSeq.totalSequenceGroups} 序号组 · {activeSeq.distinctOrderCount} 序号 · {activeScheme1D.totalCars} 车
+                  </span>
+                  <span
+                    className={`slit-breg-pill is-${
+                      allZeroSeq ? 'ok' : activeSeq.oneCarGroups > 0 ? 'warn' : 'info'
+                    } num`}
+                    style={{ marginLeft: 8 }}
+                    title={`真实逐车序号组统计：共 ${activeSeq.totalSequenceGroups} 组（涉及 ${activeSeq.distinctOrderCount} 个订单序号）；奇数车 ${activeSeq.oddCarGroups} 组、1 车 ${activeSeq.oneCarGroups} 组、零碎(<4车) ${activeSeq.smallCarGroups} 组`}
+                  >
+                    奇数 {activeSeq.oddCarGroups} · 1车 {activeSeq.oneCarGroups} · 零碎(&lt;4车) {activeSeq.smallCarGroups}
                   </span>
                   {activeScheme1D.batchRegularization && (() => {
                     const br = activeScheme1D.batchRegularization;
                     const badge = describeBatchRegularizationBadge(br);
-                    const allZero = br.oddPatternCount === 0 && br.smallPatternCount === 0;
                     return (
                       <span
-                        className={`slit-breg-pill is-${allZero ? 'ok' : badge.tone} num`}
-                        style={{ marginLeft: 8 }}
+                        className={`slit-breg-pill is-${badge.tone} num`}
+                        style={{ marginLeft: 6 }}
                         title={badge.title}
                       >
-                        奇数 {br.oddPatternCount} 组 · 零碎(&lt;4车) {br.smallPatternCount} 组
+                        {badge.compactLabel}
                       </span>
                     );
                   })()}
@@ -861,7 +889,8 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
           </>
         )}
       </div>

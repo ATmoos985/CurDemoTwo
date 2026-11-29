@@ -14,6 +14,7 @@ import {
   DEFAULT_MAX_EXTRA_ROLLS,
   DEFAULT_MIN_REPETITIONS_PER_PATTERN,
   extractSlittingBatchRegularization,
+  extractSlittingSequenceGroupSummary,
   validateSlittingBatchRegularization
 } from './slittingBatchRegUtils';
 import { OptimizationSession } from '../../lib/domain/job-client.js';
@@ -235,6 +236,7 @@ export async function executeSolve1D(
         const s = result.slitting;
         const knifeMetrics = extractSlittingKnifeMetrics(s);
         const batchRegSummary = extractSlittingBatchRegularization(s);
+        const sequenceGroupSummary = extractSlittingSequenceGroupSummary(s);
         const utilMetric =
           result.metrics?.find((m: any) => m.name === 'motherAreaUtilization')?.value || 0;
         const totalCars = s.patterns.reduce((n: number, p: any) => n + p.repetitions, 0);
@@ -259,6 +261,7 @@ export async function executeSolve1D(
           estimatedKnifeChanges: knifeMetrics.estimatedKnifeChanges,
           knifeChangesSaved: knifeMetrics.knifeChangesSaved,
           batchRegularization: batchRegSummary,
+          sequenceGroupSummary,
           elapsedMs: Math.round(performance.now() - t0),
           patterns: s.patterns.map((p: any) => ({
             id: p.id,

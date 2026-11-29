@@ -454,6 +454,13 @@ describe('workbenchDeeplinkUtils 外部试排结果与持久化草案映射', ()
           totalOverproduced: 0,
           estimatedKnifeChanges: 2,
           knifeChangesSaved: 1,
+          sequenceGroupSummary: {
+            totalSequenceGroups: 3,
+            distinctOrderCount: 2,
+            oddCarGroups: 1,
+            oneCarGroups: 1,
+            smallCarGroups: 3
+          },
           batchRegularization: {
             requestedMode: 'EVEN_HALFSPACE',
             appliedMode: 'EVEN_HALFSPACE',
@@ -515,6 +522,13 @@ describe('workbenchDeeplinkUtils 外部试排结果与持久化草案映射', ()
     expect(s1.avgUtilizationPct).toBe(95.65);
     expect(s1.estimatedKnifeChanges).toBe(2);
     expect(s1.knifeChangesSaved).toBe(1);
+    expect(s1.sequenceGroupSummary).toEqual({
+      totalSequenceGroups: 3,
+      distinctOrderCount: 2,
+      oddCarGroups: 1,
+      oneCarGroups: 1,
+      smallCarGroups: 3
+    });
     expect(s1.batchRegularization).toEqual({
       requestedMode: 'EVEN_HALFSPACE',
       appliedMode: 'EVEN_HALFSPACE',

@@ -674,12 +674,14 @@ final class ConstrainedSlittingSolver {
                     o.id(), o.quantity(), n, Math.max(0, o.quantity() - n), Math.max(0, n - o.quantity()));
         }).toList();
         int totalOver = fulfillment.stream().mapToInt(SlittingResult.Fulfillment::overproduced).sum();
+        SlittingResult.SequenceGroupSummary seqSummary = SlittingSequenceGroupSupport.computeSummary(
+                problem, orderedPatterns, fulfillment);
 
         SlittingResult result = new SlittingResult(
                 "1", "mm", "ortools-1d", "constrained-mip-ortools-9.10",
                 orderedPatterns.isEmpty() ? "NO_SOLUTION_FOUND" : "FEASIBLE",
                 false, orderedPatterns, fulfillment, pieceArea, motherArea, usableArea, totalOver,
-                knifeOptimized.estimatedKnifeChanges(), knifeOptimized.knifeChangesSaved()
+                knifeOptimized.estimatedKnifeChanges(), knifeOptimized.knifeChangesSaved(), null, seqSummary
         );
         SlittingValidation.validateResult(problem, result);
         return result;
@@ -691,7 +693,8 @@ final class ConstrainedSlittingSolver {
                 .toList();
         SlittingResult result = new SlittingResult(
                 "1", "mm", "ortools-1d", "constrained-mip-ortools-9.10",
-                "NO_SOLUTION_FOUND", false, List.of(), fulfillment, 0L, 0L, 0L, 0, 0, 0
+                "NO_SOLUTION_FOUND", false, List.of(), fulfillment, 0L, 0L, 0L, 0, 0, 0,
+                null, new SlittingResult.SequenceGroupSummary(0, 0, 0, 0, 0)
         );
         SlittingValidation.validateResult(problem, result);
         return result;

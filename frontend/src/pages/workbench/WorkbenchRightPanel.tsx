@@ -26,12 +26,7 @@ import { RoleGuardedButton } from '../../components/RoleGuardedAction';
 import type { AuthSession } from '../../utils/authClient';
 import { SlittingConfigCard } from './SlittingConfigCard';
 import { MultiMaterialRightSection } from './MultiMaterialRightSection';
-import {
-  describeBatchRegularizationBadge,
-  describeSlittingFastPreviewStatus,
-  formatBatchRegularizationUtilizationNote,
-  formatSlittingEngineShortLabel
-} from './slittingBatchRegUtils';
+import { SlittingResultHeroPanel } from './SlittingResultHeroPanel';
 
 export interface WorkbenchRightPanelProps {
   auth?: AuthSession | null;
@@ -420,200 +415,17 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
               </div>
             </div>
           </div>
-        ) : !is2D && activeScheme1D && activeScheme1D.state === 'SUCCEEDED' ? (() => {
-          const br = activeScheme1D.batchRegularization ?? null;
-          const brBadge = br ? describeBatchRegularizationBadge(br) : null;
-          const fastBadge =
-            activeScheme1D.strategyId === 'FAST'
-              ? describeSlittingFastPreviewStatus(activeScheme1D.missingRolls, activeScheme1D.overproducedRolls)
-              : null;
-          const engineLabel = formatSlittingEngineShortLabel(activeScheme1D.engine);
-          const zeroOddAndSmall =
-            br != null && br.oddPatternCount === 0 && br.smallPatternCount === 0;
-          return (
-          <div className="value-hero-panel">
-            <div className="value-hero-head">
-              <div className="value-hero-title">{activeScheme1D.strategyName}</div>
-              <div className="slit-hero-badges">
-                {fastBadge && (
-                  <span
-                    className={
-                      fastBadge.tone === 'ok'
-                        ? 'slit-breg-pill is-ok num'
-                        : fastBadge.tone === 'err'
-                        ? 'slit-warn-pill is-err num'
-                        : 'slit-warn-pill num'
-                    }
-                    title={fastBadge.title}
-                  >
-                    {fastBadge.label}
-                  </span>
-                )}
-                {brBadge && (
-                  <span
-                    className={`slit-breg-pill is-${brBadge.tone} num`}
-                    title={brBadge.title}
-                  >
-                    {brBadge.label}
-                  </span>
-                )}
-                <span className="tag num">{engineLabel}</span>
-                <span className="tag ok">已验证</span>
-              </div>
-            </div>
-            {fastBadge && (
-              <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>
-                快捷预览仅验证能否搭切及是否需超产；请运行「精确」获取最终优化解
-              </div>
-            )}
-
-            <div className="value-kpi-grid num">
-              <div
-                className="value-kpi-cell highlight"
-                title={
-                  formatBatchRegularizationUtilizationNote(
-                    br,
-                    activeScheme1D.totalCars,
-                    activeScheme1D.avgUtilizationPct
-                  ) ?? undefined
-                }
-              >
-                <small>利用率</small>
-                <b>
-                  {activeScheme1D.avgUtilizationPct}
-                  <em>%</em>
-                </b>
-              </div>
-              <div
-                className="value-kpi-cell"
-                title={
-                  formatBatchRegularizationUtilizationNote(
-                    br,
-                    activeScheme1D.totalCars,
-                    activeScheme1D.avgUtilizationPct
-                  ) ?? undefined
-                }
-              >
-                <small>排产车数</small>
-                <b>
-                  {activeScheme1D.totalCars}
-                  <em>车</em>
-                </b>
-              </div>
-              <div className="value-kpi-cell">
-                <small>缺口 / 超产</small>
-                <b>
-                  {activeScheme1D.missingRolls}/{activeScheme1D.overproducedRolls}
-                  <em>卷</em>
-                </b>
-              </div>
-              <div className="value-kpi-cell">
-                <small>母卷</small>
-                <b style={{ fontSize: 12.5 }}>
-                  {slitMaterialMode === 'VIRTUAL_ROLL'
-                    ? `W${activeScheme1D.motherWidthMm}`
-                    : currentRoll1D?.rollId || '实卷'}
-                </b>
-              </div>
-              {(activeScheme1D.estimatedKnifeChanges != null ||
-                activeScheme1D.knifeChangesSaved != null) && (
-                <>
-                  <div className="value-kpi-cell">
-                    <small>预计换刀</small>
-                    <b>
-                      {activeScheme1D.estimatedKnifeChanges ?? '—'}
-                      <em>次</em>
-                    </b>
-                  </div>
-                  <div className="value-kpi-cell">
-                    <small>优化省换刀</small>
-                    <b
-                      style={
-                        (activeScheme1D.knifeChangesSaved ?? 0) > 0
-                          ? { color: 'var(--ok, #059669)' }
-                          : undefined
-                      }
-                    >
-                      {(activeScheme1D.knifeChangesSaved ?? 0) > 0
-                        ? `省 ${activeScheme1D.knifeChangesSaved}`
-                        : activeScheme1D.knifeChangesSaved ?? 0}
-                      <em>次</em>
-                    </b>
-                  </div>
-                </>
-              )}
-              {br && (
-                <>
-                  <div className="value-kpi-cell" title={brBadge?.title}>
-                    <small>奇数 / 零碎组</small>
-                    <b
-                      style={
-                        zeroOddAndSmall ? { color: 'var(--ok, #059669)' } : undefined
-                      }
-                    >
-                      {br.oddPatternCount}/{br.smallPatternCount}
-                      <em>组</em>
-                    </b>
-                  </div>
-                  <div
-                    className="value-kpi-cell"
-                    title={
-                      formatBatchRegularizationUtilizationNote(
-                        br,
-                        activeScheme1D.totalCars,
-                        activeScheme1D.avgUtilizationPct
-                      ) ?? undefined
-                    }
-                  >
-                    <small>最小批量</small>
-                    <b
-                      style={
-                        zeroOddAndSmall && br.minRepetitionsObserved >= 4
-                          ? { color: 'var(--ok, #059669)' }
-                          : undefined
-                      }
-                    >
-                      {br.minRepetitionsObserved > 0 ? `≥${br.minRepetitionsObserved}` : '—'}
-                      <em>车</em>
-                    </b>
-                    {!br.fallbackTriggered && (
-                      <small style={{ marginTop: 2, opacity: 0.85, fontSize: 10 }}>
-                        {formatBatchRegularizationUtilizationNote(
-                          br,
-                          activeScheme1D.totalCars,
-                          activeScheme1D.avgUtilizationPct
-                        )}
-                      </small>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="value-actions">
-              <RoleGuardedButton
-                type="button"
-                className="btn pri value-primary-cta"
-                auth={auth}
-                capability="PLAN_WRITE"
-                disabled={confirmingScheme || Boolean(activeDraftBlockedReason && !activeScheme1D.confirmedSchemeId)}
-                title={
-                  activeDraftBlockedReason && !activeScheme1D.confirmedSchemeId
-                    ? activeDraftBlockedReason
-                    : '扣减待排需求并保存至结果管理'
-                }
-                onClick={onConfirmSelectedScheme1D}
-              >
-                {confirmingScheme
-                  ? '保存中…'
-                  : activeScheme1D.confirmedSchemeId
-                  ? `查看结果 · ${activeScheme1D.confirmedSchemeId}`
-                  : '选定此方案'}
-              </RoleGuardedButton>
-            </div>
-          </div>
-          );
-        })() : null}
+        ) : !is2D && activeScheme1D && activeScheme1D.state === 'SUCCEEDED' ? (
+          <SlittingResultHeroPanel
+            activeScheme1D={activeScheme1D}
+            slitMaterialMode={slitMaterialMode}
+            currentRoll1D={currentRoll1D}
+            auth={auth}
+            confirmingScheme={confirmingScheme}
+            activeDraftBlockedReason={activeDraftBlockedReason}
+            onConfirmSelectedScheme1D={onConfirmSelectedScheme1D}
+          />
+        ) : null}
 
         {/* Live Solve Progress Strip (minimal status dots + live metrics, zero verbose copy) */}
         {is2D &&

@@ -485,6 +485,8 @@ final class HighsExactSlittingPlanner {
 
         SlittingResult.BatchRegularizationSummary regSummary = SlittingBatchRegularizationPlanner.buildSummary(
                 problem, appliedRegMode, orderedPatterns, totalOrigRollsLb, anyRegFallback, firstRegFallbackReason);
+        SlittingResult.SequenceGroupSummary seqSummary = SlittingSequenceGroupSupport.computeSummary(
+                problem, orderedPatterns, fulfillment);
 
         // 对外 SlittingResult 100% 遵循全站固定契约（status="FEASIBLE", optimalityProven=false）；
         // 数学最优性证明结论通过 Diagnostics 与日志完整暴露。
@@ -503,7 +505,8 @@ final class HighsExactSlittingPlanner {
                 totalOver,
                 knifeOptimized.estimatedKnifeChanges(),
                 knifeOptimized.knifeChangesSaved(),
-                regSummary
+                regSummary,
+                seqSummary
         );
         SlittingValidation.validateResult(problem, result);
         return result;

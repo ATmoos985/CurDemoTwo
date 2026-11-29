@@ -19,7 +19,8 @@ public record SlittingResult(
         int totalOverproduced,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer estimatedKnifeChanges,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer knifeChangesSaved,
-        @JsonInclude(JsonInclude.Include.NON_NULL) BatchRegularizationSummary batchRegularization
+        @JsonInclude(JsonInclude.Include.NON_NULL) BatchRegularizationSummary batchRegularization,
+        @JsonInclude(JsonInclude.Include.NON_NULL) SequenceGroupSummary sequenceGroupSummary
 ) {
     public SlittingResult {
         patterns = List.copyOf(patterns);
@@ -43,7 +44,7 @@ public record SlittingResult(
     ) {
         this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
                 patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
-                null, null, null);
+                null, null, null, null);
     }
 
     /** 向后兼容 14 参构造器：保留原有换刀统计摘要调用方零修改兼容。 */
@@ -65,8 +66,40 @@ public record SlittingResult(
     ) {
         this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
                 patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
-                estimatedKnifeChanges, knifeChangesSaved, null);
+                estimatedKnifeChanges, knifeChangesSaved, null, null);
     }
+
+    /** 向后兼容 15 参构造器：保留批量规整调用方兼容，sequenceGroupSummary 为 null 时不序列化。 */
+    public SlittingResult(
+            String schemaVersion,
+            String unit,
+            String engine,
+            String engineVersion,
+            String status,
+            boolean optimalityProven,
+            List<Pattern> patterns,
+            List<Fulfillment> fulfillment,
+            long pieceAreaMm2,
+            long motherAreaMm2,
+            long usableAreaMm2,
+            int totalOverproduced,
+            Integer estimatedKnifeChanges,
+            Integer knifeChangesSaved,
+            BatchRegularizationSummary batchRegularization
+    ) {
+        this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
+                patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
+                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, null);
+    }
+
+    /** 序号组（按逐车工位“幅宽 + 订单序号”连续合并）与订单序号分布统计摘要。 */
+    public record SequenceGroupSummary(
+            int totalSequenceGroups,
+            int distinctOrderCount,
+            int oddCarGroups,
+            int oneCarGroups,
+            int smallCarGroups
+    ) {}
 
     /** 可选批量规整（去奇数车/去零碎车）执行摘要，仅在请求启用批量规整模式时返回。 */
     public record BatchRegularizationSummary(

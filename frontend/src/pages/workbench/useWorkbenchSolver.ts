@@ -17,7 +17,9 @@ import {
   describeBatchRegularizationBadge,
   estimateEvenHalfspaceMinOverproduction,
   extractSlittingBatchRegularization,
+  extractSlittingSequenceGroupSummary,
   formatBatchRegularizationUtilizationNote,
+  resolveSlittingSequenceGroupSummary,
   validateSlittingBatchRegularization
 } from './slittingBatchRegUtils';
 import { executeSolve2D } from './workbenchSolve2D';
@@ -33,7 +35,9 @@ export {
   describeBatchRegularizationBadge,
   estimateEvenHalfspaceMinOverproduction,
   extractSlittingBatchRegularization,
+  extractSlittingSequenceGroupSummary,
   formatBatchRegularizationUtilizationNote,
+  resolveSlittingSequenceGroupSummary,
   validateSlittingBatchRegularization,
   hasContourOrHolesShape,
   shouldPersistConfirm2DShape,
