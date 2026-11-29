@@ -827,11 +827,11 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         config.setMode(p.minWidthMm() == p.maxWidthMm() ? "fixed" : "variable");
 
         long stageLimitMs = p.stageTimeLimitMs() != null ? p.stageTimeLimitMs() : 120_000L;
-        // 隔离进程内多阶段串行共享总时限：精修模式须先保底不低于 FAST 强度的 A 层基线（避免短时限倒挂），
-        // 再将剩余预算用于 Stage4 渐进压组与 B 层受控 LNS 压缩序号组。
+        // 隔离进程内多阶段串行共享总时限：精修模式须先保底不低于 FAST 强度的基线，
+        // 再将剩余预算全部投入 A 层 v2 全空间证明 / IR-L1 压组或超大池 Stage4 兜底。
         long effectiveStageMs = fast
                 ? Math.max(1_000L, Math.min(stageLimitMs, internalBudgetMs))
-                : Math.max(2_000L, Math.min(stageLimitMs, Math.min(internalBudgetMs, Math.max(25_000L, internalBudgetMs * 75 / 100))));
+                : Math.max(2_000L, Math.min(stageLimitMs, Math.min(internalBudgetMs, Math.max(25_000L, internalBudgetMs * 80 / 100))));
         long effectiveStage4Ms = fast
                 ? Math.max(1_000L, Math.min(30_000L, effectiveStageMs / 2))
                 : Math.max(1_500L, Math.min(15_000L, effectiveStageMs / 2));
@@ -855,12 +855,6 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         if (p.underPenalty() != null) {
             config.setNewSolverUnderPenalty(p.underPenalty());
         }
-        if (p.seqGroupAlpha() != null) {
-            config.setNewSolverSeqGroupAlpha(p.seqGroupAlpha());
-        }
-        if (p.seqGroupBeta() != null) {
-            config.setNewSolverSeqGroupBeta(p.seqGroupBeta());
-        }
 
         var items = new ArrayList<SolverOrderItem>();
         long lengthUnit = lengthUnitMm(p);
@@ -875,41 +869,13 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
             items.add(item);
         }
 
-        // convert() 按物理刀位合并输出 patterns，enrichPatterns=false 时 B 层 LNS 无法减少输出组数却消耗 20%~34% 总耗时；
-        // 默认跳过冗余 B 层 LNS 把时间预算反哺给 A 层全空间精确证明与 IR-L1 压组，仅当显式设置 lnsEnabled=true 时启用。
-        boolean enableLns = !fast && Boolean.TRUE.equals(p.lnsEnabled());
-        int parallelThreads = resolveKernelParallelThreads();
-        boolean parallelEnabled = !fast && parallelThreads > 1;
+        // 注：SlittingProblem 中历史兼容字段（lnsEnabled/seqGroupAlpha/seqGroupBeta）保持向后兼容反序列化；
+        // 内核已收敛为“列生成基线 + v2 全空间 L1/小池精确/IR-L1 + 确定性订单分配”，不再执行废弃 B 层 LNS/SPR。
         var options = new HashMap<String, String>();
         options.put("cutting.fast.preview", Boolean.toString(fast));
         options.put("cutting.quality", Boolean.toString(!fast));
-        options.put("cutting.quality.legacyPipeline", "false");
         options.put("cutting.fast.budgetMs", Long.toString(effectiveFastBudgetMs));
         options.put("cutting.quality.budgetMs", Long.toString(internalBudgetMs));
-        options.put("cutting.aLayerParityPenalties", "0");
-        options.put("cutting.aLayerAlignmentLambdas", "0");
-        options.put("cutting.nestedWidthCandidateSteps", "0");
-        options.put("cutting.candidateOrders", "1");
-        options.put("cutting.spr.enabled", "false");
-        options.put("cutting.lns.enabled", Boolean.toString(enableLns));
-        options.put("cutting.lns.enrichPatterns", "false");
-        options.put("cutting.parallel.aLayer.enabled", Boolean.toString(parallelEnabled));
-        options.put("cutting.parallel.candidates.enabled", Boolean.toString(parallelEnabled));
-        options.put("cutting.parallel.aLayer.threads", Integer.toString(parallelThreads));
-        options.put("cutting.parallel.candidates.threads", Integer.toString(parallelThreads));
-        // 多候选并行时 CuttingSolver 会自动覆盖 cutting.lns.parallel=false 防止嵌套并发；
-        // 当 B 层经主导预剪枝/去重后仅剩 1 个候选时，由 LNS 内部按受控线程数确定性并行求解邻域。
-        options.put("cutting.lns.parallel", Boolean.toString(parallelEnabled && enableLns));
-        options.put("cutting.lns.parallelism", Integer.toString(parallelThreads));
-        for (String key : List.of(
-                "cutting.phase2.enabled",
-                "cutting.demandPeak.enabled",
-                "cutting.demandPeak.smallPolish.enabled",
-                "cutting.parallel.sprCandidates.enabled",
-                "cutting.spr.parallel",
-                "cutting.portfolio.enabled")) {
-            options.put(key, "false");
-        }
         var cuttingSolver = new CuttingSolver();
         var raw = new CurrentNewSolverKernelAdapter(cuttingSolver)
                 .solve(SolverKernelRequest.from(items, config, SolverExecutionContext.of(options)));

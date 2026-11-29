@@ -4,9 +4,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.stereotype.Component;
-
 import changyang.cut.apsmodule.generator.NewSolver.config.SolverRuntimeProperties;
 import changyang.cut.apsmodule.generator.NewSolver.output.SequenceGroupPostProcessor;
 import changyang.cut.apsmodule.service.CuttingInstruction;
@@ -16,15 +13,13 @@ import changyang.cut.apsmodule.solver.CuttingSolverAlgorithm;
 /**
  * Adapter that exposes the current OR-Tools NewSolver through the stable whole-kernel contract.
  */
-@Component("newSolverKernel")
 public final class CurrentNewSolverKernelAdapter implements SolverKernel {
 
     public static final String KERNEL_ID = "newsolver-ortools-9.10";
 
     private final CuttingSolverAlgorithm delegate;
 
-    public CurrentNewSolverKernelAdapter(
-            @Qualifier("cuttingSolver") CuttingSolverAlgorithm delegate) {
+    public CurrentNewSolverKernelAdapter(CuttingSolverAlgorithm delegate) {
         this.delegate = delegate;
     }
 

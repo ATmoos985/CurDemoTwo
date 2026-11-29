@@ -64,17 +64,15 @@ public final class OrToolsV2FullSpaceEnhancer {
 
     public static EnhancementOutcome enhance(
             SolverParameters params,
-            PatternAlignmentContext alignmentContext,
             Map<Integer, Integer> demands,
             Set<Integer> allowOverSet,
             Map<PatternCandidate, Integer> currentBest,
             long budgetMs) {
-        return enhance(params, alignmentContext, demands, allowOverSet, currentBest, null, budgetMs);
+        return enhance(params, demands, allowOverSet, currentBest, null, budgetMs);
     }
 
     public static EnhancementOutcome enhance(
             SolverParameters params,
-            PatternAlignmentContext alignmentContext,
             Map<Integer, Integer> demands,
             Set<Integer> allowOverSet,
             Map<PatternCandidate, Integer> currentBest,
@@ -109,8 +107,6 @@ public final class OrToolsV2FullSpaceEnhancer {
         }
 
         long deadlineMs = startedAt + Math.max(2_500L, budgetMs);
-        PatternAlignmentScorer scorer = new PatternAlignmentScorer(
-                alignmentContext == null ? PatternAlignmentContext.empty() : alignmentContext);
 
         Map<PatternCandidate, Integer> best = currentBest;
         int bestRolls = actualRolls;
@@ -125,10 +121,9 @@ public final class OrToolsV2FullSpaceEnhancer {
             Map<PatternCandidate, Integer> pruned = SolverRuntimeProperties.withOverrides(
                     Map.of(
                             "cutting.aLayerPrimaryStage4NodeLimit", "200",
-                            "cutting.aLayerStage4StallNodes", "80",
-                            "cutting.aLayerParityPenalty", "0.0"),
+                            "cutting.aLayerStage4StallNodes", "80"),
                     () -> LegacyPatternStage4Mip.solveMIPStage4(
-                            params, scorer, baselineCols, demands, effectiveAllowOver,
+                            params, baselineCols, demands, effectiveAllowOver,
                             actualOver, actualRolls, actualWaste, pruneLimit, warm0));
             if (isNonDegradingImprovement(pruned, best, demands,
                     actualOver, bestRolls, bestWaste, params.getTotalWidth())) {
@@ -290,10 +285,9 @@ public final class OrToolsV2FullSpaceEnhancer {
                             "cutting.aLayerPrimaryStage4NodeLimit",
                             Integer.toString(SolverRuntimeProperties.getInt("cutting.fullSpace.stage4NodeLimit", 450)),
                             "cutting.aLayerStage4StallNodes",
-                            Integer.toString(SolverRuntimeProperties.getInt("cutting.fullSpace.stage4StallNodes", 160)),
-                            "cutting.aLayerParityPenalty", "0.0"),
+                            Integer.toString(SolverRuntimeProperties.getInt("cutting.fullSpace.stage4StallNodes", 160))),
                     () -> LegacyPatternStage4Mip.solveMIPStage4(
-                            params, scorer, purePool, demands, effectiveAllowOver,
+                            params, purePool, demands, effectiveAllowOver,
                             actualOver, finalBestRolls, finalBestWaste, pureMipBudget,
                             java.util.Collections.emptyMap()));
             if (isNonDegradingImprovement(pureSolved, best, demands,
@@ -319,10 +313,9 @@ public final class OrToolsV2FullSpaceEnhancer {
                 Map<PatternCandidate, Integer> skeletonSolved = SolverRuntimeProperties.withOverrides(
                         Map.of(
                                 "cutting.aLayerPrimaryStage4NodeLimit", "400",
-                                "cutting.aLayerStage4StallNodes", "140",
-                                "cutting.aLayerParityPenalty", "0.0"),
+                                "cutting.aLayerStage4StallNodes", "140"),
                         () -> LegacyPatternStage4Mip.solveMIPStage4(
-                                params, scorer, fallbackPool, demands, effectiveAllowOver,
+                                params, fallbackPool, demands, effectiveAllowOver,
                                 actualOver, finalBestRolls, finalBestWaste, pass1BMipBudget, warmBest));
                 if (isNonDegradingImprovement(skeletonSolved, best, demands,
                         actualOver, bestRolls, bestWaste, params.getTotalWidth())) {
@@ -338,7 +331,7 @@ public final class OrToolsV2FullSpaceEnhancer {
         long remForResidual = deadlineMs - System.currentTimeMillis();
         if (remForResidual >= 1_500L && best.size() >= 14) {
             Map<PatternCandidate, Integer> afterResidual = runFullSpaceResidualPolish(
-                    params, scorer, space, best, demands, effectiveAllowOver,
+                    params, space, best, demands, effectiveAllowOver,
                     actualOver, bestRolls, bestWaste, l1Proven, Math.min(remForResidual, 3_500L));
             if (isNonDegradingImprovement(afterResidual, best, demands,
                     actualOver, bestRolls, bestWaste, params.getTotalWidth())) {
@@ -367,7 +360,6 @@ public final class OrToolsV2FullSpaceEnhancer {
      */
     private static Map<PatternCandidate, Integer> runFullSpaceResidualPolish(
             SolverParameters params,
-            PatternAlignmentScorer scorer,
             CompactPatternSpace space,
             Map<PatternCandidate, Integer> initialBest,
             Map<Integer, Integer> demands,
@@ -388,7 +380,7 @@ public final class OrToolsV2FullSpaceEnhancer {
             }
             boolean widthCoupled = (round % 2 == 1);
             Map<PatternCandidate, Integer> next = tryCompactResidualRound(
-                    params, scorer, space, widthToIndex, best, demands, allowOverSet,
+                    params, space, widthToIndex, best, demands, allowOverSet,
                     maxTotalOver, maxTotalRolls, maxTotalWaste, rollsLockedExact,
                     Math.min(remMs, 2_000L), widthCoupled, round);
             if (next != null && next.size() < best.size()) {
@@ -402,7 +394,6 @@ public final class OrToolsV2FullSpaceEnhancer {
 
     private static Map<PatternCandidate, Integer> tryCompactResidualRound(
             SolverParameters params,
-            PatternAlignmentScorer scorer,
             CompactPatternSpace space,
             int[] widthToIndex,
             Map<PatternCandidate, Integer> currentBest,
@@ -613,10 +604,9 @@ public final class OrToolsV2FullSpaceEnhancer {
         Map<PatternCandidate, Integer> subSolved = SolverRuntimeProperties.withOverrides(
                 Map.of(
                         "cutting.aLayerPrimaryStage4NodeLimit", "220",
-                        "cutting.aLayerStage4StallNodes", "60",
-                        "cutting.aLayerParityPenalty", "0.0"),
+                        "cutting.aLayerStage4StallNodes", "60"),
                 () -> LegacyPatternStage4Mip.solveMIPStage4(
-                        params, scorer, residualPool, remDemands, allowOverSet,
+                        params, residualPool, remDemands, allowOverSet,
                         remMaxOver, remMaxRolls, remMaxWaste,
                         Math.max(1_000L, roundBudgetMs), destroyPart));
         if (subSolved == null || subSolved.isEmpty()) {

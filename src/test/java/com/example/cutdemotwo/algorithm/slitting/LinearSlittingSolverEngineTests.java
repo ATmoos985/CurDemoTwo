@@ -227,7 +227,7 @@ class LinearSlittingSolverEngineTests {
     }
 
     @Test
-    void qualityModeAutoEnablesControlledLnsAndRespectsExplicitDisable() {
+    void qualityModeHonorsLegacyLnsFlagCompatibilityWithoutDegradingPatternCount() {
         var problem = new SlittingProblem("1", "mm", 2800, 20, 20, 2660, 2760, 10, 30, "QUALITY",
                 List.of(
                         new SlittingProblem.Order("A", 900, 50_000L, 20, "涂层"),
@@ -235,16 +235,16 @@ class LinearSlittingSolverEngineTests {
                         new SlittingProblem.Order("C", 1500, 50_000L, 12, "涂层"),
                         new SlittingProblem.Order("D", 600, 50_000L, 30, "涂层")
                 ), 30);
-        var withAutoLns = engine.solve(problem);
-        assertEquals("FEASIBLE", withAutoLns.status());
-        assertTrue(withAutoLns.patterns().size() <= 4, "精修自动 LNS 应将窗帘算例压缩至 <= 4 组");
+        var defaultQuality = engine.solve(problem);
+        assertEquals("FEASIBLE", defaultQuality.status());
+        assertTrue(defaultQuality.patterns().size() <= 4, "精修模式应将窗帘算例压缩至 <= 4 组");
 
         var disabledLnsProblem = new SlittingProblem("1", "mm", 2800, 20, 20, 2660, 2760, 10, 30, "QUALITY",
                 problem.orders(), 30, null, null, null, null, null, null, null, null, null, false);
-        var withoutLns = engine.solve(disabledLnsProblem);
-        assertEquals("FEASIBLE", withoutLns.status());
-        assertTrue(withAutoLns.patterns().size() <= withoutLns.patterns().size(),
-                "自动 LNS 压缩后的序号组数不应劣于关闭 LNS");
+        var withLegacyFlag = engine.solve(disabledLnsProblem);
+        assertEquals("FEASIBLE", withLegacyFlag.status());
+        assertEquals(defaultQuality.patterns().size(), withLegacyFlag.patterns().size(),
+                "历史 lnsEnabled 兼容字段不应改变精修模式物理排刀组数");
     }
 
     @Test
@@ -661,9 +661,8 @@ class LinearSlittingSolverEngineTests {
         baseline.put(p2, 1);
 
         var solver = new changyang.cut.apsmodule.generator.NewSolver.mip.MultiStageMIPSolver(params);
-        var refined = solver.refinePrimaryWithPatterns(
-                List.of(p1, p2), demands, java.util.Set.of(400), baseline, 1, 0.0,
-                changyang.cut.apsmodule.generator.NewSolver.mip.PatternAlignmentContext.empty());
+        var refined = solver.refineStage4OnPool(
+                List.of(p1, p2), demands, java.util.Set.of(400), baseline, 1);
         assertNotNull(refined, "baseline 含扩展超产宽幅时 Stage4 不应因 overVars/tightUpperBound 过窄而 INFEASIBLE");
         assertEquals(3, refined.result().getTotalRolls());
         assertEquals(1, refined.result().getTotalOverProduction());

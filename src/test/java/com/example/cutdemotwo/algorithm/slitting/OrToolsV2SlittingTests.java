@@ -235,7 +235,7 @@ class OrToolsV2SlittingTests {
                 printReport(bc.name(), detailed, ms);
             }
 
-            // 验证显式 lnsEnabled=true 与默认(null，跳过冗余 B 层 LNS) 均返回合法且输出组数一致
+            // 验证历史兼容字段 lnsEnabled=true（内核已彻底移除冗余 B 层 LNS，仅兼容反序列化）与默认(null) 返回完全一致的合法结果
             var curtainBase = smallCases.stream().filter(c -> "curtain".equals(c.name())).findFirst().orElseThrow().problem();
             var curtainWithExplicitLns = new SlittingProblem(
                     curtainBase.schemaVersion(), curtainBase.unit(),
@@ -246,8 +246,8 @@ class OrToolsV2SlittingTests {
             var resDefault = engine.solve(curtainBase);
             var resExplicitLns = engine.solve(curtainWithExplicitLns);
             assertEquals("FEASIBLE", resExplicitLns.status());
-            assertTrue(resDefault.patterns().size() <= resExplicitLns.patterns().size(),
-                    "默认跳过冗余 B 层 LNS 后物理排刀组数不应劣于显式启用 LNS");
+            assertEquals(resDefault, resExplicitLns,
+                    "历史兼容字段 lnsEnabled=true 不应改变瘦身后的确定性求解结果");
         }
     }
 

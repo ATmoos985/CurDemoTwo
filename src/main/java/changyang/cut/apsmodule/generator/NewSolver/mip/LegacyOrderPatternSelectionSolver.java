@@ -24,27 +24,9 @@ class LegacyOrderPatternSelectionSolver {
     private static final int DEFAULT_STAGE4_EXTRA_PATTERNS = 72;
 
     private final SolverParameters params;
-    private final PatternAlignmentScorer alignmentScorer;
 
     LegacyOrderPatternSelectionSolver(SolverParameters params) {
-        this(params, PatternAlignmentContext.empty());
-    }
-
-    LegacyOrderPatternSelectionSolver(SolverParameters params, PatternAlignmentContext alignmentContext) {
         this.params = params;
-        this.alignmentScorer = new PatternAlignmentScorer(alignmentContext);
-    }
-
-    static long stage4NodeLimit() {
-        return LegacyPatternStage4Mip.stage4NodeLimit();
-    }
-
-    static long stage4WallLimitMs(long remainingTimeMs) {
-        return LegacyPatternStage4Mip.stage4WallLimitMs(remainingTimeMs);
-    }
-
-    static long effectiveStage4NodeLimit(double parityPenalty, double alignmentLambda) {
-        return LegacyPatternStage4Mip.effectiveStage4NodeLimit(parityPenalty, alignmentLambda);
     }
 
     List<Result> solveCandidates(List<PatternCandidate> patterns,
@@ -111,14 +93,14 @@ class LegacyOrderPatternSelectionSolver {
         return Collections.emptyList();
     }
 
-    Map<PatternCandidate, Integer> refineStage4FromBaseline(
+    Map<PatternCandidate, Integer> refineStage4OnPool(
             List<PatternCandidate> patterns,
             Map<Integer, Integer> demands,
             Set<Integer> allowOverSet,
             Map<PatternCandidate, Integer> baseline,
             long deadlineMs) {
         if (!LegacyPatternMipSupport.isFeasible(baseline, demands)) {
-            log.warn("Complete-pool Stage4 skipped: baseline is not demand-feasible");
+            log.warn("Pool Stage4 skipped: baseline is not demand-feasible");
             return null;
         }
 
@@ -126,13 +108,12 @@ class LegacyOrderPatternSelectionSolver {
         int maxTotalRolls = baseline.values().stream().mapToInt(Integer::intValue).sum();
         int maxTotalWaste = LegacyPatternMipSupport.calculateTotalWaste(baseline, params.getTotalWidth());
         long remainingMs = Math.max(2_000L, deadlineMs - System.currentTimeMillis());
-        log.info("Complete-pool Stage4 baseline constraints: patterns={}, maxOver={}, "
+        log.info("Pool Stage4 baseline constraints: patterns={}, maxOver={}, "
                         + "maxRolls={}, maxWaste={}mm, remainingMs={}",
                 patterns.size(), maxTotalOver, maxTotalRolls, maxTotalWaste, remainingMs);
 
         Map<PatternCandidate, Integer> refined = LegacyPatternStage4Mip.solveMIPStage4(
                 params,
-                alignmentScorer,
                 patterns,
                 demands,
                 LegacyPatternMipSupport.mergeForcedAllowOverWidths(allowOverSet, params),
@@ -142,7 +123,7 @@ class LegacyOrderPatternSelectionSolver {
                 remainingMs,
                 baseline);
         if (!LegacyPatternMipSupport.isFeasible(refined, demands)) {
-            log.warn("Complete-pool Stage4 returned no demand-feasible refinement");
+            log.warn("Pool Stage4 returned no demand-feasible refinement");
             return null;
         }
         return refined;
@@ -210,7 +191,7 @@ class LegacyOrderPatternSelectionSolver {
         if (baselinePool.size() > 1) {
             long phase4aLimit = Math.max(1_500L, totalRemainingMs * 35 / 100);
             Map<PatternCandidate, Integer> phase4a = LegacyPatternStage4Mip.solveMIPStage4(
-                    params, alignmentScorer, baselinePool, demands, allowOverSet,
+                    params, baselinePool, demands, allowOverSet,
                     maxTotalOver, maxTotalRolls, maxTotalWaste, phase4aLimit, stage3Baseline);
             if (isNonDegradingImprovement(phase4a, best, demands, maxTotalOver, maxTotalRolls, maxTotalWaste)) {
                 log.info("Legacy Stage4 Phase4A (baseline prune) reduced patterns: {} -> {}",
@@ -237,7 +218,7 @@ class LegacyOrderPatternSelectionSolver {
                 log.info("Legacy Stage4 Phase4C uses targeted expanded pool: {}/{} patterns",
                         expandedPool.size(), fullPatterns.size());
                 Map<PatternCandidate, Integer> phase4c = LegacyPatternStage4Mip.solveMIPStage4(
-                        params, alignmentScorer, expandedPool, demands, allowOverSet,
+                        params, expandedPool, demands, allowOverSet,
                         maxTotalOver, maxTotalRolls, maxTotalWaste, remainingAfter4b, best);
                 if (isNonDegradingImprovement(phase4c, best, demands, maxTotalOver, maxTotalRolls, maxTotalWaste)) {
                     log.info("Legacy Stage4 Phase4C (expanded pool) reduced patterns: {} -> {}",
@@ -464,7 +445,7 @@ class LegacyOrderPatternSelectionSolver {
                         "cutting.aLayerPrimaryStage4NodeLimit", "120",
                         "cutting.aLayerStage4StallNodes", "35"),
                 () -> LegacyPatternStage4Mip.solveMIPStage4(
-                        params, alignmentScorer, residualPool, remDemands, allowOverSet,
+                        params, residualPool, remDemands, allowOverSet,
                         remMaxOver, remMaxRolls, remMaxWaste,
                         Math.max(1_000L, roundBudgetMs), destroyPart));
         if (subSolved == null || subSolved.isEmpty()) {
@@ -498,21 +479,14 @@ class LegacyOrderPatternSelectionSolver {
         int extraCap = Math.max(16, SolverRuntimeProperties.getInt(
                 "cutting.aLayerStage4ExtraPatterns", DEFAULT_STAGE4_EXTRA_PATTERNS));
         int cap = currentBest.size() + extraCap;
-        String legacyCapProp = SolverRuntimeProperties.get("cutting.aLayerStage4ParityPoolCap");
-        if (legacyCapProp != null && !legacyCapProp.isBlank()) {
-            cap = Math.max(currentBest.size(), SolverRuntimeProperties.getInt(
-                    "cutting.aLayerStage4ParityPoolCap", cap));
-        }
 
         Map<String, PatternCandidate> merged = new LinkedHashMap<>();
         for (PatternCandidate pattern : currentBest.keySet()) {
             merged.putIfAbsent(pattern.signature(), pattern);
         }
-        // 中小规模花型池（|P| <= 2,000）严禁误截断（例如 T10-17 的 194 列不能被砍成 84 列），
-        // 直接保留全部数学上界 U_p > 0 的合法列交给 SCIP 精确压组。
-        boolean explicitCapOverride = legacyCapProp != null && !legacyCapProp.isBlank();
+        // 中小规模花型池（|P| <= 2,000）严禁误截断，直接保留全部数学上界 U_p > 0 的合法列交给 SCIP 精确压组。
         if (fullPatterns.size() <= cap
-                || (!explicitCapOverride && fullPatterns.size() <= SmallPoolExactCardinalityProver.MAX_SMALL_POOL_SIZE)) {
+                || fullPatterns.size() <= SmallPoolExactCardinalityProver.MAX_SMALL_POOL_SIZE) {
             for (PatternCandidate pattern : fullPatterns) {
                 if (merged.containsKey(pattern.signature())
                         || LegacyPatternMipSupport.tightPatternUpperBound(
@@ -747,7 +721,7 @@ class LegacyOrderPatternSelectionSolver {
                                 "cutting.aLayerPrimaryStage4NodeLimit", "120",
                                 "cutting.aLayerStage4StallNodes", "40"),
                         () -> LegacyPatternStage4Mip.solveMIPStage4(
-                                params, alignmentScorer, baselinePool, demands, allowOverSet,
+                                params, baselinePool, demands, allowOverSet,
                                 finalOptimalOver, stage3Rolls, totalWaste,
                                 Math.min(fastPruneRemaining, 1_500L), finalStage3Solution));
                 if (isNonDegradingImprovement(pruned, finalStage3Solution, demands,
@@ -790,18 +764,6 @@ class LegacyOrderPatternSelectionSolver {
             expandedSet.add(sorted.get(i).getKey());
         }
         return expandedSet;
-    }
-
-    Map<PatternCandidate, Integer> solveMIPStage4(List<PatternCandidate> patterns,
-            Map<Integer, Integer> demands,
-            Set<Integer> allowOverSet,
-            int maxTotalOver,
-            int maxTotalRolls,
-            int maxTotalWaste,
-            long timeLimitMs) {
-        return LegacyPatternStage4Mip.solveMIPStage4(
-                params, alignmentScorer, patterns, demands, allowOverSet,
-                maxTotalOver, maxTotalRolls, maxTotalWaste, timeLimitMs);
     }
 
     private int repairPatterns(List<PatternCandidate> patterns,

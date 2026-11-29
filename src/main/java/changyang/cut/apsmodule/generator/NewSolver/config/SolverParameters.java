@@ -29,16 +29,9 @@ public class SolverParameters {
     private long stage4TimeLimit = 30000;
 
     /**
-     * A-layer (pattern-selection MIP) SCIP randomization seed. The seed
-     * deterministically steers which 花型集 the selection MIP lands on among
-     * tie-degenerate optima; sweeping it is the multi-start dimension that finds a
-     * lower sequence-group 花型集 (e.g. 79→73 on T9EST188). Default 0 = legacy.
+     * A 层 MIP 固定确定性种子，确保同输入可复现。
      */
     private int aLayerScipSeed = 0;
-    private double aLayerAlignmentLambda = 0.0;
-
-    private double seqGroupAlpha = 1.0;
-    private double seqGroupBeta = 0.0;
 
     private boolean useOptimizedAssignment = true;
 
@@ -144,40 +137,16 @@ public class SolverParameters {
         return stage4TimeLimit;
     }
 
+    public void setStage4TimeLimit(long stage4TimeLimit) {
+        this.stage4TimeLimit = stage4TimeLimit;
+    }
+
     public int getALayerScipSeed() {
         return aLayerScipSeed;
     }
 
     public void setALayerScipSeed(int aLayerScipSeed) {
         this.aLayerScipSeed = aLayerScipSeed;
-    }
-
-    public double getALayerAlignmentLambda() {
-        return aLayerAlignmentLambda;
-    }
-
-    public void setALayerAlignmentLambda(double aLayerAlignmentLambda) {
-        this.aLayerAlignmentLambda = aLayerAlignmentLambda;
-    }
-
-    public void setStage4TimeLimit(long stage4TimeLimit) {
-        this.stage4TimeLimit = stage4TimeLimit;
-    }
-
-    public double getSeqGroupAlpha() {
-        return seqGroupAlpha;
-    }
-
-    public void setSeqGroupAlpha(double seqGroupAlpha) {
-        this.seqGroupAlpha = seqGroupAlpha;
-    }
-
-    public double getSeqGroupBeta() {
-        return seqGroupBeta;
-    }
-
-    public void setSeqGroupBeta(double seqGroupBeta) {
-        this.seqGroupBeta = seqGroupBeta;
     }
 
     public boolean isUseOptimizedAssignment() {
@@ -205,8 +174,6 @@ public class SolverParameters {
         this.maxPatterns = config.getNewSolverMaxPatterns();
         this.maxDistinctWidths = config.getNewSolverMaxDistinctWidths();
         this.stage4TimeLimit = config.getNewSolverStage4TimeLimit();
-        this.seqGroupAlpha = config.getNewSolverSeqGroupAlpha();
-        this.seqGroupBeta = config.getNewSolverSeqGroupBeta();
         this.useOptimizedAssignment = config.isNewSolverUseOptimizedAssignment();
 
         if (config.getMaxIterations() > 0) {
@@ -239,9 +206,6 @@ public class SolverParameters {
         copy.timeoutMs = this.timeoutMs;
         copy.stage4TimeLimit = this.stage4TimeLimit;
         copy.aLayerScipSeed = this.aLayerScipSeed;
-        copy.aLayerAlignmentLambda = this.aLayerAlignmentLambda;
-        copy.seqGroupAlpha = this.seqGroupAlpha;
-        copy.seqGroupBeta = this.seqGroupBeta;
         copy.useOptimizedAssignment = this.useOptimizedAssignment;
         copy.sanitize();
         return copy;
@@ -254,9 +218,6 @@ public class SolverParameters {
         }
         if (forceAllowOverWidths == null) {
             forceAllowOverWidths = new HashSet<>();
-        }
-        if (aLayerAlignmentLambda < 0.0 || Double.isNaN(aLayerAlignmentLambda)) {
-            aLayerAlignmentLambda = 0.0;
         }
     }
 
@@ -274,9 +235,6 @@ public class SolverParameters {
                 ", maxIterations=" + maxIterations +
                 ", timeoutMs=" + timeoutMs +
                 ", stage4TimeLimit=" + stage4TimeLimit +
-                ", aLayerAlignmentLambda=" + aLayerAlignmentLambda +
-                ", seqGroupAlpha=" + seqGroupAlpha +
-                ", seqGroupBeta=" + seqGroupBeta +
                 ", useOptimizedAssignment=" + useOptimizedAssignment +
                 '}';
     }
