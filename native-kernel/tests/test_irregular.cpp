@@ -514,6 +514,91 @@ void testNativePrimitivesAndStagnation() {
     }
 }
 
+void testLaserLeadinAndThermal() {
+    auto buildLaserReq = [](double spreadR, double weight) {
+        IrregularRequest req;
+        req.mode = "KNAPSACK";
+        req.timeLimitMs = 2500;
+        req.materialWidth = 1400;
+        req.materialHeight = 1400;
+        req.trimLeft = 15; req.trimRight = 15; req.trimTop = 15; req.trimBottom = 15;
+        req.pieceGap = 4.0;
+        req.kerf = 2.0;
+        req.leadInMm = 8.0;
+        req.thermalSpreadRadiusMm = spreadR;
+        req.thermalPenaltyWeight = weight;
+        req.microJointMinEdgeMm = 40.0;
+        auto smallL = std::vector<Point2D>{{0,0},{110,0},{110,45},{45,45},{45,110},{0,110}};
+        auto smallTri = std::vector<Point2D>{{0,0},{120,0},{0,95}};
+        req.itemTypes.push_back(makeItem(1, 6, smallL, {}, {0,90,180,270}, 1400));
+        req.itemTypes.push_back(makeItem(2, 6, smallTri, {}, {0,90,180,270}, 1400));
+        return req;
+    };
+
+    auto baseReq = buildLaserReq(0.0, 0.0);
+    auto baseRes = solve(baseReq);
+    assertStrictValid(baseReq, baseRes, "laser-base");
+
+    auto laserReq = buildLaserReq(200.0, 2.0);
+    auto laserRes = solve(laserReq);
+    assertStrictValid(laserReq, laserRes, "laser-leadin-and-thermal");
+
+    // Measure baseline hotspots under the same 200mm radius for fair comparison
+    PreparedContext lCtx = buildPreparedContext(laserReq);
+    LaserModel lModel = buildLaserModel(lCtx);
+    std::vector<PlacementState> baseStates;
+    for (size_t i = 0; i < baseRes.placements.size(); ++i) {
+        const auto& p = baseRes.placements[i];
+        int ti = (p.typeId == 1) ? 0 : 1, oi = 0;
+        for (size_t k = 0; k < lCtx.itemTypes[ti].orientations.size(); ++k) {
+            if (lCtx.itemTypes[ti].orientations[k].angleDeg == p.angleDeg) { oi = static_cast<int>(k); break; }
+        }
+        PlacementState ps{static_cast<int>(i), ti, oi, toI64(p.x), toI64(p.y), {}, {}};
+        updatePlacementBox(lCtx, ps);
+        baseStates.push_back(ps);
+    }
+    int baseHotspots = evaluateLaserSolution(lCtx, lModel, baseStates).thermalHotspotCount;
+
+    std::cout << "[laser-leadin-and-thermal] placed=" << laserRes.placements.size() << "/12"
+              << " leadValid=" << laserRes.leadInValidCount
+              << " leadBlocked=" << laserRes.leadInBlockedCount
+              << " hotspots=" << laserRes.thermalHotspotCount
+              << " (baseline=" << baseHotspots << ") time=" << laserRes.elapsedMs << "ms" << std::endl;
+    REQUIRE(laserRes.placements.size() == 12);
+    REQUIRE(laserRes.leadInValidCount > 0);
+    REQUIRE(laserRes.thermalHotspotCount < baseHotspots);
+}
+
+void testGarment120Strip() {
+    IrregularRequest req;
+    req.mode = "STRIP_COMPACT";
+    req.timeLimitMs = 3500;
+    req.materialWidth = 1500;
+    req.materialHeight = 16000;
+
+    std::vector<Point2D> bodice = {{0,512},{26,340},{48,190},{84,0},{176,32},{268,0},{304,190},{326,340},{352,512},{176,506}};
+    std::vector<Point2D> sleeve = {{0,120},{28,55},{86,12},{148,0},{210,12},{268,55},{296,120},{258,496},{148,512},{38,496}};
+    std::vector<Point2D> skirt  = {{80,0},{180,14},{280,0},{306,160},{334,340},{360,504},{180,512},{0,504},{26,340},{54,160}};
+    std::vector<Point2D> cuff   = {{0,0},{260,0},{240,150},{130,170},{20,150}};
+
+    req.itemTypes.push_back(makeItem(1, 30, bodice, {}, {0, 180}, 1500));
+    req.itemTypes.push_back(makeItem(2, 30, sleeve, {}, {0, 180}, 1500));
+    req.itemTypes.push_back(makeItem(3, 30, skirt,  {}, {0, 180}, 1500));
+    req.itemTypes.push_back(makeItem(4, 30, cuff,   {}, {0, 90, 180, 270}, 1500));
+
+    auto res = solve(req);
+    assertStrictValid(req, res, "garment-120-strip");
+    double totalArea = 30.0 * (polyArea(bodice) + polyArea(sleeve) + polyArea(skirt) + polyArea(cuff));
+    double markerUtil = totalArea / (1500.0 * res.usedLengthMm) * 100.0;
+    std::cout << "[garment-120-strip] placed=" << res.placements.size() << "/120"
+              << " util=" << std::fixed << std::setprecision(2) << markerUtil << "%"
+              << " len=" << res.usedLengthMm << "mm explored=" << res.exploredStates
+              << " time=" << res.elapsedMs << "ms" << std::endl;
+    REQUIRE(res.placements.size() == 120);
+    REQUIRE(res.exploredStates >= 1);
+    REQUIRE(markerUtil >= 75.0);
+}
+
 } // namespace
 
 int main() {
@@ -526,6 +611,8 @@ int main() {
     testDirtyDxf();
     testConstraintsAndHoleNesting();
     testNativePrimitivesAndStagnation();
+    testLaserLeadinAndThermal();
+    testGarment120Strip();
     if (g_failures > 0) {
         std::cerr << "TOTAL FAILURES: " << g_failures << std::endl;
         return 1;

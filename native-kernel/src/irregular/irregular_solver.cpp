@@ -72,6 +72,13 @@ int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                      std::vector<SolutionState>* stripSeedsOut, uint64_t seedVal,
                      int maxGen, bool stopOnComplete, std::chrono::steady_clock::time_point deadline,
                      int workerThreads) {
+    return gaEngineLoop(ctx, nfp, bestSol, stripSeedsOut, seedVal, maxGen, stopOnComplete, deadline, workerThreads, nullptr);
+}
+
+int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                     std::vector<SolutionState>* stripSeedsOut, uint64_t seedVal,
+                     int maxGen, bool stopOnComplete, std::chrono::steady_clock::time_point deadline,
+                     int workerThreads, const LaserModel* laser) {
     static constexpr PlacementMode MODES[6] = {
         PlacementMode::COMPACT_GRAVITY, PlacementMode::MIN_BBOX, PlacementMode::CONTACT_CLUSTER,
         PlacementMode::LEFT_BOTTOM, PlacementMode::MAX_CONTACT_LOCAL, PlacementMode::BOTTOM_LEFT
@@ -89,10 +96,12 @@ int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
         pushSeed(16, PlacementMode::MAX_CONTACT_LOCAL, false); pushSeed(3, PlacementMode::BOTTOM_LEFT, false);
         pushSeed(2, PlacementMode::BOTTOM_LEFT, false);        pushSeed(2, PlacementMode::MAX_CONTACT_LOCAL, false);
         pushSeed(0, PlacementMode::MAX_CONTACT_LOCAL, true);   pushSeed(0, PlacementMode::COMPACT_GRAVITY, true);
-        pushSeed(1, PlacementMode::COMPACT_GRAVITY, true);     pushSeed(6, PlacementMode::MAX_CONTACT_LOCAL, true);
-        pushSeed(7, PlacementMode::COMPACT_GRAVITY, true);     pushSeed(5, PlacementMode::MIN_BBOX, true);
-        pushSeed(8, PlacementMode::LEFT_BOTTOM, false);        pushSeed(12, PlacementMode::LEFT_BOTTOM, false);
-        pushSeed(10, PlacementMode::LEFT_BOTTOM, false);       pushSeed(11, PlacementMode::COMPACT_GRAVITY, true);
+        if (ctx.totalRequested < 80) {
+            pushSeed(1, PlacementMode::COMPACT_GRAVITY, true);     pushSeed(6, PlacementMode::MAX_CONTACT_LOCAL, true);
+            pushSeed(7, PlacementMode::COMPACT_GRAVITY, true);     pushSeed(5, PlacementMode::MIN_BBOX, true);
+            pushSeed(8, PlacementMode::LEFT_BOTTOM, false);        pushSeed(12, PlacementMode::LEFT_BOTTOM, false);
+            pushSeed(10, PlacementMode::LEFT_BOTTOM, false);       pushSeed(11, PlacementMode::COMPACT_GRAVITY, true);
+        }
     } else {
         pushSeed(0, PlacementMode::COMPACT_GRAVITY, false); pushSeed(0, PlacementMode::MAX_CONTACT_LOCAL, true);
         pushSeed(2, PlacementMode::COMPACT_GRAVITY, false); pushSeed(2, PlacementMode::MAX_CONTACT_LOCAL, false);
@@ -120,10 +129,15 @@ int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
     double bestFit = bestSol.placements.empty() ? std::numeric_limits<double>::infinity() : computeFitness(ctx, bestSol);
     int64_t explored = 0; int stagnantGens = 0;
     const bool parallelOk = (workerThreads > 1 && nfp.isFullyPrewarmed());
+    const bool laserActive = (laser && laser->active);
+    std::atomic<int64_t> stripBound64{std::numeric_limits<int64_t>::max()};
 
     for (int gen = 0; gen < maxGen; ++gen) {
         if (gen > 0 && ctx.shouldStopAt(deadline)) break;
         bool improvedGen = false;
+        if (ctx.isStripMode && !laserActive && bestSol.complete && (!stripSeedsOut || stripSeedsOut->size() >= 4)) {
+            stripBound64.store(bestSol.usedLength64, std::memory_order_relaxed);
+        }
 
         std::vector<size_t> toEval;
         toEval.reserve(pop.size());
@@ -131,13 +145,25 @@ int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 
         auto evalOne = [&](NfpCache& localNfp, size_t idx) -> SolutionState {
             uint64_t gSeed = (ctx.totalRequested <= 32 && (gen > 0 || idx >= 14)) ? (seedVal + gen * 131ULL + idx * 17ULL) : 0ULL;
-            auto s = constructNfpPartial(ctx, localNfp, {}, pop[idx].seq, pop[idx].mode, pop[idx].greedyAngles, true, deadline, gSeed);
+            const std::atomic<int64_t>* boundPtr = (ctx.isStripMode && !laserActive && stripBound64.load(std::memory_order_relaxed) < std::numeric_limits<int64_t>::max())
+                ? &stripBound64 : nullptr;
+            auto s = constructNfpPartial(ctx, localNfp, {}, pop[idx].seq, pop[idx].mode, pop[idx].greedyAngles, true, deadline, gSeed, laser, boundPtr);
             if (!s.placements.empty()) {
-                compactDirectional(ctx, s.placements, ctx.maxY64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(35)));
-                s.usedLength64 = computeUsedLength64(ctx, s.placements);
+                if (laserActive) {
+                    s.softPenalty = evaluateLaserSolution(ctx, *laser, s.placements).softPenalty;
+                    auto comp = s;
+                    compactDirectional(ctx, comp.placements, ctx.maxY64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(35)));
+                    comp.usedLength64 = computeUsedLength64(ctx, comp.placements);
+                    comp.softPenalty = evaluateLaserSolution(ctx, *laser, comp.placements).softPenalty;
+                    if (computeFitness(ctx, comp) < computeFitness(ctx, s)) s = std::move(comp);
+                } else {
+                    compactDirectional(ctx, s.placements, ctx.maxY64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(35)));
+                    s.usedLength64 = computeUsedLength64(ctx, s.placements);
+                }
             }
             if (hasSoftDefects && !s.complete && gen == 0 && idx == 0) {
-                auto soft = constructNfpPartial(ctx, localNfp, {}, pop[idx].seq, pop[idx].mode, true, false, deadline);
+                auto soft = constructNfpPartial(ctx, localNfp, {}, pop[idx].seq, pop[idx].mode, true, false, deadline, 0ULL, laser, nullptr);
+                if (laserActive && !soft.placements.empty()) soft.softPenalty = evaluateLaserSolution(ctx, *laser, soft.placements).softPenalty;
                 if (soft.placedAreaMm2 > s.placedAreaMm2) s = std::move(soft);
             }
             return s;
@@ -221,11 +247,27 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                                   PlacementMode mode, bool greedyAngles, bool avoidSoftDefects,
                                   std::chrono::steady_clock::time_point deadline,
                                   uint64_t graspSeed) {
+    return constructNfpPartial(ctx, nfp, basePlaced, order, mode, greedyAngles, avoidSoftDefects, deadline, graspSeed, nullptr, nullptr);
+}
+
+SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
+                                  const std::vector<PlacementState>& basePlaced,
+                                  const std::vector<PieceOrderEntry>& order,
+                                  PlacementMode mode, bool greedyAngles, bool avoidSoftDefects,
+                                  std::chrono::steady_clock::time_point deadline,
+                                  uint64_t graspSeed, const LaserModel* laser,
+                                  const std::atomic<int64_t>* sharedMaxLen64) {
     SolutionState sol;
     sol.placements = basePlaced;
+    sol.placements.reserve(basePlaced.size() + order.size());
     size_t numTypes = ctx.itemTypes.size();
     std::vector<std::vector<ClipEntry>> cache(numTypes);
-    for (size_t t = 0; t < numTypes; ++t) cache[t].resize(ctx.itemTypes[t].orientations.size());
+    std::vector<std::vector<int64_t>> monoMinY(numTypes);
+    for (size_t t = 0; t < numTypes; ++t) {
+        size_t no = ctx.itemTypes[t].orientations.size();
+        cache[t].resize(no);
+        monoMinY[t].assign(no, std::numeric_limits<int64_t>::min());
+    }
 
     int64_t curMaxX = 0, curMaxY = 0, curMinX = ctx.trimRightX64, curMinY = ctx.maxY64;
     std::vector<int> groupAngle(ctx.numOrientGroups, -1);
@@ -240,15 +282,30 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
         curMinX = std::min(curMinX, bp.x64 + ori.exactBbox.minX); curMinY = std::min(curMinY, bp.y64 + ori.exactBbox.minY);
     }
 
+    const bool useGrid = (basePlaced.size() + order.size() >= 16);
+    PlacementSpatialIndex grid;
+    if (useGrid) {
+        grid.init(ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ctx.maxY64, 10, 24);
+        grid.mark.resize(basePlaced.size() + order.size(), 0);
+        for (size_t i = 0; i < basePlaced.size(); ++i) grid.insert(i, basePlaced[i].collBbox);
+    }
+    const PlacementSpatialIndex* gridPtr = useGrid ? &grid : nullptr;
+    const bool laserActive = (laser && laser->active);
+    const bool canUseMonoY = (!ctx.req.preferBottom);
+
     double mergeW = modeMergeWeight(ctx, mode);
     bool useCommonEdge = (ctx.req.commonEdgeBonus > 0.0 && ctx.req.pieceGap <= ctx.req.kerf + 1e-6);
     bool checkContact = (ctx.effectiveGapMm <= 1e-6) || useCommonEdge;
     double ceScale = useCommonEdge ? (1.0 + std::min(5.0, ctx.req.commonEdgeBonus) * 0.2) : 1.0;
-    int maxCandCheck = (ctx.totalRequested >= 16) ? 32 : 48;
+    int maxCandCheck = (ctx.totalRequested >= 80) ? 24 : ((ctx.totalRequested >= 16) ? 32 : 48);
     std::mt19937_64 graspRng(graspSeed ? graspSeed : 1ULL);
 
     for (size_t step = 0; step < order.size(); ++step) {
         if (ctx.shouldStopAt(deadline)) break;
+        if (sharedMaxLen64 && ctx.isStripMode && !ctx.req.preferBottom &&
+            curMaxY >= sharedMaxLen64->load(std::memory_order_relaxed)) {
+            break;
+        }
         int ti = order[step].typeIdx;
         const auto& item = ctx.itemTypes[ti];
         int numOri = static_cast<int>(item.orientations.size());
@@ -282,6 +339,16 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                     ce.bbox = computePathsBbox(ce.feasible); ce.initialized = true;
                     if (ce.feasible.empty()) { ce.exhausted = true; continue; }
                 }
+                const int64_t floorY = (canUseMonoY && !item.patternMatchX && !item.patternMatchY)
+                    ? monoMinY[ti][oi] : std::numeric_limits<int64_t>::min();
+                if (floorY > ce.bbox.minY + 300) {
+                    Clipper2Lib::Rect64 rc(ce.bbox.minX - 2, floorY - 2, ce.bbox.maxX + 2, ce.bbox.maxY + 2);
+                    if (rc.right > rc.left && rc.bottom > rc.top) {
+                        ce.feasible = Clipper2Lib::RectClip(rc, ce.feasible);
+                        if (ce.feasible.empty()) { ce.exhausted = true; continue; }
+                        ce.bbox = computePathsBbox(ce.feasible);
+                    }
+                }
                 if (ce.syncedCount < sol.placements.size()) {
                     Clipper2Lib::Paths64 batch;
                     for (size_t k = ce.syncedCount; k < sol.placements.size(); ++k) {
@@ -307,22 +374,27 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                 const auto& ori = item.orientations[oi];
                 double maxBonus = checkContact ? (ori.widthMm + ori.heightMm) * 2.0 * mergeW * ceScale : 0.0;
                 double maxAllowedBase = std::isfinite(bestScore) ? (bestScore + maxBonus) : 1e30;
+                int64_t droppedMinY = std::numeric_limits<int64_t>::max();
                 auto cands = buildScoredCandidates(ctx, item, ori, mode, ce.feasible, ce.bbox,
-                                                   curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase);
+                                                   curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase,
+                                                   floorY, &droppedMinY);
                 int checked = 0; size_t stoppedAt = cands.size();
                 int64_t lx = std::numeric_limits<int64_t>::min(), ly = lx;
+                int64_t minValidYInOri = std::numeric_limits<int64_t>::max();
                 auto evalSpot = [&](const CandPt& cp) {
                     int64_t cx = cp.x, cy = cp.y;
-                    if (!verifySpotExactQuick(ctx, sol.placements, item, ori, cx, cy, avoidSoftDefects)) {
+                    if (!verifySpotExactQuick(ctx, sol.placements, item, ori, cx, cy, avoidSoftDefects, gridPtr)) {
                         static constexpr int64_t DX[16] = {1,-1,0,0, 1,-1,1,-1, 2,-2,0,0, 2,-2,2,-2};
                         static constexpr int64_t DY[16] = {0,0,1,-1, 1,1,-1,-1, 0,0,2,-2, 2,2,-2,-2};
                         bool ok = false;
                         for (int d = 0; d < 16; ++d)
-                            if (verifySpotExactQuick(ctx, sol.placements, item, ori, cx + DX[d], cy + DY[d], avoidSoftDefects)) { cx += DX[d]; cy += DY[d]; ok = true; break; }
+                            if (verifySpotExactQuick(ctx, sol.placements, item, ori, cx + DX[d], cy + DY[d], avoidSoftDefects, gridPtr)) { cx += DX[d]; cy += DY[d]; ok = true; break; }
                         if (!ok) return;
                     }
-                    double bonus = checkContact ? calcContactBonus(ctx, sol.placements, ori, cx, cy) * mergeW * ceScale : 0.0;
-                    double total = cp.baseScore - bonus;
+                    minValidYInOri = std::min(minValidYInOri, cy);
+                    double bonus = checkContact ? calcContactBonus(ctx, sol.placements, ori, cx, cy, gridPtr) * mergeW * ceScale : 0.0;
+                    double lPen = laserActive ? scoreLaserCandidate(ctx, *laser, sol.placements, gridPtr, ti, oi, cx, cy) : 0.0;
+                    double total = cp.baseScore - bonus + lPen;
                     if (total < bestScore) { bestScore = total; bestOri = oi; bestX = cx; bestY = cy; }
                     Choice ch{total, oi, cx, cy};
                     for (int t = 0; t < 3; ++t) if (ch.s < top[t].s) std::swap(ch, top[t]);
@@ -332,7 +404,7 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                     const auto& cp = cands[ci];
                     if (std::abs(cp.x - lx) <= 1 && std::abs(cp.y - ly) <= 1) continue;
                     lx = cp.x; ly = cp.y;
-                    if (cp.baseScore - maxBonus >= bestScore) break;
+                    if (cp.baseScore - maxBonus >= bestScore) { stoppedAt = ci; break; }
                     evalSpot(cp); ++checked;
                     if (checked >= (bestOri >= 0 ? maxCandCheck : 256)) { stoppedAt = ci + 1; break; }
                 }
@@ -344,6 +416,18 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                         const auto& cp = cands[ci]; if (cp.baseScore - maxBonus >= bestScore) break;
                         bool flush = (cp.x <= item.minX64 - ori.exactBbox.minX + 5) || (cp.x >= item.maxX64 - ori.exactBbox.maxX - 5);
                         if (cp.newSpanY <= bestSpanY + 0.1 || flush) { ++extra; evalSpot(cp); }
+                        else droppedMinY = std::min(droppedMinY, cp.y);
+                    }
+                    for (size_t ci = stoppedAt + static_cast<size_t>(extra); ci < cands.size(); ++ci) {
+                        droppedMinY = std::min(droppedMinY, cands[ci].y);
+                    }
+                } else {
+                    for (size_t ci = stoppedAt; ci < cands.size(); ++ci) droppedMinY = std::min(droppedMinY, cands[ci].y);
+                }
+                if (canUseMonoY && !item.patternMatchX && !item.patternMatchY) {
+                    int64_t safeFloorY = std::min(droppedMinY, minValidYInOri);
+                    if (safeFloorY < std::numeric_limits<int64_t>::max() / 2 && safeFloorY - 2 > monoMinY[ti][oi]) {
+                        monoMinY[ti][oi] = safeFloorY - 2;
                     }
                 }
             }
@@ -351,8 +435,10 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                 int pick = 0;
                 if (graspSeed != 0 && validTop > 1) { uint64_t r = graspRng() % 100; pick = (r >= 88 && validTop >= 3) ? 2 : (r >= 68 ? 1 : 0); }
                 const auto& ch = top[pick];
-                PlacementState ps{static_cast<int>(sol.placements.size()), ti, ch.o, ch.x, ch.y, {}, {}};
+                size_t newIdx = sol.placements.size();
+                PlacementState ps{static_cast<int>(newIdx), ti, ch.o, ch.x, ch.y, {}, {}};
                 updatePlacementBox(ctx, ps); sol.placements.push_back(ps);
+                if (useGrid) grid.insert(newIdx, ps.collBbox);
                 if (item.orientGroupIdx >= 0 && groupAngle[item.orientGroupIdx] < 0) {
                     groupAngle[item.orientGroupIdx] = normAngleDeg(item.orientations[ch.o].angleDeg);
                 }
@@ -399,15 +485,16 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
 
     NfpCache nfp(ctx);
     if (workers > 1) nfp.prewarmAll(hasSoftDefects, workers);
+    const LaserModel laserModel = buildLaserModel(ctx);
 
     auto totalBudget = ctx.deadline - ctx.startTime;
-    int gaPct = ctx.isStripMode ? 26 : (ctx.totalRequested <= 20 ? 25 : (ctx.totalRequested <= 32 ? 32 : 42));
+    int gaPct = ctx.isStripMode ? (ctx.totalRequested >= 80 ? 22 : 26) : (ctx.totalRequested <= 20 ? 25 : (ctx.totalRequested <= 32 ? 32 : 42));
     auto gaDeadline = ctx.startTime + totalBudget * gaPct / 100;
     auto refineDeadline = ctx.deadline - std::chrono::milliseconds(std::min<int64_t>(220, std::max<int64_t>(50, req.timeLimitMs / 12)));
 
     SolutionState bestSol; std::vector<SolutionState> stripSeeds;
     int maxGen = (ctx.totalRequested >= 80) ? 14 : 32;
-    int64_t exploredStates = gaEngineLoop(ctx, nfp, bestSol, &stripSeeds, 42424242ULL, maxGen, false, gaDeadline, workers);
+    int64_t exploredStates = gaEngineLoop(ctx, nfp, bestSol, &stripSeeds, 42424242ULL, maxGen, false, gaDeadline, workers, &laserModel);
 
     if (!bestSol.placements.empty() && !ctx.shouldStopAt(refineDeadline)) {
         if (!bestSol.complete && lnsKnapsackRefine(ctx, nfp, bestSol, refineDeadline, workers)) ++exploredStates;
@@ -425,8 +512,9 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                 for (int k = 0; k < 6 && stripSeeds.size() < targetParallel && !ctx.shouldStopAt(refineDeadline); ++k) {
                     auto seq = buildStrategyOrder(ctx, 14 + (k % 5), sRng);
                     auto s = constructNfpPartial(ctx, nfp, {}, seq, EXTRA_MODES[k % 4], (k % 2 == 0), true,
-                        std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(90)), 1001ULL + k);
+                        std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(90)), 1001ULL + k, &laserModel, nullptr);
                     if (s.complete && validateSolutionExact(ctx, s.placements)) {
+                        if (laserModel.active) s.softPenalty = evaluateLaserSolution(ctx, laserModel, s.placements).softPenalty;
                         addDiverseSeed(stripSeeds, s, 6);
                         if (computeFitness(ctx, s) < computeFitness(ctx, bestSol)) {
                             bestSol = std::move(s);
@@ -449,10 +537,10 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                         NfpCache localNfp(ctx, &nfp, true);
                         SolutionState localSol = (si == 0) ? bestSol : stripSeeds[si];
                         bool chg = false;
-                        if (ctx.isStripMode && ctx.totalRequested <= 96 && si == 1) {
-                            chg = stripOrderIls(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest);
+                        if (ctx.isStripMode && ctx.totalRequested <= 140 && si == 1) {
+                            chg = stripOrderIls(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest, &laserModel);
                         } else {
-                            chg = glsCompactStrip(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest);
+                            chg = glsCompactStrip(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest, &laserModel);
                         }
                         if (chg) parExplored.fetch_add(1, std::memory_order_relaxed);
                     });
@@ -471,7 +559,7 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                     SolutionState seedSol = (si == 0) ? bestSol : stripSeeds[si];
                     auto seedEnd = (si + 1 == nSeeds) ? refineDeadline
                         : std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max<int64_t>(250, remMs / static_cast<int64_t>(nSeeds))));
-                    if (glsCompactStrip(ctx, nfp, seedSol, seedEnd, 20261129ULL + si * 10007ULL, nullptr)) ++exploredStates;
+                    if (glsCompactStrip(ctx, nfp, seedSol, seedEnd, 20261129ULL + si * 10007ULL, nullptr, &laserModel)) ++exploredStates;
                     if (computeFitness(ctx, seedSol) < computeFitness(ctx, bestSol)) {
                         bestSol = std::move(seedSol);
                         reportIrregularProgress(ctx, bestSol);
@@ -500,6 +588,12 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
     }
     res.status = "FEASIBLE";
     res.usedLengthMm = toMm(bestSol.usedLength64);
+    if (laserModel.active) {
+        LaserEvalStats lst = evaluateLaserSolution(ctx, laserModel, bestSol.placements);
+        res.leadInValidCount = lst.leadInValidCount;
+        res.leadInBlockedCount = lst.leadInBlockedCount;
+        res.thermalHotspotCount = lst.thermalHotspotCount;
+    }
     res.placements.reserve(bestSol.placements.size());
     for (const auto& ps : bestSol.placements) {
         const auto& it = ctx.itemTypes[ps.typeIdx];

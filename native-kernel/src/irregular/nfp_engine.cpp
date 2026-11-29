@@ -452,7 +452,7 @@ void NfpCache::prewarmAll(bool includeSoftStaticIfp, int workers) {
             }
         }
     }
-    if (totalOris <= 64 && totalOris > 0) {
+    if (totalOris <= 96 && totalOris > 0) {
         std::vector<std::array<int, 4>> pairs;
         pairs.reserve(static_cast<size_t>(totalOris * totalOris));
         for (int tA = 0; tA < nTypes; ++tA) {
@@ -557,9 +557,12 @@ double pairCollisionPenalty(const PreparedContext&,
         return ov <= 0.0 ? 0.0 : ov * SCALE * SCALE;
     }
 
+    const bool needPush = (outPushX != nullptr || outPushY != nullptr);
+    if (oriA.collConvex.size() == 1 && oriB.collConvex.size() == 1) {
+        return satConvexOverlapScore(oriA.collConvex[0], ax, ay, oriB.collConvex[0], bx, by, outPushX, outPushY);
+    }
     double total = 0.0, maxPen = 0.0;
     int64_t px = 0, py = 0;
-    const bool needPush = (outPushX != nullptr || outPushY != nullptr);
     for (const auto& ca : oriA.collConvex) {
         for (const auto& cb : oriB.collConvex) {
             if (needPush) {

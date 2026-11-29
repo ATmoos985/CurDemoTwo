@@ -81,6 +81,12 @@ struct IrregularRequest {
     bool preferRight = false;
     bool preferBottom = false;
 
+    // Sheet-metal laser cutting native primitives (inactive when <= 0.0)
+    double leadInMm = 0.0;
+    double thermalSpreadRadiusMm = 0.0;
+    double thermalPenaltyWeight = 0.0;
+    double microJointMinEdgeMm = 0.0;
+
     std::vector<ExclusionPoly> exclusions;
     std::vector<IrregularItemType> itemTypes;
 };
@@ -99,6 +105,9 @@ struct IrregularResponse {
     int64_t exploredStates = 0;
     int sanitizedPartsCount = 0;
     double usedLengthMm = 0.0;
+    int leadInValidCount = 0;
+    int leadInBlockedCount = 0;
+    int thermalHotspotCount = 0;
     std::string message;
 
     std::vector<PlacementOut> placements;

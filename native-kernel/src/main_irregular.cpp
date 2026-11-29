@@ -66,6 +66,10 @@ cutkernel::irregular::IrregularRequest parseRequest(const json& j) {
     req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
     req.preferRight = jsonOpt<bool>(j, "preferRight", false);
     req.preferBottom = jsonOpt<bool>(j, "preferBottom", false);
+    req.leadInMm = jsonOpt<double>(j, "leadInMm", 0.0);
+    req.thermalSpreadRadiusMm = jsonOpt<double>(j, "thermalSpreadRadiusMm", 0.0);
+    req.thermalPenaltyWeight = jsonOpt<double>(j, "thermalPenaltyWeight", 0.0);
+    req.microJointMinEdgeMm = jsonOpt<double>(j, "microJointMinEdgeMm", 0.0);
 
     if (j.contains("exclusions") && j["exclusions"].is_array()) {
         for (const auto& je : j["exclusions"]) {
@@ -134,6 +138,9 @@ json serializeResponse(const cutkernel::irregular::IrregularResponse& res) {
     j["exploredStates"] = res.exploredStates;
     j["sanitizedPartsCount"] = res.sanitizedPartsCount;
     j["usedLengthMm"] = res.usedLengthMm;
+    j["leadInValidCount"] = res.leadInValidCount;
+    j["leadInBlockedCount"] = res.leadInBlockedCount;
+    j["thermalHotspotCount"] = res.thermalHotspotCount;
     if (!res.message.empty()) {
         j["message"] = res.message;
     }
@@ -159,6 +166,9 @@ json makeErrorResponse(const std::string& message) {
         {"exploredStates", 0},
         {"sanitizedPartsCount", 0},
         {"usedLengthMm", 0.0},
+        {"leadInValidCount", 0},
+        {"leadInBlockedCount", 0},
+        {"thermalHotspotCount", 0},
         {"message", message},
         {"placements", json::array()}
     };

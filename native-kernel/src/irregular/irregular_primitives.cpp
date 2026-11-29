@@ -224,17 +224,30 @@ bool validateSolutionExact(const PreparedContext& ctx, const std::vector<Placeme
         }
     }
     int64_t gapPad = toI64(ctx.effectiveGapMm) + 5;
+    std::vector<IRect> exactBoxes(placements.size());
+    std::vector<size_t> sweepOrder(placements.size());
     for (size_t i = 0; i < placements.size(); ++i) {
         const auto& pa = placements[i];
         const auto& oriA = ctx.itemTypes[pa.typeIdx].orientations[pa.oriIdx];
-        IRect ba{pa.x64 + oriA.exactBbox.minX, pa.y64 + oriA.exactBbox.minY,
-                 pa.x64 + oriA.exactBbox.maxX, pa.y64 + oriA.exactBbox.maxY};
-        for (size_t j = i + 1; j < placements.size(); ++j) {
+        exactBoxes[i] = {pa.x64 + oriA.exactBbox.minX, pa.y64 + oriA.exactBbox.minY,
+                         pa.x64 + oriA.exactBbox.maxX, pa.y64 + oriA.exactBbox.maxY};
+        sweepOrder[i] = i;
+    }
+    std::sort(sweepOrder.begin(), sweepOrder.end(), [&](size_t a, size_t b) {
+        return exactBoxes[a].minY < exactBoxes[b].minY;
+    });
+    for (size_t si = 0; si < sweepOrder.size(); ++si) {
+        size_t i = sweepOrder[si];
+        const auto& pa = placements[i];
+        const auto& oriA = ctx.itemTypes[pa.typeIdx].orientations[pa.oriIdx];
+        const IRect& ba = exactBoxes[i];
+        for (size_t sj = si + 1; sj < sweepOrder.size(); ++sj) {
+            size_t j = sweepOrder[sj];
+            const IRect& bb = exactBoxes[j];
+            if (bb.minY > ba.maxY + gapPad) break;
+            if (bb.maxX < ba.minX - gapPad || bb.minX > ba.maxX + gapPad) continue;
             const auto& pb = placements[j];
             const auto& oriB = ctx.itemTypes[pb.typeIdx].orientations[pb.oriIdx];
-            IRect bb{pb.x64 + oriB.exactBbox.minX, pb.y64 + oriB.exactBbox.minY,
-                     pb.x64 + oriB.exactBbox.maxX, pb.y64 + oriB.exactBbox.maxY};
-            if (!ba.intersects(bb, gapPad)) continue;
             if (overlapAreaExactMm2(worldPolys[i], worldPolys[j]) > 0.0) {
                 if (errOut) *errOut = "Piece overlap";
                 return false;
@@ -249,6 +262,51 @@ bool validateSolutionExact(const PreparedContext& ctx, const std::vector<Placeme
     return true;
 }
 
+void PlacementSpatialIndex::init(int64_t x0, int64_t y0, int64_t x1, int64_t y1, int cols, int rows) {
+    minX = x0;
+    minY = y0;
+    gx = std::max(1, cols);
+    gy = std::max(1, rows);
+    cellW = std::max<int64_t>(100, (std::max<int64_t>(100, x1 - x0) + gx - 1) / gx);
+    cellH = std::max<int64_t>(100, (std::max<int64_t>(100, y1 - y0) + gy - 1) / gy);
+    cells.assign(static_cast<size_t>(gx * gy), {});
+    mark.clear();
+    stamp = 1;
+}
+
+void PlacementSpatialIndex::clear() {
+    for (auto& c : cells) c.clear();
+}
+
+void PlacementSpatialIndex::insert(size_t idx, const IRect& box) {
+    if (cells.empty()) return;
+    if (idx >= mark.size()) mark.resize(idx + 1, 0);
+    int c0 = std::clamp(static_cast<int>((box.minX - minX) / cellW), 0, gx - 1);
+    int c1 = std::clamp(static_cast<int>((box.maxX - minX) / cellW), 0, gx - 1);
+    int r0 = std::clamp(static_cast<int>((box.minY - minY) / cellH), 0, gy - 1);
+    int r1 = std::clamp(static_cast<int>((box.maxY - minY) / cellH), 0, gy - 1);
+    for (int r = r0; r <= r1; ++r) {
+        for (int c = c0; c <= c1; ++c) {
+            cells[static_cast<size_t>(r) * gx + c].push_back(idx);
+        }
+    }
+}
+
+void PlacementSpatialIndex::rebuild(const std::vector<PlacementState>& ps) {
+    if (ps.empty()) { clear(); return; }
+    int64_t x0 = ps[0].collBbox.minX, x1 = ps[0].collBbox.maxX;
+    int64_t y0 = ps[0].collBbox.minY, y1 = ps[0].collBbox.maxY;
+    for (size_t i = 1; i < ps.size(); ++i) {
+        x0 = std::min(x0, ps[i].collBbox.minX);
+        x1 = std::max(x1, ps[i].collBbox.maxX);
+        y0 = std::min(y0, ps[i].collBbox.minY);
+        y1 = std::max(y1, ps[i].collBbox.maxY);
+    }
+    init(x0, y0, x1, y1, 10, 20);
+    mark.assign(ps.size(), 0);
+    for (size_t i = 0; i < ps.size(); ++i) insert(i, ps[i].collBbox);
+}
+
 IRect computePathsBbox(const Clipper2Lib::Paths64& ps) {
     IRect r; if (ps.empty()) return r;
     bool first = true;
@@ -261,6 +319,12 @@ IRect computePathsBbox(const Clipper2Lib::Paths64& ps) {
 
 double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
                         const PreparedOri& ori, int64_t x64, int64_t y64) {
+    return calcContactBonus(ctx, placed, ori, x64, y64, nullptr);
+}
+
+double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
+                        const PreparedOri& ori, int64_t x64, int64_t y64,
+                        const PlacementSpatialIndex* grid) {
     double bonus = 0.0;
     int64_t wx0 = x64 + ori.exactBbox.minX, wx1 = x64 + ori.exactBbox.maxX, wy0 = y64 + ori.exactBbox.minY;
     if (wx0 <= ctx.trimLeft64 + 12) bonus += toMm(ori.height64) * 0.75;
@@ -272,12 +336,11 @@ double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementS
     IRect qBox{ori.collBbox.minX + x64, ori.collBbox.minY + y64, ori.collBbox.maxX + x64, ori.collBbox.maxY + y64};
     size_t n = ori.proxyOuter.size();
     int checked = 0;
-    for (size_t k = placed.size(); k > 0 && checked < 24; --k) {
-        const auto& pl = placed[k - 1];
-        if (!qBox.intersects(pl.collBbox, tol)) continue;
-        ++checked;
+    auto evalNeighbor = [&](const PlacementState& pl) {
+        if (checked >= 24 || !qBox.intersects(pl.collBbox, tol)) return;
         const auto& oriB = ctx.itemTypes[pl.typeIdx].orientations[pl.oriIdx];
-        if (oriB.proxyOuter.size() > 36) continue;
+        if (oriB.proxyOuter.size() > 36) return;
+        ++checked;
         for (size_t i = 0; i < n; ++i) {
             auto a1 = ori.proxyOuter[i], a2 = ori.proxyOuter[(i + 1) % n];
             a1.x += x64; a1.y += y64; a2.x += x64; a2.y += y64;
@@ -295,6 +358,12 @@ double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementS
                 if (ov > 50.0) bonus += ov / SCALE;
             }
         }
+    };
+    if (grid && !grid->cells.empty()) {
+        IRect padBox{qBox.minX - tol, qBox.minY - tol, qBox.maxX + tol, qBox.maxY + tol};
+        grid->query(padBox, [&](size_t idx) { evalNeighbor(placed[idx]); });
+    } else {
+        for (size_t k = placed.size(); k > 0 && checked < 24; --k) evalNeighbor(placed[k - 1]);
     }
     return bonus;
 }
@@ -302,10 +371,29 @@ double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementS
 bool verifySpotExactQuick(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
                           const PreparedItemType& item, const PreparedOri& ori,
                           int64_t x64, int64_t y64, bool avoidSoftDefects) {
+    return verifySpotExactQuick(ctx, placed, item, ori, x64, y64, avoidSoftDefects, nullptr);
+}
+
+bool verifySpotExactQuick(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
+                          const PreparedItemType& item, const PreparedOri& ori,
+                          int64_t x64, int64_t y64, bool avoidSoftDefects,
+                          const PlacementSpatialIndex* grid) {
     if (!isPlacementDomainFeasible(ctx, item, ori, x64, y64)) return false;
     double sp = 0.0;
     if (obstacleCollisionPenalty(ctx, item, ori, x64, y64, &sp) > 0.0 || (avoidSoftDefects && sp > 0.0)) return false;
     IRect box{ori.collBbox.minX + x64, ori.collBbox.minY + y64, ori.collBbox.maxX + x64, ori.collBbox.maxY + y64};
+    if (grid && !grid->cells.empty()) {
+        bool hit = false;
+        grid->query(box, [&](size_t idx) {
+            if (hit) return;
+            const auto& pl = placed[idx];
+            if (box.intersects(pl.collBbox, 0) &&
+                pairCollisionPenalty(ctx, ori, x64, y64, ctx.itemTypes[pl.typeIdx].orientations[pl.oriIdx], pl.x64, pl.y64) > 0.0) {
+                hit = true;
+            }
+        });
+        return !hit;
+    }
     for (const auto& pl : placed) {
         if (!box.intersects(pl.collBbox, 0)) continue;
         if (pairCollisionPenalty(ctx, ori, x64, y64, ctx.itemTypes[pl.typeIdx].orientations[pl.oriIdx], pl.x64, pl.y64) > 0.0) return false;
@@ -326,7 +414,8 @@ bool pointInFeasiblePaths(const Clipper2Lib::Point64& pt, const Clipper2Lib::Pat
 void pushScoredCand(const PreparedContext& ctx, const PreparedItemType& item, const PreparedOri& ori,
                     PlacementMode mode, int64_t rx, int64_t ry, int64_t minX, int64_t maxX, int64_t minY, int64_t maxY,
                     int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY,
-                    double maxAllowedBase, const Clipper2Lib::Paths64* feasiblePtr, std::vector<CandPt>& out) {
+                    double maxAllowedBase, const Clipper2Lib::Paths64* feasiblePtr, std::vector<CandPt>& out,
+                    int64_t& droppedMinY) {
     if (rx < minX - 5 || rx > maxX + 5 || ry < minY - 5 || ry > maxY + 5) return;
     int64_t cx = std::clamp(rx, minX, maxX), cy = std::clamp(ry, minY, maxY);
     if (item.patternMatchX) cx = toI64(snapAxisNearestMm(toMm(cx), ori.anchorX, item.patternPhaseX, item.patternPeriodX, item.patternTolerance, toMm(minX), toMm(maxX)));
@@ -349,15 +438,30 @@ void pushScoredCand(const PreparedContext& ctx, const PreparedItemType& item, co
         case PlacementMode::MAX_CONTACT_LOCAL: bs = ctx.isStripMode ? (ownY * 1.0 + spanY * 0.4 + ownX * 0.12) : (ownY * 1.4 + ownX * 1.2 + spanY * 0.35 + spanX * 0.25); break;
     }
     if (bs < maxAllowedBase) out.push_back({cx, cy, bs, spanY});
+    else droppedMinY = std::min(droppedMinY, cy);
 }
 } // namespace
 
 std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
                                           const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
                                           int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase) {
+    return buildScoredCandidates(ctx, item, ori, mode, feasible, fbox, curMinX, curMaxX, curMinY, curMaxY,
+                                 maxAllowedBase, std::numeric_limits<int64_t>::min(), nullptr);
+}
+
+std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
+                                          const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
+                                          int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase,
+                                          int64_t minCandY, int64_t* outDroppedMinY) {
     int64_t minX = item.minX64 - ori.exactBbox.minX, maxX = item.maxX64 - ori.exactBbox.maxX;
-    int64_t minY = ctx.minY64 - ori.exactBbox.minY, maxY = ctx.maxY64 - ori.exactBbox.maxY;
-    if (maxX < minX || maxY < minY) return {};
+    int64_t rawMinY = ctx.minY64 - ori.exactBbox.minY;
+    int64_t minY = std::max(rawMinY, minCandY);
+    int64_t maxY = ctx.maxY64 - ori.exactBbox.maxY;
+    int64_t droppedMinY = std::numeric_limits<int64_t>::max();
+    if (maxX < minX || maxY < minY) {
+        if (outDroppedMinY) *outDroppedMinY = droppedMinY;
+        return {};
+    }
     int64_t creaseY = ctx.req.preferBottom ? curMinY : (curMaxY - ori.height64), creaseX = ctx.req.preferRight ? curMinX : (curMaxX - ori.width64);
     bool hasPattern = item.patternMatchX || item.patternMatchY;
     const Clipper2Lib::Paths64* fPtr = hasPattern ? &feasible : nullptr;
@@ -366,14 +470,15 @@ std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const Prep
         size_t rn = ring.size();
         for (size_t k = 0; k < rn; ++k) {
             const auto &p1 = ring[k], &p2 = ring[(k + 1) % rn];
-            pushScoredCand(ctx, item, ori, mode, p1.x, p1.y, minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands);
+            if (p1.y < minY - 5 && p2.y < minY - 5) continue;
+            pushScoredCand(ctx, item, ori, mode, p1.x, p1.y, minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands, droppedMinY);
             if ((p1.y < creaseY && p2.y > creaseY) || (p1.y > creaseY && p2.y < creaseY)) {
                 double t = static_cast<double>(creaseY - p1.y) / static_cast<double>(p2.y - p1.y);
-                pushScoredCand(ctx, item, ori, mode, p1.x + static_cast<int64_t>(std::llround(t * (p2.x - p1.x))), creaseY, minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands);
+                pushScoredCand(ctx, item, ori, mode, p1.x + static_cast<int64_t>(std::llround(t * (p2.x - p1.x))), creaseY, minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands, droppedMinY);
             }
             if ((p1.x < creaseX && p2.x > creaseX) || (p1.x > creaseX && p2.x < creaseX)) {
                 double t = static_cast<double>(creaseX - p1.x) / static_cast<double>(p2.x - p1.x);
-                pushScoredCand(ctx, item, ori, mode, creaseX, p1.y + static_cast<int64_t>(std::llround(t * (p2.y - p1.y))), minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands);
+                pushScoredCand(ctx, item, ori, mode, creaseX, p1.y + static_cast<int64_t>(std::llround(t * (p2.y - p1.y))), minX, maxX, minY, maxY, curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, fPtr, cands, droppedMinY);
             }
         }
     }
@@ -387,15 +492,17 @@ std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const Prep
         for (int64_t y = sy; y <= fbox.maxY && cands.size() < 96; y += stepY)
             for (int64_t x = sx; x <= fbox.maxX && cands.size() < 96; x += stepX)
                 pushScoredCand(ctx, item, ori, mode, x, y, minX, maxX, minY, maxY,
-                               curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, &feasible, cands);
+                               curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase, &feasible, cands, droppedMinY);
     }
     auto candCmp = [](const CandPt& a, const CandPt& b) { return a.baseScore < b.baseScore; };
     constexpr size_t kSortCap = 160;
     if (cands.size() > kSortCap) {
         std::nth_element(cands.begin(), cands.begin() + static_cast<ptrdiff_t>(kSortCap), cands.end(), candCmp);
+        for (size_t i = kSortCap; i < cands.size(); ++i) droppedMinY = std::min(droppedMinY, cands[i].y);
         cands.resize(kSortCap);
     }
     std::sort(cands.begin(), cands.end(), candCmp);
+    if (outDroppedMinY) *outDroppedMinY = droppedMinY;
     return cands;
 }
 

@@ -62,6 +62,7 @@ add_library(cutkernel_irregular_lib STATIC
     src/irregular/strip_compactor.cpp
     src/irregular/irregular_refine.cpp
     src/irregular/irregular_primitives.cpp
+    src/irregular/laser_primitives.cpp
     src/irregular/irregular_solver.cpp
 )
 target_include_directories(cutkernel_irregular_lib PUBLIC

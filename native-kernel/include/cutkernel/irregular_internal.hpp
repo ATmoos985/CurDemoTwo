@@ -350,29 +350,131 @@ struct PieceOrderEntry {
 };
 struct CandPt { int64_t x = 0, y = 0; double baseScore = 0.0, newSpanY = 0.0; };
 
+struct PlacementSpatialIndex {
+    int64_t minX = 0, minY = 0, cellW = 1, cellH = 1;
+    int gx = 1, gy = 1;
+    std::vector<std::vector<size_t>> cells;
+    mutable std::vector<uint32_t> mark;
+    mutable uint32_t stamp = 1;
+
+    void init(int64_t x0, int64_t y0, int64_t x1, int64_t y1, int cols = 10, int rows = 20);
+    void clear();
+    void insert(size_t idx, const IRect& box);
+    void rebuild(const std::vector<PlacementState>& ps);
+
+    template <typename Fn>
+    void query(const IRect& box, Fn&& fn) const {
+        if (cells.empty()) return;
+        int c0 = std::clamp(static_cast<int>((box.minX - minX) / cellW), 0, gx - 1);
+        int c1 = std::clamp(static_cast<int>((box.maxX - minX) / cellW), 0, gx - 1);
+        int r0 = std::clamp(static_cast<int>((box.minY - minY) / cellH), 0, gy - 1);
+        int r1 = std::clamp(static_cast<int>((box.maxY - minY) / cellH), 0, gy - 1);
+        uint32_t s = ++stamp;
+        if (s == 0) {
+            mark.assign(mark.size(), 0);
+            s = ++stamp;
+        }
+        for (int r = r0; r <= r1; ++r) {
+            for (int c = c0; c <= c1; ++c) {
+                for (size_t idx : cells[static_cast<size_t>(r) * gx + c]) {
+                    if (idx < mark.size() && mark[idx] != s) {
+                        mark[idx] = s;
+                        fn(idx);
+                    }
+                }
+            }
+        }
+    }
+};
+
+// laser_primitives.cpp
+struct LaserPierceProbe {
+    double mxMm = 0.0, myMm = 0.0;
+    double nx = 0.0, ny = 0.0;
+    double edgeLenMm = 0.0;
+};
+struct LaserOriInfo {
+    double localCxMm = 0.0, localCyMm = 0.0;
+    double maxEdgeMm = 0.0;
+    int microJointEdges = 0;
+    std::vector<LaserPierceProbe> probes;
+};
+struct LaserModel {
+    bool active = false;
+    bool leadInActive = false;
+    bool thermalActive = false;
+    bool microJointActive = false;
+    double leadInMm = 0.0;
+    double thermalRadiusMm = 0.0;
+    double thermalWeight = 0.0;
+    double microJointMinEdgeMm = 0.0;
+    double smallAreaLimitMm2 = 0.0;
+    std::vector<std::vector<LaserOriInfo>> oris;
+};
+struct LaserEvalStats {
+    int leadInValidCount = 0;
+    int leadInBlockedCount = 0;
+    int thermalHotspotCount = 0;
+    int microJointCapableCount = 0;
+    double softPenalty = 0.0;
+};
+
+LaserModel buildLaserModel(const PreparedContext& ctx);
+double scoreLaserCandidate(const PreparedContext& ctx, const LaserModel& lm,
+                           const std::vector<PlacementState>& placed,
+                           const PlacementSpatialIndex* grid,
+                           int typeIdx, int oriIdx, int64_t x64, int64_t y64);
+LaserEvalStats evaluateLaserSolution(const PreparedContext& ctx, const LaserModel& lm,
+                                     const std::vector<PlacementState>& placements);
+
 IRect computePathsBbox(const Clipper2Lib::Paths64& ps);
 double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
                         const PreparedOri& ori, int64_t x64, int64_t y64);
+double calcContactBonus(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
+                        const PreparedOri& ori, int64_t x64, int64_t y64,
+                        const PlacementSpatialIndex* grid);
 bool verifySpotExactQuick(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
                           const PreparedItemType& item, const PreparedOri& ori,
                           int64_t x64, int64_t y64, bool avoidSoftDefects);
+bool verifySpotExactQuick(const PreparedContext& ctx, const std::vector<PlacementState>& placed,
+                          const PreparedItemType& item, const PreparedOri& ori,
+                          int64_t x64, int64_t y64, bool avoidSoftDefects,
+                          const PlacementSpatialIndex* grid);
 std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
                                           const PreparedOri& ori, PlacementMode mode,
                                           const Clipper2Lib::Paths64& feasible, const IRect& fbox,
                                           int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY,
                                           double maxAllowedBase);
+std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
+                                          const PreparedOri& ori, PlacementMode mode,
+                                          const Clipper2Lib::Paths64& feasible, const IRect& fbox,
+                                          int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY,
+                                          double maxAllowedBase,
+                                          int64_t minCandY, int64_t* outDroppedMinY);
 SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                                   const std::vector<PlacementState>& basePlaced,
                                   const std::vector<PieceOrderEntry>& order,
                                   PlacementMode mode, bool greedyAngles, bool avoidSoftDefects,
                                   std::chrono::steady_clock::time_point deadline,
                                   uint64_t graspSeed = 0);
+SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
+                                  const std::vector<PlacementState>& basePlaced,
+                                  const std::vector<PieceOrderEntry>& order,
+                                  PlacementMode mode, bool greedyAngles, bool avoidSoftDefects,
+                                  std::chrono::steady_clock::time_point deadline,
+                                  uint64_t graspSeed,
+                                  const LaserModel* laser,
+                                  const std::atomic<int64_t>* sharedMaxLen64);
 std::vector<PieceOrderEntry> buildStrategyOrder(const PreparedContext& ctx, int strat, std::mt19937_64& rng);
 double computeFitness(const PreparedContext& ctx, const SolutionState& sol);
 int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                      std::vector<SolutionState>* stripSeedsOut, uint64_t seedVal,
                      int maxGen, bool stopOnComplete, std::chrono::steady_clock::time_point deadline,
                      int workerThreads = 1);
+int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                     std::vector<SolutionState>* stripSeedsOut, uint64_t seedVal,
+                     int maxGen, bool stopOnComplete, std::chrono::steady_clock::time_point deadline,
+                     int workerThreads, const LaserModel* laser);
 bool beamSearchNfp(const PreparedContext& ctx, NfpCache& nfp, SolutionState& outBest,
                    std::chrono::steady_clock::time_point deadline);
 bool runWindowGaSearch(const PreparedContext& ctx, NfpCache& nfp, SolutionState& ioBest,
@@ -412,9 +514,15 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                      std::chrono::steady_clock::time_point deadline,
                      uint64_t seedBase = 20261129ULL,
                      SharedBestStrip* sharedBest = nullptr);
+bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                     std::chrono::steady_clock::time_point deadline,
+                     uint64_t seedBase, SharedBestStrip* sharedBest, const LaserModel* laser);
 bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                    std::chrono::steady_clock::time_point deadline,
                    uint64_t seedBase, SharedBestStrip* sharedBest);
+bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                   std::chrono::steady_clock::time_point deadline,
+                   uint64_t seedBase, SharedBestStrip* sharedBest, const LaserModel* laser);
 bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                        std::chrono::steady_clock::time_point deadline,
                        int workerThreads = 1);
