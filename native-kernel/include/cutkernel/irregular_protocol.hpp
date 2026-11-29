@@ -55,6 +55,7 @@ struct IrregularRequest {
     std::string schemaVersion = "1";
     std::string mode = "KNAPSACK"; // "KNAPSACK" or "STRIP_COMPACT"
     int64_t timeLimitMs = 3000;
+    int threads = 0; // 0 = auto min(hardware_concurrency, 4)
 
     double materialWidth = 0.0;
     double materialHeight = 0.0;

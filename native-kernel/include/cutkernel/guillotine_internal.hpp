@@ -2,9 +2,11 @@
 
 #include "cutkernel/protocol.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -81,6 +83,7 @@ struct PlacedAction {
     bool rotated = false;
     uint8_t depth = 1; // 1: new 1-cut plate, 2: new 2-cut stack, 3: 3-cut in current stack
     bool softHit = false;
+    int32_t repeatCount = 1; // macro batch count along V inside current stack
     int64_t pu = 0;
     int64_t pv = 0;
     int64_t du = 0;
@@ -227,9 +230,28 @@ struct SearchOutcome {
     std::vector<PlacedAction> bestActions;
 };
 
+inline int resolveGuillotineThreads(int requested) {
+    unsigned int hw = std::thread::hardware_concurrency();
+    int hwCap = hw > 0 ? static_cast<int>(hw) : 4;
+    if (requested <= 0) {
+        return std::max(1, std::min(4, hwCap));
+    }
+    return std::max(1, std::min(requested, std::max(16, hwCap)));
+}
+
+bool isBetterState(int64_t candArea,
+                   int32_t candSoftHits,
+                   int64_t candUsedV,
+                   int32_t candCount,
+                   const SearchOutcome& best);
+
+int64_t computeUsedV(const ProblemContext& ctx, const std::vector<PlacedAction>& actions);
+
 void runMultiStartGreedy(const ProblemContext& ctx, SearchOutcome& bestOutcome);
 
 void runIterativeBeamSearch(const ProblemContext& ctx, SearchOutcome& bestOutcome);
+
+void refillResidualPockets(const ProblemContext& ctx, SearchOutcome& bestOutcome);
 
 void extractSolution(const ProblemContext& ctx,
                      const std::vector<PlacedAction>& actions,

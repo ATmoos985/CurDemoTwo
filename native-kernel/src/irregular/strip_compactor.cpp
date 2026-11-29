@@ -1,0 +1,411 @@
+#include "cutkernel/irregular_internal.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <random>
+
+namespace cutkernel::irregular {
+
+namespace {
+
+void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                      int64_t maxLen64, NfpCache& nfp,
+                      std::chrono::steady_clock::time_point deadline) {
+    if (ps.empty()) return;
+    std::vector<size_t> order(ps.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        return ps[a].exactBbox.maxY > ps[b].exactBbox.maxY;
+    });
+    size_t limit = std::min<size_t>(order.size(), 24);
+    for (size_t k = 0; k < limit && std::chrono::steady_clock::now() < deadline; ++k) {
+        size_t idx = order[k];
+        const auto& item = ctx.itemTypes[ps[idx].typeIdx];
+        int numOri = static_cast<int>(item.orientations.size());
+        int64_t bestMaxY = ps[idx].exactBbox.maxY;
+        int bestOri = ps[idx].oriIdx;
+        int64_t bestX = ps[idx].x64, bestY = ps[idx].y64;
+        bool improved = false;
+        for (int oi = 0; oi < numOri; ++oi) {
+            const auto& ori = item.orientations[oi];
+            int64_t minX, maxX, minY, maxY;
+            if (!oriDomainBounds(item, ori, maxLen64, minX, maxX, minY, maxY)) continue;
+            auto tryPt = [&](int64_t cx, int64_t cy) {
+                int64_t sx = snapCoordI64(item, ori, cx, true, minX, maxX);
+                int64_t sy = snapCoordI64(item, ori, cy, false, minY, maxY);
+                if (sy + ori.exactBbox.maxY >= bestMaxY) return;
+                if (isValidMoveInState(ctx, ps, idx, oi, sx, sy, maxLen64, 0.0)) {
+                    bestMaxY = sy + ori.exactBbox.maxY; bestOri = oi; bestX = sx; bestY = sy; improved = true;
+                }
+            };
+            // Also try boundary corners at current X / edge X
+            tryPt(minX, minY);
+            tryPt(maxX, minY);
+            for (size_t j = 0; j < ps.size(); ++j) {
+                if (j == idx) continue;
+                if (ps[j].exactBbox.minY >= bestMaxY + 200) continue;
+                const auto& pj = ps[j];
+                const auto& entry = nfp.getOuterNfpEntry(pj.typeIdx, pj.oriIdx, ps[idx].typeIdx, oi);
+                for (const auto& ring : entry.paths) {
+                    size_t rn = ring.size();
+                    size_t step = (rn <= 32) ? 1 : std::max<size_t>(1, rn / 16);
+                    for (size_t vi = 0; vi < rn; vi += step) {
+                        int64_t vx = ring[vi].x + pj.x64, vy = ring[vi].y + pj.y64;
+                        if (vy + ori.exactBbox.maxY < bestMaxY) tryPt(vx, vy);
+                        const auto& nextP = ring[(vi + 1) % rn];
+                        int64_t mx = (ring[vi].x + nextP.x) / 2 + pj.x64;
+                        int64_t my = (ring[vi].y + nextP.y) / 2 + pj.y64;
+                        if (my + ori.exactBbox.maxY < bestMaxY) tryPt(mx, my);
+                    }
+                }
+            }
+        }
+        if (improved) {
+            ps[idx].oriIdx = bestOri; ps[idx].x64 = bestX; ps[idx].y64 = bestY;
+            updatePlacementBox(ctx, ps[idx]);
+            binarySlideOne(ctx, ps, idx, 0, -1, maxLen64, 0.0);
+        }
+    }
+}
+
+void publishSharedBest(SharedBestStrip* sharedBest, const SolutionState& candSol) {
+    if (!sharedBest) return;
+    int64_t cur = sharedBest->bestLen64.load(std::memory_order_relaxed);
+    if (candSol.usedLength64 >= cur) return;
+    std::lock_guard<std::mutex> lk(sharedBest->mtx);
+    if (candSol.usedLength64 < sharedBest->sol.usedLength64) {
+        sharedBest->sol = candSol;
+        sharedBest->bestLen64.store(candSol.usedLength64, std::memory_order_relaxed);
+    }
+}
+
+void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest) {
+    if (!sharedBest) return;
+    if (sharedBest->bestLen64.load(std::memory_order_relaxed) < localBest.usedLength64) {
+        std::lock_guard<std::mutex> lk(sharedBest->mtx);
+        if (sharedBest->sol.usedLength64 < localBest.usedLength64) {
+            localBest = sharedBest->sol;
+        }
+    }
+}
+
+} // namespace
+
+bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                   std::chrono::steady_clock::time_point deadline,
+                   uint64_t seedBase, SharedBestStrip* sharedBest) {
+    if (!bestSol.complete || bestSol.placements.empty()) return false;
+    bool improved = false;
+    std::mt19937_64 rng(seedBase);
+    static constexpr PlacementMode MODES[4] = {
+        PlacementMode::COMPACT_GRAVITY, PlacementMode::MAX_CONTACT_LOCAL, PlacementMode::MIN_BBOX, PlacementMode::BOTTOM_LEFT
+    };
+    auto extractSeq = [&](const SolutionState& sol) {
+        std::vector<size_t> idx(sol.placements.size());
+        std::iota(idx.begin(), idx.end(), 0);
+        std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) {
+            if (sol.placements[a].y64 != sol.placements[b].y64) return sol.placements[a].y64 < sol.placements[b].y64;
+            return sol.placements[a].x64 < sol.placements[b].x64;
+        });
+        std::vector<PieceOrderEntry> seq;
+        seq.reserve(idx.size());
+        for (size_t i : idx) seq.push_back({sol.placements[i].typeIdx, sol.placements[i].oriIdx});
+        return seq;
+    };
+    std::vector<PieceOrderEntry> curSeq = extractSeq(bestSol);
+    int64_t curLen = bestSol.usedLength64;
+    for (int iter = 0; std::chrono::steady_clock::now() < deadline; ++iter) {
+        syncSharedBest(sharedBest, bestSol);
+        if (bestSol.usedLength64 < curLen && iter % 8 == 0) {
+            curSeq = extractSeq(bestSol);
+            curLen = bestSol.usedLength64;
+        }
+        auto candSeq = curSeq;
+        size_t n = candSeq.size();
+        int op = static_cast<int>(rng() % 6);
+        if (op == 0 && n >= 2) {
+            std::swap(candSeq[rng() % n], candSeq[rng() % n]);
+        } else if (op == 1 && n >= 2) {
+            size_t i = rng() % n, j = rng() % n;
+            std::swap(candSeq[i], candSeq[j]);
+            candSeq[i].preferredOri = static_cast<int>(rng() % ctx.itemTypes[candSeq[i].typeIdx].orientations.size());
+        } else if (op == 2 && n >= 4) {
+            size_t a = rng() % (n - 2);
+            size_t b = a + 2 + (rng() % std::min<size_t>(5, n - a - 1));
+            std::reverse(candSeq.begin() + static_cast<ptrdiff_t>(a), candSeq.begin() + static_cast<ptrdiff_t>(b));
+        } else if (op == 3) {
+            int muts = 1 + static_cast<int>(rng() % 3);
+            for (int m = 0; m < muts; ++m) {
+                size_t p = rng() % n;
+                candSeq[p].preferredOri = static_cast<int>(rng() % ctx.itemTypes[candSeq[p].typeIdx].orientations.size());
+            }
+        } else if (op == 4) {
+            // Pairwise alternating complementary orientations within one item type
+            int targetTi = static_cast<int>(rng() % ctx.itemTypes.size());
+            int numO = static_cast<int>(ctx.itemTypes[targetTi].orientations.size());
+            if (numO > 1) {
+                int baseO = static_cast<int>(rng() % numO);
+                int altO = (baseO + numO / 2) % numO;
+                int parity = 0;
+                for (auto& e : candSeq) {
+                    if (e.typeIdx == targetTi) e.preferredOri = ((parity++ & 1) == 0) ? baseO : altO;
+                }
+            }
+        } else {
+            candSeq = buildStrategyOrder(ctx, 14 + static_cast<int>(rng() % 6), rng);
+        }
+        bool greedyAng = (iter % 5 == 0);
+        PlacementMode pm = MODES[iter % 4];
+        SolutionState s;
+        if ((iter % 3) != 0 && bestSol.placements.size() >= 10) {
+            // Fast Ruin & Recreate: extract top-Y blockers + nearby pieces, compact kept pieces, reinsert
+            size_t totalN = bestSol.placements.size();
+            std::vector<size_t> byY(totalN);
+            std::iota(byY.begin(), byY.end(), 0);
+            std::sort(byY.begin(), byY.end(), [&](size_t a, size_t b) {
+                return bestSol.placements[a].exactBbox.maxY > bestSol.placements[b].exactBbox.maxY;
+            });
+            std::vector<uint8_t> drop(totalN, 0);
+            size_t dropTarget = std::clamp<size_t>(4 + (rng() % 5), 4, totalN / 2);
+            if ((iter % 3) == 1) {
+                for (size_t k = 0; k < dropTarget; ++k) drop[byY[k]] = 1;
+            } else {
+                // Top 2 blockers + random cluster near a picked piece
+                drop[byY[0]] = 1;
+                drop[byY[1]] = 1;
+                size_t pivot = byY[rng() % std::min<size_t>(totalN, 8)];
+                int64_t px = bestSol.placements[pivot].x64, py = bestSol.placements[pivot].y64;
+                std::vector<size_t> byDist(totalN);
+                std::iota(byDist.begin(), byDist.end(), 0);
+                std::sort(byDist.begin(), byDist.end(), [&](size_t a, size_t b) {
+                    int64_t da = std::abs(bestSol.placements[a].x64 - px) + std::abs(bestSol.placements[a].y64 - py);
+                    int64_t db = std::abs(bestSol.placements[b].x64 - px) + std::abs(bestSol.placements[b].y64 - py);
+                    return da < db;
+                });
+                for (size_t k = 0; k < byDist.size() && k < dropTarget; ++k) drop[byDist[k]] = 1;
+            }
+            std::vector<PlacementState> fixedPrefix;
+            std::vector<PieceOrderEntry> tailOrder;
+            fixedPrefix.reserve(totalN);
+            for (size_t k = 0; k < totalN; ++k) {
+                const auto& p = bestSol.placements[k];
+                if (!drop[k]) fixedPrefix.push_back(p);
+                else tailOrder.push_back({p.typeIdx, p.oriIdx});
+            }
+            if ((rng() & 1) == 0) {
+                compactDirectional(ctx, fixedPrefix, bestSol.usedLength64,
+                    std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(15)));
+            }
+            std::shuffle(tailOrder.begin(), tailOrder.end(), rng);
+            for (auto& e : tailOrder) {
+                if ((rng() % 2) == 0) {
+                    e.preferredOri = static_cast<int>(rng() % ctx.itemTypes[e.typeIdx].orientations.size());
+                }
+            }
+            s = constructNfpPartial(ctx, nfp, fixedPrefix, tailOrder, pm, (rng() % 3 != 0), true, deadline, 0ULL);
+        } else {
+            s = constructNfpPartial(ctx, nfp, {}, candSeq, pm, greedyAng, true, deadline, 0ULL);
+        }
+        if (!s.complete) continue;
+        compactDirectional(ctx, s.placements, ctx.matH64, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(30)));
+        s.usedLength64 = computeUsedLength64(ctx, s.placements);
+        if (s.usedLength64 <= bestSol.usedLength64 + 3500) {
+            nfpSlideDownPass(ctx, s.placements, s.usedLength64, nfp, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(25)));
+            s.usedLength64 = computeUsedLength64(ctx, s.placements);
+        }
+        if ((iter % 3) == 0 && s.usedLength64 <= curLen + 1500) {
+            curSeq = std::move(candSeq);
+            curLen = s.usedLength64;
+        }
+        if (s.usedLength64 < bestSol.usedLength64 && validateSolutionExact(ctx, s.placements)) {
+            bestSol = std::move(s);
+            improved = true;
+            curSeq = extractSeq(bestSol);
+            curLen = bestSol.usedLength64;
+            publishSharedBest(sharedBest, bestSol);
+        }
+    }
+    return improved;
+}
+
+bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                     std::chrono::steady_clock::time_point deadline,
+                     uint64_t seedBase, SharedBestStrip* sharedBest) {
+    if (!bestSol.complete || bestSol.placements.empty()) return false;
+    bool improved = false;
+    uint64_t seed = seedBase;
+
+    int64_t minPossibleLen = static_cast<int64_t>((bestSol.placedAreaMm2 / std::max(1.0, ctx.matWMm)) * SCALE);
+    for (const auto& p : bestSol.placements) {
+        int64_t hMin = std::numeric_limits<int64_t>::max();
+        for (const auto& ori : ctx.itemTypes[p.typeIdx].orientations) hMin = std::min(hMin, ori.height64);
+        minPossibleLen = std::max(minPossibleLen, hMin);
+    }
+
+    if (ctx.isStripMode && std::chrono::steady_clock::now() + std::chrono::milliseconds(150) < deadline) {
+        auto cand0 = bestSol.placements;
+        compactDirectional(ctx, cand0, bestSol.usedLength64, std::chrono::steady_clock::now() + std::chrono::milliseconds(60));
+        nfpSlideDownPass(ctx, cand0, bestSol.usedLength64, nfp, std::chrono::steady_clock::now() + std::chrono::milliseconds(80));
+        int64_t len0 = computeUsedLength64(ctx, cand0);
+        if (len0 < bestSol.usedLength64 && validateSolutionExact(ctx, cand0)) {
+            bestSol.placements = std::move(cand0); bestSol.usedLength64 = len0; improved = true;
+            publishSharedBest(sharedBest, bestSol);
+        }
+    }
+
+    double stepRatio = ctx.isStripMode ? 0.024 : 0.0625;
+    int bandPhase = static_cast<int>(seedBase % 3);
+    while (std::chrono::steady_clock::now() < deadline) {
+        syncSharedBest(sharedBest, bestSol);
+        int64_t globalRefLen = bestSol.usedLength64;
+        int64_t delta = std::max<int64_t>(50, static_cast<int64_t>(globalRefLen * stepRatio));
+        int64_t rawTarget = std::max(minPossibleLen, globalRefLen - delta);
+        int64_t targetLen = (delta >= 2000 && rawTarget < globalRefLen - 1000)
+            ? std::min(globalRefLen - 500, ((rawTarget + 999) / 1000) * 1000)
+            : rawTarget;
+        if (targetLen >= globalRefLen - 20) break;
+
+        bool resolved = false;
+        int64_t resolvedLen = targetLen;
+        std::vector<PlacementState> cand;
+        PreparedContext subCtx = ctx;
+        subCtx.matH64 = targetLen; subCtx.matHMm = toMm(targetLen);
+        if (ctx.isRectMaterial) subCtx.matOuter = rectPath64(0, 0, ctx.matW64, targetLen);
+        NfpCache subNfp(subCtx, &nfp, false);
+
+        std::vector<PlacementState> nearCompleteSeed;
+        {
+            std::vector<PlacementState> kept;
+            std::vector<PieceOrderEntry> removedOrder;
+            if (bandPhase % 3 == 0) {
+                int64_t ruinCutoff = targetLen - std::max<int64_t>(26000, delta * 5);
+                for (const auto& p : bestSol.placements) {
+                    const auto& ori = ctx.itemTypes[p.typeIdx].orientations[p.oriIdx];
+                    if (p.y64 + ori.exactBbox.maxY > ruinCutoff) removedOrder.push_back({p.typeIdx, p.oriIdx});
+                    else kept.push_back(p);
+                }
+            } else if (bandPhase % 3 == 1) {
+                std::vector<size_t> byY(bestSol.placements.size());
+                std::iota(byY.begin(), byY.end(), 0);
+                std::sort(byY.begin(), byY.end(), [&](size_t a, size_t b) {
+                    return bestSol.placements[a].exactBbox.maxY < bestSol.placements[b].exactBbox.maxY;
+                });
+                size_t keepN = byY.size() * (35 + static_cast<size_t>(seed % 35)) / 100;
+                for (size_t k = 0; k < byY.size(); ++k) {
+                    const auto& p = bestSol.placements[byY[k]];
+                    if (k < keepN && p.exactBbox.maxY <= targetLen) kept.push_back(p);
+                    else removedOrder.push_back({p.typeIdx, p.oriIdx});
+                }
+            } else {
+                int64_t bandH = std::max<int64_t>(28000, targetLen / 3);
+                int64_t y0 = static_cast<int64_t>(seed % static_cast<uint64_t>(std::max<int64_t>(1, targetLen - bandH / 2)));
+                for (const auto& p : bestSol.placements) {
+                    const auto& ori = ctx.itemTypes[p.typeIdx].orientations[p.oriIdx];
+                    int64_t py1 = p.y64 + ori.exactBbox.maxY, py0 = p.y64 + ori.exactBbox.minY;
+                    if ((py1 >= y0 && py0 <= y0 + bandH) || py1 > targetLen) removedOrder.push_back({p.typeIdx, p.oriIdx});
+                    else kept.push_back(p);
+                }
+            }
+            ++bandPhase;
+            if (!removedOrder.empty() && kept.size() < bestSol.placements.size()) {
+                compactDirectional(subCtx, kept, targetLen, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(25)));
+                std::mt19937_64 rng(seed);
+                if (bandPhase % 4 == 0) {
+                    std::sort(removedOrder.begin(), removedOrder.end(), [&](const auto& a, const auto& b) {
+                        return ctx.itemTypes[a.typeIdx].netArea > ctx.itemTypes[b.typeIdx].netArea;
+                    });
+                } else {
+                    std::shuffle(removedOrder.begin(), removedOrder.end(), rng);
+                    for (auto& e : removedOrder) {
+                        e.preferredOri = static_cast<int>(rng() % ctx.itemTypes[e.typeIdx].orientations.size());
+                    }
+                }
+                static constexpr PlacementMode PMS[4] = {
+                    PlacementMode::MAX_CONTACT_LOCAL, PlacementMode::MIN_BBOX, PlacementMode::COMPACT_GRAVITY, PlacementMode::LEFT_BOTTOM
+                };
+                PlacementMode pm = PMS[bandPhase % 4];
+                bool greedyAng = (bandPhase % 3 != 0);
+                auto recSol = constructNfpPartial(subCtx, subNfp, kept, removedOrder, pm, greedyAng, true,
+                    std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(110)), seed);
+                if (static_cast<int>(recSol.placements.size()) == ctx.totalRequested) {
+                    cand = std::move(recSol.placements); resolved = true;
+                } else if (static_cast<int>(recSol.placements.size()) + 3 >= ctx.totalRequested && !recSol.placements.empty()) {
+                    // Inject the 1..3 remaining pieces into targetLen so GLS + NFP-edge-slide can resolve them
+                    std::vector<int> placedCnt(ctx.itemTypes.size(), 0);
+                    for (const auto& p : recSol.placements) placedCnt[p.typeIdx]++;
+                    nearCompleteSeed = std::move(recSol.placements);
+                    for (int ti = 0; ti < static_cast<int>(ctx.itemTypes.size()); ++ti) {
+                        while (placedCnt[ti] < ctx.itemTypes[ti].qty) {
+                            const auto& item = ctx.itemTypes[ti];
+                            int oi = static_cast<int>(rng() % item.orientations.size());
+                            const auto& ori = item.orientations[oi];
+                            int64_t minX, maxX, minY, maxY;
+                            if (!oriDomainBounds(item, ori, targetLen, minX, maxX, minY, maxY)) break;
+                            int64_t rx = snapCoordI64(item, ori, minX + static_cast<int64_t>(rng() % static_cast<uint64_t>(maxX - minX + 1)), true, minX, maxX);
+                            int64_t ry = snapCoordI64(item, ori, minY + static_cast<int64_t>(rng() % static_cast<uint64_t>(maxY - minY + 1)), false, minY, maxY);
+                            PlacementState ps{static_cast<int>(nearCompleteSeed.size()), ti, oi, rx, ry, {}, {}};
+                            updatePlacementBox(ctx, ps);
+                            nearCompleteSeed.push_back(ps);
+                            placedCnt[ti]++;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!resolved && ctx.totalRequested <= 18 && !ctx.isStripMode && std::chrono::steady_clock::now() < deadline) {
+            SolutionState gaWinSol;
+            auto gaWinDead = std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(900));
+            if (runWindowGaSearch(subCtx, subNfp, gaWinSol, seed + 17, gaWinDead)) {
+                cand = std::move(gaWinSol.placements); resolved = true;
+            }
+        }
+
+        if (!resolved && std::chrono::steady_clock::now() < deadline) {
+            if (static_cast<int>(nearCompleteSeed.size()) == ctx.totalRequested) {
+                cand = std::move(nearCompleteSeed);
+            } else {
+                cand = bestSol.placements;
+                for (auto& p : cand) {
+                    const auto& item = ctx.itemTypes[p.typeIdx]; const auto& ori = item.orientations[p.oriIdx];
+                    int64_t maxY = targetLen - ori.exactBbox.maxY;
+                    if (p.y64 > maxY) p.y64 = snapCoordI64(item, ori, maxY, false, -ori.exactBbox.minY, maxY);
+                    updatePlacementBox(ctx, p);
+                }
+            }
+            int64_t glsMs = ctx.isStripMode ? 175 : 280;
+            if (tryResolveOverlapGls(subCtx, cand, targetLen, seed++,
+                    std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(glsMs)), &subNfp)) {
+                resolved = true;
+            } else if (std::chrono::steady_clock::now() < deadline && globalRefLen - targetLen > 400) {
+                int64_t midLen = targetLen + (globalRefLen - targetLen) * 45 / 100;
+                PreparedContext midCtx = ctx;
+                midCtx.matH64 = midLen; midCtx.matHMm = toMm(midLen);
+                if (ctx.isRectMaterial) midCtx.matOuter = rectPath64(0, 0, ctx.matW64, midLen);
+                NfpCache midNfp(midCtx, &nfp, false);
+                if (tryResolveOverlapGls(midCtx, cand, midLen, seed++,
+                        std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(130)), &midNfp)) {
+                    resolved = true; resolvedLen = midLen;
+                }
+            }
+        }
+        if (resolved) {
+            compactDirectional(ctx, cand, resolvedLen, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(45)));
+            if (ctx.isStripMode) nfpSlideDownPass(ctx, cand, resolvedLen, nfp, std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(60)));
+            int64_t newLen = computeUsedLength64(ctx, cand);
+            if (newLen < bestSol.usedLength64 && validateSolutionExact(ctx, cand)) {
+                bestSol.placements = std::move(cand); bestSol.usedLength64 = newLen; improved = true;
+                publishSharedBest(sharedBest, bestSol);
+                stepRatio = std::min(0.045, std::max(0.012, stepRatio * 1.1));
+                continue;
+            }
+        }
+        stepRatio *= 0.65;
+        if (stepRatio < 0.002) stepRatio = 0.022;
+    }
+    return improved;
+}
+
+} // namespace cutkernel::irregular

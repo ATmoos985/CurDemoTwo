@@ -59,17 +59,16 @@ int32_t SearchTreeArena::addChild(const CandidateMove& move) {
     child.guideScore = move.guideScore;
 
     const SearchNode& p = nodes_[move.parentIdx];
+    int dec = std::max(1, move.action.repeatCount);
     if (numTypes_ <= 16) {
         child.inlineQty = p.inlineQty;
-        if (child.inlineQty[move.action.itemIdx] > 0) {
-            child.inlineQty[move.action.itemIdx]--;
-        }
+        uint16_t curQ = child.inlineQty[move.action.itemIdx];
+        child.inlineQty[move.action.itemIdx] = static_cast<uint16_t>(curQ > dec ? (curQ - dec) : 0);
     } else {
         child.qtyOffset = static_cast<int32_t>(qtyPool_.size());
         qtyPool_.insert(qtyPool_.end(), qtyPool_.begin() + p.qtyOffset, qtyPool_.begin() + p.qtyOffset + numTypes_);
-        if (qtyPool_[child.qtyOffset + move.action.itemIdx] > 0) {
-            qtyPool_[child.qtyOffset + move.action.itemIdx]--;
-        }
+        uint16_t curQ = qtyPool_[child.qtyOffset + move.action.itemIdx];
+        qtyPool_[child.qtyOffset + move.action.itemIdx] = static_cast<uint16_t>(curQ > dec ? (curQ - dec) : 0);
     }
     nodes_.push_back(child);
     return static_cast<int32_t>(nodes_.size()) - 1;
@@ -262,6 +261,11 @@ SolveResponse solve(const SolveRequest& req) {
     // 2. Iterative widening 3-stage BranchingScheme beam search using remaining time budget
     if (!ctx.timeUp()) {
         runIterativeBeamSearch(ctx, outcome);
+    }
+
+    // 3. Lightweight 3-stage residual pocket refill (respecting defects & pattern repeat)
+    if (outcome.hasSolution && !outcome.bestActions.empty()) {
+        refillResidualPockets(ctx, outcome);
     }
 
     res.exploredNodes = outcome.exploredNodes;

@@ -159,11 +159,44 @@ Clipper2Lib::Paths64 computeHoleIfpPaths(const Clipper2Lib::Path64& holeCCW,
 
 } // namespace
 
+ConvexPoly makeConvexPoly(Clipper2Lib::Path64 pts) {
+    ConvexPoly cp;
+    cp.pts = std::move(pts);
+    cp.bbox = computeBbox(cp.pts);
+    cp.cx = (cp.bbox.minX + cp.bbox.maxX) * 0.5;
+    cp.cy = (cp.bbox.minY + cp.bbox.maxY) * 0.5;
+    size_t n = cp.pts.size();
+    cp.axes.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        const auto& p0 = cp.pts[i];
+        const auto& p1 = cp.pts[(i + 1) % n];
+        double ex = static_cast<double>(p1.x - p0.x);
+        double ey = static_cast<double>(p1.y - p0.y);
+        double len = std::hypot(ex, ey);
+        if (len < 1e-9) continue;
+        double nx = ey / len, ny = -ex / len;
+        bool dup = false;
+        for (const auto& prev : cp.axes) {
+            if (std::abs(nx * prev.ny - ny * prev.nx) < 1e-7) { dup = true; break; }
+        }
+        if (dup) continue;
+        double minP = std::numeric_limits<double>::infinity();
+        double maxP = -std::numeric_limits<double>::infinity();
+        for (const auto& q : cp.pts) {
+            double pr = q.x * nx + q.y * ny;
+            if (pr < minP) minP = pr;
+            if (pr > maxP) maxP = pr;
+        }
+        cp.axes.push_back({nx, ny, minP, maxP});
+    }
+    return cp;
+}
+
 std::vector<ConvexPoly> decomposeConvexCCW(const Clipper2Lib::Path64& ccwPoly) {
     auto pts = ccwPoly;
     ensurePositiveWinding(pts);
     if (pts.size() < 3) return {};
-    if (isConvexCCW(pts)) return {ConvexPoly{pts, computeBbox(pts)}};
+    if (isConvexCCW(pts)) return {makeConvexPoly(std::move(pts))};
 
     auto pieces = earClipTriangulate(pts);
     if (pieces.empty()) {
@@ -173,8 +206,7 @@ std::vector<ConvexPoly> decomposeConvexCCW(const Clipper2Lib::Path64& ccwPoly) {
         }
     }
     if (pieces.empty()) {
-        auto hull = convexHullCCW(pts);
-        return {ConvexPoly{hull, computeBbox(hull)}};
+        return {makeConvexPoly(convexHullCCW(pts))};
     }
 
     bool merged = true;
@@ -196,7 +228,7 @@ std::vector<ConvexPoly> decomposeConvexCCW(const Clipper2Lib::Path64& ccwPoly) {
     out.reserve(pieces.size());
     for (auto& p : pieces) {
         ensurePositiveWinding(p);
-        out.push_back(ConvexPoly{p, computeBbox(p)});
+        out.push_back(makeConvexPoly(std::move(p)));
     }
     return out;
 }
@@ -271,8 +303,32 @@ Clipper2Lib::Paths64 computeConvexIfp(const Clipper2Lib::Path64& convexContainer
     return std::abs(Clipper2Lib::Area(cur)) < 1.0 ? Clipper2Lib::Paths64{} : Clipper2Lib::Paths64{cur};
 }
 
-const Clipper2Lib::Paths64& NfpCache::getOuterNfp(int typeA, int rotA, int typeB, int rotB) {
+NfpEntry NfpCache::buildEntry(Clipper2Lib::Paths64&& ps) {
+    NfpEntry entry;
+    entry.paths = std::move(ps);
+    entry.ringBboxes.reserve(entry.paths.size());
+    bool first = true;
+    for (const auto& r : entry.paths) {
+        IRect rb = computeBbox(r);
+        if (first && !r.empty()) {
+            entry.totalBbox = rb;
+            first = false;
+        } else if (!r.empty()) {
+            entry.totalBbox.minX = std::min(entry.totalBbox.minX, rb.minX);
+            entry.totalBbox.minY = std::min(entry.totalBbox.minY, rb.minY);
+            entry.totalBbox.maxX = std::max(entry.totalBbox.maxX, rb.maxX);
+            entry.totalBbox.maxY = std::max(entry.totalBbox.maxY, rb.maxY);
+        }
+        entry.ringBboxes.push_back(rb);
+    }
+    return entry;
+}
+
+const NfpEntry& NfpCache::getOuterNfpEntry(int typeA, int rotA, int typeB, int rotB) {
     uint64_t k = outerKey(typeA, rotA, typeB, rotB);
+    if (sharedPairSrc_) {
+        if (auto it = sharedPairSrc_->outerCache_.find(k); it != sharedPairSrc_->outerCache_.end()) return it->second;
+    }
     if (auto it = outerCache_.find(k); it != outerCache_.end()) return it->second;
 
     const auto& oriA = ctx_.itemTypes[typeA].orientations[rotA];
@@ -312,11 +368,14 @@ const Clipper2Lib::Paths64& NfpCache::getOuterNfp(int typeA, int rotA, int typeB
             }
         }
     }
-    return outerCache_.emplace(k, std::move(nfp)).first->second;
+    return outerCache_.emplace(k, buildEntry(std::move(nfp))).first->second;
 }
 
 const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool avoidSoftDefects) {
     uint64_t k = ifpKey(typeIdx, rotIdx, avoidSoftDefects);
+    if (sharedPairSrc_ && shareStaticIfp_) {
+        if (auto it = sharedPairSrc_->staticIfpCache_.find(k); it != sharedPairSrc_->staticIfpCache_.end()) return it->second;
+    }
     if (auto it = staticIfpCache_.find(k); it != staticIfpCache_.end()) return it->second;
 
     const auto& item = ctx_.itemTypes[typeIdx];
@@ -372,6 +431,9 @@ const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool
 const Clipper2Lib::Paths64& NfpCache::getHoleIfp(int outerType, int outerRot, int holeIdx,
                                                  int innerType, int innerRot) {
     uint64_t k = holeKey(outerType, outerRot, holeIdx, innerType, innerRot);
+    if (sharedPairSrc_) {
+        if (auto it = sharedPairSrc_->holeIfpCache_.find(k); it != sharedPairSrc_->holeIfpCache_.end()) return it->second;
+    }
     if (auto it = holeIfpCache_.find(k); it != holeIfpCache_.end()) return it->second;
     const auto& outerOri = ctx_.itemTypes[outerType].orientations[outerRot];
     const auto& innerOri = ctx_.itemTypes[innerType].orientations[innerRot];
@@ -383,41 +445,68 @@ const Clipper2Lib::Paths64& NfpCache::getHoleIfp(int outerType, int outerRot, in
     return holeIfpCache_.emplace(k, std::move(hIfp)).first->second;
 }
 
+void NfpCache::prewarmAll(bool includeSoftStaticIfp) {
+    int totalOris = 0;
+    for (const auto& it : ctx_.itemTypes) totalOris += static_cast<int>(it.orientations.size());
+    int nTypes = static_cast<int>(ctx_.itemTypes.size());
+    for (int tA = 0; tA < nTypes; ++tA) {
+        int rA = static_cast<int>(ctx_.itemTypes[tA].orientations.size());
+        for (int a = 0; a < rA; ++a) {
+            if (!sharedPairSrc_ || !shareStaticIfp_) {
+                getStaticIfp(tA, a, true);
+                if (includeSoftStaticIfp) getStaticIfp(tA, a, false);
+            }
+            if (totalOris <= 64) {
+                for (int tB = 0; tB < nTypes; ++tB) {
+                    int rB = static_cast<int>(ctx_.itemTypes[tB].orientations.size());
+                    for (int b = 0; b < rB; ++b) getOuterNfpEntry(tA, a, tB, b);
+                }
+            }
+        }
+    }
+    fullyPrewarmed_ = (totalOris <= 64);
+}
+
 double satConvexOverlapScore(const ConvexPoly& a, int64_t ax, int64_t ay,
                              const ConvexPoly& b, int64_t bx, int64_t by,
                              int64_t* outPushX, int64_t* outPushY) {
-    if (!IRect{a.bbox.minX + ax, a.bbox.minY + ay, a.bbox.maxX + ax, a.bbox.maxY + ay}
-            .intersects({b.bbox.minX + bx, b.bbox.minY + by, b.bbox.maxX + bx, b.bbox.maxY + by}, 0))
+    if (a.bbox.maxX + ax < b.bbox.minX + bx || a.bbox.minX + ax > b.bbox.maxX + bx ||
+        a.bbox.maxY + ay < b.bbox.minY + by || a.bbox.minY + ay > b.bbox.maxY + by)
         return 0.0;
 
+    const bool needPush = (outPushX != nullptr || outPushY != nullptr);
     double minPen = std::numeric_limits<double>::infinity(), bestNx = 0.0, bestNy = 0.0;
-    auto testAxes = [&](const Clipper2Lib::Path64& poly) {
-        size_t n = poly.size();
-        for (size_t i = 0; i < n; ++i) {
-            double ex = static_cast<double>(poly[(i + 1) % n].x - poly[i].x);
-            double ey = static_cast<double>(poly[(i + 1) % n].y - poly[i].y);
-            double len = std::hypot(ex, ey);
-            if (len < 1e-9) continue;
-            double nx = ey / len, ny = -ex / len;
-            double minA = 1e30, maxA = -1e30, minB = 1e30, maxB = -1e30;
-            for (const auto& q : a.pts) { double pr = (q.x + ax) * nx + (q.y + ay) * ny; minA = std::min(minA, pr); maxA = std::max(maxA, pr); }
-            for (const auto& q : b.pts) { double pr = (q.x + bx) * nx + (q.y + by) * ny; minB = std::min(minB, pr); maxB = std::max(maxB, pr); }
-            double ov = std::min(maxA, maxB) - std::max(minA, minB);
+    auto testAxes = [&](const ConvexPoly& host, int64_t hx, int64_t hy,
+                        const ConvexPoly& guest, int64_t gx, int64_t gy) {
+        const auto* gPts = guest.pts.data();
+        const size_t gn = guest.pts.size();
+        for (const auto& axInfo : host.axes) {
+            const double nx = axInfo.nx, ny = axInfo.ny;
+            const double hShift = static_cast<double>(hx) * nx + static_cast<double>(hy) * ny;
+            const double minH = axInfo.minProj + hShift;
+            const double maxH = axInfo.maxProj + hShift;
+            double minG0 = 1e30, maxG0 = -1e30;
+            for (size_t i = 0; i < gn; ++i) {
+                double pr = static_cast<double>(gPts[i].x) * nx + static_cast<double>(gPts[i].y) * ny;
+                if (pr < minG0) minG0 = pr;
+                if (pr > maxG0) maxG0 = pr;
+            }
+            const double gShift = static_cast<double>(gx) * nx + static_cast<double>(gy) * ny;
+            const double ov = std::min(maxH, maxG0 + gShift) - std::max(minH, minG0 + gShift);
             if (ov <= 1e-6) return false;
             if (ov < minPen) {
                 minPen = ov;
-                double cAx = (a.bbox.minX + a.bbox.maxX) * 0.5 + ax, cAy = (a.bbox.minY + a.bbox.maxY) * 0.5 + ay;
-                double cBx = (b.bbox.minX + b.bbox.maxX) * 0.5 + bx, cBy = (b.bbox.minY + b.bbox.maxY) * 0.5 + by;
-                double dir = ((cAx - cBx) * nx + (cAy - cBy) * ny >= 0) ? 1.0 : -1.0;
-                bestNx = nx * dir; bestNy = ny * dir;
+                if (needPush) { bestNx = nx; bestNy = ny; }
             }
         }
         return true;
     };
-    if (!testAxes(a.pts) || !testAxes(b.pts) || !std::isfinite(minPen) || minPen <= 1e-6) return 0.0;
-    if (outPushX && outPushY) {
-        *outPushX = static_cast<int64_t>(std::llround(bestNx * minPen));
-        *outPushY = static_cast<int64_t>(std::llround(bestNy * minPen));
+    if (!testAxes(a, ax, ay, b, bx, by) || !testAxes(b, bx, by, a, ax, ay) ||
+        !std::isfinite(minPen) || minPen <= 1e-6) return 0.0;
+    if (needPush) {
+        double dir = ((a.cx + ax - (b.cx + bx)) * bestNx + (a.cy + ay - (b.cy + by)) * bestNy >= 0.0) ? 1.0 : -1.0;
+        if (outPushX) *outPushX = static_cast<int64_t>(std::llround(bestNx * dir * minPen));
+        if (outPushY) *outPushY = static_cast<int64_t>(std::llround(bestNy * dir * minPen));
     }
     return minPen * minPen;
 }
@@ -455,11 +544,17 @@ double pairCollisionPenalty(const PreparedContext&,
 
     double total = 0.0, maxPen = 0.0;
     int64_t px = 0, py = 0;
+    const bool needPush = (outPushX != nullptr || outPushY != nullptr);
     for (const auto& ca : oriA.collConvex) {
         for (const auto& cb : oriB.collConvex) {
-            int64_t tx = 0, ty = 0;
-            double s = satConvexOverlapScore(ca, ax, ay, cb, bx, by, &tx, &ty);
-            if (s > 0.0) { total += s; if (s > maxPen) { maxPen = s; px = tx; py = ty; } }
+            if (needPush) {
+                int64_t tx = 0, ty = 0;
+                double s = satConvexOverlapScore(ca, ax, ay, cb, bx, by, &tx, &ty);
+                if (s > 0.0) { total += s; if (s > maxPen) { maxPen = s; px = tx; py = ty; } }
+            } else {
+                double s = satConvexOverlapScore(ca, ax, ay, cb, bx, by, nullptr, nullptr);
+                if (s > 0.0) total += s;
+            }
         }
     }
     if (outPushX) *outPushX = px;
@@ -496,129 +591,6 @@ double obstacleCollisionPenalty(const PreparedContext& ctx, const PreparedItemTy
         }
     }
     return hardPen;
-}
-
-bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
-                        std::chrono::steady_clock::time_point deadline) {
-    if (ctx.totalRequested <= 0 || ctx.totalRequested > 18 || ctx.isStripMode || ctx.effectiveGapMm > 1e-6) return false;
-    int64_t g = std::gcd(ctx.matW64, ctx.matH64);
-    for (const auto& pt : ctx.matOuter) { g = std::gcd(g, std::abs(pt.x)); g = std::gcd(g, std::abs(pt.y)); }
-    for (const auto& it : ctx.itemTypes) {
-        if (it.orientations.empty()) return false;
-        const auto& o = it.orientations[0];
-        for (const auto& p : o.exactOuter) { g = std::gcd(g, std::abs(p.x - o.exactBbox.minX)); g = std::gcd(g, std::abs(p.y - o.exactBbox.minY)); }
-    }
-    while (g > 10000 && g % 2 == 0) g /= 2;
-    if (g < 2500) return false;
-    int gw = static_cast<int>((ctx.matW64 + g - 1) / g), gh = static_cast<int>((ctx.matH64 + g - 1) / g);
-    if (gw <= 0 || gh <= 0 || gw * gh > 320) return false;
-
-    static constexpr int NW = 20;
-    struct Bits {
-        std::array<uint64_t, NW> w{};
-        bool overlaps(const Bits& o) const { for (int i = 0; i < NW; ++i) if (w[i] & o.w[i]) return true; return false; }
-        void set(int b) { w[b >> 6] |= (1ULL << (b & 63)); }
-        void orWith(const Bits& o) { for (int i = 0; i < NW; ++i) w[i] |= o.w[i]; }
-        void xorWith(const Bits& o) { for (int i = 0; i < NW; ++i) w[i] ^= o.w[i]; }
-    };
-    static constexpr double PX[4] = {0.5, 0.2, 0.5, 0.8}, PY[4] = {0.2, 0.5, 0.8, 0.5};
-    Bits validMask{}; int validQ = 0;
-    for (int y = 0; y < gh; ++y) for (int x = 0; x < gw; ++x) for (int q = 0; q < 4; ++q) {
-        Clipper2Lib::Point64 pt(static_cast<int64_t>(std::llround((x + PX[q]) * g)),
-                                static_cast<int64_t>(std::llround((y + PY[q]) * g)));
-        if (pt.x < 0 || pt.x > ctx.matW64 || pt.y < 0 || pt.y > ctx.matH64) continue;
-        if (!ctx.isRectMaterial && Clipper2Lib::PointInPolygon(pt, ctx.matOuter) == Clipper2Lib::PointInPolygonResult::IsOutside) continue;
-        bool inHard = false;
-        for (const auto& mh : ctx.matHoles) if (Clipper2Lib::PointInPolygon(pt, mh) != Clipper2Lib::PointInPolygonResult::IsOutside) { inHard = true; break; }
-        for (size_t ei = 0; ei < ctx.exclusions.size() && !inHard; ++ei) {
-            bool allHard = true;
-            for (const auto& it : ctx.itemTypes) if (!it.isHardDefect[ei]) { allHard = false; break; }
-            if (allHard && Clipper2Lib::PointInPolygon(pt, ctx.exclusions[ei].poly) != Clipper2Lib::PointInPolygonResult::IsOutside) inHard = true;
-        }
-        if (!inHard) { validMask.set((y * gw + x) * 4 + q); ++validQ; }
-    }
-
-    struct Templ { int ti, oi; int64_t x64, y64; Bits b; int firstQ; };
-    std::vector<Templ> tmpls;
-    std::vector<std::vector<int>> byFirstQ(gw * gh * 4);
-    std::vector<int> rem(ctx.itemTypes.size()), minBits(ctx.itemTypes.size(), 9999);
-    for (int ti = 0; ti < static_cast<int>(ctx.itemTypes.size()); ++ti) {
-        const auto& item = ctx.itemTypes[ti];
-        rem[ti] = item.qty;
-        for (int oi = 0; oi < static_cast<int>(item.orientations.size()); ++oi) {
-            const auto& ori = item.orientations[oi];
-            for (int oy = 0; oy < gh; ++oy) for (int ox = 0; ox < gw; ++ox) {
-                int64_t x64 = ox * g - ori.exactBbox.minX, y64 = oy * g - ori.exactBbox.minY;
-                if (!isPlacementDomainFeasible(ctx, item, ori, x64, y64) ||
-                    obstacleCollisionPenalty(ctx, item, ori, x64, y64) > 0.0) continue;
-                auto wp = Clipper2Lib::TranslatePath(ori.exactOuter, x64, y64);
-                IRect wb = computeBbox(wp);
-                int gx0 = std::max(0, static_cast<int>(wb.minX / g)), gx1 = std::min(gw - 1, static_cast<int>(wb.maxX / g));
-                int gy0 = std::max(0, static_cast<int>(wb.minY / g)), gy1 = std::min(gh - 1, static_cast<int>(wb.maxY / g));
-                Bits b{}; int fq = gw * gh * 4, cnt = 0;
-                for (int gy = gy0; gy <= gy1; ++gy) for (int gx = gx0; gx <= gx1; ++gx) for (int q = 0; q < 4; ++q) {
-                    Clipper2Lib::Point64 pt(static_cast<int64_t>(std::llround((gx + PX[q]) * g)),
-                                            static_cast<int64_t>(std::llround((gy + PY[q]) * g)));
-                    if (Clipper2Lib::PointInPolygon(pt, wp) == Clipper2Lib::PointInPolygonResult::IsInside) {
-                        int bit = (gy * gw + gx) * 4 + q; b.set(bit); fq = std::min(fq, bit); ++cnt;
-                    }
-                }
-                if (cnt > 0 && fq < gw * gh * 4) {
-                    minBits[ti] = std::min(minBits[ti], cnt);
-                    byFirstQ[fq].push_back(static_cast<int>(tmpls.size()));
-                    tmpls.push_back({ti, oi, x64, y64, b, fq});
-                }
-            }
-        }
-    }
-    int minReqBits = 0;
-    for (size_t ti = 0; ti < rem.size(); ++ti) { if (minBits[ti] >= 9999) return false; minReqBits += rem[ti] * minBits[ti]; }
-    int spareQ = validQ - minReqBits;
-    if (spareQ < 0) return false;
-
-    std::vector<int> chosen;
-    int64_t nodes = 0; bool aborted = false;
-    auto dfs = [&](auto& self, Bits& occ, int remLeft, int spQ) -> bool {
-        if (remLeft == 0) {
-            std::vector<PlacementState> ps; ps.reserve(chosen.size());
-            for (int idx : chosen) {
-                const auto& t = tmpls[idx];
-                ps.push_back({static_cast<int>(ps.size()), t.ti, t.oi, t.x64, t.y64, {}, {}});
-                updatePlacementBox(ctx, ps.back());
-            }
-            if (validateSolutionExact(ctx, ps)) {
-                outBest.placements = std::move(ps); outBest.placedCount = ctx.totalRequested;
-                outBest.placedAreaMm2 = computeSolutionArea(ctx, outBest.placements);
-                outBest.usedLength64 = computeUsedLength64(ctx, outBest.placements); outBest.complete = true;
-                return true;
-            }
-            return false;
-        }
-        if ((++nodes & 1023) == 0 && (nodes > 400000 || std::chrono::steady_clock::now() >= deadline)) { aborted = true; return false; }
-        int b = -1;
-        for (int i = 0; i < NW && b < 0; ++i) {
-            uint64_t avail = validMask.w[i] & ~occ.w[i];
-            if (avail) for (int k = 0; k < 64; ++k) if (avail & (1ULL << k)) { b = i * 64 + k; break; }
-        }
-        if (b < 0) return false;
-        for (int idx : byFirstQ[b]) {
-            const auto& t = tmpls[idx];
-            if (rem[t.ti] <= 0 || occ.overlaps(t.b)) continue;
-            occ.orWith(t.b); rem[t.ti]--; chosen.push_back(idx);
-            if (self(self, occ, remLeft - 1, spQ)) return true;
-            chosen.pop_back(); rem[t.ti]++; occ.xorWith(t.b);
-            if (aborted) return false;
-        }
-        if (spQ > 0) {
-            occ.set(b);
-            bool ok = self(self, occ, remLeft, spQ - 1);
-            occ.w[b >> 6] &= ~(1ULL << (b & 63));
-            if (ok) return true;
-        }
-        return false;
-    };
-    Bits occ{};
-    return dfs(dfs, occ, ctx.totalRequested, spareQ);
 }
 
 } // namespace cutkernel::irregular

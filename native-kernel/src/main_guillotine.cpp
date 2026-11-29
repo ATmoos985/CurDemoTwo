@@ -14,6 +14,7 @@ cutkernel::SolveRequest parseRequest(const json& j) {
     cutkernel::SolveRequest req;
     req.schemaVersion = j.value("schemaVersion", "1");
     req.timeLimitMs = j.value("timeLimitMs", int64_t{3000});
+    req.threads = j.value("threads", 0);
     req.rollW = j.value("rollW", int64_t{0});
     req.rollH = j.value("rollH", int64_t{0});
     req.horizontalFirst = j.value("horizontalFirst", true);

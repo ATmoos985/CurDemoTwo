@@ -269,6 +269,89 @@ bool findValidPlacement(const ProblemContext& ctx,
 
 namespace {
 
+void emitCandidateWithRepeat(const ProblemContext& ctx,
+                             const SearchNode& parent,
+                             int32_t parentIdx,
+                             const std::vector<int>& remQty,
+                             const OrientationOption& opt,
+                             uint8_t depth,
+                             int64_t uLo,
+                             int64_t vLo,
+                             int64_t pu,
+                             int64_t pv,
+                             bool softHit,
+                             int repeatCount,
+                             GuideRule guide,
+                             int64_t bestNoSoftArea,
+                             int64_t bestNoSoftUsedV,
+                             int64_t remDemandArea,
+                             std::vector<CandidateMove>& outMoves) {
+    int64_t spanDv = static_cast<int64_t>(repeatCount) * opt.dv + static_cast<int64_t>(repeatCount - 1) * ctx.effSep;
+    NodeFront nf = parent.front;
+    if (depth == 3) {
+        nf.v1Curr = std::max(nf.v1Curr, pv + spanDv);
+        nf.u2Curr = std::max(nf.u2Curr, pu + opt.du);
+        nf.v3Curr = pv + spanDv + ctx.effSep;
+    } else if (depth == 2) {
+        nf.v1Curr = std::max(nf.v1Curr, pv + spanDv);
+        nf.u2Prev = pu;
+        nf.u2Curr = pu + opt.du;
+        nf.v3Curr = pv + spanDv + ctx.effSep;
+    } else {
+        nf.v1Prev = vLo;
+        nf.v1Curr = pv + spanDv;
+        nf.u2Prev = pu;
+        nf.u2Curr = pu + opt.du;
+        nf.v3Curr = pv + spanDv + ctx.effSep;
+    }
+
+    int64_t addArea = opt.area * static_cast<int64_t>(repeatCount);
+    int64_t newItemArea = parent.itemArea + addArea;
+    int64_t consumed = computeConsumedArea(ctx, nf);
+    int64_t waste = std::max<int64_t>(0, consumed - newItemArea);
+    int32_t newSoftHits = parent.softHits + (softHit ? 1 : 0);
+
+    // Branch-and-bound upper bound pruning for clean solutions
+    if (newSoftHits == 0 && bestNoSoftArea > 0) {
+        if (bestNoSoftArea < ctx.totalDemandArea) {
+            int64_t freeBoardArea = std::max<int64_t>(0, ctx.U * ctx.V - consumed);
+            int64_t nextRemDemand = remDemandArea - addArea;
+            int64_t upperBound = newItemArea + std::min(freeBoardArea, nextRemDemand);
+            if (upperBound <= bestNoSoftArea) {
+                return;
+            }
+        } else if (nf.v1Curr >= bestNoSoftUsedV) {
+            return;
+        }
+    }
+
+    int oldQ = remQty[opt.itemIdx];
+    int newQ = std::max(0, oldQ - repeatCount);
+    uint64_t nextQtyHash = parent.qtyHash
+        ^ splitMix64(static_cast<uint64_t>(opt.itemIdx + 1) * 1000003ULL + static_cast<uint64_t>(oldQ))
+        ^ splitMix64(static_cast<uint64_t>(opt.itemIdx + 1) * 1000003ULL + static_cast<uint64_t>(newQ));
+
+    CandidateMove mv;
+    mv.parentIdx = parentIdx;
+    mv.action = {opt.itemIdx, opt.rotated, depth, softHit, repeatCount, pu, pv, opt.du, opt.dv};
+    mv.front = nf;
+    mv.itemArea = newItemArea;
+    mv.consumedArea = consumed;
+    mv.wasteArea = waste;
+    mv.totalPlaced = parent.totalPlaced + repeatCount;
+    mv.softHits = newSoftHits;
+    mv.qtyHash = nextQtyHash;
+
+    uint64_t h = nextQtyHash;
+    h ^= splitMix64(static_cast<uint64_t>(nf.v1Prev) * 1315423911ULL ^ static_cast<uint64_t>(nf.v1Curr));
+    h ^= splitMix64(static_cast<uint64_t>(nf.u2Prev) * 2654435761ULL ^ static_cast<uint64_t>(nf.u2Curr));
+    h ^= splitMix64(static_cast<uint64_t>(nf.v3Curr) ^ (static_cast<uint64_t>(newSoftHits) << 48));
+    mv.layoutHash = h;
+    mv.guideScore = evaluateGuide(ctx, guide, newItemArea, waste, newSoftHits, nf, mv.action);
+    (void)uLo;
+    outMoves.push_back(mv);
+}
+
 bool tryAddCandidate(const ProblemContext& ctx,
                      const SearchNode& parent,
                      int32_t parentIdx,
@@ -307,67 +390,53 @@ bool tryAddCandidate(const ProblemContext& ctx,
         if (depth == 3 && (pu != parent.front.u2Prev || pu + opt.du != parent.front.u2Curr)) return false;
     }
 
-    NodeFront nf = parent.front;
-    if (depth == 3) {
-        nf.v1Curr = std::max(nf.v1Curr, pv + opt.dv);
-        nf.u2Curr = std::max(nf.u2Curr, pu + opt.du);
-        nf.v3Curr = pv + opt.dv + ctx.effSep;
-    } else if (depth == 2) {
-        nf.v1Curr = std::max(nf.v1Curr, pv + opt.dv);
-        nf.u2Prev = pu;
-        nf.u2Curr = pu + opt.du;
-        nf.v3Curr = pv + opt.dv + ctx.effSep;
-    } else {
-        nf.v1Prev = vLo;
-        nf.v1Curr = pv + opt.dv;
-        nf.u2Prev = pu;
-        nf.u2Curr = pu + opt.du;
-        nf.v3Curr = pv + opt.dv + ctx.effSep;
-    }
+    emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
+                            pu, pv, softHit, 1, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
 
-    int64_t newItemArea = parent.itemArea + opt.area;
-    int64_t consumed = computeConsumedArea(ctx, nf);
-    int64_t waste = std::max<int64_t>(0, consumed - newItemArea);
-    int32_t newSoftHits = parent.softHits + (softHit ? 1 : 0);
-
-    // Branch-and-bound upper bound pruning for clean solutions
-    if (newSoftHits == 0 && bestNoSoftArea > 0) {
-        if (bestNoSoftArea < ctx.totalDemandArea) {
-            int64_t freeBoardArea = std::max<int64_t>(0, ctx.U * ctx.V - consumed);
-            int64_t nextRemDemand = remDemandArea - opt.area;
-            int64_t upperBound = newItemArea + std::min(freeBoardArea, nextRemDemand);
-            if (upperBound <= bestNoSoftArea) {
-                return false;
+    // Macro batching along V inside the same 2-cut stack to shrink search tree depth for high-qty types
+    if (!softHit && remQty[opt.itemIdx] >= 2 && !item.hasPattern() && ctx.maxStages >= 3
+        && (ctx.totalDemandPieces >= 20 || remQty[opt.itemIdx] >= 4)) {
+        int64_t effVHi = ctx.transposed ? std::min(vHi, item.maxX) : vHi;
+        int64_t stepV = opt.dv + ctx.effSep;
+        if (stepV > 0 && effVHi - pv >= opt.dv) {
+            int maxFit = static_cast<int>(1 + (effVHi - pv - opt.dv) / stepV);
+            maxFit = std::min(maxFit, remQty[opt.itemIdx]);
+            if (!item.allDefects.empty()) {
+                for (const auto& d : item.allDefects) {
+                    if (pu + opt.du > d.u0 && pu < d.u1 && d.v1 > pv) {
+                        if (d.v0 <= pv + opt.dv) {
+                            maxFit = 1;
+                            break;
+                        }
+                        int capByDef = static_cast<int>(1 + (d.v0 - pv - opt.dv) / stepV);
+                        maxFit = std::min(maxFit, capByDef);
+                    }
+                }
             }
-        } else if (nf.v1Curr >= bestNoSoftUsedV) {
-            return false;
+            if (maxFit >= 2) {
+                int plateFit = 0;
+                if (depth == 3 && parent.front.v1Curr - pv >= opt.dv) {
+                    plateFit = static_cast<int>(1 + (parent.front.v1Curr - pv - opt.dv) / stepV);
+                    plateFit = std::min(plateFit, maxFit);
+                    if (plateFit >= 2) {
+                        emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
+                                                pu, pv, false, plateFit, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                    }
+                }
+                if (maxFit != plateFit) {
+                    emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
+                                            pu, pv, false, maxFit, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                }
+                if (maxFit >= 8) {
+                    int halfFit = maxFit / 2;
+                    if (halfFit >= 2 && halfFit != plateFit && halfFit != maxFit) {
+                        emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
+                                                pu, pv, false, halfFit, guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                    }
+                }
+            }
         }
     }
-
-    int oldQ = remQty[opt.itemIdx];
-    int newQ = std::max(0, oldQ - 1);
-    uint64_t nextQtyHash = parent.qtyHash
-        ^ splitMix64(static_cast<uint64_t>(opt.itemIdx + 1) * 1000003ULL + static_cast<uint64_t>(oldQ))
-        ^ splitMix64(static_cast<uint64_t>(opt.itemIdx + 1) * 1000003ULL + static_cast<uint64_t>(newQ));
-
-    CandidateMove mv;
-    mv.parentIdx = parentIdx;
-    mv.action = {opt.itemIdx, opt.rotated, depth, softHit, pu, pv, opt.du, opt.dv};
-    mv.front = nf;
-    mv.itemArea = newItemArea;
-    mv.consumedArea = consumed;
-    mv.wasteArea = waste;
-    mv.totalPlaced = parent.totalPlaced + 1;
-    mv.softHits = newSoftHits;
-    mv.qtyHash = nextQtyHash;
-
-    uint64_t h = nextQtyHash;
-    h ^= splitMix64(static_cast<uint64_t>(nf.v1Prev) * 1315423911ULL ^ static_cast<uint64_t>(nf.v1Curr));
-    h ^= splitMix64(static_cast<uint64_t>(nf.u2Prev) * 2654435761ULL ^ static_cast<uint64_t>(nf.u2Curr));
-    h ^= splitMix64(static_cast<uint64_t>(nf.v3Curr) ^ (static_cast<uint64_t>(newSoftHits) << 48));
-    mv.layoutHash = h;
-    mv.guideScore = evaluateGuide(ctx, guide, newItemArea, waste, newSoftHits, nf, mv.action);
-    outMoves.push_back(mv);
     return true;
 }
 

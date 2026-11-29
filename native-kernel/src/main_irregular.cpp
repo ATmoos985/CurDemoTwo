@@ -41,6 +41,7 @@ cutkernel::irregular::IrregularRequest parseRequest(const json& j) {
     req.schemaVersion = j.value("schemaVersion", "1");
     req.mode = j.value("mode", "KNAPSACK");
     req.timeLimitMs = j.value("timeLimitMs", int64_t{3000});
+    req.threads = j.value("threads", 0);
 
     req.materialWidth = j.value("materialWidth", 0.0);
     req.materialHeight = j.value("materialHeight", 0.0);

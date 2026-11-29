@@ -50,6 +50,7 @@ struct ItemTypeSpec {
 struct SolveRequest {
     std::string schemaVersion = "1";
     int64_t timeLimitMs = 3000;
+    int threads = 0; // 0 = auto min(hardware_concurrency, 4)
     int64_t rollW = 0;
     int64_t rollH = 0; // active length in local coordinates
     bool horizontalFirst = true;
