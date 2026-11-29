@@ -277,18 +277,18 @@ public class GlobalPlanningService {
         if (preferRemnants && maxRemnants > 0 && !ctx.candidateRemnants().isEmpty()) {
             List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants = solverSupport.rankRemnants(ctx.candidateRemnants(), ctx.demands());
             boolean multiBinApplied = false;
-            if (!ctx.isContour() && (sortedRemnants.size() > 1 || maxRemnants > 1)) {
+            if (sortedRemnants.size() > 1 || maxRemnants > 1) {
                 long mbBudgetMs = Math.max(400L, (remnantDeadlineNanos - System.nanoTime()) / 1_000_000L);
                 int mbSec = Math.max(1, (int) Math.min(5L, (mbBudgetMs + 999L) / 1000L));
                 Optional<MultiBinResult> mbOpt = solverSupport.trySolveMultiBinRemnants(
-                        sortedRemnants, maxRemnants, ctx.demands(), ctx.pieceGapMm(), mbSec
+                        sortedRemnants, maxRemnants, ctx.demands(), ctx.isContour(), ctx.pieceGapMm(), mbSec
                 );
                 if (mbOpt.isPresent() && mbOpt.get().feasible() && !mbOpt.get().allocations().isEmpty()) {
                     double[] savedOut = new double[]{totalSavedAreaM2};
                     int[] placedOut = new int[]{placedByRemnants};
                     multiBinApplied = applyMultiBinRemnantAllocations(
                             mbOpt.get(), sortedRemnants, maxRemnants, demandById, remainingQty,
-                            remnantAllocations, placedOut, savedOut
+                            remnantAllocations, placedOut, savedOut, ctx.isContour()
                     );
                     placedByRemnants = placedOut[0];
                     totalSavedAreaM2 = savedOut[0];
@@ -506,7 +506,8 @@ public class GlobalPlanningService {
             Map<Integer, Integer> remainingQty,
             List<RemnantAllocation> targetAllocations,
             int[] placedByRemnantsOut,
-            double[] savedAreaM2Out
+            double[] savedAreaM2Out,
+            boolean isContour
     ) {
         Map<String, GlobalPlanningModels.RemnantSnapshot> remById = new LinkedHashMap<>();
         for (GlobalPlanningModels.RemnantSnapshot rem : sortedRemnants) {
@@ -522,7 +523,7 @@ public class GlobalPlanningService {
             if (alloc == null || !usedIds.add(alloc.binId())) continue;
             GlobalPlanningModels.RemnantSnapshot rem = remById.get(alloc.binId());
             if (rem == null || alloc.placements().isEmpty()) continue;
-            RemnantBatch batch = acceptRemnantPlacements(rem, alloc.placements(), demandById, tempRem, false, 0.0);
+            RemnantBatch batch = acceptRemnantPlacements(rem, alloc.placements(), demandById, tempRem, isContour, 0.0);
             if (batch != null) {
                 tempAlloc.add(batch.allocation());
                 tempPlaced += batch.placedCount();

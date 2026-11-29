@@ -421,4 +421,228 @@ class CutKernelMultiBinTests {
             pool.shutdown();
         }
     }
+
+    @Test
+    void irregularMultiBinSerializesContourOrientationsHolesAndEnforcesCrossBinValidation() throws Exception {
+        AtomicReference<String> capturedJson = new AtomicReference<>();
+        CutKernelDaemonPool stubPool = new CutKernelDaemonPool() {
+            @Override
+            public String execute(DaemonRequest request, IncumbentStreamContext.IncumbentListener listener) {
+                capturedJson.set(request.requestJson());
+                return """
+                        {
+                          "schemaVersion": "1",
+                          "status": "FEASIBLE",
+                          "elapsedMs": 28,
+                          "totalPlaced": 3,
+                          "totalRequested": 3,
+                          "binsUsed": 2,
+                          "totalCost": 160.0,
+                          "totalAreaMm2": 1800000.0,
+                          "overallUtilizationPct": 62.5,
+                          "message": "contour multi-bin ok",
+                          "allocations": [
+                            {
+                              "binId": "REM-POLY-1",
+                              "copyIndex": 1,
+                              "width": 1000.0,
+                              "height": 800.0,
+                              "usedLengthMm": 320.0,
+                              "unitCost": 40.0,
+                              "isRemnant": true,
+                              "utilizationPct": 50.0,
+                              "leadInValidCount": 1,
+                              "leadInBlockedCount": 0,
+                              "thermalHotspotCount": 0,
+                              "placements": [
+                                {"typeId": 0, "x": 10.0, "y": 10.0, "angleDeg": 90}
+                              ]
+                            },
+                            {
+                              "binId": "SHEET-MAIN",
+                              "copyIndex": 1,
+                              "width": 1200.0,
+                              "height": 1000.0,
+                              "usedLengthMm": 520.0,
+                              "unitCost": 120.0,
+                              "isRemnant": false,
+                              "utilizationPct": 70.0,
+                              "leadInValidCount": 2,
+                              "leadInBlockedCount": 0,
+                              "thermalHotspotCount": 1,
+                              "placements": [
+                                {"typeId": 0, "x": 10.0, "y": 10.0, "angleDeg": 0},
+                                {"typeId": 1, "x": 400.0, "y": 10.0, "angleDeg": 180}
+                              ]
+                            }
+                          ]
+                        }
+                        """;
+            }
+        };
+
+        SolverFactory factory = new SolverFactory(List.of(irregularWithStubPool(stubPool)));
+        Shape lShapeWithHole = new Shape(
+                "POLYGON", 300, 240,
+                List.of(
+                        new Point(0, 0), new Point(300, 0), new Point(300, 120),
+                        new Point(140, 120), new Point(140, 240), new Point(0, 240)
+                ),
+                List.of(List.of(
+                        new Point(30, 30), new Point(90, 30), new Point(90, 80), new Point(30, 80)
+                ))
+        );
+        Shape triShape = new Shape("POLYGON", 200, 150, List.of(
+                new Point(0, 0), new Point(200, 0), new Point(100, 150)));
+        List<BinInput> bins = List.of(
+                new BinInput("REM-POLY-1", 1000, 800, 1, 40.0, true, 10, false,
+                        List.of(new Exclusion(1, 800, 600, Shape.rectangle(100, 100), 10.0)), null),
+                new BinInput("SHEET-MAIN", 1200, 1000, 2, 120.0, false, 1, false, List.of(), null)
+        );
+        List<Part> parts = List.of(
+                new Part(101, "带孔L件", lShapeWithHole, 2, true, true,
+                        new PartRule("MAIN", false, null, null, null, null, null, "KIT_A", 2)),
+                new Part(102, "三角辅件", triShape, 1, true, true,
+                        new PartRule("AUXILIARY", false, null, null, null, null, null, "KIT_A", 1))
+        );
+        Process proc = new Process("CONTOUR", "SHEET", "left-top", "none", 0, 0, 0, 0.5, "MAXIMIZE_PIECE_AREA", 4.0);
+        MultiBinProblem mbProblem = new MultiBinProblem(
+                "1", MultiBinProblem.STRATEGY_MIN_COST, bins, parts, proc, "auto", 4, ConstraintPack.sheetMetal());
+
+        Optional<MultiBinResult> resOpt = factory.solveMultiBin(mbProblem);
+        assertTrue(resOpt.isPresent());
+        MultiBinResult res = resOpt.get();
+        assertTrue(res.feasible(), res.message());
+        assertEquals("FEASIBLE", res.status());
+        assertEquals("cutkernel-irregular", res.engine());
+        assertEquals(2, res.binsUsed());
+        assertEquals(3, res.totalPlaced());
+        assertEquals(3, res.totalRequested());
+        assertEquals(160.0, res.totalCost(), 1e-6);
+        assertTrue(res.message().contains("引入线有效=3"), res.message());
+
+        // 验证旋转多边形输出与内孔保留
+        NestingResult.Placement rotatedL = res.allocations().get(0).placements().get(0);
+        assertEquals(101, rotatedL.demandId());
+        assertEquals(90, rotatedL.rotationDegrees());
+        assertEquals(240.0, rotatedL.shape().width(), 1e-6);
+        assertEquals(300.0, rotatedL.shape().height(), 1e-6);
+        assertEquals(1, rotatedL.shape().holes().size(), "旋转输出必须完整保留内孔");
+
+        // 验证发往 C++ 的多板异形 JSON 协议字段
+        JsonNode sent = JSON.readTree(capturedJson.get());
+        assertTrue(sent.get("multiBin").asBoolean());
+        assertEquals("CONTOUR", sent.get("mode").asText());
+        assertEquals("MIN_COST", sent.get("strategy").asText());
+        assertEquals(4.0, sent.get("pieceGap").asDouble(), 1e-6);
+        assertEquals(0.5, sent.get("kerf").asDouble(), 1e-6);
+        assertEquals(2.5, sent.get("commonEdgeBonus").asDouble(), 1e-6);
+        assertEquals(3.0, sent.get("leadInMm").asDouble(), 1e-6);
+        assertEquals(40.0, sent.get("thermalSpreadRadiusMm").asDouble(), 1e-6);
+        assertEquals(1.0, sent.get("thermalPenaltyWeight").asDouble(), 1e-6);
+        assertEquals(0.0, sent.get("microJointMinEdgeMm").asDouble(), 1e-6);
+        assertEquals(4, sent.get("bins").get(0).get("materialOuter").size());
+        assertEquals(5.0, sent.get("bins").get(0).get("trimLeft").asDouble(), 1e-6);
+        assertEquals(1, sent.get("bins").get(0).get("exclusions").size());
+        assertEquals(790.0, sent.get("bins").get(0).get("exclusions").get(0).get("outer").get(0).get("x").asDouble(), 1e-6);
+        assertEquals("KIT_A", sent.get("itemTypes").get(0).get("kitGroupId").asText());
+        assertEquals(2, sent.get("itemTypes").get(0).get("kitRatio").asInt());
+        assertEquals(4, sent.get("itemTypes").get(0).get("orientations").size());
+        assertEquals(1, sent.get("itemTypes").get(0).get("orientations").get(1).get("holes").size());
+
+        // 非兼容引擎请求应返回 empty
+        MultiBinProblem deepnestReq = new MultiBinProblem(
+                "1", MultiBinProblem.STRATEGY_REMNANT_FIRST, bins, parts, proc, "deepnest", 4);
+        assertEquals(Optional.empty(), factory.solveMultiBin(deepnestReq));
+
+        // 跨板超排必须被 SolverFactory 拦截为 INVALID_RESULT
+        CutKernelDaemonPool overPlacedPool = new CutKernelDaemonPool() {
+            @Override
+            public String execute(DaemonRequest request, IncumbentStreamContext.IncumbentListener listener) {
+                return """
+                        {
+                          "schemaVersion": "1",
+                          "status": "FEASIBLE",
+                          "elapsedMs": 12,
+                          "totalPlaced": 3,
+                          "totalRequested": 3,
+                          "binsUsed": 2,
+                          "totalCost": 160.0,
+                          "overallUtilizationPct": 60.0,
+                          "allocations": [
+                            {
+                              "binId": "REM-POLY-1",
+                              "copyIndex": 1,
+                              "width": 1000.0,
+                              "height": 800.0,
+                              "usedLengthMm": 320.0,
+                              "unitCost": 40.0,
+                              "isRemnant": true,
+                              "utilizationPct": 40.0,
+                              "placements": [
+                                {"typeId": 0, "x": 10.0, "y": 10.0, "angleDeg": 0},
+                                {"typeId": 0, "x": 350.0, "y": 10.0, "angleDeg": 0}
+                              ]
+                            },
+                            {
+                              "binId": "SHEET-MAIN",
+                              "copyIndex": 1,
+                              "width": 1200.0,
+                              "height": 1000.0,
+                              "usedLengthMm": 300.0,
+                              "unitCost": 120.0,
+                              "isRemnant": false,
+                              "utilizationPct": 20.0,
+                              "placements": [
+                                {"typeId": 0, "x": 10.0, "y": 10.0, "angleDeg": 0}
+                              ]
+                            }
+                          ]
+                        }
+                        """;
+            }
+        };
+        SolverFactory badFactory = new SolverFactory(List.of(irregularWithStubPool(overPlacedPool)));
+        Optional<MultiBinResult> badRes = badFactory.solveMultiBin(mbProblem);
+        assertTrue(badRes.isPresent());
+        assertFalse(badRes.get().feasible());
+        assertEquals("INVALID_RESULT", badRes.get().status());
+    }
+
+    @Test
+    void realNativeIrregularMultiBinSmokeTestIfPresent() {
+        Path iExe = Path.of("data/solver/cutkernel_irregular.exe");
+        Assumptions.assumeTrue(Files.isRegularFile(iExe) && Files.isExecutable(iExe),
+                "跳过异形多板真机烟测：data/solver/cutkernel_irregular.exe 未就绪");
+
+        CutKernelDaemonPool pool = new CutKernelDaemonPool();
+        try {
+            CutKernelIrregularEngine iEngine = new CutKernelIrregularEngine(pool);
+            ReflectionTestUtils.setField(iEngine, "solverPath", iExe.toString());
+            SolverFactory factory = new SolverFactory(List.of(iEngine));
+
+            Shape tri = new Shape("POLYGON", 240, 180, List.of(
+                    new Point(0, 0), new Point(240, 0), new Point(120, 180)));
+            MultiBinProblem mb = new MultiBinProblem(
+                    "1",
+                    MultiBinProblem.STRATEGY_REMNANT_FIRST,
+                    List.of(
+                            new BinInput("REM-I1", 600, 400, 1, 20.0, true, 10, false, List.of(), null),
+                            new BinInput("SHEET-I2", 1000, 800, 1, 100.0, false, 1, false, List.of(), null)
+                    ),
+                    List.of(new Part(1, "三角件", tri, 4, true)),
+                    new Process("CONTOUR", "SHEET", "left-top", "none", 0, 0, 0, 0.5, "MAXIMIZE_PIECE_AREA", 3.0),
+                    "cutkernel-irregular",
+                    4,
+                    ConstraintPack.sheetMetal()
+            );
+            Optional<MultiBinResult> opt = factory.solveMultiBin(mb);
+            assertTrue(opt.isPresent());
+            MultiBinResult res = opt.get();
+            assertTrue(res.feasible(), res.message());
+            assertEquals(4, res.totalPlaced());
+        } finally {
+            pool.shutdown();
+        }
+    }
 }

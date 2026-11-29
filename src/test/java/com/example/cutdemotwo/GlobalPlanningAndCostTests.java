@@ -1489,4 +1489,159 @@ class GlobalPlanningAndCostTests {
         assertEquals(0, fallbackRes.unplacedPieces());
         assertArrayEquals(snapshotBefore, Files.readAllBytes(stateFile));
     }
+
+    @Test
+    void multiMaterialUsesNativeMultiBinForContourRemnantsAndFallsBackCleanly() throws Exception {
+        Path stateFile = temp.resolve("multibin-contour-global-planning.json");
+        FileInventoryStore store = new FileInventoryStore(stateFile.toString());
+        RemnantService inv = new RemnantService(store, false);
+        inv.saveOrUpdateMotherRoll(new MotherRollInfo(
+                "ROLL-POLY-MB", "MODEL-POLY-MB", "BAT-PMB", "织厂", "工业布", "灰", 240.0, "涤", 1200.0, 10000.0, "P-MB"));
+
+        RemnantStock r1 = new RemnantStock("REM-POLY-1", 600, 500, "PM-1", "MODEL-POLY-MB", "AVAILABLE", "ROLL-POLY-MB", true, "角部疵点");
+        r1.setBatchNo("BAT-PMB");
+        r1.setColor("灰");
+        r1.setDefects(List.of(new Defect(1, 0, 0, 50, 50, 10.0)));
+        RemnantStock r2 = new RemnantStock("REM-POLY-2", 600, 500, "PM-2", "MODEL-POLY-MB", "AVAILABLE", "ROLL-POLY-MB", false, "");
+        r2.setBatchNo("BAT-PMB");
+        r2.setColor("灰");
+        inv.registerRemnant(r1);
+        inv.registerRemnant(r2);
+
+        NestingProblem.Shape polyWithHole = new NestingProblem.Shape(
+                "POLYGON", 400, 300,
+                List.of(
+                        new NestingProblem.Point(0, 0),
+                        new NestingProblem.Point(400, 0),
+                        new NestingProblem.Point(400, 300),
+                        new NestingProblem.Point(0, 300)
+                ),
+                List.of(List.of(
+                        new NestingProblem.Point(100, 80),
+                        new NestingProblem.Point(220, 80),
+                        new NestingProblem.Point(220, 180),
+                        new NestingProblem.Point(100, 180)
+                ))
+        );
+
+        byte[] snapshotBefore = Files.readAllBytes(stateFile);
+        var contourMultiBinCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var capturedProblem = new java.util.concurrent.atomic.AtomicReference<com.example.cutdemotwo.contracts.nesting.MultiBinProblem>();
+        var fallbackSolver = createSolver();
+
+        com.example.cutdemotwo.algorithm.api.NestingSolver contourMultiBinSolver =
+                new com.example.cutdemotwo.algorithm.api.NestingSolver() {
+                    @Override public List<com.example.cutdemotwo.contracts.nesting.EngineCapabilities> capabilities() {
+                        return fallbackSolver.capabilities();
+                    }
+                    @Override public String fallbackFor(String engine) { return fallbackSolver.fallbackFor(engine); }
+                    @Override public com.example.cutdemotwo.contracts.jobs.ProblemCheck validateProblem(
+                            NestingProblem p, boolean allowFallback) {
+                        return fallbackSolver.validateProblem(p, allowFallback);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult solve(
+                            NestingProblem p, boolean allowFallback) {
+                        return fallbackSolver.solve(p, allowFallback);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult validateMarkerSeed(
+                            NestingProblem p, List<com.example.cutdemotwo.contracts.jobs.OptimizationRequest.InitialPlacement> poses) {
+                        return fallbackSolver.validateMarkerSeed(p, poses);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult validateAdjustment(
+                            NestingProblem p, List<PlacedPiece> pieces) {
+                        return fallbackSolver.validateAdjustment(p, pieces);
+                    }
+                    @Override public List<com.example.cutdemotwo.contracts.nesting.NestingResult.Placement> validateContourAdjustment(
+                            NestingProblem p, List<PlacedPiece> pieces) {
+                        return fallbackSolver.validateContourAdjustment(p, pieces);
+                    }
+                    @Override public java.util.Optional<com.example.cutdemotwo.contracts.nesting.MultiBinResult> solveMultiBin(
+                            com.example.cutdemotwo.contracts.nesting.MultiBinProblem problem) {
+                        contourMultiBinCalls.incrementAndGet();
+                        capturedProblem.set(problem);
+                        var p1 = new com.example.cutdemotwo.contracts.nesting.NestingResult.Placement(
+                                1, 1, "异形垫片", 100.0, 100.0, polyWithHole, 0);
+                        var p2 = new com.example.cutdemotwo.contracts.nesting.NestingResult.Placement(
+                                2, 1, "异形垫片", 20.0, 20.0, polyWithHole, 0);
+                        return java.util.Optional.of(new com.example.cutdemotwo.contracts.nesting.MultiBinResult(
+                                "FEASIBLE", true, "cutkernel-irregular", 15L, 2, 3, 2, 0.0, 58.0,
+                                List.of(
+                                        new com.example.cutdemotwo.contracts.nesting.MultiBinResult.BinAllocation(
+                                                "REM-POLY-1", 1, 600.0, 500.0, 400.0, 0.0, true, 58.0, List.of(p1), List.of(), List.of()),
+                                        new com.example.cutdemotwo.contracts.nesting.MultiBinResult.BinAllocation(
+                                                "REM-POLY-2", 1, 600.0, 500.0, 320.0, 0.0, true, 58.0, List.of(p2), List.of(), List.of())
+                                ),
+                                "ok"));
+                    }
+                };
+
+        GlobalPlanningService planning = new GlobalPlanningService(inv, contourMultiBinSolver);
+        var res = planning.planMultiMaterial(new GlobalPlanningService.MultiMaterialPlanRequest(
+                null, "MODEL-POLY-MB", "BAT-PMB", "灰", true, 2, null, 5000L, 4.0, 0.0,
+                List.of(new GlobalPlanningService.DemandItem(1, "异形垫片", 400, 300, 3, true, null, polyWithHole))
+        ));
+        assertEquals(1, contourMultiBinCalls.get(), "异形多料头阶段应优先走 solveMultiBin");
+        var sentMb = capturedProblem.get();
+        assertNotNull(sentMb);
+        assertEquals("CONTOUR", sentMb.process().mode());
+        assertEquals("left-top", sentMb.process().startCorner());
+        assertEquals("none", sentMb.process().firstStageOrientation());
+        assertEquals("POLYGON", sentMb.parts().get(0).shape().type());
+        assertEquals(1, sentMb.parts().get(0).shape().holes().size());
+        var rem1Bin = sentMb.bins().stream().filter(b -> "REM-POLY-1".equals(b.binId())).findFirst().orElseThrow();
+        assertEquals(1, rem1Bin.exclusions().size());
+        assertEquals(60.0, rem1Bin.exclusions().get(0).shape().width(), 1e-6);
+        assertEquals(0.0, rem1Bin.exclusions().get(0).clearance(), 1e-6);
+
+        assertEquals(2, res.placedByRemnants());
+        assertEquals(1, res.placedByRoll());
+        assertEquals(0, res.unplacedPieces());
+        assertEquals(2, res.remnantAllocations().size());
+        var snap0 = res.remnantAllocations().get(0).placements().get(0);
+        assertNotNull(snap0.polygon(), "异形多料头回填必须保留外轮廓 polygon");
+        assertNotNull(snap0.holes(), "异形多料头回填必须保留内孔 holes");
+        assertEquals(1, snap0.holes().size());
+
+        // 当 solveMultiBin 返回 empty 时应无缝回退至逐块 solveForMaterial
+        com.example.cutdemotwo.algorithm.api.NestingSolver emptyMbSolver =
+                new com.example.cutdemotwo.algorithm.api.NestingSolver() {
+                    @Override public List<com.example.cutdemotwo.contracts.nesting.EngineCapabilities> capabilities() {
+                        return fallbackSolver.capabilities();
+                    }
+                    @Override public String fallbackFor(String engine) { return fallbackSolver.fallbackFor(engine); }
+                    @Override public com.example.cutdemotwo.contracts.jobs.ProblemCheck validateProblem(
+                            NestingProblem p, boolean allowFallback) {
+                        return fallbackSolver.validateProblem(p, allowFallback);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult solve(
+                            NestingProblem p, boolean allowFallback) {
+                        return fallbackSolver.solve(p, allowFallback);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult validateMarkerSeed(
+                            NestingProblem p, List<com.example.cutdemotwo.contracts.jobs.OptimizationRequest.InitialPlacement> poses) {
+                        return fallbackSolver.validateMarkerSeed(p, poses);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult validateAdjustment(
+                            NestingProblem p, List<PlacedPiece> pieces) {
+                        return fallbackSolver.validateAdjustment(p, pieces);
+                    }
+                    @Override public List<com.example.cutdemotwo.contracts.nesting.NestingResult.Placement> validateContourAdjustment(
+                            NestingProblem p, List<PlacedPiece> pieces) {
+                        return fallbackSolver.validateContourAdjustment(p, pieces);
+                    }
+                    @Override public java.util.Optional<com.example.cutdemotwo.contracts.nesting.MultiBinResult> solveMultiBin(
+                            com.example.cutdemotwo.contracts.nesting.MultiBinProblem problem) {
+                        return java.util.Optional.empty();
+                    }
+                };
+        GlobalPlanningService fallbackPlanning = new GlobalPlanningService(inv, emptyMbSolver);
+        var fallbackRes = fallbackPlanning.planMultiMaterial(new GlobalPlanningService.MultiMaterialPlanRequest(
+                null, "MODEL-POLY-MB", "BAT-PMB", "灰", true, 2, null, 5000L, 4.0, 0.0,
+                List.of(new GlobalPlanningService.DemandItem(1, "异形垫片", 400, 300, 3, true, null, polyWithHole))
+        ));
+        assertEquals(2, fallbackRes.placedByRemnants());
+        assertEquals(1, fallbackRes.placedByRoll());
+        assertEquals(0, fallbackRes.unplacedPieces());
+        assertArrayEquals(snapshotBefore, Files.readAllBytes(stateFile));
+    }
 }

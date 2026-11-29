@@ -236,18 +236,7 @@ final class GlobalPlanningSolverSupport {
         for (Defect d : defects) {
             if (d == null || d.getW() <= 0 || d.getH() <= 0) continue;
             if (isContour) {
-                double x = GlobalPlanningModels.floor1(Math.max(0.0, d.getX() - d.getMargin()));
-                double y = GlobalPlanningModels.floor1(Math.max(0.0, d.getY() - d.getMargin()));
-                double right = Math.min(matW, GlobalPlanningModels.ceil1(d.getX() + d.getW() + d.getMargin()));
-                double bottom = Math.min(matL, GlobalPlanningModels.ceil1(d.getY() + d.getH() + d.getMargin()));
-                double w = GlobalPlanningModels.round1(right - x);
-                double h = GlobalPlanningModels.round1(bottom - y);
-                if (w > 0 && h > 0 && x < matW && y < matL) {
-                    exclusions.add(new NestingProblem.Exclusion(
-                            exclusions.size() + 1, x, y,
-                            NestingProblem.Shape.rectangle(w, h), 0.0
-                    ));
-                }
+                addContourExclusion(exclusions, d, matW, matL);
             } else {
                 addRectExclusion(exclusions, d, matW, matL);
             }
@@ -327,11 +316,12 @@ final class GlobalPlanningSolverSupport {
         }
     }
 
-    /** 尝试通过 NestingSolver 原生多板/多卷求解器联合规划直刀料头；不支持或异常时返回 empty 以便回退逐块接力。 */
+    /** 尝试通过 NestingSolver 原生多板/多卷求解器联合规划直刀或异形料头；不支持或异常时返回 empty 以便回退逐块接力。 */
     Optional<MultiBinResult> trySolveMultiBinRemnants(
             List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants,
             int maxRemnants,
             List<GlobalPlanningModels.NormalizedDemand> demands,
+            boolean isContour,
             double pieceGapMm,
             int timeLimitSeconds
     ) {
@@ -350,7 +340,10 @@ final class GlobalPlanningSolverSupport {
             }
             List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
             for (Defect d : rem.defects()) {
-                if (d != null && d.getW() > 0 && d.getH() > 0) {
+                if (d == null || d.getW() <= 0 || d.getH() <= 0) continue;
+                if (isContour) {
+                    addContourExclusion(exclusions, d, bw, bh);
+                } else {
                     addRectExclusion(exclusions, d, bw, bh);
                 }
             }
@@ -362,34 +355,63 @@ final class GlobalPlanningSolverSupport {
             return Optional.empty();
         }
         List<NestingProblem.Part> parts = demands.stream()
-                .map(d -> new NestingProblem.Part(
-                        d.id(),
-                        d.name(),
-                        NestingProblem.Shape.rectangle(
-                                GlobalPlanningModels.ceil1(d.width()),
-                                GlobalPlanningModels.ceil1(d.length())),
-                        d.quantity(),
-                        d.allowRotation()
-                ))
+                .map(d -> isContour
+                        ? new NestingProblem.Part(
+                                d.id(),
+                                d.name(),
+                                d.shape() != null ? d.shape()
+                                        : NestingProblem.Shape.rectangle(
+                                                GlobalPlanningModels.ceil1(d.width()),
+                                                GlobalPlanningModels.ceil1(d.length())),
+                                d.quantity(),
+                                d.allowRotation(),
+                                d.allowHalfTurn())
+                        : new NestingProblem.Part(
+                                d.id(),
+                                d.name(),
+                                NestingProblem.Shape.rectangle(
+                                        GlobalPlanningModels.ceil1(d.width()),
+                                        GlobalPlanningModels.ceil1(d.length())),
+                                d.quantity(),
+                                d.allowRotation()))
                 .toList();
         double effGap = GlobalPlanningModels.ceil1(Math.max(0.0, pieceGapMm));
-        NestingProblem.Process process = new NestingProblem.Process(
-                "GUILLOTINE", "SHEET", "left-top", "horizontal",
-                0.0, 200.0, 300.0, 0.0, "MAXIMIZE_PIECE_AREA", effGap
-        );
+        NestingProblem.Process process = isContour
+                ? new NestingProblem.Process(
+                        "CONTOUR", "SHEET", "left-top", "none",
+                        0.0, 0.0, 0.0, 0.0, "MAXIMIZE_PIECE_AREA", effGap)
+                : new NestingProblem.Process(
+                        "GUILLOTINE", "SHEET", "left-top", "horizontal",
+                        0.0, 200.0, 300.0, 0.0, "MAXIMIZE_PIECE_AREA", effGap);
         MultiBinProblem problem = new MultiBinProblem(
                 "1",
                 MultiBinProblem.STRATEGY_REMNANT_FIRST,
                 bins,
                 parts,
                 process,
-                resolveAvailableEngine(false),
+                resolveAvailableEngine(isContour),
                 Math.max(1, timeLimitSeconds)
         );
         try {
             return nestingSolver.solveMultiBin(problem);
         } catch (RuntimeException ex) {
             return Optional.empty();
+        }
+    }
+
+    private static void addContourExclusion(
+            List<NestingProblem.Exclusion> exclusions, Defect d, double matW, double matL) {
+        double x = GlobalPlanningModels.floor1(Math.max(0.0, d.getX() - d.getMargin()));
+        double y = GlobalPlanningModels.floor1(Math.max(0.0, d.getY() - d.getMargin()));
+        double right = Math.min(matW, GlobalPlanningModels.ceil1(d.getX() + d.getW() + d.getMargin()));
+        double bottom = Math.min(matL, GlobalPlanningModels.ceil1(d.getY() + d.getH() + d.getMargin()));
+        double w = GlobalPlanningModels.round1(right - x);
+        double h = GlobalPlanningModels.round1(bottom - y);
+        if (w > 0 && h > 0 && x < matW && y < matL) {
+            exclusions.add(new NestingProblem.Exclusion(
+                    exclusions.size() + 1, x, y,
+                    NestingProblem.Shape.rectangle(w, h), 0.0
+            ));
         }
     }
 

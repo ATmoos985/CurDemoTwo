@@ -195,15 +195,37 @@ public class SolverFactory implements NestingSolver {
             return Optional.empty();
         }
         String requested = problem.engine();
+        String mode = problem.process() != null ? problem.process().mode() : null;
+        if (mode != null && "CONTOUR".equalsIgnoreCase(mode.trim())) {
+            boolean compatible = requested == null || requested.isBlank()
+                    || "auto".equalsIgnoreCase(requested)
+                    || "cutkernel-irregular".equalsIgnoreCase(requested);
+            if (!compatible) {
+                return Optional.empty();
+            }
+            ICutSolverEngine engine = engineMap.get("cutkernel-irregular");
+            if (!(engine instanceof CutKernelIrregularEngine irregular) || !irregular.isAvailable()) {
+                return Optional.empty();
+            }
+            Optional<MultiBinResult> rawOpt = irregular.solveMultiBin(problem);
+            if (rawOpt.isEmpty() || !rawOpt.get().feasible() || rawOpt.get().allocations().isEmpty()) {
+                return rawOpt;
+            }
+            String error = validateContourMultiBinResult(problem, rawOpt.get());
+            if (error != null) {
+                log.warn("cutkernel-irregular 多板求解结果未通过几何/数量守恒校验：{}", error);
+                return Optional.of(MultiBinResult.failure("INVALID_RESULT", error, rawOpt.get().engine(), rawOpt.get().elapsedMs()));
+            }
+            return rawOpt;
+        }
+
         boolean compatibleEngine = requested == null || requested.isBlank()
                 || "auto".equalsIgnoreCase(requested)
                 || "cutkernel-guillotine".equalsIgnoreCase(requested);
         if (!compatibleEngine) {
             return Optional.empty();
         }
-        if (problem.process() != null && problem.process().mode() != null
-                && !problem.process().mode().isBlank()
-                && !"GUILLOTINE".equalsIgnoreCase(problem.process().mode())) {
+        if (mode != null && !mode.isBlank() && !"GUILLOTINE".equalsIgnoreCase(mode)) {
             return Optional.empty();
         }
         for (NestingProblem.Part part : problem.parts()) {
@@ -230,6 +252,78 @@ public class SolverFactory implements NestingSolver {
             return Optional.of(MultiBinResult.failure("INVALID_RESULT", error, res.engine(), res.elapsedMs()));
         }
         return rawOpt;
+    }
+
+    private static String validateContourMultiBinResult(MultiBinProblem problem, MultiBinResult result) {
+        Map<Integer, NestingProblem.Part> demands = new HashMap<>();
+        for (NestingProblem.Part part : problem.parts()) {
+            if (part != null) {
+                demands.put(part.id(), part);
+            }
+        }
+        Map<String, MultiBinProblem.BinInput> binById = new HashMap<>();
+        for (MultiBinProblem.BinInput b : problem.bins()) {
+            if (b != null) {
+                binById.put(b.binId(), b);
+            }
+        }
+        Map<Integer, Integer> totalCounts = new HashMap<>();
+        Map<String, Integer> binCopies = new HashMap<>();
+        NestingProblem.Process baseProc = problem.process() != null
+                ? problem.process()
+                : new NestingProblem.Process("CONTOUR", "SHEET", "left-top", "none",
+                        0.0, 0.0, 0.0, 0.0, "MAXIMIZE_PIECE_AREA", 0.0);
+        String schema = problem.schemaVersion() != null ? problem.schemaVersion() : "1";
+        int timeLimit = Math.max(1, problem.timeLimitSeconds());
+
+        for (MultiBinResult.BinAllocation alloc : result.allocations()) {
+            if (alloc == null || alloc.width() <= 0 || alloc.height() <= 0) {
+                return "异形多板结果包含无效板材尺寸";
+            }
+            MultiBinProblem.BinInput srcBin = binById.get(alloc.binId());
+            if (srcBin != null && srcBin.maxCopies() > 0
+                    && binCopies.merge(alloc.binId(), 1, Integer::sum) > srcBin.maxCopies()) {
+                return "异形多板结果超出板材可用张数上限: " + alloc.binId();
+            }
+            for (NestingResult.Placement p : alloc.placements()) {
+                if (p == null || p.shape() == null) {
+                    return "异形多板结果包含空裁片";
+                }
+                NestingProblem.Part demand = demands.get(p.demandId());
+                if (demand == null) {
+                    return "异形多板结果包含未知需求标识: " + p.demandId();
+                }
+                if (totalCounts.merge(demand.id(), 1, Integer::sum) > demand.quantity()) {
+                    return "异形多板结果跨板放置总数超过需求量: " + demand.name();
+                }
+                if (Math.floorMod(p.rotationDegrees(), 360) != 0
+                        && CutKernelMultiBinCodec.isGrainLocked(problem.constraintPack(), demand)) {
+                    return "异形多板结果违反顺纹锁定约束: " + demand.name();
+                }
+            }
+            if (alloc.placements().isEmpty()) {
+                continue;
+            }
+            NestingProblem.Material mat = new NestingProblem.Material(
+                    alloc.binId(),
+                    NestingProblem.Shape.rectangle(alloc.width(), alloc.height()),
+                    srcBin != null ? srcBin.exclusions() : List.of(),
+                    false,
+                    srcBin != null ? srcBin.fabricRule() : null
+            );
+            NestingProblem binProblem = new NestingProblem(
+                    schema, "mm", mat, problem.parts(), baseProc,
+                    "cutkernel-irregular", timeLimit, problem.constraintPack()
+            );
+            EngineResult candidate = new EngineResult();
+            candidate.setSuccess(true);
+            candidate.setPlacements(alloc.placements());
+            String error = PolygonResultValidator.validate(binProblem, candidate);
+            if (error != null) {
+                return "板材 " + alloc.binId() + " 校验失败: " + error;
+            }
+        }
+        return null;
     }
 
     private static String validateMultiBinResult(MultiBinProblem problem, MultiBinResult result) {

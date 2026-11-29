@@ -3,6 +3,11 @@ package com.example.cutdemotwo.algorithm.nesting;
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
+import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.ProtocolExclusion;
+import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.ProtocolItemType;
+import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.ProtocolOrientation;
+import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.ProtocolPlacement;
+import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.ProtocolPoint;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
 import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
 import com.example.cutdemotwo.algorithm.nesting.constraints.GrainGroupRule;
@@ -10,11 +15,12 @@ import com.example.cutdemotwo.algorithm.nesting.constraints.PatternRepeatRule;
 import com.example.cutdemotwo.algorithm.runtime.IsolatedProcessRunner;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
+import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Exclusion;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.FabricRule;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Part;
-import com.example.cutdemotwo.contracts.nesting.NestingProblem.Point;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape;
 import com.example.cutdemotwo.contracts.nesting.NestingResult.Placement;
 import org.slf4j.Logger;
@@ -22,9 +28,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
@@ -42,17 +46,14 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 自主可控 C++20 二维异形内核 {@code cutkernel-irregular} 的 Java 桥接适配层。
  * 负责将 {@link NestingProblem}、多边形外环/内孔、膨胀禁入区、离散旋转轮廓与窗帘工艺约束序列化为协议 JSON，
- * 通过 {@link IsolatedProcessRunner} 执行原生进程，并将输出位姿映射为原生保真轮廓。
+ * 通过 {@link IsolatedProcessRunner} / {@link CutKernelDaemonPool} 执行原生进程，并将输出位姿映射为原生保真轮廓；
+ * 多板联合排料协议编解码委托 {@link CutKernelIrregularMultiBinCodec} 处理。
  */
 @Service
 public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCapable {
     private static final Logger log = LoggerFactory.getLogger(CutKernelIrregularEngine.class);
     private static final int DIAGNOSTIC_LOG_TAIL_BYTES = 4096;
     private static final double PROTOCOL_RESOLUTION_MM = 0.1;
-    private static final ObjectMapper JSON = JsonMapper.builder()
-            .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-            .build();
 
     @Value("${cutkernel.irregular.executable.path:data/solver/cutkernel_irregular.exe}")
     private String solverPath = "data/solver/cutkernel_irregular.exe";
@@ -120,6 +121,47 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         return solveWithMode(problem, "STRIP_COMPACT");
     }
 
+    /** 原生多板/多卷联合异形求解入口（优先复用 --daemon 常驻进程池，失败安全降级至 -i/-o）。 */
+    public Optional<MultiBinResult> solveMultiBin(MultiBinProblem problem) {
+        ComputationCancellation.check();
+        if (!isAvailable() || problem == null || problem.process() == null) {
+            return Optional.empty();
+        }
+        String mode = problem.process().mode();
+        if (mode != null && !mode.isBlank()
+                && !"CONTOUR".equalsIgnoreCase(mode) && !"KNAPSACK".equalsIgnoreCase(mode)) {
+            return Optional.empty();
+        }
+        List<MultiBinProblem.BinInput> bins = CutKernelIrregularMultiBinCodec.filterValidBins(problem);
+        List<Part> itemTypes = CutKernelIrregularMultiBinCodec.filterValidParts(problem);
+        if (bins.isEmpty() || itemTypes.isEmpty()) {
+            return Optional.empty();
+        }
+
+        int timeLimitSec = Math.max(1, problem.timeLimitSeconds() > 0 ? problem.timeLimitSeconds() : 3);
+        try {
+            String rawOutput = executeNativeJson(
+                    threads -> CutKernelIrregularMultiBinCodec.buildProtocolJson(problem, bins, itemTypes, threads),
+                    timeLimitSec,
+                    false,
+                    "MULTI_BIN"
+            );
+            return Optional.of(CutKernelIrregularMultiBinCodec.parseResponse(
+                    rawOutput, problem, bins, itemTypes, getEngineType()));
+        } catch (CancellationException cancelled) {
+            throw cancelled;
+        } catch (NativeExecException execErr) {
+            return Optional.of(MultiBinResult.failure("FAILED", execErr.getMessage(), getEngineType(), 0L));
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            log.error("cutkernel-irregular multi-bin execution error", e);
+            return Optional.of(MultiBinResult.failure(
+                    "FAILED", "自主异形多板内核执行异常: " + e.getMessage(), getEngineType(), 0L));
+        }
+    }
+
     private EngineResult solveWithMode(NestingProblem problem, String mode) {
         ComputationCancellation.check();
         if (!isAvailable()) {
@@ -140,17 +182,43 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             return empty;
         }
 
-        long acquireWaitMs = Math.max(2000L, Math.min(30_000L, problem.timeLimitSeconds() * 2000L));
+        try {
+            String rawOutput = executeNativeJson(
+                    threads -> buildProtocolJson(problem, itemTypes, mode, threads),
+                    problem.timeLimitSeconds(),
+                    IncumbentStreamContext.hasListener(),
+                    mode
+            );
+            return parseResponse(rawOutput, problem, itemTypes);
+        } catch (CancellationException cancelled) {
+            throw cancelled;
+        } catch (NativeExecException execErr) {
+            return failure("FAILED", execErr.getMessage());
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            log.error("cutkernel-irregular execution error", e);
+            return failure("FAILED", "自主异形内核执行异常: " + e.getMessage());
+        }
+    }
+
+    private String executeNativeJson(
+            java.util.function.IntFunction<String> jsonBuilder,
+            int timeLimitSeconds,
+            boolean streamIncumbents,
+            String modeTag
+    ) throws IOException, NativeExecException {
+        long acquireWaitMs = Math.max(2000L, Math.min(30_000L, timeLimitSeconds * 2000L));
         int poolLimit = CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
 
         if (daemonEnabled && daemonPool != null) {
             int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
             try {
                 int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
-                String inputJson = buildProtocolJson(problem, itemTypes, mode, threads);
-                long timeLimitMs = nativeTimeLimitMs(problem.timeLimitSeconds());
-                boolean streamIncumbents = IncumbentStreamContext.hasListener();
-                String rawOutput = daemonPool.execute(
+                String inputJson = jsonBuilder.apply(threads);
+                long timeLimitMs = nativeTimeLimitMs(timeLimitSeconds);
+                return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
                                 CutKernelDaemonPool.KernelKind.IRREGULAR,
                                 solverPath,
@@ -161,11 +229,10 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                                 timeLimitMs,
                                 streamIncumbents
                         ),
-                        IncumbentStreamContext.current()
+                        streamIncumbents ? IncumbentStreamContext.current() : null
                 );
-                return parseResponse(rawOutput, problem, itemTypes);
             } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
-                log.warn("cutkernel-irregular ({}) 常驻进程池回退至 -i/-o 一次性运行路径：{}", mode, fallback.getMessage());
+                log.warn("cutkernel-irregular ({}) 常驻进程池回退至 -i/-o 一次性运行路径：{}", modeTag, fallback.getMessage());
             } catch (CancellationException cancelled) {
                 throw cancelled;
             } catch (Exception e) {
@@ -173,7 +240,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                     Thread.currentThread().interrupt();
                 }
                 log.error("cutkernel-irregular daemon execution error", e);
-                return failure("FAILED", "自主异形内核执行异常: " + e.getMessage());
+                throw new NativeExecException("自主异形内核执行异常: " + e.getMessage());
             } finally {
                 CutKernelGuillotineEngine.decrementActiveProcesses();
             }
@@ -181,7 +248,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
 
         Semaphore semaphore = CutKernelGuillotineEngine.resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
         if (!CutKernelGuillotineEngine.acquirePermit(semaphore, acquireWaitMs)) {
-            return failure("FAILED", "自主异形内核并发队列繁忙，等待超时；请稍后重试");
+            throw new NativeExecException("自主异形内核并发队列繁忙，等待超时；请稍后重试");
         }
 
         int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
@@ -194,7 +261,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             Path outputFile = tmpDir.resolve("output.json");
 
             int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
-            String inputJson = buildProtocolJson(problem, itemTypes, mode, threads);
+            String inputJson = jsonBuilder.apply(threads);
             Files.writeString(inputFile, inputJson, StandardCharsets.UTF_8);
 
             ProcessBuilder pb = new ProcessBuilder(CutKernelGuillotineEngine.buildNativeCommand(
@@ -204,25 +271,24 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             pb.redirectOutput(solverLog.toFile());
 
             IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(
-                    pb, (problem.timeLimitSeconds() + 5L) * 1000L, IsolatedProcessRunner.DEFAULT_POLL_MILLIS, true);
+                    pb, (timeLimitSeconds + 5L) * 1000L, IsolatedProcessRunner.DEFAULT_POLL_MILLIS, true);
             if (run.timedOut()) {
                 logDiagnosticTail("cutkernel-irregular timed out", solverLog, -1);
-                throw new IOException("自主异形内核求解超过时限，已终止；库存未变更");
+                throw new NativeExecException("自主异形内核求解超过时限，已终止；库存未变更");
             }
             int exitCode = run.exitCode();
-            log.info("cutkernel-irregular ({}) finished with code {}", mode, exitCode);
+            log.info("cutkernel-irregular ({}) finished with code {}", modeTag, exitCode);
 
             if (exitCode != 0 || !Files.isRegularFile(outputFile) || Files.size(outputFile) == 0L) {
                 logDiagnosticTail("cutkernel-irregular failure", solverLog, exitCode);
-                return failure("FAILED", exitCode == -1073741515
+                throw new NativeExecException(exitCode == -1073741515
                         ? "自主异形内核缺少运行库（0xC0000135），请检查服务器 C++ 运行环境；库存未变更"
                         : "自主异形内核退出码 " + exitCode + "，未生成有效输出；请检查输入与运行环境");
             }
 
-            String rawOutput = Files.readString(outputFile, StandardCharsets.UTF_8);
-            return parseResponse(rawOutput, problem, itemTypes);
-        } catch (CancellationException cancelled) {
-            throw cancelled;
+            return Files.readString(outputFile, StandardCharsets.UTF_8);
+        } catch (CancellationException | NativeExecException e) {
+            throw e;
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -233,7 +299,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             } else {
                 log.error("cutkernel-irregular execution error", e);
             }
-            return failure("FAILED", "自主异形内核执行异常: " + e.getMessage());
+            throw new NativeExecException("自主异形内核执行异常: " + e.getMessage());
         } finally {
             CutKernelGuillotineEngine.decrementActiveProcesses();
             semaphore.release();
@@ -264,21 +330,14 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                         new ProtocolPoint(matW, matH),
                         new ProtocolPoint(0.0, matH)
                 )
-                : toProtocolPoints(PolygonGeometry.vertices(matShape));
-        List<List<ProtocolPoint>> materialHoles = toProtocolRings(matShape.holes());
+                : CutKernelIrregularMultiBinCodec.toProtocolPoints(PolygonGeometry.vertices(matShape));
+        List<List<ProtocolPoint>> materialHoles = CutKernelIrregularMultiBinCodec.toProtocolRings(matShape.holes());
 
         String corner = problem.process().startCorner() == null ? "left-top" : problem.process().startCorner();
         boolean preferRight = corner.startsWith("right");
         boolean preferBottom = !"STRIP_COMPACT".equals(mode) && corner.endsWith("bottom");
 
-        List<ProtocolExclusion> exclusions = new ArrayList<>(problem.material().exclusions().size());
-        for (Exclusion d : problem.material().exclusions()) {
-            var expanded = ContourGeometrySupport.expandExclusion(d);
-            List<ProtocolPoint> outer = PolygonGeometry.vertices(expanded.shape()).stream()
-                    .map(pt -> new ProtocolPoint(pt.x() + expanded.x(), pt.y() + expanded.y()))
-                    .toList();
-            exclusions.add(new ProtocolExclusion(d.id(), outer));
-        }
+        List<ProtocolExclusion> exclusions = CutKernelIrregularMultiBinCodec.buildExclusions(problem.material().exclusions());
 
         ConstraintPipeline pipeline = CurtainConstraintPack.forProblem(problem);
         FabricRule fabricRule = problem.material().fabricRule();
@@ -318,30 +377,8 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             List<Integer> allowedAngles = GrainGroupRule.normalizedGroupId(part) != null
                     ? GrainGroupRule.allowedAnglesForPart(problem, part)
                     : part.contourAngles();
-            List<ProtocolOrientation> orientations = new ArrayList<>(allowedAngles.size());
-            for (int rawAngle : allowedAngles) {
-                int angleDeg = Math.floorMod(rawAngle, 360);
-                Shape rotated = PolygonGeometry.rotate(part.shape(), angleDeg);
-                double[] anchor = hasPattern
-                        ? PatternRepeatRule.transformedAnchor(part, angleDeg)
-                        : new double[]{0.0, 0.0};
-                orientations.add(new ProtocolOrientation(
-                        angleDeg,
-                        rotated.width(),
-                        rotated.height(),
-                        toProtocolPoints(PolygonGeometry.vertices(rotated)),
-                        toProtocolRings(rotated.holes()),
-                        anchor[0],
-                        anchor[1]
-                ));
-            }
-
-            String orientationGroupId = (part.rule() != null && part.rule().grainGroupId() != null)
-                    ? part.rule().grainGroupId().trim() : "";
-            String kitGroupId = (part.rule() != null && part.rule().kitGroupId() != null)
-                    ? part.rule().kitGroupId().trim() : "";
-            int kitRatio = (part.rule() != null && part.rule().kitRatio() != null)
-                    ? Math.max(1, part.rule().kitRatio()) : 1;
+            List<ProtocolOrientation> orientations = CutKernelIrregularMultiBinCodec.buildOrientations(
+                    part, allowedAngles, hasPattern);
 
             specs.add(new ProtocolItemType(
                     type,
@@ -358,9 +395,9 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                     patternPhaseX,
                     patternPhaseY,
                     patternTolerance,
-                    orientationGroupId,
-                    kitGroupId,
-                    kitRatio,
+                    CutKernelMultiBinCodec.grainGroupId(part),
+                    CutKernelMultiBinCodec.kitGroupId(part),
+                    CutKernelMultiBinCodec.kitRatio(part),
                     orientations
             ));
         }
@@ -406,11 +443,11 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                 thermalPenaltyWeight,
                 microJointMinEdgeMm
         );
-        return JSON.writeValueAsString(payload);
+        return CutKernelIrregularMultiBinCodec.JSON.writeValueAsString(payload);
     }
 
     EngineResult parseResponse(String rawJson, NestingProblem problem, List<Part> itemTypes) throws IOException {
-        ProtocolResponse resp = JSON.readValue(rawJson, ProtocolResponse.class);
+        ProtocolResponse resp = CutKernelIrregularMultiBinCodec.JSON.readValue(rawJson, ProtocolResponse.class);
         if (resp == null) {
             throw new IOException("自主异形内核返回空响应");
         }
@@ -426,7 +463,17 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
 
         EngineResult res = new EngineResult();
         res.setSuccess(true);
-        res.setMessage(formatResponseMessage(resp, problem));
+        boolean hasLaserStats = resp.leadInValidCount() != null
+                || resp.leadInBlockedCount() != null
+                || resp.thermalHotspotCount() != null;
+        res.setMessage(CutKernelIrregularMultiBinCodec.formatLaserSummary(
+                resp.message(),
+                problem != null ? problem.constraintPack() : null,
+                hasLaserStats,
+                resp.leadInValidCount(),
+                resp.leadInBlockedCount(),
+                resp.thermalHotspotCount()
+        ));
         res.setSuggestedFeedLength(resp.usedLengthMm() != null && Double.isFinite(resp.usedLengthMm())
                 ? Math.max(0.0, resp.usedLengthMm())
                 : 0.0);
@@ -468,36 +515,18 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         return res;
     }
 
-    private static List<ProtocolPoint> toProtocolPoints(List<Point> points) {
-        if (points == null || points.isEmpty()) {
-            return List.of();
-        }
-        List<ProtocolPoint> out = new ArrayList<>(points.size());
-        for (Point pt : points) {
-            out.add(new ProtocolPoint(pt.x(), pt.y()));
-        }
-        return out;
-    }
-
-    private static List<List<ProtocolPoint>> toProtocolRings(List<List<Point>> rings) {
-        if (rings == null || rings.isEmpty()) {
-            return List.of();
-        }
-        List<List<ProtocolPoint>> out = new ArrayList<>(rings.size());
-        for (List<Point> ring : rings) {
-            if (ring != null && !ring.isEmpty()) {
-                out.add(toProtocolPoints(ring));
-            }
-        }
-        return out;
-    }
-
     private static EngineResult failure(String status, String message) {
         EngineResult err = new EngineResult();
         err.setSuccess(false);
         err.setFailureStatus(status);
         err.setMessage(message);
         return err;
+    }
+
+    private static final class NativeExecException extends Exception {
+        NativeExecException(String message) {
+            super(message);
+        }
     }
 
     private static void logDiagnosticTail(String summary, Path solverLog, int exitCode) {
@@ -508,60 +537,6 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             log.warn("{} (code={} / 0x{})，solver.log 为空或不可读", summary, exitCode, Integer.toHexString(exitCode));
         }
     }
-
-    private static String formatResponseMessage(ProtocolResponse resp, NestingProblem problem) {
-        ConstraintPack pack = problem != null ? problem.constraintPack() : null;
-        boolean laserEnabled = pack != null && (pack.leadInMm() > 0.0 || pack.thermalSpreadRadiusMm() > 0.0);
-        boolean hasLaserStats = resp.leadInValidCount() != null
-                || resp.leadInBlockedCount() != null
-                || resp.thermalHotspotCount() != null;
-        String base = resp.message() != null ? resp.message().trim() : "";
-        if (!laserEnabled || !hasLaserStats) {
-            return resp.message();
-        }
-        String laserSummary = String.format(
-                "激光原语[引入线有效=%d, 受阻=%d, 热聚簇=%d]",
-                resp.leadInValidCount() != null ? resp.leadInValidCount() : 0,
-                resp.leadInBlockedCount() != null ? resp.leadInBlockedCount() : 0,
-                resp.thermalHotspotCount() != null ? resp.thermalHotspotCount() : 0
-        );
-        return base.isEmpty() ? laserSummary : (base + "；" + laserSummary);
-    }
-
-    private record ProtocolPoint(double x, double y) {}
-
-    private record ProtocolExclusion(int id, List<ProtocolPoint> outer) {}
-
-    private record ProtocolOrientation(
-            int angleDeg,
-            double width,
-            double height,
-            List<ProtocolPoint> outer,
-            List<List<ProtocolPoint>> holes,
-            double anchorX,
-            double anchorY
-    ) {}
-
-    private record ProtocolItemType(
-            int typeId,
-            int qty,
-            double netArea,
-            double minX,
-            double maxX,
-            boolean useExplicitHardDefects,
-            List<Integer> hardDefectIds,
-            boolean patternMatchX,
-            boolean patternMatchY,
-            double patternPeriodX,
-            double patternPeriodY,
-            double patternPhaseX,
-            double patternPhaseY,
-            double patternTolerance,
-            String orientationGroupId,
-            String kitGroupId,
-            int kitRatio,
-            List<ProtocolOrientation> orientations
-    ) {}
 
     private record ProtocolRequest(
             String schemaVersion,
@@ -590,8 +565,6 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             double thermalPenaltyWeight,
             double microJointMinEdgeMm
     ) {}
-
-    private record ProtocolPlacement(int typeId, double x, double y, int angleDeg) {}
 
     private record ProtocolResponse(
             String schemaVersion,
