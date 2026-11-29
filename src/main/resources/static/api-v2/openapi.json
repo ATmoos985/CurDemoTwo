@@ -9544,6 +9544,38 @@
                 "widthMm"
               ]
             }
+          },
+          "batchRegularizationMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "OFF",
+              "ZERO_OVER_EVEN",
+              "EVEN_HALFSPACE",
+              null
+            ],
+            "description": "Optional batch regularization mode to eliminate odd/small-batch setups (default OFF)."
+          },
+          "minRepetitionsPerPattern": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 2,
+            "maximum": 50,
+            "multipleOf": 2,
+            "description": "Optional even minimum repetitions per regularized pattern (2-50, default 4 when enabled)."
+          },
+          "maxExtraRolls": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Optional maximum extra mother rolls allowed above L1 lower bound for regularization (0-100, default 4 when enabled)."
           }
         },
         "required": [
@@ -9757,6 +9789,65 @@
               "null"
             ],
             "minimum": 0
+          },
+          "batchRegularization": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "requestedMode": {
+                "type": "string",
+                "enum": [
+                  "OFF",
+                  "ZERO_OVER_EVEN",
+                  "EVEN_HALFSPACE"
+                ]
+              },
+              "appliedMode": {
+                "type": "string",
+                "enum": [
+                  "OFF",
+                  "ZERO_OVER_EVEN",
+                  "EVEN_HALFSPACE"
+                ]
+              },
+              "oddPatternCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "smallPatternCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minRepetitionsObserved": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "extraRollsUsed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "fallbackTriggered": {
+                "type": "boolean"
+              },
+              "fallbackReason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "requestedMode",
+              "appliedMode",
+              "oddPatternCount",
+              "smallPatternCount",
+              "minRepetitionsObserved",
+              "extraRollsUsed",
+              "fallbackTriggered"
+            ]
           }
         },
         "required": [

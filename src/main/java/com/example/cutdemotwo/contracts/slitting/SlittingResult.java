@@ -18,14 +18,15 @@ public record SlittingResult(
         long usableAreaMm2,
         int totalOverproduced,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer estimatedKnifeChanges,
-        @JsonInclude(JsonInclude.Include.NON_NULL) Integer knifeChangesSaved
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer knifeChangesSaved,
+        @JsonInclude(JsonInclude.Include.NON_NULL) BatchRegularizationSummary batchRegularization
 ) {
     public SlittingResult {
         patterns = List.copyOf(patterns);
         fulfillment = List.copyOf(fulfillment);
     }
 
-    /** 向后兼容 12 参构造器：未写入换刀统计摘要时保持原有字段语义。 */
+    /** 向后兼容 12 参构造器：未写入换刀统计摘要与批量规整摘要时保持原有字段语义。 */
     public SlittingResult(
             String schemaVersion,
             String unit,
@@ -42,8 +43,42 @@ public record SlittingResult(
     ) {
         this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
                 patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
-                null, null);
+                null, null, null);
     }
+
+    /** 向后兼容 14 参构造器：保留原有换刀统计摘要调用方零修改兼容。 */
+    public SlittingResult(
+            String schemaVersion,
+            String unit,
+            String engine,
+            String engineVersion,
+            String status,
+            boolean optimalityProven,
+            List<Pattern> patterns,
+            List<Fulfillment> fulfillment,
+            long pieceAreaMm2,
+            long motherAreaMm2,
+            long usableAreaMm2,
+            int totalOverproduced,
+            Integer estimatedKnifeChanges,
+            Integer knifeChangesSaved
+    ) {
+        this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
+                patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
+                estimatedKnifeChanges, knifeChangesSaved, null);
+    }
+
+    /** 可选批量规整（去奇数车/去零碎车）执行摘要，仅在请求启用批量规整模式时返回。 */
+    public record BatchRegularizationSummary(
+            String requestedMode,
+            String appliedMode,
+            int oddPatternCount,
+            int smallPatternCount,
+            int minRepetitionsObserved,
+            int extraRollsUsed,
+            boolean fallbackTriggered,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String fallbackReason
+    ) {}
 
     public record Pattern(
             String id,

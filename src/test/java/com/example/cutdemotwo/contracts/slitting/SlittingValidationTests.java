@@ -123,4 +123,80 @@ class SlittingValidationTests {
         assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
                 new SlittingProblem("1", "mm", 1200, 10, 10, 1000, 1180, 10, 20, "FAST", base.orders(), 181)));
     }
+
+    @Test void batchRegularizationFieldsAndSummaryAreStrictlyValidated() throws Exception {
+        var base = validProblem();
+
+        // 1. 默认 null / OFF 不允许携带 minRepetitionsPerPattern 或 maxExtraRolls
+        assertDoesNotThrow(() -> SlittingValidation.validateProblem(base.withBatchRegularization("OFF", null, null)));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
+                base.withBatchRegularization(null, 4, null)));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("OFF", null, 4)));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("INVALID_MODE", 4, 4)));
+
+        // 2. 开启模式参数边界（minReps 须为 2..50 偶数；maxExtraRolls 须在 0..100）
+        assertDoesNotThrow(() -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("ZERO_OVER_EVEN", null, null)));
+        assertDoesNotThrow(() -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("EVEN_HALFSPACE", 4, 4)));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("EVEN_HALFSPACE", 3, 4)));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("EVEN_HALFSPACE", 52, 4)));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("ZERO_OVER_EVEN", 4, -1)));
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateProblem(
+                base.withBatchRegularization("ZERO_OVER_EVEN", 4, 101)));
+
+        // 3. 默认 OFF 序列化省略全部新增字段（且不泄漏任何派生 is* 布尔键），保证严格反序列化与历史哈希兼容
+        var mapper = tools.jackson.databind.json.JsonMapper.builder()
+                .enable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build();
+        String jsonDefault = mapper.writeValueAsString(base);
+        assertFalse(jsonDefault.contains("batchRegularizationMode"));
+        assertFalse(jsonDefault.contains("batchRegularizationEnabled"));
+        assertFalse(jsonDefault.contains("minRepetitionsPerPattern"));
+        assertFalse(jsonDefault.contains("maxExtraRolls"));
+        assertEquals(base, mapper.readValue(jsonDefault, SlittingProblem.class));
+        var resDefault = validResult(base);
+        assertFalse(mapper.writeValueAsString(resDefault).contains("batchRegularization"));
+
+        // 4. 结果摘要独立一致性校验
+        var regProblem = base.withBatchRegularization("EVEN_HALFSPACE", 2, 4);
+        var baseRes = validResult(regProblem);
+        var validSummary = new SlittingResult.BatchRegularizationSummary(
+                "EVEN_HALFSPACE", "EVEN_HALFSPACE", 0, 0, 2, 0, false, null);
+        var validRegResult = new SlittingResult(
+                baseRes.schemaVersion(), baseRes.unit(), baseRes.engine(), baseRes.engineVersion(),
+                baseRes.status(), baseRes.optimalityProven(), baseRes.patterns(), baseRes.fulfillment(),
+                baseRes.pieceAreaMm2(), baseRes.motherAreaMm2(), baseRes.usableAreaMm2(), baseRes.totalOverproduced(),
+                null, null, validSummary);
+        assertDoesNotThrow(() -> SlittingValidation.validateResult(regProblem, validRegResult));
+
+        // 伪造奇数统计或 EVEN_HALFSPACE 未回退却含小于最小批量刀组 -> 拒收
+        var forgedOdd = new SlittingResult.BatchRegularizationSummary(
+                "EVEN_HALFSPACE", "EVEN_HALFSPACE", 1, 0, 2, 0, false, null);
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateResult(
+                regProblem, new SlittingResult(
+                        baseRes.schemaVersion(), baseRes.unit(), baseRes.engine(), baseRes.engineVersion(),
+                        baseRes.status(), baseRes.optimalityProven(), baseRes.patterns(), baseRes.fulfillment(),
+                        baseRes.pieceAreaMm2(), baseRes.motherAreaMm2(), baseRes.usableAreaMm2(), baseRes.totalOverproduced(),
+                        null, null, forgedOdd)));
+
+        var strictMin4 = base.withBatchRegularization("EVEN_HALFSPACE", 4, 4);
+        var violatesMin4 = new SlittingResult.BatchRegularizationSummary(
+                "EVEN_HALFSPACE", "EVEN_HALFSPACE", 0, 1, 2, 0, false, null);
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateResult(
+                strictMin4, new SlittingResult(
+                        baseRes.schemaVersion(), baseRes.unit(), baseRes.engine(), baseRes.engineVersion(),
+                        baseRes.status(), baseRes.optimalityProven(), baseRes.patterns(), baseRes.fulfillment(),
+                        baseRes.pieceAreaMm2(), baseRes.motherAreaMm2(), baseRes.usableAreaMm2(), baseRes.totalOverproduced(),
+                        null, null, violatesMin4)));
+
+        // 关闭批量规整却返回了 batchRegularization 摘要 -> 拒收
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateResult(
+                base, validRegResult));
+    }
 }

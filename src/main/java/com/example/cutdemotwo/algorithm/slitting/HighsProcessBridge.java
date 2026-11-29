@@ -123,8 +123,34 @@ final class HighsProcessBridge implements AutoCloseable {
             int overCap,
             String profile,
             int channelAThreshold,
-            double timeLimitSec
-    ) {}
+            double timeLimitSec,
+            int minRepetitions,
+            int maxExtraRolls,
+            int maxTotalRollsCap,
+            boolean lpOnly
+    ) {
+        /** 向后兼容 14 参构造器：标准精确求解模式（最小重复 1 车、允许额外车数 0、无绝对车数上界覆盖）。 */
+        GroupSolveRequest(
+                int[] widths,
+                int[] demands,
+                int[] rollWidths,
+                int[] pieceWidths,
+                int[] distinctCounts,
+                int[] totalStrips,
+                int[] colPtr,
+                int[] rowIdx,
+                int[] rowVal,
+                int maxWidthMm,
+                int overCap,
+                String profile,
+                int channelAThreshold,
+                double timeLimitSec
+        ) {
+            this(widths, demands, rollWidths, pieceWidths, distinctCounts, totalStrips,
+                    colPtr, rowIdx, rowVal, maxWidthMm, overCap, profile, channelAThreshold, timeLimitSec,
+                    1, 0, 0, false);
+        }
+    }
 
     /** 单工艺组求解响应。 */
     record GroupSolveResponse(

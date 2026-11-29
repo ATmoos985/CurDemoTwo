@@ -164,6 +164,35 @@ public final class SlittingValidation {
         if (p.seqGroupBeta() != null && (!Double.isFinite(p.seqGroupBeta()) || p.seqGroupBeta() < 0.0)) {
             throw new ValidationException("INVALID_INPUT", "顺序组惩罚权重 beta 必须为非负有限数");
         }
+        String regMode = p.batchRegularizationMode();
+        if (regMode != null
+                && !SlittingProblem.BATCH_REG_OFF.equals(regMode)
+                && !SlittingProblem.BATCH_REG_ZERO_OVER_EVEN.equals(regMode)
+                && !SlittingProblem.BATCH_REG_EVEN_HALFSPACE.equals(regMode)) {
+            throw new ValidationException("INVALID_INPUT",
+                    "批量规整模式 batchRegularizationMode 仅支持 OFF、ZERO_OVER_EVEN 或 EVEN_HALFSPACE");
+        }
+        if (!p.isBatchRegularizationEnabled()) {
+            if (p.minRepetitionsPerPattern() != null || p.maxExtraRolls() != null) {
+                throw new ValidationException("INVALID_INPUT",
+                        "未启用批量规整模式时不能设置 minRepetitionsPerPattern 或 maxExtraRolls");
+            }
+        } else {
+            if (p.minRepetitionsPerPattern() != null) {
+                int minReps = p.minRepetitionsPerPattern();
+                if (minReps < 2 || minReps > 50 || (minReps % 2) != 0) {
+                    throw new ValidationException("INVALID_INPUT",
+                            "单组最小批量车数 minRepetitionsPerPattern 须为 2–50 之间的偶数");
+                }
+            }
+            if (p.maxExtraRolls() != null) {
+                int extra = p.maxExtraRolls();
+                if (extra < 0 || extra > 100) {
+                    throw new ValidationException("INVALID_INPUT",
+                            "允许微涨总车数上限 maxExtraRolls 须在 0–100 之间");
+                }
+            }
+        }
     }
 
     public static void validateResult(SlittingProblem problem, SlittingResult result) {
@@ -295,6 +324,41 @@ public final class SlittingValidation {
         check(over == r.totalOverproduced() && over <= p.totalOverCap(), "全请求总超产超过上限或统计错误");
         check(pieceArea == r.pieceAreaMm2() && motherArea == r.motherAreaMm2() && usableArea == r.usableAreaMm2(),
                 "面积指标与实际排刀不一致");
+
+        var regSummary = r.batchRegularization();
+        if (!p.isBatchRegularizationEnabled()) {
+            check(regSummary == null, "未启用批量规整模式时不应返回 batchRegularization 摘要");
+        } else if (regSummary != null) {
+            check(Objects.equals(p.effectiveBatchRegularizationMode(), regSummary.requestedMode()),
+                    "批量规整摘要 requestedMode 与请求模式不一致");
+            check(Set.of(
+                    SlittingProblem.BATCH_REG_OFF,
+                    SlittingProblem.BATCH_REG_ZERO_OVER_EVEN,
+                    SlittingProblem.BATCH_REG_EVEN_HALFSPACE
+            ).contains(regSummary.appliedMode()), "批量规整摘要 appliedMode 无效");
+            int threshold = p.effectiveMinRepetitionsPerPattern();
+            int actualOdd = 0;
+            int actualSmall = 0;
+            int actualMinReps = Integer.MAX_VALUE;
+            for (var pattern : r.patterns()) {
+                int reps = pattern.repetitions();
+                if ((reps & 1) != 0) actualOdd++;
+                if (reps < threshold) actualSmall++;
+                if (reps < actualMinReps) actualMinReps = reps;
+            }
+            if (r.patterns().isEmpty()) {
+                actualMinReps = 0;
+            }
+            check(regSummary.oddPatternCount() == actualOdd, "批量规整摘要奇数车组数统计不一致");
+            check(regSummary.smallPatternCount() == actualSmall, "批量规整摘要零碎车组数统计不一致");
+            check(regSummary.minRepetitionsObserved() == actualMinReps, "批量规整摘要最小单组车数统计不一致");
+            check(regSummary.extraRollsUsed() >= 0, "批量规整摘要额外车数不能为负");
+            if (!regSummary.fallbackTriggered()
+                    && SlittingProblem.BATCH_REG_EVEN_HALFSPACE.equals(regSummary.appliedMode())) {
+                check(actualOdd == 0 && actualSmall == 0,
+                        "EVEN_HALFSPACE 未回退结果必须满足 0 奇数车且全部刀组 >= minRepetitionsPerPattern");
+            }
+        }
     }
 
     private static void check(boolean valid, String message) {

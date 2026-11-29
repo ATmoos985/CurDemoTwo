@@ -122,6 +122,10 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
         long remMs = Math.max(500L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
         log.info("HiGHS engine falling back to ConstrainedSlittingSolver: reason={}, remainingMs={}", reason, remMs);
         SlittingResult raw = ConstrainedSlittingSolver.solve(problem, remMs);
+        SlittingResult.BatchRegularizationSummary regFallback = problem.isBatchRegularizationEnabled()
+                ? SlittingBatchRegularizationPlanner.buildFallbackSummary(
+                        problem, raw.patterns(), reason + "，已自动回退标准约束求解")
+                : null;
         SlittingResult tagged = new SlittingResult(
                 raw.schemaVersion(),
                 raw.unit(),
@@ -136,7 +140,8 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
                 raw.usableAreaMm2(),
                 raw.totalOverproduced(),
                 raw.estimatedKnifeChanges(),
-                raw.knifeChangesSaved()
+                raw.knifeChangesSaved(),
+                regFallback
         );
         SlittingValidation.validateResult(problem, tagged);
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);

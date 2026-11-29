@@ -20,34 +20,37 @@ final class HighsSciPyScript {
             from scipy.sparse import csc_matrix, hstack, vstack, eye, diags
             from scipy.optimize import linprog, milp, Bounds, LinearConstraint
 
-            def build_y_mip_constraints(A_s, U_s, d, z_star, over_star=0, strips_s=None):
+            def build_y_mip_constraints(A_s, U_s, d, z_star, over_star=0, strips_s=None, min_reps=1, z_cap=None):
                 m, ns = A_s.shape
+                z_ub = float(z_star if z_cap is None else max(z_star, z_cap))
                 zeros_my = csc_matrix((m, ns))
                 row_A = hstack([A_s, zeros_my], format='csc')
                 row_Z = hstack([csc_matrix(np.ones((1, ns))), csc_matrix((1, ns))], format='csc')
                 I_ns = eye(ns, format='csc')
                 row_ub = hstack([I_ns, -diags(U_s, format='csc')], format='csc')
-                row_lb = hstack([I_ns, -I_ns], format='csc')
+                row_lb = hstack([I_ns, -float(max(1, min_reps)) * I_ns], format='csc')
                 A_bin = (A_s > 0).astype(np.float64)
                 row_cov = hstack([csc_matrix((m, ns)), A_bin], format='csc')
                 blocks = [row_A, row_Z, row_ub, row_lb, row_cov]
                 if over_star == 0:
-                    bl = [d, np.array([z_star]), np.full(ns, -np.inf), np.zeros(ns), np.ones(m)]
-                    bu = [d, np.array([z_star]), np.zeros(ns), np.full(ns, np.inf), np.full(m, np.inf)]
+                    bl = [d, np.array([float(z_star)]), np.full(ns, -np.inf), np.zeros(ns), np.ones(m)]
+                    bu = [d, np.array([z_ub]), np.zeros(ns), np.full(ns, np.inf), np.full(m, np.inf)]
                 else:
                     total_target = float(np.sum(d) + over_star)
                     row_ov = hstack([csc_matrix(strips_s.reshape(1, -1)), csc_matrix((1, ns))], format='csc')
                     blocks.append(row_ov)
-                    bl = [d, np.array([z_star]), np.full(ns, -np.inf), np.zeros(ns), np.ones(m), np.array([total_target])]
-                    bu = [np.full(m, np.inf), np.array([z_star]), np.zeros(ns), np.full(ns, np.inf), np.full(m, np.inf), np.array([total_target])]
+                    bl = [d, np.array([float(z_star)]), np.full(ns, -np.inf), np.zeros(ns), np.ones(m), np.array([total_target])]
+                    bu = [np.full(m, np.inf), np.array([z_ub]), np.zeros(ns), np.full(ns, np.inf), np.full(m, np.inf), np.array([total_target])]
                 M = vstack(blocks, format='csc')
                 return M, np.concatenate(bl), np.concatenate(bu)
 
-            def solve_y_mip(A_s, U_s, d, z_star, time_limit, over_star=0, strips_s=None, node_limit=None):
+            def solve_y_mip(A_s, U_s, d, z_star, time_limit, over_star=0, strips_s=None, node_limit=None, min_reps=1, z_cap=None):
                 m, ns = A_s.shape
                 if ns == 0 or time_limit <= 0.05:
                     return None, -1, -1, 0
-                M, bl, bu = build_y_mip_constraints(A_s, U_s, d, z_star, over_star, strips_s)
+                z_ub = z_star if z_cap is None else max(z_star, z_cap)
+                M, bl, bu = build_y_mip_constraints(
+                    A_s, U_s, d, z_star, over_star, strips_s, min_reps=min_reps, z_cap=z_ub)
                 c_obj = np.concatenate([np.zeros(ns), np.ones(ns)])
                 lb_v = np.zeros(2 * ns)
                 ub_v = np.concatenate([U_s, np.ones(ns)])
@@ -63,6 +66,21 @@ final class HighsSciPyScript {
                 x = np.rint(res.x[:ns]).astype(np.int64)
                 pats = int(np.sum(x > 0))
                 dual = int(math.ceil(res.mip_dual_bound - 1e-6)) if res.mip_dual_bound is not None and math.isfinite(res.mip_dual_bound) else 0
+                # 当放宽了总车数区间且找到多于 z_star 的解时，在极短预算内锁死组数 <= pats 尽量压回多余车数
+                if z_ub > z_star and int(np.sum(x)) > z_star and time_limit > 0.6:
+                    row_card = hstack([csc_matrix((1, ns)), csc_matrix(np.ones((1, ns)))], format='csc')
+                    M_p = vstack([M, row_card], format='csc')
+                    bl_p = np.append(bl, 1.0)
+                    bu_p = np.append(bu, float(pats))
+                    c_p = np.concatenate([np.ones(ns), np.zeros(ns)])
+                    res_p = milp(c=c_p, integrality=integ, bounds=Bounds(lb_v, ub_v),
+                                 constraints=LinearConstraint(M_p, bl_p, bu_p),
+                                 options={'time_limit': min(1.2, float(time_limit) * 0.25), 'mip_rel_gap': 0.0, 'presolve': True})
+                    if res_p.x is not None:
+                        xp = np.rint(res_p.x[:ns]).astype(np.int64)
+                        if int(np.sum(xp > 0)) <= pats and int(np.sum(xp)) < int(np.sum(x)):
+                            x = xp
+                            pats = int(np.sum(x > 0))
                 return x, pats, int(res.status), max(0, dual)
 
             def run_irl1_family(A_ub, b_ub, A_eq, b_eq, bounds_lp, U, starts, anti_overlap_rounds, rng, n, deadline):
@@ -189,11 +207,12 @@ final class HighsSciPyScript {
 
             def run_channel_b(A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
                               max_w, total_w_demand, z_star, over_star, z_lb, l1_proven_flag,
-                              is_fast, deadline, lp_calls, mandatory_orig=None):
+                              is_fast, deadline, lp_calls, mandatory_orig=None, min_reps=1, z_cap=None):
                 m = len(demands)
+                z_ub = z_star if z_cap is None else max(z_star, z_cap)
                 U0, slacks0, exact_hits0, max_ratio0, S_total = compute_tight_ub_and_features(
-                    A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_star, over_star, total_w_demand)
-                keep = np.where(U0 >= 1)[0]
+                    A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_ub, over_star, total_w_demand)
+                keep = np.where(U0 >= min_reps)[0]
                 if len(keep) == 0:
                     return None, lp_calls
                 mandatory_keep = ()
@@ -210,19 +229,31 @@ final class HighsSciPyScript {
                 n = len(keep)
 
                 if over_star == 0:
-                    A_ub = None
-                    b_ub = None
-                    A_eq = vstack([A, csc_matrix(np.ones((1, n)))], format='csc')
-                    b_eq = np.append(d, float(z_star))
+                    if z_ub > z_star:
+                        A_ub = csc_matrix(np.ones((1, n)))
+                        b_ub = np.array([float(z_ub)])
+                        A_eq = A
+                        b_eq = d
+                    else:
+                        A_ub = None
+                        b_ub = None
+                        A_eq = vstack([A, csc_matrix(np.ones((1, n)))], format='csc')
+                        b_eq = np.append(d, float(z_star))
                 else:
-                    A_ub = -A
-                    b_ub = -d
-                    A_eq = vstack([csc_matrix(strips_keep.reshape(1, -1)), csc_matrix(np.ones((1, n)))], format='csc')
-                    b_eq = np.array([float(np.sum(d) + over_star), float(z_star)])
+                    if z_ub > z_star:
+                        A_ub = vstack([-A, csc_matrix(np.ones((1, n)))], format='csc')
+                        b_ub = np.append(-d, float(z_ub))
+                        A_eq = csc_matrix(strips_keep.reshape(1, -1))
+                        b_eq = np.array([float(np.sum(d) + over_star)])
+                    else:
+                        A_ub = -A
+                        b_ub = -d
+                        A_eq = vstack([csc_matrix(strips_keep.reshape(1, -1)), csc_matrix(np.ones((1, n)))], format='csc')
+                        b_eq = np.array([float(np.sum(d) + over_star), float(z_star)])
 
                 bounds_lp = list(zip(np.zeros(n), U))
                 rng = np.random.default_rng(20260417)
-                avg_slack = max(1.0, S_total / max(1, z_star))
+                avg_slack = max(1.0, S_total / max(1, z_ub))
                 slack_pen = 1.0 + slacks / (avg_slack * 4.0 + 10.0)
 
                 total_rem = max(1.0, deadline - time.perf_counter())
@@ -248,7 +279,8 @@ final class HighsSciPyScript {
                 lp_calls += calls_a
 
                 rem_rank_a = np.argsort(-((2.0 * exact_hits + max_ratio + 0.2 * distinct) / slack_pen))
-                pool_a = pick_pool(fin_a, all_a, sc_a, U, rem_rank_a, 220, mandatory=mandatory_keep)
+                pool_a_limit = 260 if min_reps > 1 else 220
+                pool_a = pick_pool(fin_a, all_a, sc_a, U, rem_rank_a, pool_a_limit, mandatory=mandatory_keep)
 
                 # Family B: independent structure-weighted IR-L1 (QUALITY mode)
                 pool_b = None
@@ -294,7 +326,8 @@ final class HighsSciPyScript {
                 t_a = min(8.0, rem_mip) if is_fast else (min(22.0, rem_mip * 0.65) if pool_b is not None else min(28.0, rem_mip))
                 xa, pa, sta, da = solve_y_mip(
                     A[:, pool_a], U[pool_a], d, z_star, t_a,
-                    over_star=over_star, strips_s=strips_keep[pool_a], node_limit=node_a)
+                    over_star=over_star, strips_s=strips_keep[pool_a], node_limit=node_a,
+                    min_reps=min_reps, z_cap=z_ub)
                 if xa is not None and pa > 0:
                     best_x, best_pool, best_pats, best_dual = xa, pool_a, pa, da
 
@@ -304,30 +337,41 @@ final class HighsSciPyScript {
                     if t_b >= 2.0:
                         xb, pb, stb, db = solve_y_mip(
                             A[:, pool_b], U[pool_b], d, z_star, t_b,
-                            over_star=over_star, strips_s=strips_keep[pool_b], node_limit=60)
-                        if xb is not None and pb > 0 and pb < best_pats:
+                            over_star=over_star, strips_s=strips_keep[pool_b], node_limit=60,
+                            min_reps=min_reps, z_cap=z_ub)
+                        if xb is not None and pb > 0 and (
+                                pb < best_pats or (pb == best_pats and int(np.sum(xb)) < int(np.sum(best_x)))):
                             best_x, best_pool, best_pats, best_dual = xb, pool_b, pb, max(best_dual, db)
 
                 if best_x is None:
                     merged = np.array(sorted(set(pool_a.tolist()) | (set(pool_b.tolist()) if pool_b is not None else set())), dtype=np.int64)
                     rem_fb = max(0.5, deadline - time.perf_counter() - 0.3)
-                    if over_star == 0:
-                        res_fb = milp(c=np.ones(len(merged)), integrality=np.ones(len(merged)),
-                                      bounds=Bounds(0, np.inf),
-                                      constraints=LinearConstraint(A[:, merged], d, d),
-                                      options={'time_limit': rem_fb, 'mip_rel_gap': 0.0, 'presolve': True})
+                    if min_reps > 1:
+                        # 批量规整硬下界保底：严格保留 x >= min_reps * y 与 sum(x) <= z_ub，绝不违背最小批量约束
+                        xm, pm, _, dm = solve_y_mip(
+                            A[:, merged], U[merged], d, z_star, rem_fb,
+                            over_star=over_star, strips_s=strips_keep[merged],
+                            min_reps=min_reps, z_cap=z_ub)
+                        if xm is not None and pm > 0:
+                            best_x, best_pool, best_pats, best_dual = xm, merged, pm, dm
                     else:
-                        A_fb = vstack([A[:, merged], csc_matrix(strips_keep[merged].reshape(1, -1))], format='csc')
-                        bl_fb = np.append(d, float(np.sum(d) + over_star))
-                        bu_fb = np.append(np.full(m, np.inf), float(np.sum(d) + over_star))
-                        res_fb = milp(c=np.ones(len(merged)), integrality=np.ones(len(merged)),
-                                      bounds=Bounds(0, np.inf),
-                                      constraints=LinearConstraint(A_fb, bl_fb, bu_fb),
-                                      options={'time_limit': rem_fb, 'mip_rel_gap': 0.0, 'presolve': True})
-                    if res_fb.x is not None:
-                        xfb = np.rint(res_fb.x).astype(np.int64)
-                        best_x, best_pool, best_pats = xfb, merged, int(np.sum(xfb > 0))
-                        z_star = int(np.sum(xfb))
+                        if over_star == 0:
+                            res_fb = milp(c=np.ones(len(merged)), integrality=np.ones(len(merged)),
+                                          bounds=Bounds(0, np.inf),
+                                          constraints=LinearConstraint(A[:, merged], d, d),
+                                          options={'time_limit': rem_fb, 'mip_rel_gap': 0.0, 'presolve': True})
+                        else:
+                            A_fb = vstack([A[:, merged], csc_matrix(strips_keep[merged].reshape(1, -1))], format='csc')
+                            bl_fb = np.append(d, float(np.sum(d) + over_star))
+                            bu_fb = np.append(np.full(m, np.inf), float(np.sum(d) + over_star))
+                            res_fb = milp(c=np.ones(len(merged)), integrality=np.ones(len(merged)),
+                                          bounds=Bounds(0, np.inf),
+                                          constraints=LinearConstraint(A_fb, bl_fb, bu_fb),
+                                          options={'time_limit': rem_fb, 'mip_rel_gap': 0.0, 'presolve': True})
+                        if res_fb.x is not None:
+                            xfb = np.rint(res_fb.x).astype(np.int64)
+                            best_x, best_pool, best_pats = xfb, merged, int(np.sum(xfb > 0))
+                            z_star = int(np.sum(xfb))
 
                 if best_x is None:
                     return None, lp_calls
@@ -371,6 +415,15 @@ final class HighsSciPyScript {
                 over_cap = int(req['overCap'])
                 is_fast = (req.get('profile', 'QUALITY') == 'FAST')
                 ch_a_thresh = int(req.get('channelAThreshold', 2000))
+                min_reps = max(1, int(req.get('minRepetitions', 1)))
+                max_extra_rolls = max(0, int(req.get('maxExtraRolls', 0)))
+                max_total_rolls_cap = max(0, int(req.get('maxTotalRollsCap', 0)))
+
+                def resolve_z_cap(z_base):
+                    cap = z_base + max_extra_rolls
+                    if max_total_rolls_cap > 0:
+                        cap = min(cap, max_total_rolls_cap)
+                    return cap
 
                 infeasible_resp = dict(
                     status='INFEASIBLE', channel='NONE', rollsLowerBound=0, l1RollsOptimalProven=False,
@@ -412,8 +465,20 @@ final class HighsSciPyScript {
                         if over_lp <= 1e-6:
                             zero_over_lp_feasible = True
                             z_lb = int(math.ceil(float(np.sum(lp_ov.x)) - 1e-7))
+                        else:
+                            z_lb = int(math.ceil(float(np.sum(lp_ov.x)) - 1e-7))
 
-                # 1. 零超产连续 LP 可行：优先按零超产一遍出解（不重算）
+                if bool(req.get('lpOnly', False)):
+                    return dict(
+                        status='FEASIBLE' if (zero_over_lp_feasible or ov_lp_feasible) else 'INFEASIBLE',
+                        channel='LP_BOUND',
+                        rollsLowerBound=int(z_lb), l1RollsOptimalProven=False,
+                        patternsLowerBound=0, l2PatternsOptimalProven=False,
+                        totalRolls=int(z_lb), totalOverproduced=0,
+                        lpCalls=lp_calls, poolSize=0, selectedIndices=[], selectedRepetitions=[]
+                    )
+
+                # 1. 零超产连续 LP 可行：优先按零超产一遍出解（递进紧车数 z_try = z_base..z_cap，保底最小车数且 S_total 极紧）
                 if zero_over_lp_feasible:
                     if n0 <= ch_a_thresh:
                         rem = max(0.2, deadline - time.perf_counter())
@@ -422,32 +487,51 @@ final class HighsSciPyScript {
                                      options={'time_limit': min(rem * 0.35, 8.0), 'mip_rel_gap': 0.0, 'presolve': True})
                         if res_z.x is not None:
                             z_star = int(round(res_z.fun))
+                            z_cap = resolve_z_cap(z_star)
                             l1_proven = (z_star == z_lb) or (res_z.status == 0)
-                            U0, _, _, _, _ = compute_tight_ub_and_features(
-                                A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_star, 0, total_w_demand)
-                            keep = np.where(U0 >= 1)[0]
-                            rem_y = max(0.2, deadline - time.perf_counter())
-                            x_y, pats_y, st_y, dual_y = solve_y_mip(A0[:, keep], U0[keep].astype(np.float64), d, z_star, rem_y)
-                            if x_y is not None:
-                                nz = np.where(x_y > 0)[0]
-                                orig_idx = [int(keep[i]) for i in nz]
-                                orig_rep = [int(x_y[i]) for i in nz]
-                                l2_proven = bool(l1_proven and st_y == 0)
-                                return dict(
-                                    status='OPTIMAL' if l2_proven else 'FEASIBLE', channel='CHANNEL_A',
-                                    rollsLowerBound=z_lb, l1RollsOptimalProven=bool(l1_proven),
-                                    patternsLowerBound=int(pats_y if l2_proven else max(1, dual_y)),
-                                    l2PatternsOptimalProven=l2_proven,
-                                    totalRolls=int(sum(orig_rep)), totalOverproduced=0,
-                                    lpCalls=lp_calls, poolSize=int(len(keep)),
-                                    selectedIndices=orig_idx, selectedRepetitions=orig_rep
-                                )
+                            for z_try in range(z_star, z_cap + 1):
+                                if time.perf_counter() >= deadline - 0.3:
+                                    break
+                                U0, _, _, _, _ = compute_tight_ub_and_features(
+                                    A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_try, 0, total_w_demand)
+                                keep = np.where(U0 >= min_reps)[0]
+                                if len(keep) == 0:
+                                    continue
+                                rem_y = max(0.2, deadline - time.perf_counter() - 0.2)
+                                tier_limit = rem_y if z_try == z_cap else min(rem_y * 0.65, 10.0)
+                                x_y, pats_y, st_y, dual_y = solve_y_mip(
+                                    A0[:, keep], U0[keep].astype(np.float64), d, z_try, tier_limit,
+                                    min_reps=min_reps, z_cap=z_try)
+                                if x_y is not None:
+                                    nz = np.where(x_y > 0)[0]
+                                    orig_idx = [int(keep[i]) for i in nz]
+                                    orig_rep = [int(x_y[i]) for i in nz]
+                                    tot_rolls = int(sum(orig_rep))
+                                    l1_exact = bool(l1_proven and tot_rolls == z_lb and min_reps == 1)
+                                    l2_proven = bool(l1_exact and st_y == 0)
+                                    return dict(
+                                        status='OPTIMAL' if l2_proven else 'FEASIBLE', channel='CHANNEL_A',
+                                        rollsLowerBound=z_lb, l1RollsOptimalProven=l1_exact,
+                                        patternsLowerBound=int(pats_y if l2_proven else max(1, dual_y)),
+                                        l2PatternsOptimalProven=l2_proven,
+                                        totalRolls=tot_rolls, totalOverproduced=0,
+                                        lpCalls=lp_calls, poolSize=int(len(keep)),
+                                        selectedIndices=orig_idx, selectedRepetitions=orig_rep
+                                    )
                     else:
-                        out_b, lp_calls = run_channel_b(
-                            A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
-                            max_w, total_w_demand, z_lb, 0, z_lb, True, is_fast, deadline, lp_calls)
-                        if out_b is not None:
-                            return out_b
+                        z_cap = resolve_z_cap(z_lb)
+                        for z_try in range(z_lb, z_cap + 1):
+                            rem_tier = deadline - time.perf_counter()
+                            if rem_tier <= 0.6:
+                                break
+                            tier_deadline = deadline if z_try == z_cap else min(deadline, time.perf_counter() + max(4.0, rem_tier * 0.65))
+                            out_b, lp_calls = run_channel_b(
+                                A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
+                                max_w, total_w_demand, z_try, 0, z_lb, (z_try == z_lb and min_reps == 1),
+                                is_fast, tier_deadline, lp_calls,
+                                min_reps=min_reps, z_cap=z_try)
+                            if out_b is not None:
+                                return out_b
 
                 # 2. 必须超产或零超产整数不可行，且 over_cap > 0 时：统一覆盖模型求最小超产 (O*, Z*) 并压组
                 if over_cap > 0 and ov_lp_feasible:
@@ -464,37 +548,49 @@ final class HighsSciPyScript {
                         x_ov = np.rint(res_ov.x).astype(np.int64)
                         z_star = int(np.sum(x_ov))
                         over_star = int(np.rint(strips_f @ x_ov - total_d))
+                        z_cap = resolve_z_cap(z_star)
                         l1_proven = (res_ov.status == 0)
-                        if n0 <= ch_a_thresh:
-                            U0, _, _, _, _ = compute_tight_ub_and_features(
-                                A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_star, over_star, total_w_demand)
-                            keep = np.where(U0 >= 1)[0]
-                            rem_y = max(0.3, deadline - time.perf_counter())
-                            x_y, pats_y, st_y, dual_y = solve_y_mip(
-                                A0[:, keep], U0[keep].astype(np.float64), d, z_star, rem_y,
-                                over_star=over_star, strips_s=strips_f[keep])
-                            if x_y is not None:
-                                nz = np.where(x_y > 0)[0]
-                                orig_idx = [int(keep[i]) for i in nz]
-                                orig_rep = [int(x_y[i]) for i in nz]
-                                l2_proven = bool(l1_proven and st_y == 0)
-                                return dict(
-                                    status='OPTIMAL' if l2_proven else 'FEASIBLE', channel='CHANNEL_A_OVERCAP',
-                                    rollsLowerBound=z_star, l1RollsOptimalProven=bool(l1_proven),
-                                    patternsLowerBound=int(pats_y if l2_proven else max(1, dual_y)),
-                                    l2PatternsOptimalProven=l2_proven,
-                                    totalRolls=int(sum(orig_rep)), totalOverproduced=over_star,
-                                    lpCalls=lp_calls, poolSize=int(len(keep)),
-                                    selectedIndices=orig_idx, selectedRepetitions=orig_rep
-                                )
-                        else:
-                            mandatory_ov = np.where(x_ov > 0)[0]
-                            out_b, lp_calls = run_channel_b(
-                                A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
-                                max_w, total_w_demand, z_star, over_star, z_star, l1_proven, is_fast, deadline, lp_calls,
-                                mandatory_orig=mandatory_ov)
-                            if out_b is not None:
-                                return out_b
+                        for z_try in range(z_star, z_cap + 1):
+                            if time.perf_counter() >= deadline - 0.5:
+                                break
+                            if n0 <= ch_a_thresh:
+                                U0, _, _, _, _ = compute_tight_ub_and_features(
+                                    A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_try, over_star, total_w_demand)
+                                keep = np.where(U0 >= min_reps)[0]
+                                if len(keep) == 0:
+                                    continue
+                                rem_y = max(0.3, deadline - time.perf_counter() - 0.2)
+                                x_y, pats_y, st_y, dual_y = solve_y_mip(
+                                    A0[:, keep], U0[keep].astype(np.float64), d, z_try, rem_y,
+                                    over_star=over_star, strips_s=strips_f[keep],
+                                    min_reps=min_reps, z_cap=z_try)
+                                if x_y is not None:
+                                    nz = np.where(x_y > 0)[0]
+                                    orig_idx = [int(keep[i]) for i in nz]
+                                    orig_rep = [int(x_y[i]) for i in nz]
+                                    tot_rolls = int(sum(orig_rep))
+                                    l1_exact = bool(l1_proven and tot_rolls == z_star and min_reps == 1)
+                                    l2_proven = bool(l1_exact and st_y == 0)
+                                    return dict(
+                                        status='OPTIMAL' if l2_proven else 'FEASIBLE', channel='CHANNEL_A_OVERCAP',
+                                        rollsLowerBound=z_star, l1RollsOptimalProven=l1_exact,
+                                        patternsLowerBound=int(pats_y if l2_proven else max(1, dual_y)),
+                                        l2PatternsOptimalProven=l2_proven,
+                                        totalRolls=tot_rolls, totalOverproduced=over_star,
+                                        lpCalls=lp_calls, poolSize=int(len(keep)),
+                                        selectedIndices=orig_idx, selectedRepetitions=orig_rep
+                                    )
+                            else:
+                                mandatory_ov = np.where(x_ov > 0)[0] if z_try == z_star else None
+                                rem_tier = deadline - time.perf_counter()
+                                tier_deadline = deadline if z_try == z_cap else min(deadline, time.perf_counter() + max(4.0, rem_tier * 0.65))
+                                out_b, lp_calls = run_channel_b(
+                                    A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
+                                    max_w, total_w_demand, z_try, over_star, z_star, (l1_proven and z_try == z_star and min_reps == 1),
+                                    is_fast, tier_deadline, lp_calls,
+                                    mandatory_orig=mandatory_ov, min_reps=min_reps, z_cap=z_try)
+                                if out_b is not None:
+                                    return out_b
 
                 infeasible_resp['lpCalls'] = lp_calls
                 return infeasible_resp

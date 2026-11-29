@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.contracts.slitting;
 
 import com.example.cutdemotwo.contracts.common.OptimizationProblem;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -34,8 +35,17 @@ public record SlittingProblem(
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer forbiddenNarrowEdgeMinMm,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer forbiddenNarrowEdgeMaxMm,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer kerfMm,
-        @JsonInclude(JsonInclude.Include.NON_NULL) List<CandidateRollWidth> candidateRollWidths
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<CandidateRollWidth> candidateRollWidths,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String batchRegularizationMode,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer minRepetitionsPerPattern,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxExtraRolls
 ) implements OptimizationProblem {
+    public static final String BATCH_REG_OFF = "OFF";
+    public static final String BATCH_REG_ZERO_OVER_EVEN = "ZERO_OVER_EVEN";
+    public static final String BATCH_REG_EVEN_HALFSPACE = "EVEN_HALFSPACE";
+    public static final int DEFAULT_MIN_REPETITIONS_PER_PATTERN = 4;
+    public static final int DEFAULT_MAX_EXTRA_ROLLS = 4;
+
     public SlittingProblem {
         orders = orders == null ? List.of() : List.copyOf(orders);
         // 保持未传入时的 null 语义，避免影响历史请求的规范 JSON 序列化与幂等输入哈希。
@@ -60,7 +70,8 @@ public record SlittingProblem(
         this(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm, maxWidthMm, widthStepMm,
                 totalOverCap, profile, orders, timeLimitSeconds,
                 null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null,
+                null, null, null);
     }
 
     /** 向后兼容 22 参构造器：保留原有高级求解参数调用方零修改兼容。 */
@@ -92,7 +103,48 @@ public record SlittingProblem(
                 totalOverCap, profile, orders, timeLimitSeconds,
                 topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null,
+                null, null, null);
+    }
+
+    /** 向后兼容 28 参构造器：保留原有物理刀架约束与多宽母卷池调用方零修改兼容。 */
+    public SlittingProblem(
+            String schemaVersion,
+            String unit,
+            int motherWidthMm,
+            int leftTrimMm,
+            int rightTrimMm,
+            int minWidthMm,
+            int maxWidthMm,
+            int widthStepMm,
+            int totalOverCap,
+            String profile,
+            List<Order> orders,
+            int timeLimitSeconds,
+            Integer topK,
+            Integer maxIterations,
+            Integer maxPatterns,
+            Integer maxDistinctWidths,
+            Long stageTimeLimitMs,
+            Boolean useOptimizedAssignment,
+            Double underPenalty,
+            Double seqGroupAlpha,
+            Double seqGroupBeta,
+            Boolean lnsEnabled,
+            Integer maxKnives,
+            Integer minBladeSpacingMm,
+            Integer forbiddenNarrowEdgeMinMm,
+            Integer forbiddenNarrowEdgeMaxMm,
+            Integer kerfMm,
+            List<CandidateRollWidth> candidateRollWidths
+    ) {
+        this(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm, maxWidthMm, widthStepMm,
+                totalOverCap, profile, orders, timeLimitSeconds,
+                topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
+                useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
+                maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
+                kerfMm, candidateRollWidths,
+                null, null, null);
     }
 
     public SlittingProblem withTimeLimitSeconds(int seconds) {
@@ -101,7 +153,39 @@ public record SlittingProblem(
                 topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
-                kerfMm, candidateRollWidths);
+                kerfMm, candidateRollWidths,
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls);
+    }
+
+    public SlittingProblem withBatchRegularization(
+            String mode,
+            Integer minRepsPerPattern,
+            Integer maxExtraRollsBudget
+    ) {
+        return new SlittingProblem(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm,
+                maxWidthMm, widthStepMm, totalOverCap, profile, orders, timeLimitSeconds,
+                topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
+                useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
+                maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
+                kerfMm, candidateRollWidths,
+                mode, minRepsPerPattern, maxExtraRollsBudget);
+    }
+
+    public String effectiveBatchRegularizationMode() {
+        return batchRegularizationMode == null ? BATCH_REG_OFF : batchRegularizationMode;
+    }
+
+    @JsonIgnore
+    public boolean isBatchRegularizationEnabled() {
+        return !BATCH_REG_OFF.equals(effectiveBatchRegularizationMode());
+    }
+
+    public int effectiveMinRepetitionsPerPattern() {
+        return minRepetitionsPerPattern == null ? DEFAULT_MIN_REPETITIONS_PER_PATTERN : minRepetitionsPerPattern;
+    }
+
+    public int effectiveMaxExtraRolls() {
+        return maxExtraRolls == null ? DEFAULT_MAX_EXTRA_ROLLS : maxExtraRolls;
     }
 
     public int effectiveKerfMm() {
