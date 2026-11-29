@@ -7,6 +7,7 @@ import changyang.cut.apsmodule.generator.NewSolver.config.OrToolsNativeLoader;
 import changyang.cut.apsmodule.generator.NewSolver.config.SolverParameters;
 import changyang.cut.apsmodule.generator.NewSolver.config.SolverRuntimeProperties;
 import changyang.cut.apsmodule.generator.NewSolver.mip.MultiStageMIPSolver;
+import changyang.cut.apsmodule.generator.NewSolver.mip.OrToolsV2FullSpaceEnhancer;
 import changyang.cut.apsmodule.generator.NewSolver.model.PatternCandidate;
 import changyang.cut.apsmodule.generator.NewSolver.model.SolveDiagnostics;
 import changyang.cut.apsmodule.generator.NewSolver.model.SolverResult;
@@ -113,19 +114,46 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
                 report.beginGroup(groupKey, groupItems, demands, allowOverSet, totalGroups);
 
                 long colGenStart = System.currentTimeMillis();
-                List<PatternCandidate> patterns = patternGenerator.generate(demands);
-                patterns = colGenSolver.solve(patterns, demands, allowOverSet);
-                long colGenElapsedMs = System.currentTimeMillis() - colGenStart;
-
+                long colGenElapsedMs = 0L;
                 long[] baselineElapsed = new long[1];
                 long[] fallbackElapsed = new long[1];
                 SolveDiagnostics[] groupDiagHolder = new SolveDiagnostics[1];
-                List<MultiStageMIPSolver.SolveCandidate> solveCandidates =
-                        aLayerCoordinator.searchCandidates(
-                                patterns, demands, allowOverSet,
-                                params, aLayerDeadlineMs, fastBudget,
-                                fastPreviewMode(), qualityMode(),
-                                baselineElapsed, fallbackElapsed, groupDiagHolder);
+                List<MultiStageMIPSolver.SolveCandidate> solveCandidates;
+                if (params.getMinPatternUsage() > 1) {
+                    long minUsageBudget = aLayerDeadlineMs == Long.MAX_VALUE
+                            ? Math.max(5_000L, params.getTimeoutMs())
+                            : Math.max(2_000L, aLayerDeadlineMs - System.currentTimeMillis());
+                    SolverParameters regParams = params.copy();
+                    regParams.setALayerScipSeed(ALayerSearchCoordinator.DEFAULT_SCIP_SEED);
+                    OrToolsV2FullSpaceEnhancer.EnhancementOutcome regOut =
+                            OrToolsV2FullSpaceEnhancer.solveWithMinPatternUsage(
+                                    regParams, demands, allowOverSet,
+                                    params.getTotalOverCap(), 0, minUsageBudget);
+                    groupDiagHolder[0] = regOut.diagnostics();
+                    if (regOut.solution() != null && !regOut.solution().isEmpty()) {
+                        Map<PatternCandidate, Integer> sol = regOut.solution();
+                        int rolls = sol.values().stream().mapToInt(Integer::intValue).sum();
+                        int waste = sol.entrySet().stream()
+                                .mapToInt(e -> e.getKey().getRealWaste(params.getTotalWidth()) * e.getValue())
+                                .sum();
+                        int over = calculateTotalOver(sol, demands);
+                        solveCandidates = List.of(new MultiStageMIPSolver.SolveCandidate(
+                                "v2-min-usage",
+                                new SolverResult(sol, rolls, waste, over, regOut.diagnostics().elapsedMs()),
+                                true));
+                    } else {
+                        solveCandidates = List.of();
+                    }
+                } else {
+                    List<PatternCandidate> patterns = patternGenerator.generate(demands);
+                    patterns = colGenSolver.solve(patterns, demands, allowOverSet);
+                    colGenElapsedMs = System.currentTimeMillis() - colGenStart;
+                    solveCandidates = aLayerCoordinator.searchCandidates(
+                            patterns, demands, allowOverSet,
+                            params, aLayerDeadlineMs, fastBudget,
+                            fastPreviewMode(), qualityMode(),
+                            baselineElapsed, fallbackElapsed, groupDiagHolder);
+                }
                 if (solveCandidates.isEmpty()) {
                     log.warn("Solve failed for group: {}", groupKey);
                     anyGroupFailed = true;
@@ -315,5 +343,26 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
                 ? Math.min(300L, Math.max(150L, remainingMs / 12))
                 : Math.min(2_000L, Math.max(600L, remainingMs / 12));
         return now + Math.max(1_500L, remainingMs - assignReserve);
+    }
+
+    private static int calculateTotalOver(Map<PatternCandidate, Integer> solution, Map<Integer, Integer> demands) {
+        Map<Integer, Integer> produced = new TreeMap<>();
+        for (Map.Entry<PatternCandidate, Integer> entry : solution.entrySet()) {
+            int usage = entry.getValue() == null ? 0 : entry.getValue();
+            if (usage <= 0) {
+                continue;
+            }
+            for (Map.Entry<Integer, Integer> piece : entry.getKey().getPattern().entrySet()) {
+                produced.merge(piece.getKey(), piece.getValue() * usage, Integer::sum);
+            }
+        }
+        int totalOver = 0;
+        for (Map.Entry<Integer, Integer> demand : demands.entrySet()) {
+            int over = produced.getOrDefault(demand.getKey(), 0) - demand.getValue();
+            if (over > 0) {
+                totalOver += over;
+            }
+        }
+        return totalOver;
     }
 }

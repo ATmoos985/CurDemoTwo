@@ -100,6 +100,9 @@ final class LegacyPatternStage4Mip {
                 }
             }
 
+            int minUsage = Math.max(1, params.getMinPatternUsage());
+            boolean enforceWasteCap = maxTotalOver > 0 && maxTotalWaste > 0 && maxTotalWaste < Integer.MAX_VALUE;
+
             // 零超产时计算额外废边精确预算 S_total = maxTotalRolls * maxRollWidth - sum(w_i * d_i)，
             // 执行双向紧化（U_p <= floor(S_total / s_p)）并添加额外废边背包约束，大幅压缩 LP 松弛间隙。
             long extraWasteBudget = -1L;
@@ -129,15 +132,16 @@ final class LegacyPatternStage4Mip {
                     }
                 }
                 int warmUsage = warmBySig.getOrDefault(candidate.signature(), 0);
-                if (warmUsage > ub && warmUsage <= maxTotalRolls) {
+                if (warmUsage >= minUsage && warmUsage > ub && warmUsage <= maxTotalRolls) {
                     ub = warmUsage;
                 }
-                patternUpperBounds[i] = ub;
-                if (ub <= 0) {
+                if (ub < minUsage) {
+                    patternUpperBounds[i] = 0;
                     xVars.add(null);
                     yVars.add(null);
                     continue;
                 }
+                patternUpperBounds[i] = ub;
                 xVars.add(solver.makeIntVar(0, ub, "x_" + i));
                 yVars.add(solver.makeBoolVar("y_" + i));
             }
@@ -185,7 +189,7 @@ final class LegacyPatternStage4Mip {
                 }
             }
 
-            if (maxTotalOver > 0) {
+            if (enforceWasteCap) {
                 MPConstraint wasteCap = solver.makeConstraint(0, maxTotalWaste, "wasteCap");
                 for (int i = 0; i < patterns.size(); i++) {
                     if (xVars.get(i) != null) {
@@ -210,16 +214,22 @@ final class LegacyPatternStage4Mip {
                 if (xVars.get(i) == null) {
                     continue;
                 }
-                int ub = Math.max(1, patternUpperBounds[i]);
+                int ub = Math.max(minUsage, patternUpperBounds[i]);
                 MPConstraint link = solver.makeConstraint(-MPSolver.infinity(), 0, "link_" + i);
                 link.setCoefficient(xVars.get(i), 1);
                 link.setCoefficient(yVars.get(i), -ub);
+                if (minUsage > 1) {
+                    MPConstraint minLink = solver.makeConstraint(0, MPSolver.infinity(), "minLink_" + i);
+                    minLink.setCoefficient(xVars.get(i), 1);
+                    minLink.setCoefficient(yVars.get(i), -minUsage);
+                }
             }
 
             boolean warmStartFeasible = warmStart != null && !warmStart.isEmpty()
                     && canRepresentWarmStart(
                             patterns, patternUpperBounds, demands, effectiveAllowOverSet,
-                            maxTotalOver, maxTotalRolls, maxTotalWaste, params.getTotalWidth(), warmStart);
+                            maxTotalOver, maxTotalRolls, maxTotalWaste, enforceWasteCap,
+                            minUsage, params.getTotalWidth(), warmStart);
             if (warmStartFeasible) {
                 MPConstraint patternCap = solver.makeConstraint(0, warmStart.size(), "patternCap");
                 for (MPVariable yVar : yVars) {
@@ -308,6 +318,8 @@ final class LegacyPatternStage4Mip {
             int maxTotalOver,
             int maxTotalRolls,
             int maxTotalWaste,
+            boolean enforceWasteCap,
+            int minUsage,
             int totalWidth,
             Map<PatternCandidate, Integer> warmStart) {
         Map<String, Integer> poolUbBySig = new LinkedHashMap<>(patterns.size() * 2);
@@ -319,6 +331,9 @@ final class LegacyPatternStage4Mip {
             int usage = e.getValue() == null ? 0 : e.getValue();
             if (usage <= 0) {
                 continue;
+            }
+            if (usage < minUsage) {
+                return false;
             }
             Integer ub = poolUbBySig.get(e.getKey().signature());
             if (ub == null || usage > ub) {
@@ -345,7 +360,7 @@ final class LegacyPatternStage4Mip {
         if (totalOver > maxTotalOver) {
             return false;
         }
-        if (maxTotalOver > 0 && LegacyPatternMipSupport.calculateTotalWaste(warmStart, totalWidth) > maxTotalWaste) {
+        if (enforceWasteCap && LegacyPatternMipSupport.calculateTotalWaste(warmStart, totalWidth) > maxTotalWaste) {
             return false;
         }
         return true;

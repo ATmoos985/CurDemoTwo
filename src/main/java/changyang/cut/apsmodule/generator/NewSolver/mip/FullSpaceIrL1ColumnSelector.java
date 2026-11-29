@@ -83,30 +83,52 @@ public final class FullSpaceIrL1ColumnSelector {
             int numStarts,
             int seedSalt,
             long budgetMs) {
+        return selectEliteColumns(space, baseline, maxTotalOver, maxTotalRolls, maxTotalWaste,
+                rollsLockedExact, 1, targetPoolSize, numStarts, seedSalt, budgetMs);
+    }
+
+    /**
+     * 在完整紧凑花型空间上运行可配置最小批量下界（支持无基线自由探索）的多起点 IR-L1 稀疏发现。
+     */
+    public static IrL1SelectionResult selectEliteColumns(
+            CompactPatternSpace space,
+            Map<PatternCandidate, Integer> baseline,
+            int maxTotalOver,
+            int maxTotalRolls,
+            int maxTotalWaste,
+            boolean rollsLockedExact,
+            int minPatternUsage,
+            int targetPoolSize,
+            int numStarts,
+            int seedSalt,
+            long budgetMs) {
         long startedAt = System.currentTimeMillis();
-        if (space == null || space.patternCount() <= 0 || baseline == null || baseline.isEmpty()) {
-            List<PatternCandidate> baseList = baseline == null ? List.of() : new ArrayList<>(baseline.keySet());
+        int effectiveMinUsage = Math.max(1, minPatternUsage);
+        Map<PatternCandidate, Integer> safeBaseline = baseline == null ? Map.of() : baseline;
+        if (space == null || space.patternCount() <= 0 || (effectiveMinUsage <= 1 && safeBaseline.isEmpty())) {
+            List<PatternCandidate> baseList = new ArrayList<>(safeBaseline.keySet());
             return new IrL1SelectionResult(List.of(), baseList, baseList, "NONE", 0, 0, 0, 0L);
         }
         OrToolsNativeLoader.ensureLoaded();
 
         // 计算安全额外废边紧化预算
+        boolean enforceWasteCap = maxTotalOver > 0 && maxTotalWaste > 0 && maxTotalWaste < Integer.MAX_VALUE;
         long extraWasteBudget = -1L;
         if (maxTotalOver == 0) {
             extraWasteBudget = Math.max(0L, space.zeroOverExtraWasteBudget(maxTotalRolls));
-        } else if (rollsLockedExact) {
+        } else if (rollsLockedExact && enforceWasteCap) {
             long minRealWaste = Math.max(0L, (long) space.totalWidth() - space.maxRollWidth());
             extraWasteBudget = Math.max(0L, (long) maxTotalWaste - (long) maxTotalRolls * minRealWaste);
         }
 
-        // 筛选双向紧化后 U_p > 0 的活跃列索引（原始紧凑数组，零对象分配）
+        // 筛选双向紧化后 U_p >= minPatternUsage 的活跃列索引（原始紧凑数组，零对象分配）
         int totalP = space.patternCount();
         int[] activeIdx = new int[totalP];
         int[] activeUb = new int[totalP];
         int activeCount = 0;
         for (int p = 0; p < totalP; p++) {
             int ub = space.tightUpperBound(p, maxTotalRolls, extraWasteBudget);
-            if (ub > 0 && maxTotalOver > 0) {
+            if (ub > 0 && enforceWasteCap) {
                 int rw = space.realWaste(p);
                 if (rw > 0) {
                     long wUb = (long) maxTotalWaste / rw;
@@ -115,14 +137,14 @@ public final class FullSpaceIrL1ColumnSelector {
                     }
                 }
             }
-            if (ub > 0) {
+            if (ub >= effectiveMinUsage) {
                 activeIdx[activeCount] = p;
                 activeUb[activeCount] = ub;
                 activeCount++;
             }
         }
         if (activeCount == 0) {
-            List<PatternCandidate> baseList = new ArrayList<>(baseline.keySet());
+            List<PatternCandidate> baseList = new ArrayList<>(safeBaseline.keySet());
             return new IrL1SelectionResult(
                     List.of(), baseList, baseList, "NONE", 0, 0, 0,
                     System.currentTimeMillis() - startedAt);
@@ -131,7 +153,7 @@ public final class FullSpaceIrL1ColumnSelector {
         activeUb = Arrays.copyOf(activeUb, activeCount);
 
         // 识别 baseline 中的低车次碎花型，供第 6 组反碎花型起点定向替换
-        boolean[] isSmallBaselineCol = markSmallBaselineColumns(space, activeIdx, baseline);
+        boolean[] isSmallBaselineCol = markSmallBaselineColumns(space, activeIdx, safeBaseline);
 
         // 预计算各活跃列的精确需求耗尽指标 + 小需求稀缺度搭载指标（全紧凑原始数组）
         int[] exactDepletionHits = new int[activeCount];
@@ -201,15 +223,15 @@ public final class FullSpaceIrL1ColumnSelector {
                 space, Map.of(), activeIdx, supportScores, pureCap);
 
         // Level 1 骨架+基线保底池（180~220 列）
-        int skeletonCap = Math.max(baseline.size() + 80, Math.min(220, Math.max(170, baseline.size() + 140)));
+        int skeletonCap = Math.max(safeBaseline.size() + 80, Math.min(220, Math.max(170, safeBaseline.size() + 140)));
         List<PatternCandidate> skeletonPool = assembleElitePool(
-                space, baseline, activeIdx, supportScores, skeletonCap);
+                space, safeBaseline, activeIdx, supportScores, skeletonCap);
 
         // Level 2 全精英互补池（240~320 列）
         int desiredCap = Math.max(skeletonPool.size() + 40,
                 Math.min(340, Math.max(240, targetPoolSize)));
         List<PatternCandidate> elitePool = assembleElitePool(
-                space, baseline, activeIdx, colScores, desiredCap);
+                space, safeBaseline, activeIdx, colScores, desiredCap);
 
         long elapsed = System.currentTimeMillis() - startedAt;
         log.info("Full-space IR-L1 completed: backend={}, fullActive={}/{}, lpSolves={}, "
@@ -274,7 +296,7 @@ public final class FullSpaceIrL1ColumnSelector {
 
             double rollsLb = rollsLockedExact ? maxTotalRolls : 0.0;
             MPConstraint rollsCap = solver.makeConstraint(rollsLb, maxTotalRolls, "rollsCap");
-            MPConstraint wasteCap = maxTotalOver > 0
+            MPConstraint wasteCap = (maxTotalOver > 0 && maxTotalWaste > 0 && maxTotalWaste < Integer.MAX_VALUE)
                     ? solver.makeConstraint(0.0, maxTotalWaste, "wasteCap")
                     : null;
 

@@ -79,6 +79,13 @@ public final class OrToolsV2FullSpaceEnhancer {
             CompactPatternSpace prebuiltSpace,
             long budgetMs) {
         long startedAt = System.currentTimeMillis();
+        if (params != null && params.getMinPatternUsage() > 1) {
+            int rollsCap = currentBest != null && !currentBest.isEmpty()
+                    ? currentBest.values().stream().mapToInt(Integer::intValue).sum() + params.getMaxExtraRolls()
+                    : 0;
+            return solveWithMinPatternUsage(
+                    params, demands, allowOverSet, Math.max(0, params.getTotalOverCap()), rollsCap, budgetMs);
+        }
         if (currentBest == null || currentBest.isEmpty() || demands == null || demands.isEmpty()) {
             return new EnhancementOutcome(currentBest, false, SolveDiagnostics.none("COLGEN_ONLY", 0L));
         }
@@ -678,5 +685,200 @@ public final class OrToolsV2FullSpaceEnhancer {
             }
         }
         return true;
+    }
+
+    /**
+     * 面向批量规整偶数半空间的 OR-Tools v2 原生最小使用次数求解入口（支持通道 A 小池精确与通道 B IR-L1 稀疏发现）：
+     * <ul>
+     *   <li>严格强制 {@code x_p >= minPatternUsage * y_p} 并预过滤 {@code ub < minPatternUsage} 的列；</li>
+     *   <li>从 L1 全局车数下界 {@code zLb} 起在 {@code maxExtraRolls} / {@code maxTotalRollsCap} 范围内递进求解。</li>
+     * </ul>
+     */
+    public static EnhancementOutcome solveWithMinPatternUsage(
+            SolverParameters params,
+            Map<Integer, Integer> demands,
+            Set<Integer> allowOverSet,
+            int maxTotalOver,
+            int maxTotalRollsCap,
+            long budgetMs) {
+        long startedAt = System.currentTimeMillis();
+        if (params == null || demands == null || demands.isEmpty()) {
+            return new EnhancementOutcome(Map.of(), false, SolveDiagnostics.none("MIN_USAGE_EMPTY", 0L));
+        }
+        int minUsage = Math.max(1, params.getMinPatternUsage());
+        int safeOver = Math.max(0, maxTotalOver);
+        Set<Integer> effectiveAllowOver = safeOver > 0
+                ? (allowOverSet == null || allowOverSet.isEmpty() ? new HashSet<>(demands.keySet()) : new HashSet<>(allowOverSet))
+                : Set.of();
+
+        int maxFullLimit = Math.max(100_000, SolverRuntimeProperties.getInt(
+                "cutting.fullSpace.maxPatterns", DEFAULT_MAX_FULL_SPACE_PATTERNS));
+        CompletePatternEnumerator enumerator = new CompletePatternEnumerator(params, params.getMaxDistinctWidths());
+        CompactPatternSpace space = enumerator.enumerateCompact(demands, effectiveAllowOver, safeOver, maxFullLimit);
+        if (!space.isComplete() || space.patternCount() == 0) {
+            long elapsed = System.currentTimeMillis() - startedAt;
+            return new EnhancementOutcome(Map.of(), false,
+                    new SolveDiagnostics(0, false, 0, false, "MIN_USAGE_INCOMPLETE", "SCIP",
+                            space.patternCount(), space.isComplete(), elapsed));
+        }
+
+        long deadlineMs = startedAt + Math.max(2_000L, budgetMs);
+        long l1Budget = Math.min(3_000L, Math.max(600L, (deadlineMs - System.currentTimeMillis()) / 5));
+        FullSpaceL1LowerBoundProver.L1BoundResult l1 =
+                FullSpaceL1LowerBoundProver.computeLowerBound(space, safeOver, l1Budget);
+        if (l1.infeasible()) {
+            long elapsed = System.currentTimeMillis() - startedAt;
+            return new EnhancementOutcome(Map.of(), false,
+                    new SolveDiagnostics(0, false, 0, false, "MIN_USAGE_L1_INFEASIBLE", l1.backend(),
+                            space.patternCount(), true, elapsed));
+        }
+
+        long totalArea = space.totalDemandWidthSum();
+        int areaLb = params.getMaxRollWidth() > 0
+                ? (int) ((totalArea + params.getMaxRollWidth() - 1L) / params.getMaxRollWidth())
+                : 1;
+        int zLb = l1.proven() ? Math.max(areaLb, l1.rollsLowerBound()) : areaLb;
+        int extraAllowance = Math.max(0, params.getMaxExtraRolls());
+        int zEnd = maxTotalRollsCap > 0 ? maxTotalRollsCap : (zLb + extraAllowance);
+        if (zEnd < zLb) {
+            long elapsed = System.currentTimeMillis() - startedAt;
+            return new EnhancementOutcome(Map.of(), false,
+                    new SolveDiagnostics(zLb, l1.proven(), 0, false, "MIN_USAGE_CAP_EXCEEDED", l1.backend(),
+                            space.patternCount(), true, elapsed));
+        }
+        int maxSteps = Math.min(zEnd - zLb + 1, 6);
+        String lpBackend = l1.proven() ? l1.backend() : "GLOP";
+
+        for (int step = 0; step < maxSteps; step++) {
+            int zTry = zLb + step;
+            long tryStart = System.currentTimeMillis();
+            long remMs = deadlineMs - tryStart;
+            if (remMs < 800L) {
+                break;
+            }
+            int remainingTries = maxSteps - step;
+            long tryBudget = step + 1 < maxSteps
+                    ? (step == 0
+                            ? Math.max(2_500L, Math.min(remMs, remMs * 60 / 100))
+                            : Math.max(1_500L, Math.min(remMs, remMs * 65 / 100 / Math.max(1, Math.min(remainingTries, 2)))))
+                    : remMs;
+
+            Map<PatternCandidate, Integer> solved = null;
+            int patternsLb = 0;
+            boolean l2Proven = false;
+            String channel;
+
+            if (space.patternCount() <= SmallPoolExactCardinalityProver.MAX_SMALL_POOL_SIZE) {
+                channel = "MIN_USAGE_SMALL_EXACT";
+                SmallPoolExactCardinalityProver.ExactCardinalityResult exact =
+                        SmallPoolExactCardinalityProver.solveAndProve(
+                                params, space, demands, effectiveAllowOver, null,
+                                safeOver, zTry, Integer.MAX_VALUE, false, tryBudget);
+                if (exact != null && isValidMinUsageSolution(exact.solution(), demands, safeOver, zTry, minUsage)) {
+                    solved = exact.solution();
+                    patternsLb = exact.patternsLowerBound();
+                    l2Proven = exact.cardinalityProven();
+                }
+            } else {
+                channel = "MIN_USAGE_IR_L1";
+                long irBudget = Math.min(8_000L, Math.max(1_200L, tryBudget * 35 / 100));
+                FullSpaceIrL1ColumnSelector.IrL1SelectionResult irResult =
+                        FullSpaceIrL1ColumnSelector.selectEliteColumns(
+                                space, Map.of(), safeOver, zTry, Integer.MAX_VALUE, false,
+                                minUsage, 340, 6, step, irBudget);
+                long mipRem = Math.max(1_200L, tryBudget - (System.currentTimeMillis() - tryStart));
+                List<PatternCandidate> primaryPool = irResult.pureIrL1Pool().size() >= space.widthCount()
+                        ? irResult.pureIrL1Pool()
+                        : irResult.selectedPool();
+                if (primaryPool.size() >= space.widthCount()) {
+                    long p1Budget = Math.max(1_200L, mipRem * 65 / 100);
+                    Map<PatternCandidate, Integer> cand = SolverRuntimeProperties.withOverrides(
+                            Map.of(
+                                    "cutting.aLayerPrimaryStage4NodeLimit", "900",
+                                    "cutting.aLayerStage4StallNodes", "280"),
+                            () -> LegacyPatternStage4Mip.solveMIPStage4(
+                                    params, primaryPool, demands, effectiveAllowOver,
+                                    safeOver, zTry, Integer.MAX_VALUE, p1Budget, Map.of()));
+                    if (isValidMinUsageSolution(cand, demands, safeOver, zTry, minUsage)) {
+                        solved = cand;
+                    }
+                }
+                if (solved == null && irResult.selectedPool().size() > primaryPool.size()) {
+                    long p2Budget = Math.max(1_200L, Math.min(mipRem, deadlineMs - System.currentTimeMillis()));
+                    if (p2Budget >= 1_000L) {
+                        Map<PatternCandidate, Integer> cand2 = SolverRuntimeProperties.withOverrides(
+                                Map.of(
+                                        "cutting.aLayerPrimaryStage4NodeLimit", "900",
+                                        "cutting.aLayerStage4StallNodes", "280"),
+                                () -> LegacyPatternStage4Mip.solveMIPStage4(
+                                        params, irResult.selectedPool(), demands, effectiveAllowOver,
+                                        safeOver, zTry, Integer.MAX_VALUE, p2Budget, Map.of()));
+                        if (isValidMinUsageSolution(cand2, demands, safeOver, zTry, minUsage)) {
+                            solved = cand2;
+                        }
+                    }
+                }
+                if (solved != null && solved.size() > 20) {
+                    long polishRem = Math.min(4_500L, deadlineMs - System.currentTimeMillis());
+                    if (polishRem >= 1_500L && irResult.selectedPool().size() > solved.size()) {
+                        final Map<PatternCandidate, Integer> warmSolved = solved;
+                        Map<PatternCandidate, Integer> refined = SolverRuntimeProperties.withOverrides(
+                                Map.of(
+                                        "cutting.aLayerPrimaryStage4NodeLimit", "500",
+                                        "cutting.aLayerStage4StallNodes", "150"),
+                                () -> LegacyPatternStage4Mip.solveMIPStage4(
+                                        params, irResult.selectedPool(), demands, effectiveAllowOver,
+                                        safeOver, zTry, Integer.MAX_VALUE, polishRem, warmSolved));
+                        if (isValidMinUsageSolution(refined, demands, safeOver, zTry, minUsage)
+                                && refined.size() < solved.size()) {
+                            solved = refined;
+                        }
+                    }
+                }
+            }
+
+            if (solved != null) {
+                int actualRolls = solved.values().stream().mapToInt(Integer::intValue).sum();
+                boolean l1ProvenHere = l1.proven() && actualRolls == zLb;
+                long elapsed = System.currentTimeMillis() - startedAt;
+                log.info("OR-Tools v2 minUsage={} solved [{}]: fullPatterns={}, zTry={}/{}, rolls={}, patterns={}, elapsedMs={}",
+                        minUsage, channel, space.patternCount(), zTry, zEnd, actualRolls, solved.size(), elapsed);
+                return new EnhancementOutcome(
+                        solved, true,
+                        new SolveDiagnostics(zLb, l1ProvenHere, patternsLb, l1ProvenHere && l2Proven,
+                                channel, lpBackend + "+SCIP", space.patternCount(), true, elapsed));
+            }
+        }
+
+        long elapsed = System.currentTimeMillis() - startedAt;
+        return new EnhancementOutcome(
+                Map.of(), false,
+                new SolveDiagnostics(zLb, false, 0, false, "MIN_USAGE_NO_SOLUTION",
+                        lpBackend + "+SCIP", space.patternCount(), true, elapsed));
+    }
+
+    private static boolean isValidMinUsageSolution(
+            Map<PatternCandidate, Integer> sol,
+            Map<Integer, Integer> demands,
+            int maxTotalOver,
+            int maxTotalRolls,
+            int minUsage) {
+        if (!LegacyPatternMipSupport.isFeasible(sol, demands)) {
+            return false;
+        }
+        int rolls = 0;
+        for (Integer u : sol.values()) {
+            if (u == null || u <= 0) {
+                continue;
+            }
+            if (u < minUsage) {
+                return false;
+            }
+            rolls += u;
+        }
+        if (rolls > maxTotalRolls) {
+            return false;
+        }
+        return LegacyPatternMipSupport.calculateTotalOver(sol, demands) <= maxTotalOver;
     }
 }

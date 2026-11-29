@@ -25,12 +25,41 @@ public record SolverKernelSettings(
         double newSolverSeqGroupBeta,
         boolean newSolverUseOptimizedAssignment,
         double newSolverUnderPenalty,
-        Set<Integer> forceAllowOverWidths) {
+        Set<Integer> forceAllowOverWidths,
+        int newSolverMinPatternUsage,
+        int newSolverMaxExtraRolls) {
 
     public SolverKernelSettings {
         forceAllowOverWidths = forceAllowOverWidths == null
                 ? Set.of()
                 : Set.copyOf(forceAllowOverWidths);
+        newSolverMinPatternUsage = Math.max(1, newSolverMinPatternUsage);
+        newSolverMaxExtraRolls = Math.max(0, newSolverMaxExtraRolls);
+    }
+
+    public SolverKernelSettings(
+            String mode,
+            int minWidth,
+            int maxWidth,
+            int stepSize,
+            int totalWidth,
+            int totalOverCap,
+            int maxIterations,
+            long timeoutMs,
+            boolean useNewSolver,
+            int newSolverTopK,
+            int newSolverMaxPatterns,
+            int newSolverMaxDistinctWidths,
+            long newSolverStage4TimeLimit,
+            double newSolverSeqGroupAlpha,
+            double newSolverSeqGroupBeta,
+            boolean newSolverUseOptimizedAssignment,
+            double newSolverUnderPenalty,
+            Set<Integer> forceAllowOverWidths) {
+        this(mode, minWidth, maxWidth, stepSize, totalWidth, totalOverCap, maxIterations, timeoutMs,
+                useNewSolver, newSolverTopK, newSolverMaxPatterns, newSolverMaxDistinctWidths,
+                newSolverStage4TimeLimit, newSolverSeqGroupAlpha, newSolverSeqGroupBeta,
+                newSolverUseOptimizedAssignment, newSolverUnderPenalty, forceAllowOverWidths, 1, 0);
     }
 
     public static SolverKernelSettings from(SolverConfig config) {
@@ -52,7 +81,9 @@ public record SolverKernelSettings(
                 config.getNewSolverSeqGroupBeta(),
                 config.isNewSolverUseOptimizedAssignment(),
                 config.getNewSolverUnderPenalty(),
-                config.getForceAllowOverWidths());
+                config.getForceAllowOverWidths(),
+                config.getNewSolverMinPatternUsage(),
+                config.getNewSolverMaxExtraRolls());
     }
 
     public SolverConfig toSolverConfig() {
@@ -75,6 +106,8 @@ public record SolverKernelSettings(
         config.setNewSolverUseOptimizedAssignment(newSolverUseOptimizedAssignment);
         config.setNewSolverUnderPenalty(newSolverUnderPenalty);
         config.setForceAllowOverWidths(forceAllowOverWidths);
+        config.setNewSolverMinPatternUsage(newSolverMinPatternUsage);
+        config.setNewSolverMaxExtraRolls(newSolverMaxExtraRolls);
         return config;
     }
 }

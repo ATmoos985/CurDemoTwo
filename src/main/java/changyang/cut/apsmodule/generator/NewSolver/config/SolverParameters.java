@@ -34,6 +34,8 @@ public class SolverParameters {
     private int aLayerScipSeed = 0;
 
     private boolean useOptimizedAssignment = true;
+    private int minPatternUsage = 1;
+    private int maxExtraRolls = 0;
 
     public int getMinRollWidth() {
         return minRollWidth;
@@ -157,6 +159,22 @@ public class SolverParameters {
         this.useOptimizedAssignment = useOptimizedAssignment;
     }
 
+    public int getMinPatternUsage() {
+        return minPatternUsage;
+    }
+
+    public void setMinPatternUsage(int minPatternUsage) {
+        this.minPatternUsage = Math.max(1, minPatternUsage);
+    }
+
+    public int getMaxExtraRolls() {
+        return maxExtraRolls;
+    }
+
+    public void setMaxExtraRolls(int maxExtraRolls) {
+        this.maxExtraRolls = Math.max(0, maxExtraRolls);
+    }
+
     public void mergeFrom(SolverConfig config) {
         if (config == null) {
             sanitize();
@@ -175,6 +193,8 @@ public class SolverParameters {
         this.maxDistinctWidths = config.getNewSolverMaxDistinctWidths();
         this.stage4TimeLimit = config.getNewSolverStage4TimeLimit();
         this.useOptimizedAssignment = config.isNewSolverUseOptimizedAssignment();
+        this.minPatternUsage = config.getNewSolverMinPatternUsage();
+        this.maxExtraRolls = config.getNewSolverMaxExtraRolls();
 
         if (config.getMaxIterations() > 0) {
             this.maxIterations = config.getMaxIterations();
@@ -207,6 +227,8 @@ public class SolverParameters {
         copy.stage4TimeLimit = this.stage4TimeLimit;
         copy.aLayerScipSeed = this.aLayerScipSeed;
         copy.useOptimizedAssignment = this.useOptimizedAssignment;
+        copy.minPatternUsage = this.minPatternUsage;
+        copy.maxExtraRolls = this.maxExtraRolls;
         copy.sanitize();
         return copy;
     }
@@ -218,6 +240,12 @@ public class SolverParameters {
         }
         if (forceAllowOverWidths == null) {
             forceAllowOverWidths = new HashSet<>();
+        }
+        if (minPatternUsage < 1) {
+            minPatternUsage = 1;
+        }
+        if (maxExtraRolls < 0) {
+            maxExtraRolls = 0;
         }
     }
 
@@ -236,6 +264,8 @@ public class SolverParameters {
                 ", timeoutMs=" + timeoutMs +
                 ", stage4TimeLimit=" + stage4TimeLimit +
                 ", useOptimizedAssignment=" + useOptimizedAssignment +
+                ", minPatternUsage=" + minPatternUsage +
+                ", maxExtraRolls=" + maxExtraRolls +
                 '}';
     }
 }

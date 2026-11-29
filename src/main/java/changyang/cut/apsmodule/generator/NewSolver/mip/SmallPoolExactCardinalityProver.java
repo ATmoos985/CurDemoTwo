@@ -56,15 +56,19 @@ public final class SmallPoolExactCardinalityProver {
             boolean rollsLockedExact,
             long budgetMs) {
         long startedAt = System.currentTimeMillis();
+        int minUsage = Math.max(1, params.getMinPatternUsage());
+        boolean hasValidBaseline = baseline != null && !baseline.isEmpty()
+                && satisfiesMinUsage(baseline, minUsage);
         if (space == null || !space.isComplete() || space.patternCount() <= 0
                 || space.patternCount() > MAX_SMALL_POOL_SIZE
-                || baseline == null || baseline.isEmpty()) {
+                || (minUsage <= 1 && !hasValidBaseline)) {
             return new ExactCardinalityResult(baseline, 0, false, 0L);
         }
 
         // 计算安全的额外废边总预算（仅当零超产或车数已由下界严格锁死时启用额外废边紧化）
+        boolean enforceWasteCap = maxTotalOver > 0 && maxTotalWaste > 0 && maxTotalWaste < Integer.MAX_VALUE;
         long extraWasteBudget = computeSafeExtraWasteBudget(
-                space, maxTotalOver, maxTotalRolls, maxTotalWaste, rollsLockedExact);
+                space, maxTotalOver, maxTotalRolls, maxTotalWaste, rollsLockedExact && (maxTotalOver == 0 || enforceWasteCap));
 
         List<PatternCandidate> activePatterns = new ArrayList<>(space.patternCount());
         int[] activeUbs = new int[space.patternCount()];
@@ -73,21 +77,23 @@ public final class SmallPoolExactCardinalityProver {
         int maxDistinctInActive = 1;
 
         Map<String, Integer> baselineBySig = new LinkedHashMap<>();
-        for (Map.Entry<PatternCandidate, Integer> entry : baseline.entrySet()) {
-            if (entry.getValue() != null && entry.getValue() > 0) {
-                baselineBySig.merge(entry.getKey().signature(), entry.getValue(), Integer::sum);
+        if (hasValidBaseline) {
+            for (Map.Entry<PatternCandidate, Integer> entry : baseline.entrySet()) {
+                if (entry.getValue() != null && entry.getValue() > 0) {
+                    baselineBySig.merge(entry.getKey().signature(), entry.getValue(), Integer::sum);
+                }
             }
         }
 
         for (int p = 0; p < space.patternCount(); p++) {
             int ub = computePatternUpperBound(
-                    space, p, maxTotalOver, maxTotalRolls, maxTotalWaste, extraWasteBudget);
-            if (ub <= 0) {
+                    space, p, maxTotalOver, maxTotalRolls, maxTotalWaste, enforceWasteCap, extraWasteBudget);
+            if (ub < minUsage) {
                 continue;
             }
             PatternCandidate candidate = space.toPatternCandidate(p);
             int warmUsage = baselineBySig.getOrDefault(candidate.signature(), 0);
-            if (warmUsage > ub && warmUsage <= maxTotalRolls) {
+            if (warmUsage >= minUsage && warmUsage > ub && warmUsage <= maxTotalRolls) {
                 ub = warmUsage;
             }
             activePatterns.add(candidate);
@@ -98,7 +104,8 @@ public final class SmallPoolExactCardinalityProver {
         }
 
         if (activeCount == 0) {
-            return new ExactCardinalityResult(baseline, 0, false, System.currentTimeMillis() - startedAt);
+            return new ExactCardinalityResult(hasValidBaseline ? baseline : null, 0, false,
+                    System.currentTimeMillis() - startedAt);
         }
 
         int theoreticalMinPatterns = Math.max(1, (space.widthCount() + maxDistinctInActive - 1) / maxDistinctInActive);
@@ -114,36 +121,46 @@ public final class SmallPoolExactCardinalityProver {
             }
             theoreticalMinPatterns = Math.max(theoreticalMinPatterns, minByCap);
         }
-        Map<PatternCandidate, Integer> best = baseline;
+        Map<PatternCandidate, Integer> best = hasValidBaseline ? baseline : null;
         int bestLowerBound = theoreticalMinPatterns;
-        if (best.size() <= bestLowerBound) {
+        if (best != null && best.size() <= bestLowerBound) {
             return new ExactCardinalityResult(best, best.size(), true, System.currentTimeMillis() - startedAt);
         }
 
         long safeBudget = Math.max(2_000L, budgetMs);
         long deadlineMs = startedAt + safeBudget;
 
+        int primaryUpperCap = best != null
+                ? best.size()
+                : Math.max(bestLowerBound, Math.min(activeCount, Math.max(1, maxTotalRolls / minUsage)));
+
         // 阶段 A：完整小池纯整数 min sum(y_p) 精确主求解（不设低节点截断，直攻全局最优与证明）
         long primaryBudget = Math.max(1_500L, safeBudget * 65 / 100);
         ProbeOutcome primary = runCardinalityMip(
                 params, activePatterns, activeUbs, activeExtraWastes, activeCount,
-                demands, allowOverSet, maxTotalOver, maxTotalRolls, maxTotalWaste,
-                extraWasteBudget, rollsLockedExact, best, best.size(), bestLowerBound,
+                demands, allowOverSet, maxTotalOver, maxTotalRolls, maxTotalWaste, enforceWasteCap,
+                extraWasteBudget, rollsLockedExact, minUsage, best, primaryUpperCap, bestLowerBound,
                 false, primaryBudget);
 
         if (primary != null) {
             bestLowerBound = Math.max(bestLowerBound, primary.dualLowerBound());
             if (isValidNonDegrading(primary.solution(), demands, maxTotalOver, maxTotalRolls, maxTotalWaste,
-                    params.getTotalWidth()) && primary.solution().size() < best.size()) {
+                    enforceWasteCap, minUsage, params.getTotalWidth())
+                    && (best == null || primary.solution().size() < best.size())) {
                 best = primary.solution();
             }
-            if (primary.provenOptimal() || bestLowerBound >= best.size()) {
+            if (best != null && (primary.provenOptimal() || bestLowerBound >= best.size())) {
                 long elapsed = System.currentTimeMillis() - startedAt;
                 log.info("Small-pool exact cardinality PROVEN in primary solve: activeCols={}/{}, "
                                 + "rolls={}, patterns={} (LB={}), elapsedMs={}",
                         activeCount, space.patternCount(), maxTotalRolls, best.size(), best.size(), elapsed);
                 return new ExactCardinalityResult(best, best.size(), true, elapsed);
             }
+        }
+
+        if (best == null) {
+            long elapsed = System.currentTimeMillis() - startedAt;
+            return new ExactCardinalityResult(null, bestLowerBound, false, elapsed);
         }
 
         // 阶段 B：递减基数硬约束探测 sum(y_p) <= K - 1
@@ -156,8 +173,8 @@ public final class SmallPoolExactCardinalityProver {
             long probeBudget = Math.min(remMs, Math.max(1_500L, remMs * 70 / 100));
             ProbeOutcome probe = runCardinalityMip(
                     params, activePatterns, activeUbs, activeExtraWastes, activeCount,
-                    demands, allowOverSet, maxTotalOver, maxTotalRolls, maxTotalWaste,
-                    extraWasteBudget, rollsLockedExact, null, targetK, bestLowerBound,
+                    demands, allowOverSet, maxTotalOver, maxTotalRolls, maxTotalWaste, enforceWasteCap,
+                    extraWasteBudget, rollsLockedExact, minUsage, null, targetK, bestLowerBound,
                     true, probeBudget);
             if (probe == null) {
                 break;
@@ -170,7 +187,7 @@ public final class SmallPoolExactCardinalityProver {
                 return new ExactCardinalityResult(best, best.size(), true, elapsed);
             }
             if (isValidNonDegrading(probe.solution(), demands, maxTotalOver, maxTotalRolls, maxTotalWaste,
-                    params.getTotalWidth()) && probe.solution().size() < best.size()) {
+                    enforceWasteCap, minUsage, params.getTotalWidth()) && probe.solution().size() < best.size()) {
                 log.info("Small-pool decreasing-K probe found improved solution: {} -> {} patterns",
                         best.size(), probe.solution().size());
                 best = probe.solution();
@@ -215,12 +232,13 @@ public final class SmallPoolExactCardinalityProver {
             int maxTotalOver,
             int maxTotalRolls,
             int maxTotalWaste,
+            boolean enforceWasteCap,
             long extraWasteBudget) {
         int ub = space.tightUpperBound(p, maxTotalRolls, extraWasteBudget);
         if (ub <= 0) {
             return 0;
         }
-        if (maxTotalOver > 0) {
+        if (enforceWasteCap) {
             int rw = space.realWaste(p);
             if (rw > 0) {
                 long wasteUb = (long) maxTotalWaste / rw;
@@ -250,8 +268,10 @@ public final class SmallPoolExactCardinalityProver {
             int maxTotalOver,
             int maxTotalRolls,
             int maxTotalWaste,
+            boolean enforceWasteCap,
             long extraWasteBudget,
             boolean rollsLockedExact,
+            int minUsage,
             Map<PatternCandidate, Integer> warmStart,
             int cardinalityUpperCap,
             int cardinalityLowerCap,
@@ -282,6 +302,11 @@ public final class SmallPoolExactCardinalityProver {
                 MPConstraint link = solver.makeConstraint(-MPSolver.infinity(), 0.0, "link_" + i);
                 link.setCoefficient(xVars[i], 1.0);
                 link.setCoefficient(yVars[i], -activeUbs[i]);
+                if (minUsage > 1) {
+                    MPConstraint minLink = solver.makeConstraint(0.0, MPSolver.infinity(), "minLink_" + i);
+                    minLink.setCoefficient(xVars[i], 1.0);
+                    minLink.setCoefficient(yVars[i], -minUsage);
+                }
             }
 
             Map<Integer, MPVariable> overVars = new LinkedHashMap<>();
@@ -344,7 +369,7 @@ public final class SmallPoolExactCardinalityProver {
                 rollsCap.setCoefficient(xVars[i], 1.0);
             }
 
-            if (maxTotalOver > 0) {
+            if (enforceWasteCap) {
                 MPConstraint wasteCap = solver.makeConstraint(0.0, maxTotalWaste, "wasteCap");
                 int totalWidth = params.getTotalWidth();
                 for (int i = 0; i < activeCount; i++) {
@@ -504,14 +529,31 @@ public final class SmallPoolExactCardinalityProver {
         solver.setHint(hintVars.toArray(MPVariable[]::new), values);
     }
 
+    private static boolean satisfiesMinUsage(Map<PatternCandidate, Integer> sol, int minUsage) {
+        if (sol == null || sol.isEmpty()) {
+            return false;
+        }
+        if (minUsage <= 1) {
+            return true;
+        }
+        for (Integer v : sol.values()) {
+            if (v != null && v > 0 && v < minUsage) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean isValidNonDegrading(
             Map<PatternCandidate, Integer> sol,
             Map<Integer, Integer> demands,
             int maxTotalOver,
             int maxTotalRolls,
             int maxTotalWaste,
+            boolean enforceWasteCap,
+            int minUsage,
             int totalWidth) {
-        if (!LegacyPatternMipSupport.isFeasible(sol, demands)) {
+        if (!LegacyPatternMipSupport.isFeasible(sol, demands) || !satisfiesMinUsage(sol, minUsage)) {
             return false;
         }
         int rolls = sol.values().stream().mapToInt(Integer::intValue).sum();
@@ -522,7 +564,7 @@ public final class SmallPoolExactCardinalityProver {
         if (over > maxTotalOver) {
             return false;
         }
-        if (maxTotalOver > 0) {
+        if (enforceWasteCap) {
             int waste = LegacyPatternMipSupport.calculateTotalWaste(sol, totalWidth);
             if (waste > maxTotalWaste) {
                 return false;

@@ -32,6 +32,8 @@ public class SolverConfig {
     private double newSolverSeqGroupBeta = 0.0;
     private boolean newSolverUseOptimizedAssignment = true;
     private double newSolverUnderPenalty = 1e6;
+    private int newSolverMinPatternUsage = 1;
+    private int newSolverMaxExtraRolls = 0;
 
     /**
      * 无参构造函数
@@ -232,5 +234,21 @@ public class SolverConfig {
 
     public void setForceAllowOverWidths(Set<Integer> forceAllowOverWidths) {
         this.forceAllowOverWidths = forceAllowOverWidths != null ? forceAllowOverWidths : new HashSet<>();
+    }
+
+    public int getNewSolverMinPatternUsage() {
+        return newSolverMinPatternUsage;
+    }
+
+    public void setNewSolverMinPatternUsage(int newSolverMinPatternUsage) {
+        this.newSolverMinPatternUsage = Math.max(1, newSolverMinPatternUsage);
+    }
+
+    public int getNewSolverMaxExtraRolls() {
+        return newSolverMaxExtraRolls;
+    }
+
+    public void setNewSolverMaxExtraRolls(int newSolverMaxExtraRolls) {
+        this.newSolverMaxExtraRolls = Math.max(0, newSolverMaxExtraRolls);
     }
 }
