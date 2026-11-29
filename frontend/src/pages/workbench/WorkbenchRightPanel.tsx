@@ -27,6 +27,7 @@ import type { AuthSession } from '../../utils/authClient';
 import { SlittingConfigCard } from './SlittingConfigCard';
 import { MultiMaterialRightSection } from './MultiMaterialRightSection';
 import { SlittingResultHeroPanel } from './SlittingResultHeroPanel';
+import { LaserDiagnosticsBadge } from './LaserDiagnosticsBadge';
 
 export interface WorkbenchRightPanelProps {
   auth?: AuthSession | null;
@@ -320,6 +321,8 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 </b>
               </div>
             </div>
+
+            <LaserDiagnosticsBadge scheme={activeScheme2D} />
 
             {activeScheme2D.confirmedSchemeId &&
               activeSchemeExecutionSummary &&

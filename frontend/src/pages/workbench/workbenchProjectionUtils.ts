@@ -592,3 +592,101 @@ export function buildBoardStagingDemands(
     };
   });
 }
+
+export interface LaserProcessDiagnostics {
+  leadInValidCount: number;
+  leadInBlockedCount: number;
+  thermalHotspotCount: number;
+}
+
+export interface LaserDiagnosticsView {
+  leadInValidCount: number;
+  leadInBlockedCount: number;
+  leadInTotalCount: number;
+  leadInSafetyRate: number;
+  leadInSafetyText: string;
+  hasLeadInWarning: boolean;
+  thermalHotspotCount: number;
+  hasThermalWarning: boolean;
+  level: 'ok' | 'warn';
+  leadInBadgeText: string;
+  blockedBadgeText: string | null;
+  thermalBadgeText: string;
+}
+
+function parseDiagCount(value: unknown): number | null {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') {
+    return null;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.round(num);
+}
+
+/**
+ * 兼容从 SavedScheme2D 或 NestingResult 中提取激光工艺诊断指标；
+ * 无字段或字段全为空/无效时返回 null。
+ */
+export function extractLaserDiagnostics(schemeOrResult: unknown): LaserProcessDiagnostics | null {
+  if (!schemeOrResult || typeof schemeOrResult !== 'object') return null;
+  const obj = schemeOrResult as Record<string, any>;
+  const raw =
+    obj?.result?.layout?.processDiagnostics ??
+    obj?.layout?.processDiagnostics ??
+    obj?.result?.processDiagnostics ??
+    obj?.processDiagnostics ??
+    ('leadInValidCount' in obj || 'leadInBlockedCount' in obj || 'thermalHotspotCount' in obj
+      ? obj
+      : null);
+
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  const valid = parseDiagCount(record.leadInValidCount);
+  const blocked = parseDiagCount(record.leadInBlockedCount);
+  const hotspot = parseDiagCount(record.thermalHotspotCount);
+  if (valid === null && blocked === null && hotspot === null) return null;
+
+  return {
+    leadInValidCount: valid ?? 0,
+    leadInBlockedCount: blocked ?? 0,
+    thermalHotspotCount: hotspot ?? 0
+  };
+}
+
+/**
+ * 将激光工艺诊断指标格式化为工作台紧凑摘要徽标模型。
+ */
+export function formatLaserDiagnosticsView(
+  diag: LaserProcessDiagnostics | null | undefined
+): LaserDiagnosticsView | null {
+  if (!diag || typeof diag !== 'object') return null;
+  const leadInValidCount = parseDiagCount(diag.leadInValidCount);
+  const leadInBlockedCount = parseDiagCount(diag.leadInBlockedCount);
+  const thermalHotspotCount = parseDiagCount(diag.thermalHotspotCount);
+  if (leadInValidCount === null && leadInBlockedCount === null && thermalHotspotCount === null) {
+    return null;
+  }
+  const safeValid = leadInValidCount ?? 0;
+  const safeBlocked = leadInBlockedCount ?? 0;
+  const safeHotspot = thermalHotspotCount ?? 0;
+  const leadInTotalCount = safeValid + safeBlocked;
+  const leadInSafetyRate = leadInTotalCount > 0 ? safeValid / leadInTotalCount : 1;
+  const hasLeadInWarning = safeBlocked > 0;
+  const hasThermalWarning = safeHotspot > 0;
+  const level: 'ok' | 'warn' = hasLeadInWarning || hasThermalWarning ? 'warn' : 'ok';
+
+  return {
+    leadInValidCount: safeValid,
+    leadInBlockedCount: safeBlocked,
+    leadInTotalCount,
+    leadInSafetyRate,
+    leadInSafetyText: `引入线安全 ${safeValid} / ${leadInTotalCount}`,
+    hasLeadInWarning,
+    thermalHotspotCount: safeHotspot,
+    hasThermalWarning,
+    level,
+    leadInBadgeText: `引入线 ${safeValid}/${leadInTotalCount} 安全`,
+    blockedBadgeText: hasLeadInWarning ? `受阻 ${safeBlocked} 处` : null,
+    thermalBadgeText: `热聚集 ${safeHotspot} 处`
+  };
+}

@@ -16,8 +16,11 @@ import {
   computeEffectiveRollTitle,
   computeEffectiveRollWidthMm,
   computeEffectiveWindowStartY,
-  computeTaskExecutionProjection
+  computeTaskExecutionProjection,
+  extractLaserDiagnostics,
+  formatLaserDiagnosticsView
 } from '../workbenchProjectionUtils';
+import { LaserDiagnosticsBadge } from '../LaserDiagnosticsBadge';
 import {
   BatchGuardBanner,
   LocalDraftRecoveryBanner,
@@ -322,5 +325,103 @@ describe('CuttingWorkbenchPage 投影纯函数、防色差拦截与状态条校�
     );
     expect(modalHtml).toContain('<dialog');
     expect(modalHtml).toContain('确认切换');
+  });
+
+  it('extractLaserDiagnostics / formatLaserDiagnosticsView 与 LaserDiagnosticsBadge 覆盖提取、等级与无字段静默', () => {
+    expect(extractLaserDiagnostics(null)).toBeNull();
+    expect(extractLaserDiagnostics({ result: { layout: {} } })).toBeNull();
+    expect(extractLaserDiagnostics({ result: { layout: { processDiagnostics: {} } } })).toBeNull();
+    expect(
+      extractLaserDiagnostics({
+        layout: {
+          processDiagnostics: {
+            leadInValidCount: null,
+            leadInBlockedCount: 'invalid',
+            thermalHotspotCount: -1
+          }
+        }
+      })
+    ).toBeNull();
+    expect(formatLaserDiagnosticsView(null)).toBeNull();
+
+    const okDiag = extractLaserDiagnostics({
+      layout: {
+        processDiagnostics: {
+          leadInValidCount: 40,
+          leadInBlockedCount: 0,
+          thermalHotspotCount: 0
+        }
+      }
+    });
+    expect(okDiag).toEqual({
+      leadInValidCount: 40,
+      leadInBlockedCount: 0,
+      thermalHotspotCount: 0
+    });
+    const okView = formatLaserDiagnosticsView(okDiag);
+    expect(okView?.level).toBe('ok');
+    expect(okView?.hasLeadInWarning).toBe(false);
+    expect(okView?.hasThermalWarning).toBe(false);
+    expect(okView?.leadInSafetyText).toBe('引入线安全 40 / 40');
+    expect(okView?.blockedBadgeText).toBeNull();
+
+    const warnScheme = {
+      result: {
+        layout: {
+          processDiagnostics: {
+            leadInValidCount: 38,
+            leadInBlockedCount: 2,
+            thermalHotspotCount: 2
+          }
+        }
+      }
+    };
+    const warnView = formatLaserDiagnosticsView(extractLaserDiagnostics(warnScheme));
+    expect(warnView?.level).toBe('warn');
+    expect(warnView?.hasLeadInWarning).toBe(true);
+    expect(warnView?.hasThermalWarning).toBe(true);
+    expect(warnView?.leadInBadgeText).toBe('引入线 38/40 安全');
+    expect(warnView?.blockedBadgeText).toBe('受阻 2 处');
+    expect(warnView?.thermalBadgeText).toBe('热聚集 2 处');
+
+    // 无激光字段时零渲染占位
+    expect(
+      renderToStaticMarkup(React.createElement(LaserDiagnosticsBadge, { scheme: null }))
+    ).toBe('');
+    expect(
+      renderToStaticMarkup(
+        React.createElement(LaserDiagnosticsBadge, { scheme: { result: { layout: {} } } })
+      )
+    ).toBe('');
+
+    const okHtml = renderToStaticMarkup(
+      React.createElement(LaserDiagnosticsBadge, {
+        scheme: {
+          result: {
+            layout: {
+              processDiagnostics: {
+                leadInValidCount: 40,
+                leadInBlockedCount: 0,
+                thermalHotspotCount: 0
+              }
+            }
+          }
+        }
+      })
+    );
+    expect(okHtml).toContain('data-testid="laser-diagnostics-badge"');
+    expect(okHtml).toContain('tag ok');
+    expect(okHtml).toContain('引入线 40/40 安全');
+    expect(okHtml).toContain('热聚集 0 处');
+    expect(okHtml).not.toContain('受阻');
+
+    const warnHtml = renderToStaticMarkup(
+      React.createElement(LaserDiagnosticsBadge, { scheme: warnScheme })
+    );
+    expect(warnHtml).toContain('data-testid="laser-diagnostics-badge"');
+    expect(warnHtml).toContain('tag warn');
+    expect(warnHtml).toContain('引入线 38/40 安全');
+    expect(warnHtml).toContain('受阻 2 处');
+    expect(warnHtml).toContain('热聚集 2 处');
   });
 });
