@@ -1,7 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STATUS, PRESET_FIELDS, INDUSTRIES, CAPABILITIES, industryOfScenario, matchPreset, presets, describePreset, scenarioRules}
-    from '../../../frontend/src/lib/domain/industry-profiles.js';
+import {
+    STATUS,
+    PRESET_FIELDS,
+    INDUSTRIES,
+    CAPABILITIES,
+    SHEET_METAL,
+    CONSTRAINT_PACKS,
+    constraintPack,
+    listConstraintPacks,
+    buildConstraintPackPayload,
+    industryOfScenario,
+    matchPreset,
+    presets,
+    describePreset,
+    scenarioRules
+} from '../../../frontend/src/lib/domain/industry-profiles.js';
 
 test('statuses stay inside the three agreed levels and every rule is explained', () => {
     for (const industry of INDUSTRIES) {
@@ -77,4 +91,39 @@ test('scenario rules report what the current standard input really uses', () => 
     assert.equal(rows['最小回收'], '100 × 100 mm');
     const contour = scenarioRules({...problem, process: {...problem.process, mode: 'CONTOUR'}}).map(r => r.name);
     assert.ok(!contour.includes('最小回收') && !contour.includes('入口修边'));
+});
+
+test('SHEET_METAL profile and 4 standard CONSTRAINT_PACKS align with backend ConstraintPack fields', () => {
+    assert.equal(SHEET_METAL.id, 'sheet-metal');
+    assert.ok(INDUSTRIES.some(ind => ind.id === 'sheet-metal'));
+    const packs = listConstraintPacks();
+    assert.deepEqual(packs.map(p => p.packId), ['curtain', 'board', 'garment', 'sheet-metal']);
+    const expectedFields = [
+        'packId',
+        'name',
+        'trimLeftMm',
+        'trimRightMm',
+        'trimTopMm',
+        'trimBottomMm',
+        'commonEdgeBonus',
+        'stagnationMs',
+        'kitBindingEnabled'
+    ];
+    for (const packId of ['curtain', 'board', 'garment', 'sheet-metal']) {
+        const pk = CONSTRAINT_PACKS[packId];
+        assert.ok(pk, `missing pack ${packId}`);
+        assert.equal(constraintPack(packId), pk);
+        assert.deepEqual(Object.keys(pk), expectedFields);
+        assert.ok(pk.trimLeftMm >= 0 && pk.trimRightMm >= 0 && pk.trimTopMm >= 0 && pk.trimBottomMm >= 0);
+        assert.ok(pk.commonEdgeBonus >= 0 && pk.stagnationMs >= 0);
+        assert.equal(typeof pk.kitBindingEnabled, 'boolean');
+    }
+    assert.equal(CONSTRAINT_PACKS.garment.kitBindingEnabled, true);
+    assert.ok(CONSTRAINT_PACKS['sheet-metal'].commonEdgeBonus > 0);
+    assert.equal(buildConstraintPackPayload('none'), null);
+    assert.equal(buildConstraintPackPayload(null, {stagnationMs: 0}), null);
+    assert.equal(buildConstraintPackPayload('sheet-metal', {stagnationMs: 1500}).stagnationMs, 1500);
+    const customEarlyStop = buildConstraintPackPayload('none', {stagnationMs: 2500});
+    assert.equal(customEarlyStop.packId, 'custom');
+    assert.equal(customEarlyStop.stagnationMs, 2500);
 });

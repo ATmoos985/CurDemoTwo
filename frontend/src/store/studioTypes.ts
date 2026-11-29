@@ -28,6 +28,9 @@ export interface DemandItem {
   sizeLabel?: string;
   fabric?: string;
   surfaceTreatment?: string;
+  kitGroupId?: string;
+  kitRatio?: number;
+  grainGroupId?: string;
 }
 
 export interface ClusterTemplatePiece {
@@ -82,6 +85,12 @@ export interface StrategyJobRun {
   placedCount?: number;
   requestedCount?: number;
   complete?: boolean;
+  incumbent?: {
+    utilizationPct?: number;
+    placedCount?: number;
+    usedLengthMm?: number;
+    elapsedMs?: number;
+  };
   request?: any;
   result?: any;
 }

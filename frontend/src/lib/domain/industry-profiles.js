@@ -17,6 +17,119 @@ export const PRESET_FIELDS = Object.freeze([
 const rule = (name, value, status, where) => ({name, value, status, where});
 const scenario = (key, name, note) => ({key, name, note});
 
+/** 4 套标准行业契约包元数据（与后端 ConstraintPack 记录字段 100% 同构）。 */
+export const CONSTRAINT_PACKS = Object.freeze({
+    curtain: Object.freeze({
+        packId: 'curtain',
+        name: '窗帘 · 家纺',
+        trimLeftMm: 20,
+        trimRightMm: 20,
+        trimTopMm: 0,
+        trimBottomMm: 0,
+        commonEdgeBonus: 0,
+        stagnationMs: 1800,
+        kitBindingEnabled: false
+    }),
+    board: Object.freeze({
+        packId: 'board',
+        name: '板材开料',
+        trimLeftMm: 10,
+        trimRightMm: 10,
+        trimTopMm: 10,
+        trimBottomMm: 10,
+        commonEdgeBonus: 0.35,
+        stagnationMs: 1800,
+        kitBindingEnabled: false
+    }),
+    garment: Object.freeze({
+        packId: 'garment',
+        name: '服装异形',
+        trimLeftMm: 0,
+        trimRightMm: 0,
+        trimTopMm: 0,
+        trimBottomMm: 0,
+        commonEdgeBonus: 0.1,
+        stagnationMs: 2200,
+        kitBindingEnabled: true
+    }),
+    'sheet-metal': Object.freeze({
+        packId: 'sheet-metal',
+        name: '钣金 · 激光下料',
+        trimLeftMm: 5,
+        trimRightMm: 5,
+        trimTopMm: 5,
+        trimBottomMm: 5,
+        commonEdgeBonus: 0.85,
+        stagnationMs: 2000,
+        kitBindingEnabled: false
+    })
+});
+
+export const constraintPack = id => (id && Object.prototype.hasOwnProperty.call(CONSTRAINT_PACKS, id) ? CONSTRAINT_PACKS[id] : null);
+export const listConstraintPacks = () => Object.values(CONSTRAINT_PACKS);
+
+/** 将契约包标识/对象与可选覆盖项（如极速早停 stagnationMs）规范化为后端同构 ConstraintPack；未启用时返回 null。 */
+export function buildConstraintPackPayload(packOrId, overrides = {}) {
+    const base = typeof packOrId === 'string'
+        ? constraintPack(packOrId.trim())
+        : (packOrId && typeof packOrId === 'object' ? packOrId : null);
+    const rawStag = overrides?.stagnationMs;
+    const hasOverrideStag = rawStag !== undefined && rawStag !== null && Number.isFinite(Number(rawStag)) && Number(rawStag) > 0;
+    const overrideStagMs = hasOverrideStag ? Math.min(60000, Math.max(0, Math.round(Number(rawStag)))) : null;
+
+    if (!base && !hasOverrideStag) {
+        return null;
+    }
+    const q = v => Math.max(0, Math.round((Number(v) || 0) * 10) / 10);
+    if (!base) {
+        return {
+            packId: 'custom',
+            name: '自定义早停策略',
+            trimLeftMm: 0,
+            trimRightMm: 0,
+            trimTopMm: 0,
+            trimBottomMm: 0,
+            commonEdgeBonus: 0,
+            stagnationMs: overrideStagMs,
+            kitBindingEnabled: false
+        };
+    }
+    const baseStag = Math.max(0, Math.round(Number(base.stagnationMs) || 0));
+    return {
+        packId: String(base.packId || 'custom'),
+        name: String(base.name || base.packId || '行业契约包'),
+        trimLeftMm: q(base.trimLeftMm),
+        trimRightMm: q(base.trimRightMm),
+        trimTopMm: q(base.trimTopMm),
+        trimBottomMm: q(base.trimBottomMm),
+        commonEdgeBonus: Math.max(0, Number(base.commonEdgeBonus) || 0),
+        stagnationMs: overrideStagMs !== null ? overrideStagMs : baseStag,
+        kitBindingEnabled: Boolean(base.kitBindingEnabled)
+    };
+}
+
+export const SHEET_METAL = Object.freeze({
+    id: 'sheet-metal',
+    name: '钣金 · 激光下料',
+    dimension: '二维',
+    lead: '冷轧/不锈钢整板激光套料：四边板缘安全留边、鼓励共边切割降穿孔数，兼容异形轮廓与内孔。',
+    cuts: ['共边激光套料', '四边板缘留边', '异形内孔排料', '停滞极速早停'],
+    rules: [
+        rule('四边板缘留边', '左右上下默认各留 5 mm 夹持安全区', 'ready', '排料策略与时限 → 行业契约包'),
+        rule('共边切割激励', '高共边权重引导相邻直边贴合减少激光穿孔', 'ready', '排料策略与时限 → 行业契约包'),
+        rule('90° 步进旋转', '无拉丝方向限制时允许 90°/180° 旋转套料', 'ready', '设置 → 裁切工艺与预设'),
+        rule('极速早停控制', '停滞阈值内无显著利用率提升自动收工', 'ready', '排料策略与时限 → 极速早停'),
+        rule('内孔与复杂轮廓', '支持带孔洞多边形净面积计算与避障', 'ready', '工作台 → DXF 纸样导入'),
+        rule('微连接 / 蛙跳引线补偿', '暂仅输出净轮廓与基础切割顺序', 'none', '')
+    ],
+    presets: [{
+        id: 'sheet-metal',
+        name: '钣金 · 激光下料',
+        values: {defectMargin: 5, trimStart: 10, allowRotation: 1, allowLongitudinal: 1, minRemnantWidth: 200, minRemnantLength: 300}
+    }],
+    scenarios: []
+});
+
 export const INDUSTRIES = Object.freeze([
     {
         id: 'curtain', name: '窗帘 · 家纺', dimension: '二维',
@@ -120,7 +233,8 @@ export const INDUSTRIES = Object.freeze([
             scenario('curtain', '卷帘面料', '涂层面料开条，条宽差异大'),
             scenario('board', '板条开条', '1220 × 2440 整板开条，锯缝已含在条宽内')
         ]
-    }
+    },
+    SHEET_METAL
 ]);
 
 /** 切割能力总览：engines 为 /api/v2/nesting/engines 中的引擎标识；demo 为场景演示键，link 为一维页面。 */

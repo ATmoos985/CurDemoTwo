@@ -1,4 +1,5 @@
 import {rectangle} from '../canvas/nesting-scene.js';
+import {buildConstraintPackPayload} from './industry-profiles.js';
 
 const VALID_START_CORNERS = new Set(['left-top', 'right-top', 'left-bottom', 'right-bottom']);
 const VALID_FIRST_STAGE = new Set(['horizontal', 'vertical']);
@@ -198,6 +199,8 @@ export function buildSafeNestingRequest2D({
     demands = [],
     defects = [],
     maxLengthCapMm = undefined,
+    constraintPack = undefined,
+    stagnationMs = undefined,
     settings = {}
 }) {
     const validRaw = demands.filter(d => d && Number(d.quantity) > 0 && Number(d.width) > 0 && Number(d.length) > 0);
@@ -254,12 +257,29 @@ export function buildSafeNestingRequest2D({
             : rectangle(w01, l01);
         const allowRot90 = !lockZeroGrain && Boolean(d.allowRotation);
         const allowHalfTurn180 = mode === 'CONTOUR' && !lockZeroGrain && Boolean(d.allowHalfTurn);
+        const rawKitGroup = d.kitGroupId ?? d.rule?.kitGroupId;
+        const kitGroupId = typeof rawKitGroup === 'string' && rawKitGroup.trim() ? rawKitGroup.trim() : null;
+        const rawKitRatio = d.kitRatio ?? d.rule?.kitRatio;
+        const kitRatioNum = rawKitRatio != null ? Math.floor(Number(rawKitRatio)) : null;
+        const validKitRatio = kitRatioNum !== null && Number.isInteger(kitRatioNum) && kitRatioNum > 0 ? kitRatioNum : null;
+        const rawGrainGroup = d.grainGroupId ?? d.rule?.grainGroupId;
+        const grainGroupId = typeof rawGrainGroup === 'string' && rawGrainGroup.trim() ? rawGrainGroup.trim() : null;
+        const hasBaseRule = d.rule && typeof d.rule === 'object';
+        const mergedRule = (hasBaseRule || kitGroupId || validKitRatio !== null || grainGroupId)
+            ? {
+                ...(hasBaseRule ? d.rule : {}),
+                ...(grainGroupId ? {grainGroupId} : {}),
+                ...(kitGroupId ? {kitGroupId} : {}),
+                ...(validKitRatio !== null ? {kitRatio: validKitRatio} : {})
+            }
+            : null;
         return {
             id,
             name: String(d.name || `裁片 #${id}`),
             quantity: Math.max(1, Math.floor(Number(d.quantity))),
             allowRotation: allowRot90,
             ...(allowHalfTurn180 ? {allowHalfTurn: true} : {}),
+            ...(mergedRule && Object.keys(mergedRule).length > 0 ? {rule: mergedRule} : {}),
             shape: baseShape
         };
     });
@@ -363,6 +383,10 @@ export function buildSafeNestingRequest2D({
         : (VALID_FIRST_STAGE.has(settings.firstStageOrientation) ? settings.firstStageOrientation : 'horizontal');
     const minRemW = mode === 'CONTOUR' ? 0 : Math.max(0, quantize01(settings.minRemnantWidthMm ?? 200));
     const minRemH = mode === 'CONTOUR' ? 0 : Math.max(0, quantize01(settings.minRemnantLengthMm ?? 300));
+    const resolvedConstraintPack = buildConstraintPackPayload(
+        constraintPack ?? settings.constraintPack ?? settings.constraintPackId,
+        {stagnationMs: stagnationMs ?? settings.stagnationMs}
+    );
 
     const problem = {
         schemaVersion: '1',
@@ -387,7 +411,8 @@ export function buildSafeNestingRequest2D({
             kerf: 0,
             objective: 'MAXIMIZE_PIECE_AREA',
             pieceGap: mode === 'CONTOUR' ? safeGap : 0
-        }
+        },
+        ...(resolvedConstraintPack ? {constraintPack: resolvedConstraintPack} : {})
     };
 
     const fitsWidth = origParts.every(p =>

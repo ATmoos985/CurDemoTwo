@@ -2,6 +2,24 @@ import { createUuid } from '../core/uuid.js';
 
 const TERMINAL_STATES = ['SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMED_OUT'];
 
+function extractIncumbentPreview(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const utilizationPct = Number(payload.utilizationPct);
+  const placedCount = Number(payload.placedCount);
+  const usedLengthMm = Number(payload.usedLengthMm);
+  const elapsedMs = Number(payload.elapsedMs);
+  const hasUtil = Number.isFinite(utilizationPct);
+  const hasPlaced = Number.isFinite(placedCount);
+  const hasLen = Number.isFinite(usedLengthMm);
+  if (!hasUtil && !hasPlaced && !hasLen) return null;
+  return {
+    ...(hasUtil ? { utilizationPct } : {}),
+    ...(hasPlaced ? { placedCount: Math.round(placedCount) } : {}),
+    ...(hasLen ? { usedLengthMm } : {}),
+    ...(Number.isFinite(elapsedMs) ? { elapsedMs: Math.max(0, Math.round(elapsedMs)) } : {})
+  };
+}
+
 /**
  * 标准优化作业客户端：
  * - 优先通过 SSE（GET /api/v2/optimization-jobs/{id}/events）接收实时 phase 与终态事件；
@@ -104,18 +122,18 @@ export class OptimizationSession {
    * - 生产浏览器环境优先通过 fetch 流式读取 text/event-stream，天然复用全局鉴权拦截器透传 Authorization: Bearer，
    *   避免企业认证模式下原生 EventSource 吃 401，且取消时通过 AbortController 静默收口。
    */
-  waitViaSse(job, token, onProgress) {
+  waitViaSse(job, token, onProgress, onIncumbent) {
     const sseUrl = `/api/v2/optimization-jobs/${encodeURIComponent(job.id)}/events`;
     if (typeof this.eventSourceFactory === 'function') {
-      return this.waitViaEventSource(sseUrl, job, token, onProgress);
+      return this.waitViaEventSource(sseUrl, job, token, onProgress, onIncumbent);
     }
     if (this.shouldUseFetchSse()) {
-      return this.waitViaFetchSse(sseUrl, job, token, onProgress);
+      return this.waitViaFetchSse(sseUrl, job, token, onProgress, onIncumbent);
     }
     return Promise.resolve({ done: false, fallback: true });
   }
 
-  async waitViaFetchSse(sseUrl, job, token, onProgress) {
+  async waitViaFetchSse(sseUrl, job, token, onProgress, onIncumbent) {
     const sseAbort = new AbortController();
     let closed = false;
     const closeStream = () => {
@@ -137,6 +155,19 @@ export class OptimizationSession {
         return false;
       }
       if (!payload || typeof payload !== 'object') return false;
+      if (eventName === 'incumbent') {
+        const preview = extractIncumbentPreview(payload);
+        if (preview) {
+          Object.assign(job, {
+            elapsedMs: preview.elapsedMs ?? job.elapsedMs,
+            incumbent: preview,
+            transport: 'sse'
+          });
+          if (typeof onIncumbent === 'function') onIncumbent(preview, { ...job });
+          onProgress({ ...job });
+        }
+        return false;
+      }
       const nextState = payload.status || payload.state || job.state;
       const nextJob = {
         ...job,
@@ -221,7 +252,7 @@ export class OptimizationSession {
     }
   }
 
-  waitViaEventSource(sseUrl, job, token, onProgress) {
+  waitViaEventSource(sseUrl, job, token, onProgress, onIncumbent) {
     let es = null;
     try {
       es = this.resolveEventSource(sseUrl);
@@ -285,6 +316,20 @@ export class OptimizationSession {
         mergeAndNotify(parseEventData(evt), false);
       });
 
+      es.addEventListener('incumbent', (evt) => {
+        if (token.cancelled) return finishAbort();
+        const data = parseEventData(evt);
+        const preview = extractIncumbentPreview(data);
+        if (!preview) return;
+        Object.assign(job, {
+          elapsedMs: preview.elapsedMs ?? job.elapsedMs,
+          incumbent: preview,
+          transport: 'sse'
+        });
+        if (typeof onIncumbent === 'function') onIncumbent(preview, { ...job });
+        onProgress({ ...job });
+      });
+
       es.addEventListener('done', (evt) => {
         if (token.cancelled) return finishAbort();
         mergeAndNotify(parseEventData(evt), true);
@@ -306,7 +351,7 @@ export class OptimizationSession {
     });
   }
 
-  async solve(request, { onProgress = () => {} } = {}) {
+  async solve(request, { onProgress = () => {}, onIncumbent } = {}) {
     this.cancel();
     const token = { cancelled: false, poll: new AbortController(), id: null, closeSse: null };
     this.current = token;
@@ -328,7 +373,7 @@ export class OptimizationSession {
       if (!TERMINAL_STATES.includes(job.state)) {
         // 优先尝试 SSE 实时推送；若环境不支持或流断开则自动平滑降级到轮询
         onProgress(job);
-        const sseOutcome = await this.waitViaSse(job, token, onProgress);
+        const sseOutcome = await this.waitViaSse(job, token, onProgress, onIncumbent);
         check();
 
         if (sseOutcome.done) {

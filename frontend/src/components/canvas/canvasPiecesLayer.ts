@@ -15,6 +15,11 @@ import {
 } from './canvasKonvaHelpers';
 import type { CameraController } from './canvasCamera';
 import { syncCulledPieces } from './canvasDynamicOverlay';
+import {
+  buildBatchPieceScene,
+  createBatchPiecesShape,
+  shouldUseFastBatch
+} from './canvasBatchPieces';
 
 export interface RenderPiecesLayerParams {
   refs: BoardCanvasRefs;
@@ -61,7 +66,18 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
   const placedLayerGroup = new Konva.Group();
   piecesRollGroup.add(placedLayerGroup);
 
-  for (const pc of p0.placedPieces) {
+  const useFastBatch = shouldUseFastBatch(p0.placedPieces);
+  if (refs.batchRenderActiveRef) {
+    refs.batchRenderActiveRef.current = useFastBatch;
+  }
+
+  if (useFastBatch) {
+    const cache = refs.batchTemplateCacheRef?.current;
+    const batchScene = buildBatchPieceScene(p0.placedPieces, cache);
+    const batchShape = createBatchPiecesShape(Konva, batchScene, refs, propsRef);
+    placedLayerGroup.add(batchShape);
+  } else {
+    for (const pc of p0.placedPieces) {
     const style = styleForDemand(pc.demandId, pc.index, pc.gapFill);
     const pcGroup = new Konva.Group({
       x: pc.x,
@@ -271,6 +287,7 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
     }
 
     placedLayerGroup.add(pcGroup);
+    }
   }
 
   // 2.2 疵点禁入区与交互手柄

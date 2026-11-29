@@ -1,11 +1,13 @@
 import React from 'react';
 import { toast, fmtN } from '../../lib/core/util.js';
 import {
+  ConstraintPackId,
   DEFAULT_SLITTING_SOLVER_SETTINGS,
   SlittingProfile,
   StudioSettings,
   WORKBENCH_STRATEGIES_2D
 } from '../../store/studioSettings';
+import { listConstraintPacks } from '../../lib/domain/industry-profiles.js';
 import { NumberInput } from '../ui/NumberInput';
 import {
   BinarySegmented,
@@ -109,6 +111,83 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                 checked={draft.allowFallback}
                 onChange={(checked) => patchDraft({ allowFallback: checked })}
               />
+            </SettingsRow>
+
+            <SettingsRow
+              rowId="cfg-row-constraint-pack"
+              highlighted={highlightedRowId === 'cfg-row-constraint-pack'}
+              label="行业契约包 (ConstraintPack)"
+              description="按行业预设四边安全留边、共边切割激励与成套齐套约束，缺省保持纯几何求解"
+            >
+              <SegmentedPill<ConstraintPackId>
+                ariaLabel="行业契约包"
+                size="sm"
+                value={draft.constraintPackId}
+                options={[
+                  { value: 'none', label: '不启用' },
+                  ...(listConstraintPacks() as any[]).map((pk) => ({
+                    value: pk.packId as ConstraintPackId,
+                    label: pk.name.split(' · ')[0]
+                  }))
+                ]}
+                onChange={(v) => {
+                  const matched = (listConstraintPacks() as any[]).find((pk) => pk.packId === v);
+                  patchDraft({
+                    constraintPackId: v,
+                    ...(matched && draft.stagnationMs === 0
+                      ? { stagnationMs: matched.stagnationMs }
+                      : {})
+                  });
+                }}
+              />
+            </SettingsRow>
+
+            <SettingsRow
+              rowId="cfg-row-stagnation"
+              highlighted={highlightedRowId === 'cfg-row-stagnation'}
+              htmlFor="s-stagnation-ms"
+              label="极速早停停滞阈值"
+              description="已有可行解后连续无显著提升时提前收工（0 表示不启用，建议 1200–3500 ms）"
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <SegmentedPill<string>
+                  ariaLabel="极速早停快捷档"
+                  size="sm"
+                  value={
+                    [0, 1200, 2000, 3500].includes(draft.stagnationMs)
+                      ? String(draft.stagnationMs)
+                      : 'custom'
+                  }
+                  options={[
+                    { value: '0', label: '关闭' },
+                    { value: '1200', label: '1.2s' },
+                    { value: '2000', label: '2.0s' },
+                    { value: '3500', label: '3.5s' },
+                    ...([0, 1200, 2000, 3500].includes(draft.stagnationMs)
+                      ? []
+                      : [{ value: 'custom', label: `${draft.stagnationMs}ms` }])
+                  ]}
+                  onChange={(v) => {
+                    if (v !== 'custom') {
+                      patchDraft({ stagnationMs: Number(v) });
+                    }
+                  }}
+                />
+                <div className="settings-unit-input">
+                  <NumberInput
+                    id="s-stagnation-ms"
+                    min={0}
+                    max={60000}
+                    step={200}
+                    integer
+                    className="field num"
+                    style={{ width: 64 }}
+                    value={draft.stagnationMs}
+                    onValueChange={(v) => patchDraft({ stagnationMs: v })}
+                  />
+                  <span>ms</span>
+                </div>
+              </div>
             </SettingsRow>
           </SettingsGroupCard>
 

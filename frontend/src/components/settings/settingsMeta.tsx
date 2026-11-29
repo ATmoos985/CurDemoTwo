@@ -294,6 +294,8 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'remnant', tabLabel: '料头与余料策略', rowId: 'cfg-row-remnant-l', title: '最小回收长度 L', keywords: '余料 长度 最小 入库' },
 
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-time2d', title: '二维基准求解时限', keywords: '二维 时限 超时 秒' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-constraint-pack', title: '行业契约包（ConstraintPack）', keywords: '契约包 窗帘 板材 服装 钣金 共边 四边修边 齐套' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-stagnation', title: '极速早停停滞阈值', keywords: '早停 停滞 stagnation 毫秒 收敛' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-fallback', title: '备用引擎自动回退', keywords: '回退 备用 引擎 容错' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-strategies2d', title: '二维并行排料策略', keywords: '策略 经向 旋转 异形 进化 基线' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-profile', title: '一维默认求解档位（快捷解 / 精确解）', keywords: '一维 分切 快捷解 精确解 档位' },

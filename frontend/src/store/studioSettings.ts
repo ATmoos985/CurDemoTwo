@@ -17,6 +17,7 @@ export {
 } from './slittingPresets';
 export type StudioThemeMode = 'light' | 'dark';
 export type StudioAccentColor = 'indigo' | 'blue' | 'teal' | 'emerald' | 'amber' | 'rose' | 'slate';
+export type ConstraintPackId = 'none' | 'curtain' | 'board' | 'garment' | 'sheet-metal';
 
 export interface StudioAccentPreset {
   id: StudioAccentColor;
@@ -209,6 +210,8 @@ export interface StudioSettings {
   timeLimitSeconds: number;
   allowFallback: boolean;
   enabledStrategies2D: string[];
+  constraintPackId: ConstraintPackId;
+  stagnationMs: number;
   slitProfile: SlittingProfile;
   slitRunBothProfiles: boolean;
   slitTimeLimitSeconds: number;
@@ -271,6 +274,8 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   timeLimitSeconds: 5,
   allowFallback: true,
   enabledStrategies2D: ['PS_FIXED', 'PS_ROT', 'DN_GA', 'JAVA_FAST'],
+  constraintPackId: 'none',
+  stagnationMs: 0,
   ...DEFAULT_SLITTING_SOLVER_SETTINGS,
 
   exportPrefix: 'CutPlan',
@@ -327,8 +332,22 @@ export function extractSlittingSolverOptions(settings: StudioSettings): Slitting
 }
 
 const VALID_CORNERS: StartCornerType[] = ['left-top', 'right-bottom', 'right-top', 'left-bottom'];
+const VALID_CONSTRAINT_PACKS = new Set<ConstraintPackId>([
+  'none',
+  'curtain',
+  'board',
+  'garment',
+  'sheet-metal'
+]);
 const VALID_STRATEGY_IDS = new Set(WORKBENCH_STRATEGIES_2D.map((s) => s.id));
 const PREF_KEY = 'cutplan.app.prefs';
+
+export function normalizeConstraintPackId(raw: unknown): ConstraintPackId {
+  if (typeof raw === 'string' && VALID_CONSTRAINT_PACKS.has(raw as ConstraintPackId)) {
+    return raw as ConstraintPackId;
+  }
+  return DEFAULT_STUDIO_SETTINGS.constraintPackId;
+}
 
 function normalizeEnabledStrategies2D(raw: unknown): string[] {
   if (!Array.isArray(raw)) return ['JAVA_FAST'];
@@ -460,6 +479,15 @@ export function loadStudioSettings(): StudioSettings {
           ? true
           : DEFAULT_STUDIO_SETTINGS.allowFallback,
       enabledStrategies2D: readEnabledStrategies2D(rawEnabledStrategies2D),
+      constraintPackId: normalizeConstraintPackId(
+        localStorage.getItem('cutplan.studio.constraintPackId')
+      ),
+      stagnationMs: readNumber(
+        localStorage.getItem('cutplan.studio.stagnationMs'),
+        DEFAULT_STUDIO_SETTINGS.stagnationMs,
+        0,
+        60000
+      ),
 
       slitProfile:
         localStorage.getItem('cutplan.slit.profile') === 'QUALITY'
@@ -605,6 +633,10 @@ export function validateStudioSettings(draft: StudioSettings): string | null {
   if (!Number.isFinite(draft.timeLimitSeconds) || draft.timeLimitSeconds < 1 || draft.timeLimitSeconds > 60) {
     return '二维单作业默认求解时限须在 1–60 秒之间';
   }
+  const stagMs = draft.stagnationMs ?? 0;
+  if (!Number.isFinite(stagMs) || stagMs < 0 || stagMs > 60000) {
+    return '极速早停停滞阈值须在 0–60000 毫秒之间（0 表示不早停）';
+  }
   if (
     !Number.isFinite(draft.slitTimeLimitSeconds) ||
     draft.slitTimeLimitSeconds < 1 ||
@@ -692,6 +724,8 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     minRemnantLengthMm: Math.round(next.minRemnantLengthMm * 10) / 10,
     timeLimitSeconds: Math.min(60, Math.max(1, Math.round(next.timeLimitSeconds))),
     enabledStrategies2D: normalizeEnabledStrategies2D(next.enabledStrategies2D),
+    constraintPackId: normalizeConstraintPackId(next.constraintPackId),
+    stagnationMs: Math.min(60000, Math.max(0, Math.round(Number(next.stagnationMs) || 0))),
     slitProfile: next.slitProfile === 'QUALITY' ? 'QUALITY' : 'FAST',
     slitRunBothProfiles: Boolean(next.slitRunBothProfiles),
     slitTimeLimitSeconds: Math.min(180, Math.max(1, Math.round(next.slitTimeLimitSeconds))),
@@ -748,6 +782,8 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       'cutplan.studio.enabledStrategies2D',
       JSON.stringify(sanitized.enabledStrategies2D)
     );
+    localStorage.setItem('cutplan.studio.constraintPackId', sanitized.constraintPackId);
+    localStorage.setItem('cutplan.studio.stagnationMs', String(sanitized.stagnationMs));
     localStorage.setItem('cutplan.slit.profile', sanitized.slitProfile);
     localStorage.setItem(
       'cutplan.slit.runBothProfiles',

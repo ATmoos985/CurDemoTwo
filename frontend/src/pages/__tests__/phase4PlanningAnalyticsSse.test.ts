@@ -29,6 +29,15 @@ describe('阶段四：SSE 进度格式化与成本备料分析', () => {
         elapsedMs: 400
       })
     ).toBe('几何校验中 · 0.4s');
+    expect(
+      formatSolverProgressText({
+        state: 'RUNNING',
+        phase: 'SOLVING',
+        elapsedMs: 1200,
+        transport: 'sse',
+        incumbent: { utilizationPct: 84.55, placedCount: 16, usedLengthMm: 1850 }
+      })
+    ).toBe('实时最优 84.5% · 16件 · 1850mm · 1.2s (实时)');
   });
 
   it('CostAnalyticsPage 预警分级、废料占比与双表 csvCell 安全导出正确', () => {

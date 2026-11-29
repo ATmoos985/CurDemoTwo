@@ -5,6 +5,11 @@ import { computeTouchPinchTransform, round1 } from './canvasGeometry';
 import type { BoardCanvasLiveProps, BoardCanvasRefs } from './canvasKonvaHelpers';
 import type { CameraController } from './canvasCamera';
 import { renderOverlay } from './canvasDynamicOverlay';
+import {
+  dispatchBatchPiecePointerAction,
+  hitTestBatchPieces,
+  shouldUseFastBatch
+} from './canvasBatchPieces';
 
 export function mountWorkbenchStage(
   refs: BoardCanvasRefs,
@@ -119,6 +124,13 @@ export function mountWorkbenchStage(
   let panState: { pointerId: number; startX: number; startY: number; camX: number; camY: number } | null =
     null;
   let activeToolDrag: { kind: 'measure' | 'defect'; pointerId: number } | null = null;
+  let pendingBatchSelect: {
+    pointerId: number;
+    downX: number;
+    downY: number;
+    stagePt: BoardPoint;
+  } | null = null;
+  let lastPointerSelectHandledAt = 0;
   const activeTouchPointers = new Map<number, BoardPoint>();
   let pinchState: { dist: number; center: BoardPoint } | null = null;
 
@@ -184,8 +196,21 @@ export function mountWorkbenchStage(
     }
 
     const hitShape = stage.getIntersection(stagePt);
-    const isEmptyStage = !hitShape;
-    if (isEmptyStage || isMiddle || (isLeft && curTool === 'move' && isEmptyStage)) {
+    const batchMode = shouldUseFastBatch(propsRef.current.placedPieces);
+    const localDown = !hitShape && batchMode ? cam.stageToRollLocal(stagePt) : null;
+    const hitBatch = localDown
+      ? hitTestBatchPieces(propsRef.current.placedPieces, localDown.x, localDown.y)
+      : null;
+    const isEmptyStage = !hitShape && !hitBatch;
+    if (hitBatch && isLeft) {
+      pendingBatchSelect = {
+        pointerId: evt.pointerId,
+        downX: evt.clientX,
+        downY: evt.clientY,
+        stagePt
+      };
+    }
+    if (isEmptyStage || hitBatch || isMiddle || (isLeft && curTool === 'move' && isEmptyStage)) {
       if (isEmptyStage && evt.button === 0) {
         propsRef.current.onSelectPiece?.(null);
         propsRef.current.onSelectLeftover?.(null);
@@ -260,6 +285,21 @@ export function mountWorkbenchStage(
       host.style.cursor = '';
     }
 
+    if (pendingBatchSelect && evt.pointerId === pendingBatchSelect.pointerId) {
+      const moved = Math.hypot(
+        evt.clientX - pendingBatchSelect.downX,
+        evt.clientY - pendingBatchSelect.downY
+      );
+      const clickStagePt = pendingBatchSelect.stagePt;
+      pendingBatchSelect = null;
+      if (moved <= 5) {
+        const local = cam.stageToRollLocal(clickStagePt);
+        if (dispatchBatchPiecePointerAction('select', local, propsRef.current)) {
+          lastPointerSelectHandledAt = performance.now();
+        }
+      }
+    }
+
     if (activeToolDrag && evt.pointerId === activeToolDrag.pointerId) {
       const kind = activeToolDrag.kind;
       activeToolDrag = null;
@@ -290,12 +330,30 @@ export function mountWorkbenchStage(
   window.addEventListener('pointerup', onWindowPointerUp);
   window.addEventListener('pointercancel', onWindowPointerUp);
 
+  stage.on('click tap', () => {
+    const p = propsRef.current;
+    if (p.tool === 'measure' || p.tool === 'defect') return;
+    if (!shouldUseFastBatch(p.placedPieces)) return;
+    if (performance.now() - lastPointerSelectHandledAt < 120) return;
+    const pt = stage.getPointerPosition();
+    if (!pt || stage.getIntersection(pt)) return;
+    const local = cam.stageToRollLocal(pt);
+    dispatchBatchPiecePointerAction('select', local, p);
+  });
+
   stage.on('contextmenu', (e: any) => {
     const p = propsRef.current;
     if (!p.onContextMenu && !p.onContextInspect) return;
     e.evt.preventDefault();
     const pt = stage.getPointerPosition();
     const local = pt ? cam.stageToRollLocal(pt) : null;
+    if (pt && local && !stage.getIntersection(pt) && shouldUseFastBatch(p.placedPieces)) {
+      const hit = dispatchBatchPiecePointerAction('contextmenu', local, p, {
+        clientX: e.evt.clientX,
+        clientY: e.evt.clientY
+      });
+      if (hit) return;
+    }
     const lx = local ? round1(local.x) : 0;
     const ly = local ? round1(local.y) : 0;
     p.onContextMenu?.({

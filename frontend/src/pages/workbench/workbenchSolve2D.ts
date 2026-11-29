@@ -362,7 +362,8 @@ export async function executeSolve2D(
               state: liveState,
               phase: j.phase,
               elapsedMs: j.elapsedMs,
-              transport: j.transport
+              transport: j.transport,
+              incumbent: j.incumbent
             });
             setStrategyRuns2D((prev) =>
               prev.map((r) =>
@@ -372,6 +373,7 @@ export async function executeSolve2D(
                       jobId: j.id,
                       state: liveState === 'QUEUED' ? 'QUEUED' : 'RUNNING',
                       phaseText: livePhase,
+                      ...(j.incumbent ? { incumbent: j.incumbent } : {}),
                       ...(typeof j.elapsedMs === 'number' && Number.isFinite(j.elapsedMs)
                         ? { elapsedMs: Math.round(j.elapsedMs) }
                         : {})

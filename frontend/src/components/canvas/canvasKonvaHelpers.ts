@@ -104,6 +104,8 @@ export interface BoardCanvasRefs {
   measureLineRef: MutableRefObject<{ p1: BoardPoint; p2: BoardPoint } | null>;
   defectDraftRef: MutableRefObject<{ p1: BoardPoint; p2: BoardPoint } | null>;
   pieceNodeMapRef: MutableRefObject<PieceNodeMapEntry[]>;
+  batchTemplateCacheRef?: MutableRefObject<Map<string, any>>;
+  batchRenderActiveRef?: MutableRefObject<boolean>;
 }
 
 export type ValidateRollPlacementFn = (
@@ -443,9 +445,10 @@ export function syncPieceHighlightState(
   highlightedDemandKey: string | null | undefined
 ): void {
   const entries = refs.pieceNodeMapRef.current;
-  if (!entries.length) return;
+  const batchActive = Boolean(refs.batchRenderActiveRef?.current);
+  if (!entries.length && !batchActive) return;
   let touchedBase = false;
-  let touchedPieces = false;
+  let touchedPieces = batchActive;
   for (const item of entries) {
     const isSelected = selectedPieceIndex != null && item.placedIndex === selectedPieceIndex;
     const isHighlighted = highlightedDemandKey != null && item.demandKey === highlightedDemandKey;

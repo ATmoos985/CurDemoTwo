@@ -165,6 +165,8 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
   const measureLineRef = useRef<{ p1: BoardPoint; p2: BoardPoint } | null>(null);
   const defectDraftRef = useRef<{ p1: BoardPoint; p2: BoardPoint } | null>(null);
   const pieceNodeMapRef = useRef<PieceNodeMapEntry[]>([]);
+  const batchTemplateCacheRef = useRef<Map<string, any>>(new Map());
+  const batchRenderActiveRef = useRef<boolean>(false);
 
   const refs: BoardCanvasRefs = {
     hostRef,
@@ -201,7 +203,9 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     hatchCacheRef,
     measureLineRef,
     defectDraftRef,
-    pieceNodeMapRef
+    pieceNodeMapRef,
+    batchTemplateCacheRef,
+    batchRenderActiveRef
   };
 
   const liveProps: BoardCanvasLiveProps = {

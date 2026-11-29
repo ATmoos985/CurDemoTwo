@@ -26,12 +26,35 @@ const PHASE_LABELS: Record<string, string> = {
   FAILED: '求解失败'
 };
 
+export interface IncumbentPreviewInput {
+  utilizationPct?: number | null;
+  placedCount?: number | null;
+  usedLengthMm?: number | null;
+  elapsedMs?: number | null;
+}
+
 export interface SolverProgressInput {
   state?: string;
   status?: string;
   phase?: string | null;
   elapsedMs?: number | null;
   transport?: string;
+  incumbent?: IncumbentPreviewInput | null;
+}
+
+export function formatIncumbentPreviewText(incumbent?: IncumbentPreviewInput | null): string {
+  if (!incumbent) return '';
+  const parts: string[] = [];
+  if (typeof incumbent.utilizationPct === 'number' && Number.isFinite(incumbent.utilizationPct)) {
+    parts.push(`${incumbent.utilizationPct.toFixed(1)}%`);
+  }
+  if (typeof incumbent.placedCount === 'number' && Number.isFinite(incumbent.placedCount)) {
+    parts.push(`${Math.round(incumbent.placedCount)}件`);
+  }
+  if (typeof incumbent.usedLengthMm === 'number' && Number.isFinite(incumbent.usedLengthMm)) {
+    parts.push(`${Math.round(incumbent.usedLengthMm)}mm`);
+  }
+  return parts.join(' · ');
 }
 
 export function formatSolverPhaseLabel(phase?: string | null, state?: string | null): string {
@@ -48,7 +71,8 @@ export function formatSolverPhaseLabel(phase?: string | null, state?: string | n
 
 export function formatSolverProgressText(input: SolverProgressInput): string {
   const state = input.state || input.status || '';
-  const label = formatSolverPhaseLabel(input.phase, state);
+  const incText = formatIncumbentPreviewText(input.incumbent);
+  const label = incText ? `实时最优 ${incText}` : formatSolverPhaseLabel(input.phase, state);
   const elapsedMs = typeof input.elapsedMs === 'number' && Number.isFinite(input.elapsedMs)
     ? Math.max(0, input.elapsedMs)
     : null;

@@ -361,3 +361,65 @@ test('CONTOUR 与 GUILLOTINE 下 enginePref 路由不倒挂：JAVA_FAST 走快�
     assert.equal(dnContour.error, null);
     assert.equal(dnContour.request.problem.engine, 'deepnest');
 });
+
+test('constraintPack 与 kitGroupId/kitRatio 可选透传且缺省保持完全向后兼容', () => {
+    const base = buildSafeNestingRequest2D({
+        strategy: {id: 'PS_FIXED', enginePref: 'auto', shorten: false, timeLimit: 5},
+        widthMm: 1500,
+        lengthMm: 2000,
+        demands: [{id: 1, name: '常规件', width: 300, length: 400, quantity: 2, allowRotation: false}]
+    });
+    assert.equal(base.error, null);
+    assert.equal('constraintPack' in base.request.problem, false);
+    assert.equal('rule' in base.request.problem.parts[0], false);
+
+    const withPackAndKit = buildSafeNestingRequest2D({
+        strategy: {id: 'PS_ROT', enginePref: 'auto', shorten: false, timeLimit: 8},
+        widthMm: 1500,
+        lengthMm: 2400,
+        pieceGapMm: 4,
+        demands: [
+            {
+                id: 11,
+                name: '左门板',
+                width: 400,
+                length: 600,
+                quantity: 2,
+                allowRotation: true,
+                kitGroupId: 'DOOR-SET-A',
+                kitRatio: 1
+            },
+            {
+                id: 12,
+                name: '侧封条',
+                width: 120,
+                length: 600,
+                quantity: 4,
+                allowRotation: true,
+                kitGroupId: 'DOOR-SET-A',
+                kitRatio: 2
+            }
+        ],
+        settings: {constraintPackId: 'sheet-metal', stagnationMs: 1600}
+    });
+    assert.equal(withPackAndKit.error, null);
+    assert.deepEqual(withPackAndKit.request.problem.constraintPack, {
+        packId: 'sheet-metal',
+        name: '钣金 · 激光下料',
+        trimLeftMm: 5,
+        trimRightMm: 5,
+        trimTopMm: 5,
+        trimBottomMm: 5,
+        commonEdgeBonus: 0.85,
+        stagnationMs: 1600,
+        kitBindingEnabled: false
+    });
+    assert.deepEqual(withPackAndKit.request.problem.parts[0].rule, {
+        kitGroupId: 'DOOR-SET-A',
+        kitRatio: 1
+    });
+    assert.deepEqual(withPackAndKit.request.problem.parts[1].rule, {
+        kitGroupId: 'DOOR-SET-A',
+        kitRatio: 2
+    });
+});

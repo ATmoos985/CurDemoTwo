@@ -375,3 +375,74 @@ test('fetch 流式 SSE 取消时会触发 AbortSignal 优雅中止并向服务�
   assert.equal(aborted, true);
   assert.ok(calls.includes('/api/v2/optimization-jobs/fetch-sse-cancel/cancellations'));
 });
+
+test('SSE 通道（EventSource 与 fetch 流式）同步兼容接收可选 incumbent 预览事件', async () => {
+  const es = createMockEventSource();
+  const esIncumbents = [];
+  const esProgress = [];
+  const esClient = new OptimizationSession(
+    async (path) => {
+      if (path.endsWith('/optimization-jobs')) return response({ id: 'inc-es', state: 'RUNNING' });
+      if (path === '/api/v2/optimization-jobs/inc-es') {
+        return response({ id: 'inc-es', state: 'SUCCEEDED', resultRef: '/api/v2/optimization-results/inc-es' });
+      }
+      return response({ layout: { placements: [{ id: 1 }] } });
+    },
+    10,
+    () => {},
+    {
+      eventSourceFactory: () => {
+        queueMicrotask(() => {
+          es.emit('incumbent', { elapsedMs: 360, placedCount: 14, usedLengthMm: 1520, utilizationPct: 84.6 });
+          es.emit('done', { jobId: 'inc-es', status: 'SUCCEEDED', elapsedMs: 600 });
+        });
+        return es;
+      }
+    }
+  );
+  await esClient.solve(
+    {},
+    {
+      onIncumbent: (inc) => esIncumbents.push(inc),
+      onProgress: (j) => {
+        if (j.incumbent) esProgress.push(j.incumbent);
+      }
+    }
+  );
+  assert.equal(esIncumbents.length, 1);
+  assert.deepEqual(esIncumbents[0], {
+    utilizationPct: 84.6,
+    placedCount: 14,
+    usedLengthMm: 1520,
+    elapsedMs: 360
+  });
+  assert.equal(esProgress[0].utilizationPct, 84.6);
+
+  const fetchIncumbents = [];
+  const fetchClient = new OptimizationSession(
+    async (path) => {
+      if (path.endsWith('/optimization-jobs')) return response({ id: 'inc-fetch', state: 'RUNNING' });
+      if (path.endsWith('/events')) {
+        return {
+          ok: true,
+          status: 200,
+          body: createSseBody([
+            'event: incumbent\ndata: {"elapsedMs":420,"placedCount":24,"usedLengthMm":2510,"utilizationPct":85.1}\n\n',
+            'event: done\ndata: {"jobId":"inc-fetch","status":"SUCCEEDED","elapsedMs":900}\n\n'
+          ])
+        };
+      }
+      if (path === '/api/v2/optimization-jobs/inc-fetch') {
+        return response({ id: 'inc-fetch', state: 'SUCCEEDED', resultRef: '/api/v2/optimization-results/inc-fetch' });
+      }
+      return response({ layout: { placements: [{ id: 2 }] } });
+    },
+    10,
+    () => {},
+    { sseTransport: 'fetch' }
+  );
+  await fetchClient.solve({}, { onIncumbent: (inc) => fetchIncumbents.push(inc) });
+  assert.equal(fetchIncumbents.length, 1);
+  assert.equal(fetchIncumbents[0].placedCount, 24);
+  assert.equal(fetchIncumbents[0].utilizationPct, 85.1);
+});

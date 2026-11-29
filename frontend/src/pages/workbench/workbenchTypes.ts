@@ -1,4 +1,25 @@
 import type { Scenario2DType, ShapeGeometry } from '../../store/studioTypes';
+import type { ConstraintPackId } from '../../store/studioSettings';
+import { CONSTRAINT_PACKS, listConstraintPacks } from '../../lib/domain/industry-profiles.js';
+
+export type { ConstraintPackId };
+
+export interface ConstraintPackDef {
+  packId: Exclude<ConstraintPackId, 'none'>;
+  name: string;
+  trimLeftMm: number;
+  trimRightMm: number;
+  trimTopMm: number;
+  trimBottomMm: number;
+  commonEdgeBonus: number;
+  stagnationMs: number;
+  kitBindingEnabled: boolean;
+}
+
+export const WORKBENCH_CONSTRAINT_PACKS: ConstraintPackDef[] =
+  listConstraintPacks() as ConstraintPackDef[];
+
+export { CONSTRAINT_PACKS };
 
 export interface SolverStrategyDef {
   id: string;
