@@ -12,6 +12,9 @@ import changyang.cut.apsmodule.generator.NewSolver.config.SolverRuntimePropertie
 import changyang.cut.apsmodule.generator.NewSolver.mip.MultiStageMIPSolver;
 import changyang.cut.apsmodule.generator.NewSolver.mip.PatternAlignmentContext;
 import changyang.cut.apsmodule.generator.NewSolver.model.PatternCandidate;
+import changyang.cut.apsmodule.generator.NewSolver.model.SolveDiagnostics;
+import changyang.cut.apsmodule.generator.NewSolver.output.LocalNeighborhoodSequenceOptimizer;
+import changyang.cut.apsmodule.generator.NewSolver.output.SetPartitionRefiner;
 import changyang.cut.apsmodule.generator.NewSolver.pattern.PatternGenerator;
 import changyang.cut.apsmodule.generator.NewSolver.report.SolveReportWriter;
 import changyang.cut.apsmodule.service.CuttingInstruction;
@@ -42,6 +45,7 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
     private final BLayerCandidateEvaluator bLayerEvaluator = new BLayerCandidateEvaluator();
     private final ALayerSearchCoordinator aLayerCoordinator =
             new ALayerSearchCoordinator(bLayerEvaluator);
+    private volatile SolveDiagnostics lastSolveDiagnostics = SolveDiagnostics.none("NONE", 0L);
 
     public CuttingSolver() {
         this(SolverParameters.createDefault());
@@ -87,6 +91,8 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
         log.info("Group count: {}", groups.size());
 
         List<CuttingInstruction> allInstructions = new ArrayList<>();
+        List<SolveDiagnostics> groupDiagnostics = new ArrayList<>(groups.size());
+        boolean anyGroupFailed = false;
 
         try (SolveReportWriter report = SolveReportWriter.create()) {
             if (!"disabled".equals(report.getFilePath())) {
@@ -128,14 +134,16 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
 
                 long[] baselineElapsed = new long[1];
                 long[] aLayerTasksElapsed = new long[1];
+                SolveDiagnostics[] groupDiagHolder = new SolveDiagnostics[1];
                 List<MultiStageMIPSolver.SolveCandidate> solveCandidates =
                         aLayerCoordinator.searchCandidates(
                                 patterns, qualityPatterns, demands, allowOverSet, alignmentContext,
                                 params, aLayerDeadlineMs, fastBudget,
                                 fastPreviewMode(), qualityMode(),
-                                baselineElapsed, aLayerTasksElapsed);
+                                baselineElapsed, aLayerTasksElapsed, groupDiagHolder);
                 if (solveCandidates.isEmpty()) {
                     log.warn("Solve failed for group: {}", groupKey);
+                    anyGroupFailed = true;
                     report.writeGroupFailure(
                             groupKey,
                             "pattern selection returned no candidates",
@@ -162,11 +170,15 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
 
                 if (bestPlan == null) {
                     log.warn("No usable instruction plan produced for group: {}", groupKey);
+                    anyGroupFailed = true;
                     report.writeGroupFailure(
                             groupKey,
                             "instruction conversion produced no usable plan",
                             System.currentTimeMillis() - groupStart);
                     continue;
+                }
+                if (groupDiagHolder[0] != null) {
+                    groupDiagnostics.add(groupDiagHolder[0]);
                 }
 
                 log.info("Selected pattern candidate for group {}: {} / {} (groups={}, patterns={}, waste={}mm)",
@@ -195,11 +207,67 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
         }
 
         long totalTime = System.currentTimeMillis() - startTime;
+        this.lastSolveDiagnostics = aggregateDiagnostics(
+                groupDiagnostics, anyGroupFailed || allInstructions.isEmpty(), totalTime);
         log.info("\n========== NewSolver DONE ==========");
         log.info("Elapsed: {}ms", totalTime);
         log.info("Total instructions: {}", allInstructions.size());
+        log.info("Solve diagnostics: channel={}, backend={}, rollsLB={} (L1Proven={}), "
+                        + "patternsLB={} (L2Proven={}), fullPatterns={}",
+                lastSolveDiagnostics.channel(),
+                lastSolveDiagnostics.backend(),
+                lastSolveDiagnostics.rollsLowerBound(),
+                lastSolveDiagnostics.l1RollsOptimalProven(),
+                lastSolveDiagnostics.patternsLowerBound(),
+                lastSolveDiagnostics.l2PatternsOptimalProven(),
+                lastSolveDiagnostics.fullSpacePatternCount());
 
         return allInstructions;
+    }
+
+    public SolveDiagnostics getLastSolveDiagnostics() {
+        return lastSolveDiagnostics;
+    }
+
+    private static SolveDiagnostics aggregateDiagnostics(
+            List<SolveDiagnostics> groupDiagnostics,
+            boolean failed,
+            long totalElapsedMs) {
+        if (failed || groupDiagnostics.isEmpty()) {
+            return SolveDiagnostics.none("NONE", totalElapsedMs);
+        }
+        int rollsLb = 0;
+        int patternsLb = 0;
+        int fullPatterns = 0;
+        boolean allL1 = true;
+        boolean allL2 = true;
+        boolean allComplete = true;
+        java.util.LinkedHashSet<String> channels = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> backends = new java.util.LinkedHashSet<>();
+        for (SolveDiagnostics d : groupDiagnostics) {
+            rollsLb += d.rollsLowerBound();
+            patternsLb += d.patternsLowerBound();
+            fullPatterns += d.fullSpacePatternCount();
+            allL1 &= d.l1RollsOptimalProven();
+            allL2 &= d.l2PatternsOptimalProven();
+            allComplete &= d.fullSpaceComplete();
+            if (d.channel() != null && !d.channel().isBlank()) {
+                channels.add(d.channel());
+            }
+            if (d.backend() != null && !d.backend().isBlank()) {
+                backends.add(d.backend());
+            }
+        }
+        return new SolveDiagnostics(
+                rollsLb,
+                allL1,
+                patternsLb,
+                allL2,
+                channels.isEmpty() ? "NONE" : String.join("+", channels),
+                backends.isEmpty() ? "SCIP" : String.join("+", backends),
+                fullPatterns,
+                allComplete,
+                totalElapsedMs);
     }
 
     static boolean canReuseBaselineStage3(
@@ -275,6 +343,17 @@ public class CuttingSolver implements CuttingSolverAlgorithm {
         }
         long now = System.currentTimeMillis();
         long remainingMs = Math.max(1_000L, groupDeadlineMs - now);
+        // 当 B 层 LNS 与 SPR 均关闭时，B 层仅需极速订单分配，将 90% 预算反哺给 A 层全空间证明与 IR-L1 压组；
+        // 若显式开启 LNS/SPR，保留原预算分配策略。
+        boolean lnsActive = LocalNeighborhoodSequenceOptimizer.isEnabledExplicitlyConfigured()
+                ? LocalNeighborhoodSequenceOptimizer.isEnabled()
+                : SolverRuntimeProperties.isQualityMode();
+        if (!lnsActive && !SetPartitionRefiner.isEnabled()) {
+            long bLayerReserve = remainingMs <= 6_000L
+                    ? Math.min(300L, Math.max(150L, remainingMs / 12))
+                    : Math.min(2_500L, Math.max(800L, remainingMs / 10));
+            return now + Math.max(1_500L, remainingMs - bLayerReserve);
+        }
         // 短时限优先保障 A 层车数与排刀组数（至少 75%），避免 A 层预算过紧导致 QUALITY 劣于 FAST
         long shareMs = remainingMs <= 12_000L
                 ? remainingMs * 75 / 100

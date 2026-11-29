@@ -6,8 +6,12 @@ import changyang.cut.apsmodule.generator.NewSolver.CuttingSolver.ALayerTask;
 import changyang.cut.apsmodule.generator.NewSolver.config.SolverParameters;
 import changyang.cut.apsmodule.generator.NewSolver.config.SolverRuntimeProperties;
 import changyang.cut.apsmodule.generator.NewSolver.mip.MultiStageMIPSolver;
+import changyang.cut.apsmodule.generator.NewSolver.mip.OrToolsV2FullSpaceEnhancer;
 import changyang.cut.apsmodule.generator.NewSolver.mip.PatternAlignmentContext;
 import changyang.cut.apsmodule.generator.NewSolver.model.PatternCandidate;
+import changyang.cut.apsmodule.generator.NewSolver.model.SolveDiagnostics;
+import changyang.cut.apsmodule.generator.NewSolver.model.SolverResult;
+import changyang.cut.apsmodule.generator.NewSolver.pattern.CompactPatternSpace;
 import changyang.cut.apsmodule.generator.NewSolver.pattern.CompletePatternEnumerator;
 import changyang.cut.apsmodule.solver.kernel.execution.SolverTaskExecutor;
 
@@ -50,7 +54,8 @@ final class ALayerSearchCoordinator {
             boolean fastPreview,
             boolean quality,
             long[] baselineElapsedOut,
-            long[] aLayerTasksElapsedOut) {
+            long[] aLayerTasksElapsedOut,
+            SolveDiagnostics[] groupDiagnosticsOut) {
         List<Map<Integer, Integer>> demandOrders = buildDemandOrders(demands);
         List<ALayerTask> aLayerTasks = buildALayerTasks(
                 patterns, demandOrders, allowOverSet, alignmentContext, params, fastPreview);
@@ -73,8 +78,23 @@ final class ALayerSearchCoordinator {
         }
         baselineElapsedOut[0] = System.currentTimeMillis() - baselineStart;
 
+        // 若处于默认 QUALITY 路径且全量合法花型空间可控（<= 50,000 列），直接交由 OR-Tools v2 全空间增强通道
+        // （内置极速基线消元 + L1 精确证明 + 小池证最优 / 全空间 IR-L1），跳过冗余的旧列生成大池 Phase4B/4C 以节省 5~14s。
+        CompactPatternSpace prebuiltFullSpace = null;
+        boolean skipLegacyALayerTasks = false;
+        if (quality && !fastPreview && fullSpaceV2Enabled() && baseline != null
+                && isDefaultSingleUnpenalizedTask(aLayerTasks)) {
+            prebuiltFullSpace = OrToolsV2FullSpaceEnhancer.enumerateForBaseline(
+                    params, demands, allowOverSet, baseline.result().getSolution());
+            if (prebuiltFullSpace.isComplete() && prebuiltFullSpace.patternCount() > 0) {
+                skipLegacyALayerTasks = true;
+                log.info("Full-space v2 covers all {} legal patterns; skipping redundant legacy Phase4B/4C",
+                        prebuiltFullSpace.patternCount());
+            }
+        }
+
         long aLayerTasksStart = System.currentTimeMillis();
-        if (!aLayerTasks.isEmpty()) {
+        if (!aLayerTasks.isEmpty() && !skipLegacyALayerTasks) {
             try (SolverTaskExecutor executor = bLayerEvaluator.createTaskExecutor(
                     "a-layer", "cutting.parallel.aLayer.enabled",
                     "cutting.parallel.aLayer.threads", aLayerTasks.size())) {
@@ -126,6 +146,44 @@ final class ALayerSearchCoordinator {
             }
         }
 
+        // OR-Tools 1D v2 全空间理论增强：L1 全局最小车数下界证明 + 中小规模精确证最优 + 中大规模 IR-L1 稀疏发现
+        if (quality && !fastPreview && fullSpaceV2Enabled() && !rawCandidates.isEmpty()) {
+            MultiStageMIPSolver.SolveCandidate currentBest = pickBestCandidate(rawCandidates);
+            if (currentBest != null) {
+                long rawRemaining = aLayerDeadlineMs == Long.MAX_VALUE
+                        ? Math.max(8_000L, Math.min(20_000L, params.getTimeoutMs() / 2))
+                        : (aLayerDeadlineMs - System.currentTimeMillis());
+                // 若跳过了老 Phase4A/B/C，即使短时限紧张也必须保底执行基线内消元与 L1 证明，防止 QUALITY 组数劣于 FAST
+                if (skipLegacyALayerTasks || aLayerDeadlineMs == Long.MAX_VALUE || rawRemaining >= 1_200L) {
+                    long remainingForV2 = Math.max(1_500L, rawRemaining);
+                    SolverParameters v2Params = params.copy();
+                    v2Params.setALayerScipSeed(A_LAYER_SEEDS[0]);
+                    v2Params.setALayerAlignmentLambda(0.0);
+                    v2Params.sanitize();
+                    OrToolsV2FullSpaceEnhancer.EnhancementOutcome outcome = OrToolsV2FullSpaceEnhancer.enhance(
+                            v2Params, alignmentContext, demands, allowOverSet,
+                            currentBest.result().getSolution(), prebuiltFullSpace, remainingForV2);
+                    if (groupDiagnosticsOut != null && groupDiagnosticsOut.length > 0) {
+                        groupDiagnosticsOut[0] = outcome.diagnostics();
+                    }
+                    if (outcome.improved() && outcome.solution() != null && !outcome.solution().isEmpty()) {
+                        Map<PatternCandidate, Integer> sol = outcome.solution();
+                        int rolls = sol.values().stream().mapToInt(Integer::intValue).sum();
+                        int waste = sol.entrySet().stream()
+                                .mapToInt(e -> e.getKey().getRealWaste(params.getTotalWidth()) * e.getValue())
+                                .sum();
+                        int over = calculateTotalOver(sol, demands);
+                        rawCandidates.add(new MultiStageMIPSolver.SolveCandidate(
+                                "v2-" + outcome.diagnostics().channel().toLowerCase(),
+                                new SolverResult(sol, rolls, waste, over, outcome.diagnostics().elapsedMs()),
+                                true));
+                    }
+                }
+            }
+        } else if (groupDiagnosticsOut != null && groupDiagnosticsOut.length > 0) {
+            groupDiagnosticsOut[0] = SolveDiagnostics.none(fastPreview ? "FAST_PREVIEW" : "COLGEN_ONLY", 0L);
+        }
+
         List<MultiStageMIPSolver.SolveCandidate> solveCandidates = new ArrayList<>();
         Set<String> seenCandidateSigs = new HashSet<>();
         for (MultiStageMIPSolver.SolveCandidate candidate : rawCandidates) {
@@ -135,6 +193,59 @@ final class ALayerSearchCoordinator {
             }
         }
         return solveCandidates;
+    }
+
+    static boolean fullSpaceV2Enabled() {
+        return SolverRuntimeProperties.getBoolean("cutting.fullSpace.enabled", true);
+    }
+
+    private static boolean isDefaultSingleUnpenalizedTask(List<ALayerTask> tasks) {
+        if (tasks == null || tasks.size() != 1) {
+            return false;
+        }
+        ALayerTask only = tasks.get(0);
+        return only.parityPenalty() <= 0.0 && only.alignmentLambda() <= 0.0;
+    }
+
+    private static MultiStageMIPSolver.SolveCandidate pickBestCandidate(
+            List<MultiStageMIPSolver.SolveCandidate> candidates) {
+        MultiStageMIPSolver.SolveCandidate best = null;
+        for (MultiStageMIPSolver.SolveCandidate c : candidates) {
+            if (c == null || c.result() == null || !c.result().isSuccess()) {
+                continue;
+            }
+            if (best == null || isStrictlyBetterCandidate(c.result(), best.result())) {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    private static boolean isStrictlyBetterCandidate(SolverResult a, SolverResult b) {
+        if (a.getTotalOverProduction() != b.getTotalOverProduction()) {
+            return a.getTotalOverProduction() < b.getTotalOverProduction();
+        }
+        if (a.getTotalRolls() != b.getTotalRolls()) {
+            return a.getTotalRolls() < b.getTotalRolls();
+        }
+        if (a.getTotalWaste() != b.getTotalWaste()) {
+            return a.getTotalWaste() < b.getTotalWaste();
+        }
+        return a.getPatternCount() < b.getPatternCount();
+    }
+
+    private static int calculateTotalOver(Map<PatternCandidate, Integer> solution, Map<Integer, Integer> demands) {
+        Map<Integer, Integer> produced = new HashMap<>();
+        for (Map.Entry<PatternCandidate, Integer> entry : solution.entrySet()) {
+            for (Map.Entry<Integer, Integer> cut : entry.getKey().getPattern().entrySet()) {
+                produced.merge(cut.getKey(), cut.getValue() * entry.getValue(), Integer::sum);
+            }
+        }
+        int totalOver = 0;
+        for (Map.Entry<Integer, Integer> d : demands.entrySet()) {
+            totalOver += Math.max(0, produced.getOrDefault(d.getKey(), 0) - d.getValue());
+        }
+        return totalOver;
     }
 
     private List<ALayerTask> buildALayerTasks(

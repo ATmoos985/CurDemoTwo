@@ -508,9 +508,17 @@ class LegacyOrderPatternSelectionSolver {
         for (PatternCandidate pattern : currentBest.keySet()) {
             merged.putIfAbsent(pattern.signature(), pattern);
         }
-        if (fullPatterns.size() <= cap) {
+        // 中小规模花型池（|P| <= 2,000）严禁误截断（例如 T10-17 的 194 列不能被砍成 84 列），
+        // 直接保留全部数学上界 U_p > 0 的合法列交给 SCIP 精确压组。
+        boolean explicitCapOverride = legacyCapProp != null && !legacyCapProp.isBlank();
+        if (fullPatterns.size() <= cap
+                || (!explicitCapOverride && fullPatterns.size() <= SmallPoolExactCardinalityProver.MAX_SMALL_POOL_SIZE)) {
             for (PatternCandidate pattern : fullPatterns) {
-                merged.putIfAbsent(pattern.signature(), pattern);
+                if (merged.containsKey(pattern.signature())
+                        || LegacyPatternMipSupport.tightPatternUpperBound(
+                                pattern, demands, allowOverSet, maxTotalOver, maxTotalRolls) > 0) {
+                    merged.putIfAbsent(pattern.signature(), pattern);
+                }
             }
             return new ArrayList<>(merged.values());
         }

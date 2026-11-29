@@ -132,14 +132,36 @@ final class LegacyPatternStage4Mip {
                 }
             }
 
+            // 零超产时计算额外废边精确预算 S_total = maxTotalRolls * maxRollWidth - sum(w_i * d_i)，
+            // 执行双向紧化（U_p <= floor(S_total / s_p)）并添加额外废边背包约束，大幅压缩 LP 松弛间隙。
+            long extraWasteBudget = -1L;
+            int maxRollWidth = params.getMaxRollWidth();
+            if (maxTotalOver == 0) {
+                long demandWidthSum = 0L;
+                for (Map.Entry<Integer, Integer> d : demands.entrySet()) {
+                    demandWidthSum += (long) d.getKey() * d.getValue();
+                }
+                extraWasteBudget = Math.max(0L, (long) maxTotalRolls * maxRollWidth - demandWidthSum);
+            }
+
             int[] patternUpperBounds = new int[patterns.size()];
+            int[] patternExtraWastes = new int[patterns.size()];
             List<MPVariable> xVars = new ArrayList<>(patterns.size());
             List<MPVariable> yVars = new ArrayList<>(patterns.size());
             List<MPVariable> sVars = new ArrayList<>(pureIntegerCardinalityObjective ? 0 : patterns.size());
             for (int i = 0; i < patterns.size(); i++) {
+                PatternCandidate candidate = patterns.get(i);
                 int ub = LegacyPatternMipSupport.tightPatternUpperBound(
-                        patterns.get(i), demands, effectiveAllowOverSet, maxTotalOver, maxTotalRolls);
-                int warmUsage = warmBySig.getOrDefault(patterns.get(i).signature(), 0);
+                        candidate, demands, effectiveAllowOverSet, maxTotalOver, maxTotalRolls);
+                int extraWaste = Math.max(0, maxRollWidth - candidate.getPatternWidth());
+                patternExtraWastes[i] = extraWaste;
+                if (extraWasteBudget >= 0L && extraWaste > 0 && ub > 0) {
+                    long wasteUb = extraWasteBudget / extraWaste;
+                    if (wasteUb < ub) {
+                        ub = (int) Math.max(0L, wasteUb);
+                    }
+                }
+                int warmUsage = warmBySig.getOrDefault(candidate.signature(), 0);
                 if (warmUsage > ub && warmUsage <= maxTotalRolls) {
                     ub = warmUsage;
                 }
@@ -202,7 +224,8 @@ final class LegacyPatternStage4Mip {
                 }
             }
 
-            // 严格零利用率劣化：当 maxTotalOver==0 且总车数受限时，总废边由 rolls 唯一决定；
+            // 严格零利用率劣化：当 maxTotalOver==0 且总车数受限时，总废边由 rolls 唯一决定，
+            // 显式加入额外废边背包约束 sum(s_p * x_p) <= S_total 以触发 SCIP 背包覆盖割平面；
             // 当 maxTotalOver>0 时严格锁定 waste <= maxTotalWaste，避免以牺牲利用率换花型数。
             if (maxTotalOver > 0) {
                 MPConstraint wasteCap = solver.makeConstraint(0, maxTotalWaste, "wasteCap");
@@ -210,6 +233,18 @@ final class LegacyPatternStage4Mip {
                     if (xVars.get(i) != null) {
                         wasteCap.setCoefficient(xVars.get(i), patterns.get(i).getRealWaste(params.getTotalWidth()));
                     }
+                }
+            } else if (extraWasteBudget >= 0L) {
+                MPConstraint extraWasteCap = solver.makeConstraint(0, extraWasteBudget, "extraWasteCap");
+                boolean hasPositive = false;
+                for (int i = 0; i < patterns.size(); i++) {
+                    if (xVars.get(i) != null && patternExtraWastes[i] > 0) {
+                        extraWasteCap.setCoefficient(xVars.get(i), patternExtraWastes[i]);
+                        hasPositive = true;
+                    }
+                }
+                if (!hasPositive) {
+                    extraWasteCap.setBounds(-MPSolver.infinity(), MPSolver.infinity());
                 }
             }
 
@@ -318,7 +353,7 @@ final class LegacyPatternStage4Mip {
                     scipSpec.append("limits/stallnodes = ").append(stallNodes).append('\n');
                 }
                 if (pureIntegerCardinalityObjective && warmStartFeasible) {
-                    // 在已持有可行解的基础上强化 RINS/RENS/Feasibility Pump 局部搜索，更快挖出更低基数花型解
+                    // 强化 RINS/RENS/Feasibility Pump 局部搜索，在 150~280 列精英池中高效挖出极低基数整数解
                     scipSpec.append("heuristics/rins/freq = 5\n");
                     scipSpec.append("heuristics/rens/freq = 5\n");
                     scipSpec.append("heuristics/feaspump/freq = 5\n");
