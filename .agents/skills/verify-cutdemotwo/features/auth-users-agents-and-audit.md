@@ -21,7 +21,7 @@ routes:
 ## How to get to it (user POV)
 
 - 未登录跳转：以 `--auth` 启动隔离实例后打开 `http://127.0.0.1:<PORT>/app/#/workbench`，系统自动重定向至 `#/login?redirect=%23%2Fworkbench`。
-- 登录后导航：左侧栏底部 `.mp-auth-foot-card` 点击账号区域跳转 `#/profile` 或点击「登出」吊销会话；左侧导航 `系统安全` 分组下包含 `个人中心`（`#/profile`，全角色可见），`ADMIN` 账号额外可见 `用户与 Agent`（`#/users`）与 `操作审计`（`#/audit-logs`）。
+- 登录后导航：顶栏右侧账号菜单 `[data-testid="account-menu-trigger"]` 点击可打开 `#/profile`、管理菜单（`ADMIN` 可见 `#/users` 与 `#/audit-logs`）或点击「退出登录」吊销会话；左侧业务导航统一保持精简 3 组 11 项（安全管理收拢至顶栏与设置弹窗）。
 
 ## Driving it with HTTP / `verify-ctl.mjs`
 
@@ -36,7 +36,7 @@ Preconditions: 使用独立非 `8080` 端口并附加 `--auth`（以及按需传
     - **F10（5 正 + 5 负）**：`#/login` 重定向回跳与开放重定向清洗、`#/profile` 信息与自主改密重登、`#/users` 新建/编辑/重置/启停、401 防枚举、改密校验、登出/改密/禁用后旧 Token 立即 401、最后 `ADMIN` 防禁用 409、非 `ADMIN` 双层 403；
     - **F11（5 正 + 5 负）**：5 角色各自职责写放行、`#/users` 签发受限 Agent（`[data-testid="agent-once-token"]`）、Agent REST + MCP stdio 读写与生成草案、Bearer SSE `200 text/event-stream`、`#/audit-logs` 多维检索与脱敏详情、无/篡改 Token 401、跨职能与矩阵/编码路径绕过 403、Agent REST+MCP 越权 403、吊销 Agent 后 REST/SSE/MCP 立即 401、普通角色直访 `#/audit-logs` 403 与 `ACCESS_DENIED` 审计留痕；
     - **F12（5 正 + 5 负）**：独立临时目录与动态空闲端口构造批量单据与 >=2,500 条审计后以 `-Xms64m -Xmx256m -XX:+ExitOnOutOfMemoryError` 冷启动 `<=30s`、总账 `BALANCED`、多页低延迟遍历、12 路并发读写无 OOM、`/actuator/prometheus` 核实 `jvm_memory_max_bytes <= 268435456`、恶意极大 `size/limit` 截断与 `400` 拦截、高页码/负游标、空筛选 UI/API、非 `ADMIN`/未登录访问 `/actuator/prometheus` `403`/`401`、重启持久化一致性；
-    - **Tier 3（4 组跨特性组合）**：`T3-F10×F11-01`（账号禁用实时踢下线与审计）、`T3-F11×F08-01`（Agent MCP 提案 × 人类确认落库责任链）、`T3-F12×F11-01`（`-Xmx256m` 历史积压下多角色协同审计）与 `T3-F10×F02-01`（13 vs 15 导航权限可见性差异）。
+    - **Tier 3（4 组跨特性组合）**：`T3-F10×F11-01`（账号禁用实时踢下线与审计）、`T3-F11×F08-01`（Agent MCP 提案 × 人类确认落库责任链）、`T3-F12×F11-01`（`-Xmx256m` 历史积压下多角色协同审计）与 `T3-F10×F02-01`（3 组 11 项精简导航结构一致性）。
 - **协同驱动 MCP `--auth` 作用域验收（`mcp-live-smoke`）**：
   - 传入控制面令牌 `CUTTING_API_TOKEN` 与受限 Agent 令牌 `CUTTING_AGENT_TOKEN` 驱动 `verify-ctl.mjs drive --session "<authSessionFile>" --script mcp-live-smoke`，验证受限 Agent 正常试排与 `403` 防火墙拦截。
 

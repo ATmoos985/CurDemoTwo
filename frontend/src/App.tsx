@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { CuttingWorkbenchPage } from './pages/CuttingWorkbenchPage';
 import { SettingsModal } from './components/SettingsModal';
-import { SettingsTabId } from './store/studioSettings';
+import { SettingsTabId, loadStudioSettings } from './store/studioSettings';
 import { requestJSON, toast } from './lib/core/util.js';
 import { useStudioSettingsStore, useWorkspaceNavBadges } from './store/selectors';
 import {
@@ -35,6 +35,12 @@ import {
 } from './utils/workspaceTabs';
 
 // 非首屏业务页面采用路由级 React.lazy 拆包，显著削减首屏入口包体积
+const OverviewDashboardPage = lazy(() =>
+  import('./pages/OverviewDashboardPage').then((m) => ({ default: m.OverviewDashboardPage }))
+);
+const AiHubPage = lazy(() =>
+  import('./pages/AiHubPage').then((m) => ({ default: m.AiHubPage }))
+);
 const ClusterCenterPage = lazy(() =>
   import('./pages/ClusterCenterPage').then((m) => ({ default: m.ClusterCenterPage }))
 );
@@ -67,6 +73,12 @@ const ShowcasePage = lazy(() =>
 );
 const CostAnalyticsPage = lazy(() =>
   import('./pages/CostAnalyticsPage').then((m) => ({ default: m.CostAnalyticsPage }))
+);
+const UsersAdminPage = lazy(() =>
+  import('./pages/UsersAdminPage').then((m) => ({ default: m.UsersAdminPage }))
+);
+const AuditLogsPage = lazy(() =>
+  import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
 );
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
@@ -115,7 +127,7 @@ const VALID_SETTINGS_TABS: SettingsTabId[] = [
 ];
 
 function isSettingsLikePage(page: string): boolean {
-  return page === 'settings' || page === 'users' || page === 'audit-logs';
+  return page === 'settings';
 }
 
 function resolveSettingsTabFromRoute(r: ParsedRoute): SettingsTabId {
@@ -164,13 +176,11 @@ export const App: React.FC = () => {
   const [authLoaded, setAuthLoaded] = useState<boolean>(false);
   const [authNotice, setAuthNotice] = useState<string>('');
   const [authReloadKey, setAuthReloadKey] = useState<number>(0);
-  const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>({
-    demand: true,
-    solving: true,
-    results: true,
-    inventory: true,
-    showcase: false
-  });
+  const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>(() => ({
+    flow: true,
+    inventory: Boolean(loadStudioSettings().expandInventoryNav),
+    analytics: false
+  }));
   const [navCollapsed, setNavCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cutplan.nav.collapsed') === '1';
@@ -196,6 +206,14 @@ export const App: React.FC = () => {
 
   const { candidateCount, clusterCount, enabledAlgoCount } = useWorkspaceNavBadges();
   const { settings: studioSettings } = useStudioSettingsStore();
+
+  useEffect(() => {
+    setExpandedCats((prev) =>
+      prev.inventory === Boolean(studioSettings.expandInventoryNav)
+        ? prev
+        : { ...prev, inventory: Boolean(studioSettings.expandInventoryNav) }
+    );
+  }, [studioSettings.expandInventoryNav]);
 
   const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTabItem[]>(() => {
     const initial =
@@ -254,8 +272,8 @@ export const App: React.FC = () => {
     };
     window.addEventListener('hashchange', syncRoute);
     window.addEventListener('cutplan:open-settings', onOpenEvent);
-    if (!location.hash) {
-      location.hash = '#/workbench';
+    if (!location.hash || location.hash === '#' || location.hash === '#/') {
+      window.location.replace('#/workbench');
     } else {
       const initial = parseHashRoute(location.hash);
       if (initial.redirectTo && location.hash !== initial.redirectTo) {
@@ -444,10 +462,20 @@ export const App: React.FC = () => {
 
   const renderMain = () => {
     switch (effectiveRoute.page) {
+      case 'overview':
+        return (
+          <OverviewDashboardPage
+            auth={auth}
+            health={health}
+            onRefreshHealth={refreshHealth}
+          />
+        );
+      case 'ai-hub':
+        return <AiHubPage auth={auth} />;
       case 'demands':
         return <DemandCreatePage appendTaskId={effectiveRoute.appendQuery || undefined} auth={auth} />;
       case 'demand-library':
-        return <DemandLibraryPage />;
+        return <DemandLibraryPage auth={auth} />;
       case 'clusters':
         return <ClusterCenterPage auth={auth} />;
       case 'workbench':
@@ -456,10 +484,11 @@ export const App: React.FC = () => {
             taskId={effectiveRoute.params[0] || effectiveRoute.taskIdQuery || undefined}
             resultId={effectiveRoute.resultIdQuery || undefined}
             draftId={effectiveRoute.draftIdQuery || undefined}
+            auth={auth}
           />
         );
       case 'slitting':
-        return <CuttingWorkbenchPage forceDimension="1D" />;
+        return <CuttingWorkbenchPage forceDimension="1D" auth={auth} />;
       case 'results':
         return (
           <ResultsCenterPage
@@ -477,9 +506,9 @@ export const App: React.FC = () => {
       case 'inspection':
         return <InspectionPage params={effectiveRoute.params} auth={auth} />;
       case 'documents':
-        return <DocumentsPage />;
+        return <DocumentsPage auth={auth} />;
       case 'garment':
-        return <GarmentWidthPage exampleId={effectiveRoute.params[0] || undefined} />;
+        return <GarmentWidthPage exampleId={effectiveRoute.params[0] || undefined} auth={auth} />;
       case 'showcase':
         return (
           <ShowcasePage
@@ -487,8 +516,12 @@ export const App: React.FC = () => {
             groupQuery={effectiveRoute.groupQuery}
           />
         );
+      case 'users':
+        return <UsersAdminPage auth={auth} />;
+      case 'audit-logs':
+        return <AuditLogsPage auth={auth} />;
       default:
-        return <CuttingWorkbenchPage />;
+        return <CuttingWorkbenchPage auth={auth} />;
     }
   };
 
@@ -522,16 +555,11 @@ export const App: React.FC = () => {
       <nav className="nav" id="nav" aria-label="功能导航">
         <div className="mp-nav-head">
           <a
-            className="mp-nav-brand"
-            href="#/workbench"
-            aria-label={navCollapsed ? '点击展开左侧导航' : 'CutPlan 首页'}
-            title={navCollapsed ? '点击展开左侧导航' : 'CutPlan 智能排料与裁切协同系统'}
-            onClick={(e) => {
-              if (navCollapsed && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                e.preventDefault();
-                toggleNavCollapsed();
-              }
-            }}
+            className={`mp-nav-brand ${route.page === 'overview' ? 'on' : ''}`}
+            href="#/overview"
+            aria-label="CutPlan 总览大屏"
+            aria-current={route.page === 'overview' ? 'page' : undefined}
+            title="前往 CutPlan 总览大屏（全局指挥舱）"
           >
             <span className="mp-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 16 16" width="14" height="14">
@@ -549,6 +577,7 @@ export const App: React.FC = () => {
           {categories.map((cat) => {
             const isOpen = navCollapsed || Boolean(expandedCats[cat.id]);
             const subListId = `nav-sub-${cat.id}`;
+            const navActiveRoute = route.page === 'profile' ? effectiveRoute : route;
             return (
               <div key={cat.id} className="nav-group">
                 <button
@@ -562,7 +591,7 @@ export const App: React.FC = () => {
                 </button>
                 <ul id={subListId} className="nav-sublist" hidden={!isOpen}>
                   {cat.items.map((item) => {
-                    const active = item.isActive(route);
+                    const active = item.isActive(navActiveRoute);
                     const tip =
                       item.badge !== undefined ? `${item.label} (${item.badge})` : item.label;
                     return (
@@ -595,7 +624,11 @@ export const App: React.FC = () => {
               className={`nav-settings-link mp-foot-action ${
                 isSettingsRoute || isModalVisible ? 'on' : ''
               }`}
-              aria-current={isSettingsRoute ? 'page' : undefined}
+              aria-current={
+                isSettingsRoute || route.page === 'users' || route.page === 'audit-logs'
+                  ? 'page'
+                  : undefined
+              }
               aria-haspopup="dialog"
               aria-expanded={isModalVisible}
               title="系统与引擎设置"

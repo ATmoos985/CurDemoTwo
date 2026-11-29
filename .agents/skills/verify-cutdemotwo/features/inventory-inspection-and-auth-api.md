@@ -19,8 +19,8 @@ routes:
 
 ## How to get to it (user POV)
 
-- 库存与质检界面：左侧 `材料库存` 分组下的 `卷料台账`（`#/inventory`）、`验布打标`（`#/inspection`）、`出入库单`（`#/documents`，含采购入库、领/退料、移库与盘点单）。
-- 企业认证门控：以 `--auth` 启动隔离服后访问 `http://127.0.0.1:<PORT>/app/`，系统自动跳转至独立登录页 `#/login?redirect=...`（不挂载业务侧栏避免并发 401），登录后回跳原路由；**左侧导航栏底部** `.mp-auth-foot-card` 显示当前操作员/角色，点击账号可进入 `#/profile` 个人中心并支持调用服务端登出吊销令牌（详细交互与 Agent/审计验收见 [auth-users-agents-and-audit.md](./auth-users-agents-and-audit.md)）。
+- 库存与质检界面：左侧 `库存与车间（可选）` 分组下的 `卷料台账`（`#/inventory`）、`验布打标`（`#/inspection`）、`出入库单`（`#/documents`，含采购入库、领/退料、移库与盘点单）。
+- 企业认证门控：以 `--auth` 启动隔离服后访问 `http://127.0.0.1:<PORT>/app/`，系统自动跳转至独立登录页 `#/login?redirect=...`（不挂载业务侧栏避免并发 401），登录后回跳原路由；顶栏右侧账号菜单触发器 `[data-testid="account-menu-trigger"]` 显示当前操作员/角色，点击可进入 `#/profile` 个人中心并支持调用服务端登出吊销令牌（详细交互与 Agent/审计验收见 [auth-users-agents-and-audit.md](./auth-users-agents-and-audit.md)）。
 
 ## Driving it with HTTP / `verify-ctl.mjs`
 

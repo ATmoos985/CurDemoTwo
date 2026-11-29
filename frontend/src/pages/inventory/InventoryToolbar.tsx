@@ -1,5 +1,7 @@
 import React from 'react';
 import { SegmentedControl, SegmentedOption } from '../../components/ui/MagpiePrimitives';
+import { RoleGuardedButton, RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import {
   ACTION_TITLES,
   InventoryActionKind,
@@ -11,6 +13,7 @@ import {
 } from './inventoryTypes';
 
 export interface InventoryToolbarProps {
+  auth?: AuthSession | null;
   productGroups: ProductGroup[];
   filteredProducts: ProductGroup[];
   rollsCount: number;
@@ -43,6 +46,7 @@ export interface InventoryToolbarProps {
 }
 
 export const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
+  auth,
   productGroups,
   filteredProducts,
   rollsCount,
@@ -96,35 +100,43 @@ export const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
                 清空勾选 ({pickedCount})
               </button>
             )}
-            <button
+            <RoleGuardedButton
               type="button"
               className="btn"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
               disabled={pickedCount === 0}
               title={pickedCount === 0 ? '先勾选母卷或料头' : undefined}
               onClick={() => onOpenAction('transfer')}
             >
               移库{pickedCount ? ` (${pickedCount})` : ''}
-            </button>
-            <button
+            </RoleGuardedButton>
+            <RoleGuardedButton
               type="button"
               className="btn"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
               disabled={pickedCount === 0}
               title={pickedCount === 0 ? '先勾选母卷或料头' : undefined}
               onClick={() => onOpenAction('count')}
             >
               盘点{pickedCount ? ` (${pickedCount})` : ''}
-            </button>
-            <button
+            </RoleGuardedButton>
+            <RoleGuardedButton
               type="button"
               className="mp-ghost-btn"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
               data-testid="inv-open-batch-import-btn"
               onClick={onOpenBatchImport}
             >
               批量导入母卷/料头
-            </button>
-            <button
+            </RoleGuardedButton>
+            <RoleGuardedButton
               type="button"
               className="btn pri"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
               onClick={() =>
                 onOpenAction('receive', {
                   rollId: '',
@@ -135,9 +147,15 @@ export const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
               }
             >
               ＋ 登记母卷
-            </button>
+            </RoleGuardedButton>
           </div>
         </div>
+
+        <RoleReadOnlyBanner
+          auth={auth}
+          capability="WAREHOUSE_WRITE"
+          actionSummary="登记母卷、批量导入、移库、盘点与报废核销需仓储管理员 (WAREHOUSE) 或系统管理员 (ADMIN)；隔离料头复验放行需质检员 (INSPECTOR) 或系统管理员。"
+        />
 
         <div className="mp-filter-toolbar mp-inv-filter-row" style={{ flexWrap: 'wrap', gap: 8 }}>
           <form

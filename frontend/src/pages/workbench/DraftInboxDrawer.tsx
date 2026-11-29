@@ -166,6 +166,15 @@ export const DraftInboxDrawer: React.FC<DraftInboxDrawerProps> = ({
               <p>
                 可由 AI 排产助手通过 MCP 创建草案，或在「多料联排」试排后点击「生成联排草案组」。
               </p>
+              <a
+                className="btn sm soft-accent"
+                href="#/ai-hub"
+                onClick={onClose}
+                data-testid="draft-empty-ai-hub-link"
+                style={{ marginTop: 6 }}
+              >
+                前往 AI 协作中心接入智能体 →
+              </a>
             </div>
           )}
 

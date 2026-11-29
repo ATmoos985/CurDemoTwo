@@ -18,6 +18,11 @@ export interface WorkspaceTabMeta {
 export const WORKSPACE_TABS_STORAGE_KEY = 'cutplan.workspace.tabs.v1';
 
 export const TAB_PAGE_META: Record<string, WorkspaceTabMeta> = {
+  overview: {
+    id: 'overview',
+    label: '总览大屏',
+    defaultHref: '#/overview'
+  },
   workbench: {
     id: 'workbench',
     label: '搭切工作台',
@@ -43,6 +48,11 @@ export const TAB_PAGE_META: Record<string, WorkspaceTabMeta> = {
     id: 'results',
     label: '方案与工单',
     defaultHref: '#/results'
+  },
+  'ai-hub': {
+    id: 'ai-hub',
+    label: 'AI 协作中心',
+    defaultHref: '#/ai-hub'
   },
   reconciliation: {
     id: 'reconciliation',

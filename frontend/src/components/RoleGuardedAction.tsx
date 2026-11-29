@@ -58,6 +58,7 @@ export interface RoleReadOnlyBannerProps {
   capability: CapabilityDomain;
   actionSummary?: string;
   collapsible?: boolean;
+  testId?: string;
 }
 
 /**
@@ -67,7 +68,8 @@ export const RoleReadOnlyBanner: React.FC<RoleReadOnlyBannerProps> = ({
   auth,
   capability,
   actionSummary,
-  collapsible = true
+  collapsible = true,
+  testId = 'role-readonly-banner'
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const guard = describeCapabilityGuard(auth, capability);
@@ -77,7 +79,7 @@ export const RoleReadOnlyBanner: React.FC<RoleReadOnlyBannerProps> = ({
   }
 
   return (
-    <div className="sec-feedback is-warn" role="status" data-testid="role-readonly-banner">
+    <div className="sec-feedback is-warn" role="status" data-testid={testId}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
         <strong>只读浏览模式 · 写操作受角色隔离保护</strong>
         {collapsible && (

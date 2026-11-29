@@ -73,23 +73,25 @@ const apiPost = async (path, body) => {
       const catLabels = await page
         .locator('#nav .nav-group-label')
         .evaluateAll((els) => els.map((e) => e.textContent.trim()));
-      assert.deepEqual(catLabels, ['订单需求', '排料工作台', '产出与核算', '材料库存', '工艺试验', '系统安全']);
+      assert.deepEqual(catLabels, ['生产主流程', '库存与车间（可选）', '核算与试验（可选）']);
 
-      // Ensure "服装唛架" is inside "工艺试验" (moved out of workbench domain)
-      await page.locator('#nav .nav-group-trigger', { hasText: '工艺试验' }).click();
-      const showcaseLinks = await page
-        .locator('#nav-sub-showcase a')
+      // Ensure "服装唛架" is inside "核算与试验（可选）" and default collapsed groups unfold on click
+      await page.locator('#nav .nav-group-trigger', { hasText: '核算与试验（可选）' }).click();
+      const analyticsLinks = await page
+        .locator('#nav-sub-analytics a')
         .evaluateAll((els) => els.map((e) => e.textContent.trim()));
-      assert.ok(showcaseLinks.includes('服装唛架'), '服装唛架 should live under 工艺试验');
+      assert.ok(analyticsLinks.includes('服装唛架'), '服装唛架 should live under 核算与试验（可选）');
 
       // Browse all primary routes without mutating backend state
       const routes = [
+        ['overview', 'CutPlan 总览大屏'],
         ['demands', '需求管理'],
         ['demand-library', '需求库'],
         ['clusters', '需求模板库'],
         ['workbench', '搭切工作台'],
         ['slitting', '搭切工作台'],
         ['results', '结果管理'],
+        ['ai-hub', 'AI 协作与 MCP 接入中心'],
         ['reconciliation', '复检补排与对账'],
         ['cost-analytics', '成本与备料'],
         ['inventory', '库存'],
@@ -222,10 +224,11 @@ const apiPost = async (path, body) => {
         'true',
         '#engine-status should open directly to engines tab'
       );
-      const javaFastInput = settingsDialog.locator('#cfg-strategy-JAVA_FAST');
-      await javaFastInput.waitFor();
-      if (!(await javaFastInput.isChecked())) {
-        await javaFastInput.click();
+      const javaFastGroup = settingsDialog.locator('#cfg-strategy-JAVA_FAST');
+      await javaFastGroup.waitFor();
+      const javaFastOnBtn = javaFastGroup.getByRole('radio', { name: '开启', exact: true });
+      if ((await javaFastOnBtn.getAttribute('aria-checked')) !== 'true') {
+        await javaFastOnBtn.click();
       }
       const strategyRows = settingsDialog.locator('[data-strategy-id]');
       const strategyCount = await strategyRows.count();
@@ -233,9 +236,9 @@ const apiPost = async (path, body) => {
       for (let i = 0; i < strategyCount; i++) {
         const row = strategyRows.nth(i);
         const sid = await row.getAttribute('data-strategy-id');
-        const cb = row.locator('input[type="checkbox"]');
-        if (sid !== 'JAVA_FAST' && (await cb.isChecked())) {
-          await cb.click();
+        const offBtn = row.getByRole('radio', { name: '关闭', exact: true });
+        if (sid !== 'JAVA_FAST' && (await offBtn.getAttribute('aria-checked')) !== 'true') {
+          await offBtn.click();
         }
       }
       await settingsDialog.getByRole('button', { name: '保存并应用', exact: true }).click();
@@ -295,7 +298,13 @@ const apiPost = async (path, body) => {
       );
       await page.locator('dialog[open] .native-modal-head button').click();
 
-      // Bind Virtual Mother Roll -> Create pending physical roll (P0-8: must NOT auto-pass inspection) -> Inspect & PASS -> Bind
+      // Bind Virtual Mother Roll -> Expand advanced bind card -> Create pending physical roll (P0-8: must NOT auto-pass inspection) -> Inspect & PASS -> Bind
+      const advBindDetails = page.locator('[data-testid="res-bind-roll-advanced"]');
+      await advBindDetails.waitFor({ timeout: 10000 });
+      const isAdvOpen = await advBindDetails.evaluate((el) => Boolean(el.open));
+      if (!isAdvOpen) {
+        await advBindDetails.locator('summary').click();
+      }
       await page.getByRole('button', { name: '＋ 按方案规格新建待检母卷' }).click();
       const pendingHint = page.locator('.mp-res-pending-roll-hint');
       await pendingHint.waitFor({ timeout: 10000 });
@@ -369,33 +378,38 @@ const apiPost = async (path, body) => {
       const tabLabels = await dialog
         .locator('[role="tab"] strong')
         .evaluateAll((els) => els.map((e) => e.textContent.trim()));
-      assert.deepEqual(tabLabels, [
+      assert.deepEqual(tabLabels.slice(0, 5), [
         '画布与常规',
         '裁切工艺与预设',
         '料头与余料策略',
-        '求解引擎与配额',
-        '导出与系统接入'
+        '排料策略与时限',
+        '导出与打印'
       ]);
 
-      // Tab 1: verify #cfg-show-workflow-guide switch is readable & toggleable
-      const workflowGuideSwitch = dialog.locator('#cfg-show-workflow-guide');
-      await workflowGuideSwitch.waitFor();
+      // Tab 1: verify #cfg-show-workflow-guide segmented switch is readable & toggleable
+      const workflowGuideGroup = dialog.locator('#cfg-show-workflow-guide');
+      await workflowGuideGroup.waitFor();
+      const guideOffBtn = workflowGuideGroup.getByRole('radio', { name: '关闭', exact: true });
+      const guideOnBtn = workflowGuideGroup.getByRole('radio', { name: '开启', exact: true });
       assert.equal(
-        await workflowGuideSwitch.isChecked(),
-        false,
+        await guideOffBtn.getAttribute('aria-checked'),
+        'true',
         '#cfg-show-workflow-guide must default to off'
       );
-      await workflowGuideSwitch.click();
+      await guideOnBtn.click();
       assert.equal(
-        await workflowGuideSwitch.isChecked(),
-        true,
+        await guideOnBtn.getAttribute('aria-checked'),
+        'true',
         '#cfg-show-workflow-guide must toggle to on'
       );
 
       // Switch through each left tab and verify right panel switches cleanly
       await dialog.locator('#settings-tab-craft').click();
       await dialog.locator('#cfg-studio-margin').waitFor();
-      await dialog.locator('.settings-preset-card', { hasText: '板材 · 素色板' }).click();
+      await dialog
+        .locator('[aria-label="行业工艺预设"]')
+        .getByRole('button', { name: '板材 · 素色板', exact: true })
+        .click();
       assert.equal(await dialog.locator('#cfg-studio-margin').inputValue(), '30');
 
       await dialog.locator('#settings-tab-remnant').click();
@@ -404,6 +418,10 @@ const apiPost = async (path, body) => {
       await dialog.locator('#s-width').fill('260');
 
       await dialog.locator('#settings-tab-engines').click();
+      const enableDevBtn = dialog.getByRole('button', { name: '开启开发者模式', exact: true });
+      if ((await enableDevBtn.count()) > 0) {
+        await enableDevBtn.click();
+      }
       await dialog.locator('#engine-rows tr').first().waitFor();
       assert.ok((await dialog.locator('#engine-rows tr').count()) >= 1);
 

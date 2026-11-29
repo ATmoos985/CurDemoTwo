@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ModalDialog } from '../../components/ModalDialog';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
 import { toast } from '../../lib/core/util.js';
@@ -46,20 +46,25 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [modalErr, setModalErr] = useState('');
 
+  const onCountChangeRef = useRef(onCountChange);
+  onCountChangeRef.current = onCountChange;
+  const onDataChangeRef = useRef(onDataChange);
+  onDataChangeRef.current = onDataChange;
+
   const reload = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
     try {
       const items = await listUsers();
       setUsers(items);
-      onCountChange?.(items.length);
-      onDataChange?.(items);
+      onCountChangeRef.current?.(items.length);
+      onDataChangeRef.current?.(items);
     } catch (err: any) {
       setErrorMsg(err?.message || '加载用户台账失败');
     } finally {
       setLoading(false);
     }
-  }, [onCountChange, onDataChange]);
+  }, []);
 
   useEffect(() => {
     void reload();

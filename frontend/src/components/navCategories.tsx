@@ -18,6 +18,21 @@ export interface NavCategory {
 }
 
 export const NAV_PAGE_ICONS: Record<string, React.ReactNode> = {
+  overview: (
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.2" y="2.4" width="5" height="5" rx="1" />
+      <rect x="8.8" y="2.4" width="5" height="3.6" rx="1" />
+      <rect x="8.8" y="7.6" width="5" height="6" rx="1" />
+      <rect x="2.2" y="9" width="5" height="4.6" rx="1" />
+    </svg>
+  ),
+  'ai-hub': (
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4.2" width="10" height="8.6" rx="2" />
+      <path d="M8 2v2.2M6 8.2h.01M10 8.2h.01M6.2 10.6h3.6" />
+      <path d="M1.6 7.4v2.2M14.4 7.4v2.2" />
+    </svg>
+  ),
   demands: (
     <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M8.5 13.5H3.5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1V7" />
@@ -125,37 +140,18 @@ export function buildNavCategories(params: {
 
   const categories: NavCategory[] = [
     {
-      id: 'demand',
-      label: '订单需求',
+      id: 'flow',
+      label: '生产主流程',
       items: [
-        {
-          id: 'demands',
-          label: '新建订单',
-          href: '#/demands',
-          icon: NAV_PAGE_ICONS.demands,
-          isActive: (r) => r.page === 'demands'
-        },
         {
           id: 'demand-library',
-          label: '待排订单',
+          label: '订单与需求',
           href: '#/demand-library',
           icon: NAV_PAGE_ICONS['demand-library'],
-          isActive: (r) => r.page === 'demand-library'
-        },
-        {
-          id: 'clusters',
-          label: '纸样模板',
-          href: '#/clusters',
-          icon: NAV_PAGE_ICONS.clusters,
           badge: clusterCount || undefined,
-          isActive: (r) => r.page === 'clusters'
-        }
-      ]
-    },
-    {
-      id: 'solving',
-      label: '排料工作台',
-      items: [
+          isActive: (r) =>
+            r.page === 'demand-library' || r.page === 'demands' || r.page === 'clusters'
+        },
         {
           id: 'workbench',
           label: '搭切工作台',
@@ -163,39 +159,26 @@ export function buildNavCategories(params: {
           icon: NAV_PAGE_ICONS.workbench,
           badge: candidateCount || undefined,
           isActive: (r) => r.page === 'workbench' || r.page === 'slitting'
-        }
-      ]
-    },
-    {
-      id: 'results',
-      label: '产出与核算',
-      items: [
+        },
         {
           id: 'results-center',
-          label: '方案与工单',
+          label: '方案与交付',
           href: '#/results',
           icon: NAV_PAGE_ICONS.results,
           isActive: (r) => r.page === 'results'
         },
         {
-          id: 'reconciliation',
-          label: '复检与对账',
-          href: '#/reconciliation',
-          icon: NAV_PAGE_ICONS.reconciliation,
-          isActive: (r) => r.page === 'reconciliation'
-        },
-        {
-          id: 'cost-analytics',
-          label: '成本与备料',
-          href: '#/cost-analytics',
-          icon: NAV_PAGE_ICONS['cost-analytics'],
-          isActive: (r) => r.page === 'cost-analytics'
+          id: 'ai-hub',
+          label: 'AI 协作中心',
+          href: '#/ai-hub',
+          icon: NAV_PAGE_ICONS['ai-hub'],
+          isActive: (r) => r.page === 'ai-hub'
         }
       ]
     },
     {
       id: 'inventory',
-      label: '材料库存',
+      label: '库存与车间（可选）',
       items: [
         {
           id: 'stock',
@@ -221,15 +204,22 @@ export function buildNavCategories(params: {
       ]
     },
     {
-      id: 'showcase',
-      label: '工艺试验',
+      id: 'analytics',
+      label: '核算与试验（可选）',
       items: [
         {
-          id: 'showcase-all',
-          label: '示例沙盒',
-          href: '#/showcase',
-          icon: NAV_PAGE_ICONS.showcase,
-          isActive: (r) => r.page === 'showcase'
+          id: 'reconciliation',
+          label: '复检与对账',
+          href: '#/reconciliation',
+          icon: NAV_PAGE_ICONS.reconciliation,
+          isActive: (r) => r.page === 'reconciliation'
+        },
+        {
+          id: 'cost-analytics',
+          label: '成本与备料',
+          href: '#/cost-analytics',
+          icon: NAV_PAGE_ICONS['cost-analytics'],
+          isActive: (r) => r.page === 'cost-analytics'
         },
         {
           id: 'garment',
@@ -237,6 +227,13 @@ export function buildNavCategories(params: {
           href: '#/garment',
           icon: NAV_PAGE_ICONS.garment,
           isActive: (r) => r.page === 'garment'
+        },
+        {
+          id: 'showcase-all',
+          label: '示例沙盒',
+          href: '#/showcase',
+          icon: NAV_PAGE_ICONS.showcase,
+          isActive: (r) => r.page === 'showcase'
         }
       ]
     }

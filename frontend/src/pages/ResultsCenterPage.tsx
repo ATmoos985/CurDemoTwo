@@ -85,12 +85,7 @@ export const ResultsCenterPage: React.FC<{
   const [batchZipModalOpen, setBatchZipModalOpen] = useState(false);
   const [summaryModalOpen, setSummaryModalOpen] = useState(false);
   const [slitExportFormat, setSlitExportFormat] = useState<ExportSlittingFormat>('xlsx');
-  const [exportError, setExportError] = useState<{
-    title: string;
-    message: string;
-    status?: number;
-    traceId?: string;
-  } | null>(null);
+  const [exportError, setExportError] = useState<{ title: string; message: string; status?: number; traceId?: string } | null>(null);
 
   const canvasRef = useRef<any>(null);
   const scanRef = useRef<HTMLInputElement | null>(null);
@@ -741,6 +736,7 @@ export const ResultsCenterPage: React.FC<{
 
           <section className="mp-res-detail-pane" aria-label="方案详情与复盘">
             <ResultsDetailPanel
+              auth={auth}
               activeEntry={activeEntry}
               activeScheme={activeScheme}
               busy={busy}

@@ -9,9 +9,12 @@ import {
 } from '../../components/WorkbenchBoardCanvas';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { CollapseRightIcon } from '../../components/ui/LayoutIcons';
+import { RoleGuardedButton } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import { DEFECT_TYPES, defectKey } from './inspectionTypes';
 
 export interface InspectionCanvasWorkspaceProps {
+  auth?: AuthSession | null;
   roll: any;
   pending: any[];
   allDefects: any[];
@@ -73,6 +76,7 @@ export interface InspectionCanvasWorkspaceProps {
 }
 
 export const InspectionCanvasWorkspace: React.FC<InspectionCanvasWorkspaceProps> = ({
+  auth,
   roll,
   pending,
   allDefects,
@@ -420,15 +424,17 @@ export const InspectionCanvasWorkspace: React.FC<InspectionCanvasWorkspaceProps>
                         value={voidReason}
                         onChange={(e) => onSetVoidReason(e.target.value)}
                       />
-                      <button
+                      <RoleGuardedButton
                         type="button"
                         className="btn sm"
                         id="void"
+                        auth={auth}
+                        capability="QUALITY_WRITE"
                         disabled={saving}
                         onClick={onVoidDefect}
                       >
                         作废
-                      </button>
+                      </RoleGuardedButton>
                     </div>
                     <div className="mp-insp-void-note">
                       作废后不再避让，原记录与原因留痕；该卷上未报工的候选方案需重新计算。
@@ -519,17 +525,37 @@ export const InspectionCanvasWorkspace: React.FC<InspectionCanvasWorkspaceProps>
                 )}
                 {editable ? (
                   <>
-                    <button type="button" className="btn sm" onClick={onRemoveSelected}>
+                    <RoleGuardedButton
+                      type="button"
+                      className="btn sm"
+                      auth={auth}
+                      capability="QUALITY_WRITE"
+                      onClick={onRemoveSelected}
+                    >
                       删除
-                    </button>
-                    <button type="button" id="apply" className="btn sm soft-accent" onClick={onApplyManualDefect}>
+                    </RoleGuardedButton>
+                    <RoleGuardedButton
+                      type="button"
+                      id="apply"
+                      className="btn sm soft-accent"
+                      auth={auth}
+                      capability="QUALITY_WRITE"
+                      onClick={onApplyManualDefect}
+                    >
                       更新标记
-                    </button>
+                    </RoleGuardedButton>
                   </>
                 ) : !selectedDefect ? (
-                  <button type="button" id="apply" className="btn sm soft-accent" onClick={onApplyManualDefect}>
+                  <RoleGuardedButton
+                    type="button"
+                    id="apply"
+                    className="btn sm soft-accent"
+                    auth={auth}
+                    capability="QUALITY_WRITE"
+                    onClick={onApplyManualDefect}
+                  >
                     添加到本次记录
-                  </button>
+                  </RoleGuardedButton>
                 ) : null}
               </div>
             </div>

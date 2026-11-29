@@ -18,9 +18,13 @@ import {
 } from './workbenchTypes';
 import { openEngineSettings } from './workbenchUtils';
 import { CollapseRightIcon } from '../../components/ui/LayoutIcons';
+import { RoleGuardedButton } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import { SlittingConfigCard } from './SlittingConfigCard';
+import { MultiMaterialRightSection } from './MultiMaterialRightSection';
 
 export interface WorkbenchRightPanelProps {
+  auth?: AuthSession | null;
   rightPaneRef: RefObject<HTMLElement | null>;
   collapsed?: boolean;
   onCollapse?: () => void;
@@ -92,6 +96,7 @@ export interface WorkbenchRightPanelProps {
 }
 
 export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
+  auth,
   rightPaneRef,
   collapsed = false,
   onCollapse,
@@ -184,82 +189,19 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
       </div>
 
       <div className="pane-b">
-        {/* 多料联排顶部紧凑汇总卡 */}
-        {is2D && multiMaterialSummary && (
-          <div className="wb-multi-summary-card" role="region" aria-label="多料联排总览">
-            <div className="wb-multi-summary-head">
-              <span>多料联排总览</span>
-              <span className="tag kind num">{multiMaterialSummary.elapsedMs}ms</span>
-              <span className="sp" />
-              {onGenerateMultiMaterialDrafts && (
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={generatingMultiMaterialDrafts || runningSolve}
-                  onClick={onGenerateMultiMaterialDrafts}
-                  title="执行多料头+多母卷连续接力并生成同批组待确认草案（不锁扣库存）"
-                  data-testid="generate-multi-drafts-btn"
-                >
-                  {generatingMultiMaterialDrafts ? '生成中…' : '生成联排草案组'}
-                </button>
-              )}
-              {onExportMultiMaterialCsv && (
-                <button
-                  type="button"
-                  className="btn sm"
-                  onClick={onExportMultiMaterialCsv}
-                  title="导出料头接力与多母卷比选明细 CSV"
-                >
-                  导出联排 CSV
-                </button>
-              )}
-            </div>
-
-            <div className="wb-multi-summary-grid num">
-              <div className="wb-multi-kpi">
-                <small>料头接力</small>
-                <b>
-                  {multiMaterialSummary.placedByRemnants}
-                  <em>件</em>
-                </b>
-              </div>
-              <div className="wb-multi-kpi">
-                <small>推荐母卷</small>
-                <b>
-                  {multiMaterialSummary.placedByRoll}
-                  <em>件</em>
-                </b>
-              </div>
-              <div className="wb-multi-kpi is-save">
-                <small>预计节料</small>
-                <b>
-                  {fmtN(multiMaterialSummary.totalSavedAreaM2, 2)}
-                  <em>m²</em>
-                </b>
-              </div>
-            </div>
-
-            <div className="wb-multi-summary-foot num">
-              <span>
-                共 {multiMaterialSummary.remnantCount} 块料头 ·{' '}
-                {multiMaterialSummary.feasibleRollCount} 卷可齐套母卷
-              </span>
-              {multiMaterialSummary.unplacedPieces > 0 ? (
-                <span className="tag warn">余 {multiMaterialSummary.unplacedPieces} 件未排</span>
-              ) : (
-                <span className="tag ok">全单可排齐</span>
-              )}
-            </div>
-
-            {multiMaterialSummary.warnings.length > 0 && (
-              <ul className="wb-multi-warn-list">
-                {multiMaterialSummary.warnings.slice(0, 3).map((w, idx) => (
-                  <li key={idx}>{w}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        <MultiMaterialRightSection
+          auth={auth}
+          is2D={is2D}
+          runningSolve={runningSolve}
+          activeScheme2D={activeScheme2D}
+          setActiveScheme2D={setActiveScheme2D}
+          multiMaterialSummary={multiMaterialSummary}
+          multiSchemes2D={multiSchemes2D}
+          showMultiMaterialPanel={showMultiMaterialPanel}
+          onGenerateMultiMaterialDrafts={onGenerateMultiMaterialDrafts}
+          generatingMultiMaterialDrafts={generatingMultiMaterialDrafts}
+          onExportMultiMaterialCsv={onExportMultiMaterialCsv}
+        />
 
         {/* Post-Confirm Continuation Banner */}
         {lastConfirmSummary && (
@@ -287,67 +229,6 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   继续排
                 </button>
               )}
-            </div>
-          </div>
-        )}
-
-        {/* 多料联排可点击料头/母卷方案列表（点选即刻切换四层 CAD 画布） */}
-        {showMultiMaterialPanel && multiSchemes2D.length > 0 && (
-          <div className="wb-right-section" role="region" aria-label="多料联排候选方案列表">
-            <div className="wb-right-section-head">
-              <span>点击切换料头 / 母卷画布预览</span>
-              <span className="num">{multiSchemes2D.length} 料</span>
-            </div>
-            <div className="wb-multi-scheme-list">
-              {multiSchemes2D.map((s) => {
-                const isSelected = activeScheme2D?.id === s.id;
-                const isRemnant = s.multiMaterialRole === 'REMNANT_RELAY';
-                const isRecRoll = s.multiMaterialRole === 'ROLL_RECOMMENDED';
-                const cardHeading = isRemnant
-                  ? s.title
-                  : s.strategyName;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`wb-multi-scheme-item ${isSelected ? 'on' : ''}`}
-                    aria-pressed={isSelected}
-                    onClick={() => setActiveScheme2D(s.id)}
-                  >
-                    <div className="wb-multi-scheme-top">
-                      <span className="wb-multi-scheme-name" title={cardHeading}>
-                        {cardHeading}
-                      </span>
-                      {isRecRoll && <span className="tag ok">推荐</span>}
-                      {isRemnant && <span className="tag kind">料头</span>}
-                      {s.confirmedSchemeId && <span className="tag run">已选定</span>}
-                    </div>
-                    <div className="wb-multi-scheme-meta num">
-                      <span>
-                        {isRemnant
-                          ? `${fmtN(s.widthMm, 0)}×${fmtN(s.canvasLengthMm, 0)} mm`
-                          : `W${fmtN(s.widthMm, 0)} · 切 ${fmtN(s.occupiedLengthMm, 0)} mm`}
-                      </span>
-                      <span>
-                        排入 <b>{s.placedCount}</b> 件 · <b>{s.utilizationPct}%</b>
-                      </span>
-                    </div>
-                    {(s.allocatedSummary ||
-                      (!isRemnant && (s.windowStartY || 0) > 0) ||
-                      s.batchNo ||
-                      s.color) && (
-                      <div className="wb-multi-scheme-sub num">
-                        {isRemnant && s.allocatedSummary ? s.allocatedSummary : ''}
-                        {!isRemnant && (s.windowStartY || 0) > 0
-                          ? `起切 Y=${fmtN(s.windowStartY || 0, 1)}mm`
-                          : ''}
-                        {s.batchNo ? ` · 缸号 ${s.batchNo}` : ''}
-                        {s.color ? ` · ${s.color}` : ''}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
             </div>
           </div>
         )}
@@ -470,9 +351,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
               )}
 
             <div className="value-actions">
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="btn pri value-primary-cta"
+                auth={auth}
+                capability="PLAN_WRITE"
                 disabled={
                   confirmingScheme ||
                   Boolean(activeScheme2D.layoutDirty && !activeScheme2D.confirmedSchemeId) ||
@@ -492,7 +375,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   : activeScheme2D.confirmedSchemeId
                   ? `查看结果 · ${activeScheme2D.confirmedSchemeId}`
                   : '选定此方案'}
-              </button>
+              </RoleGuardedButton>
               <div className="value-export-row">
                 <button
                   type="button"
@@ -584,9 +467,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             </div>
 
             <div className="value-actions">
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="btn pri value-primary-cta"
+                auth={auth}
+                capability="PLAN_WRITE"
                 disabled={confirmingScheme || Boolean(activeDraftBlockedReason && !activeScheme1D.confirmedSchemeId)}
                 title={
                   activeDraftBlockedReason && !activeScheme1D.confirmedSchemeId
@@ -600,7 +485,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   : activeScheme1D.confirmedSchemeId
                   ? `查看结果 · ${activeScheme1D.confirmedSchemeId}`
                   : '选定此方案'}
-              </button>
+              </RoleGuardedButton>
             </div>
           </div>
         ) : null}
@@ -866,9 +751,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
               停止
             </button>
           )}
-          <button
+          <RoleGuardedButton
             type="button"
             className="btn pri studio-solve-btn"
+            auth={auth}
+            capability="PLAN_WRITE"
             style={{ flex: 1 }}
             disabled={runningSolve}
             onClick={is2D ? onRunSolve2D : onRunSolve1D}
@@ -880,7 +767,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
               : is2D && canvasMode === 'MULTI_MATERIAL'
               ? '开始多料联排'
               : '开始排版'}
-          </button>
+          </RoleGuardedButton>
         </div>
       </div>
     </section>

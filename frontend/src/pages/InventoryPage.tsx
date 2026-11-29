@@ -566,27 +566,10 @@ export const InventoryPage: React.FC<{
     setBusy(true);
     try {
       const outcome = await executeInventoryAction({
-        action,
-        rollIdInput,
-        rollModelInput,
-        widthInput,
-        lengthInput,
-        batchNoInput,
-        colorInput,
-        shrinkageInput,
-        locationInput,
-        editRollTarget,
-        releaseRemnantId,
-        releaseDecision,
-        releaseInspector,
-        scrapRollId,
-        scrapId,
-        destination,
-        reason,
-        operator,
-        opts,
-        selectedMaterials,
-        getCountRow
+        action, rollIdInput, rollModelInput, widthInput, lengthInput, batchNoInput,
+        colorInput, shrinkageInput, locationInput, editRollTarget, releaseRemnantId,
+        releaseDecision, releaseInspector, scrapRollId, scrapId, destination, reason,
+        operator, opts, selectedMaterials, getCountRow
       });
       toast(outcome.toastMessage);
       if (outcome.clearEditRoll) setEditRollTarget(null);
@@ -650,6 +633,7 @@ export const InventoryPage: React.FC<{
       </div>
 
       <InventoryToolbar
+        auth={auth}
         productGroups={productGroups}
         filteredProducts={filteredProducts}
         rollsCount={rolls.length}
@@ -708,6 +692,7 @@ export const InventoryPage: React.FC<{
           } as React.CSSProperties}
         >
           <InventoryLedgerPanel
+            auth={auth}
             filteredProducts={filteredProducts}
             activeProduct={activeProduct}
             selectedModel={selectedModel}
@@ -743,6 +728,7 @@ export const InventoryPage: React.FC<{
           />
 
           <InventoryPreviewPane
+            auth={auth}
             previewOpen={previewOpen}
             previewWidth={previewWidth}
             draggingRight={draggingRight}

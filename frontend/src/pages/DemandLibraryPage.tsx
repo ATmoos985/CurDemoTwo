@@ -280,6 +280,9 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
             <button type="button" className="mp-ghost-btn" onClick={loadPool}>
               刷新列表
             </button>
+            <a className="mp-ghost-btn" href="#/clusters">
+              纸样模板
+            </a>
             {canWrite ? (
               <a className="btn pri" href="#/demands">
                 ＋ 新建需求

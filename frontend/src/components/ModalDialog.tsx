@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 declare module 'react' {
   interface DialogHTMLAttributes<T> extends HTMLAttributes<T> {
@@ -98,7 +99,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
     };
   }, []);
 
-  return (
+  const dialogNode = (
     <dialog
       ref={dialogRef}
       closedby="any"
@@ -120,4 +121,8 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       <div className="native-modal-body">{children}</div>
     </dialog>
   );
+
+  // Portal 到 document.body 避免与外层 SettingsModal/AccountMenuDrawer 等 <dialog> 形成 DOM 嵌套；
+  // SSR 单测无 document 时安全回退直接返回节点
+  return typeof document !== 'undefined' ? createPortal(dialogNode, document.body) : dialogNode;
 };

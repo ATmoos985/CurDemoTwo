@@ -18,6 +18,7 @@ import {
 } from '../lib/model/quality.js';
 import { SegmentedControl, SegmentedOption } from '../components/ui/MagpiePrimitives';
 import { OperationFeedbackCard } from '../components/OperationFeedbackCard';
+import { RoleReadOnlyBanner } from '../components/RoleGuardedAction';
 import { useDemandPoolStore } from '../store/selectors';
 import type { DemandFamilySummary } from '../store/studioTypes';
 import { AuthSession, LOCAL_FALLBACK_SESSION, idempotentJsonPost } from '../utils/authClient';
@@ -47,7 +48,7 @@ const PENDING_RECON_LABELS: Record<PendingReconSlot, string> = {
 };
 
 export const ReconciliationPage: React.FC<{ auth?: AuthSession }> = ({
-  auth: _auth = LOCAL_FALLBACK_SESSION
+  auth = LOCAL_FALLBACK_SESSION
 }) => {
   const { loadDemandFamilyIntoWorkbench } = useDemandPoolStore();
 
@@ -410,6 +411,14 @@ export const ReconciliationPage: React.FC<{ auth?: AuthSession }> = ({
           </div>
         </div>
 
+        <div style={{ marginBottom: 10 }}>
+          <RoleReadOnlyBanner
+            auth={auth}
+            capability="QUALITY_WRITE"
+            actionSummary="裁后复检处置与撤销处置需质检员 (INSPECTOR) 或管理员 (ADMIN)；冲销报工需排产计划员 (PLANNER) 或管理员 (ADMIN)。"
+          />
+        </div>
+
         {exportError && (
           <div style={{ marginBottom: 10 }}>
             <OperationFeedbackCard
@@ -503,6 +512,7 @@ export const ReconciliationPage: React.FC<{ auth?: AuthSession }> = ({
           </div>
         ) : tab === 'quality' ? (
           <ReconciliationQualityTab
+            auth={auth}
             reports={reports}
             filteredReports={filteredReports}
             reportTotal={reportTotal}

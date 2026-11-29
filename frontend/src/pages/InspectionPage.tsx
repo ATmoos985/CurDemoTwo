@@ -3,6 +3,7 @@ import { requestJSON, fmtM, fmtN, toast, createUuid } from '../lib/core/util.js'
 import { validateDefect, advance, round } from '../lib/domain/inspection-model.js';
 import { WorkbenchBoardHandle, BoardDefect, BoardZone } from '../components/WorkbenchBoardCanvas';
 import { SegmentedControl, CodeBadge, SegmentedOption } from '../components/ui/MagpiePrimitives';
+import { RoleGuardedButton, RoleReadOnlyBanner } from '../components/RoleGuardedAction';
 import { AuthSession, LOCAL_FALLBACK_SESSION } from '../utils/authClient';
 import {
   ROLL_STATUS_LABEL,
@@ -119,18 +120,8 @@ export const InspectionPage: React.FC<{
   const rollFilterOptions: SegmentedOption<RollFilterScope>[] = useMemo(
     () => [
       { value: 'ALL', label: '全部', count: rolls.length },
-      {
-        value: 'PENDING',
-        label: '待检',
-        count: rolls.filter((r) => r.inspectionStatus !== 'PASSED').length,
-        accent: 'indigo'
-      },
-      {
-        value: 'PASSED',
-        label: '已检',
-        count: rolls.filter((r) => r.inspectionStatus === 'PASSED').length,
-        accent: 'emerald'
-      }
+      { value: 'PENDING', label: '待检', count: rolls.filter((r) => r.inspectionStatus !== 'PASSED').length, accent: 'indigo' },
+      { value: 'PASSED', label: '已检', count: rolls.filter((r) => r.inspectionStatus === 'PASSED').length, accent: 'emerald' }
     ],
     [rolls]
   );
@@ -636,14 +627,16 @@ export const InspectionPage: React.FC<{
         )}
 
         <div className="mp-toolbar-actions">
-          <button
+          <RoleGuardedButton
             type="button"
             className="mp-ghost-btn"
+            auth={auth}
+            capability="QUALITY_WRITE"
             data-testid="insp-open-batch-defects-btn"
             onClick={() => setBatchDefectModalOpen(true)}
           >
             批量导入瑕疵
-          </button>
+          </RoleGuardedButton>
           {roll && (
             <a
               className="mp-ghost-btn"
@@ -656,42 +649,42 @@ export const InspectionPage: React.FC<{
           <a className="mp-ghost-btn" href="#/inventory/receive" title="登记母卷后返回跑布验疵">
             新建母卷
           </a>
-          <button
+          <RoleGuardedButton
             type="button"
             className={`btn ${roll && roll.inspectionStatus === 'PASSED' ? 'pri' : ''}`}
             id="save"
+            auth={auth}
+            capability="QUALITY_WRITE"
             disabled={!pending.length || saving || inspectSubmitting}
             onClick={handleSaveToRoll}
           >
             保存到母卷{pending.length ? ` (${pending.length})` : ''}
-          </button>
+          </RoleGuardedButton>
           {roll && roll.inspectionStatus !== 'SCRAPPED' && roll.inspectionStatus !== 'PASSED' && (
             <>
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="btn pri"
                 id="inspect-pass-btn"
+                auth={auth}
+                capability="QUALITY_WRITE"
                 disabled={saving || inspectSubmitting}
-                onClick={() => {
-                  setInspectorName((prev) => prev || roll.inspector || '');
-                  setInspectModalAction('PASSED');
-                }}
+                onClick={() => { setInspectorName((prev) => prev || roll.inspector || ''); setInspectModalAction('PASSED'); }}
               >
                 ✓ 质检合格放行
-              </button>
-              <button
+              </RoleGuardedButton>
+              <RoleGuardedButton
                 type="button"
                 className="btn"
                 id="inspect-fail-btn"
+                auth={auth}
+                capability="QUALITY_WRITE"
                 style={{ color: 'var(--err, #dc2626)' }}
                 disabled={saving || inspectSubmitting}
-                onClick={() => {
-                  setInspectorName((prev) => prev || roll.inspector || '');
-                  setInspectModalAction('FAILED');
-                }}
+                onClick={() => { setInspectorName((prev) => prev || roll.inspector || ''); setInspectModalAction('FAILED'); }}
               >
                 判不合格
-              </button>
+              </RoleGuardedButton>
             </>
           )}
           {roll && roll.inspectionStatus === 'PASSED' && (
@@ -699,23 +692,28 @@ export const InspectionPage: React.FC<{
               <a className="btn soft-accent" href="#/workbench" title="母卷已质检放行，可直接前往搭切工作台锁卷排料">
                 去搭切排料 →
               </a>
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="btn"
                 id="inspect-fail-btn"
+                auth={auth}
+                capability="QUALITY_WRITE"
                 style={{ color: 'var(--err, #dc2626)' }}
                 disabled={saving || inspectSubmitting}
-                onClick={() => {
-                  setInspectorName((prev) => prev || roll.inspector || '');
-                  setInspectModalAction('FAILED');
-                }}
+                onClick={() => { setInspectorName((prev) => prev || roll.inspector || ''); setInspectModalAction('FAILED'); }}
               >
                 复判不合格
-              </button>
+              </RoleGuardedButton>
             </>
           )}
         </div>
       </div>
+
+      <RoleReadOnlyBanner
+        auth={auth}
+        capability="QUALITY_WRITE"
+        actionSummary="保存疵点、作废疵点、批量导入瑕疵与质检放行/判不合格需质检员 (INSPECTOR) 或管理员 (ADMIN)。"
+      />
 
       {!roll ? (
         <InspectionRollBoard
@@ -729,6 +727,7 @@ export const InspectionPage: React.FC<{
         />
       ) : (
         <InspectionCanvasWorkspace
+          auth={auth}
           roll={roll}
           pending={pending}
           allDefects={allDefects}

@@ -138,11 +138,13 @@ describe('现代路由解析与已下线旧兼容路由自动重定向', () => {
     expect(resolveLegacyHashRedirect('#/workbench?taskId=T-1&resultId=R-1')).toBeNull();
   });
 
-  it('注册 4 个安全路由并支持 redirect 解析与防死循环清洗', () => {
+  it('注册 20 个现代路由（含总览大屏、AI 协作中心与 4 个安全路由）并支持 redirect 解析与防死循环清洗', () => {
     expect(KNOWN_MODERN_ROUTES).toEqual(
-      expect.arrayContaining(['login', 'profile', 'users', 'audit-logs'])
+      expect.arrayContaining(['overview', 'ai-hub', 'login', 'profile', 'users', 'audit-logs'])
     );
-    expect(KNOWN_MODERN_ROUTES).toHaveLength(18);
+    expect(KNOWN_MODERN_ROUTES).toHaveLength(20);
+    expect(parseHashRoute('#/overview').page).toBe('overview');
+    expect(parseHashRoute('#/ai-hub').page).toBe('ai-hub');
 
     expect(
       parseHashRoute('#/login?redirect=%23%2Fworkbench%3FtaskId%3DT-8')

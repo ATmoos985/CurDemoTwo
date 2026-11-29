@@ -7,7 +7,8 @@ import {
   dropWrite
 } from '../lib/core/util.js';
 import { SegmentedControl, SegmentedOption } from '../components/ui/MagpiePrimitives';
-import { idempotentJsonPost } from '../utils/authClient';
+import { RoleGuardedButton, RoleReadOnlyBanner } from '../components/RoleGuardedAction';
+import { AuthSession, LOCAL_FALLBACK_SESSION, idempotentJsonPost } from '../utils/authClient';
 import {
   Category,
   DOC_PENDING_LABELS,
@@ -73,7 +74,9 @@ export {
   validateAndBuildIssuePayload
 } from './documents/documentLedgerUtils';
 
-export const DocumentsPage: React.FC = () => {
+export const DocumentsPage: React.FC<{ auth?: AuthSession }> = ({
+  auth = LOCAL_FALLBACK_SESSION
+}) => {
   const [transfers, setTransfers] = useState<any[]>([]);
   const [counts, setCounts] = useState<any[]>([]);
   const [receipts, setReceipts] = useState<any[]>([]);
@@ -343,30 +346,42 @@ export const DocumentsPage: React.FC = () => {
             <button type="button" className="mp-ghost-btn" onClick={loadData}>
               刷新
             </button>
-            <button
+            <RoleGuardedButton
               type="button"
               className="btn"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
               onClick={() => {
                 setTab('issue');
                 setIssueModalOpen(true);
               }}
             >
               ＋ 车间领/退料
-            </button>
-            <button
+            </RoleGuardedButton>
+            <RoleGuardedButton
               type="button"
               className="btn pri"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
               onClick={() => {
                 setTab('receipt');
                 setReceiptModalOpen(true);
               }}
             >
               ＋ 采购入库单
-            </button>
+            </RoleGuardedButton>
             <a className="mp-ghost-btn" href="#/inventory">
               库存台账
             </a>
           </div>
+        </div>
+
+        <div style={{ marginBottom: 10 }}>
+          <RoleReadOnlyBanner
+            auth={auth}
+            capability="WAREHOUSE_WRITE"
+            actionSummary="提交采购入库单与车间领/退料单需仓储管理员 (WAREHOUSE) 或系统管理员 (ADMIN)，您仍可正常查阅流水与历史单据。"
+          />
         </div>
 
         {pendingSlots.length > 0 && (
@@ -439,6 +454,7 @@ export const DocumentsPage: React.FC = () => {
           />
         ) : (
           <DocumentOrdersTabViews
+            auth={auth}
             tab={tab}
             searchQuery={searchQuery}
             onChangeSearchQuery={setSearchQuery}

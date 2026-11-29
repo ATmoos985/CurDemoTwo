@@ -8,6 +8,8 @@ import './styles/theme-magpie-results.css';
 import './styles/theme-magpie-inventory.css';
 import './styles/theme-magpie-showcase.css';
 import './styles/security-views.css';
+import './styles/theme-overview.css';
+import './styles/theme-ai-hub.css';
 import './styles/tokens-dark.css';
 import './styles/theme-magpie-settings.css';
 import './styles/motion-system.css';

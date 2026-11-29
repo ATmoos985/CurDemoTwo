@@ -2,9 +2,12 @@ import React from 'react';
 import { fmtM, fmtN } from '../../lib/core/util.js';
 import { CadCanvasView } from '../../components/CadCanvasView';
 import { CollapseRightIcon } from '../../components/ui/LayoutIcons';
+import { RoleGuardedButton } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import { InventoryActionKind, ProductGroup, RollPreviewLayout } from './inventoryTypes';
 
 export interface InventoryPreviewPaneProps {
+  auth?: AuthSession | null;
   previewOpen: boolean;
   previewWidth: number;
   draggingRight: boolean;
@@ -37,6 +40,7 @@ export interface InventoryPreviewPaneProps {
 }
 
 export const InventoryPreviewPane: React.FC<InventoryPreviewPaneProps> = ({
+  auth,
   previewOpen,
   previewWidth,
   draggingRight,
@@ -136,14 +140,16 @@ export const InventoryPreviewPane: React.FC<InventoryPreviewPaneProps> = ({
           )}
           <span className="sp" />
           {previewRoll && (
-            <button
+            <RoleGuardedButton
               type="button"
               className="mp-dark-btn"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
               title="维护母卷缸号、色号、缩水率与库位"
               onClick={() => onOpenAction('editRoll', { roll: previewRoll })}
             >
               档案
-            </button>
+            </RoleGuardedButton>
           )}
           {previewRoll && previewRoll.inspectionStatus === 'PASSED' && (
             <button
@@ -155,9 +161,11 @@ export const InventoryPreviewPane: React.FC<InventoryPreviewPaneProps> = ({
             </button>
           )}
           {previewRemnant && previewRemnant.status === 'QUARANTINED' && (
-            <button
+            <RoleGuardedButton
               type="button"
               className="mp-dark-btn accent"
+              auth={auth}
+              capability="QUALITY_WRITE"
               onClick={() =>
                 onOpenAction('release', {
                   releaseRemnantId: previewRemnant.id,
@@ -166,7 +174,7 @@ export const InventoryPreviewPane: React.FC<InventoryPreviewPaneProps> = ({
               }
             >
               复验放行
-            </button>
+            </RoleGuardedButton>
           )}
           {previewRemnant && previewRemnant.status === 'AVAILABLE' && (
             <button

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ModalDialog } from '../../components/ModalDialog';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
 import { toast } from '../../lib/core/util.js';
@@ -65,20 +65,25 @@ export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [modalErr, setModalErr] = useState('');
 
+  const onCountChangeRef = useRef(onCountChange);
+  onCountChangeRef.current = onCountChange;
+  const onDataChangeRef = useRef(onDataChange);
+  onDataChangeRef.current = onDataChange;
+
   const reload = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
     try {
       const items = await listAgents();
       setAgents(items);
-      onCountChange?.(items.length);
-      onDataChange?.(items);
+      onCountChangeRef.current?.(items.length);
+      onDataChangeRef.current?.(items);
     } catch (err: any) {
       setErrorMsg(err?.message || '加载 AI Agent 凭证失败');
     } finally {
       setLoading(false);
     }
-  }, [onCountChange, onDataChange]);
+  }, []);
 
   useEffect(() => {
     void reload();

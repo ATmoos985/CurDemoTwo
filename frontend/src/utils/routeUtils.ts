@@ -25,12 +25,14 @@ export const LEGACY_ROUTE_REDIRECTS: Record<string, string> = {
 };
 
 export const KNOWN_MODERN_ROUTES: readonly string[] = [
+  'overview',
   'demands',
   'demand-library',
   'clusters',
   'workbench',
   'slitting',
   'results',
+  'ai-hub',
   'reconciliation',
   'cost-analytics',
   'inventory',

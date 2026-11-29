@@ -5,26 +5,14 @@ import { csvCell } from '../../lib/domain/report-model.js';
 import { SegmentedOption } from '../../components/ui/MagpiePrimitives';
 import type { Scenario1DType, Scenario2DType } from '../../store/studioTypes';
 import { AuthSession, roleDisplayName } from '../../utils/authClient';
+import { canPerformAction } from '../../utils/rbacPermissions';
 
 export type DimensionKey = 'RECT_2D' | 'CONTOUR_2D' | 'SLITTING_1D';
 export type DirectionMode = 'FIXED' | 'ROTATE_90' | 'HALF_180';
 
-/** 检查当前会话是否具备需求建单/修改/模板写入权限（PLAN_WRITE / ADMIN / PLANNER） */
+/** 检查当前会话是否具备需求建单/修改/模板写入权限（统一复用 rbacPermissions 单一事实源） */
 export function canWriteDemandPlan(auth?: AuthSession): boolean {
-  if (!auth || !auth.enabled) return true;
-  if (!auth.authenticated) return false;
-  const role = String(auth.role || '').toUpperCase();
-  if (role === 'ADMIN' || role === 'PLANNER') return true;
-  if (
-    Array.isArray(auth.roles) &&
-    auth.roles.some((r) => ['ADMIN', 'PLANNER'].includes(String(r || '').toUpperCase()))
-  ) {
-    return true;
-  }
-  return (
-    Array.isArray(auth.scopes) &&
-    (auth.scopes.includes('PLAN_WRITE') || auth.scopes.includes('DEMAND_WRITE'))
-  );
+  return canPerformAction(auth, 'PLAN_WRITE');
 }
 
 /** 返回当前会话的角色中文显示名称（供只读权限提示条展示） */

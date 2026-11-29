@@ -276,6 +276,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-dim', title: '尺寸与件号标注', keywords: '尺寸 件号 标注 图层' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-path', title: 'CNC 刀序与走刀轨迹', keywords: '刀序 轨迹 G00 G01 路径' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-guide', title: '排程流程引导条', keywords: '引导 流程 步骤 工作台' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-expand-inv', title: '默认展开工厂库存模块', keywords: '侧栏 导航 折叠 库存 车间' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-dev', title: '开发者模式', keywords: '开发者 dev 高级 调试 超参 引擎 契约' },
 
   { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-presets', title: '行业工艺预设', keywords: '行业 预设 模板 光学膜 窗帘 板材 服装' },

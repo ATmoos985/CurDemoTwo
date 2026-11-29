@@ -2,6 +2,8 @@ import React from 'react';
 import { fmtN, shortId } from '../../lib/core/util.js';
 import { DISPOSITIONS, effectivePieceResults, receiptSummary, reviewablePieces } from '../../lib/model/quality.js';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { RoleGuardedButton } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import {
   NormalizedReconciliationReportRow,
   isDispositionRevoked,
@@ -32,6 +34,7 @@ export interface ReverseReportDraft {
 }
 
 export interface ReconciliationQualityTabProps {
+  auth?: AuthSession | null;
   reports: NormalizedReconciliationReportRow[];
   filteredReports: NormalizedReconciliationReportRow[];
   reportTotal: number;
@@ -51,6 +54,7 @@ export interface ReconciliationQualityTabProps {
 }
 
 export const ReconciliationQualityTab: React.FC<ReconciliationQualityTabProps> = ({
+  auth,
   reports,
   filteredReports,
   reportTotal,
@@ -183,13 +187,15 @@ export const ReconciliationQualityTab: React.FC<ReconciliationQualityTabProps> =
                               </button>
                             )}
                             {revCount > 0 && (
-                              <button
+                              <RoleGuardedButton
                                 type="button"
                                 className="btn sm"
+                                auth={auth}
+                                capability="QUALITY_WRITE"
                                 onClick={() => onOpenQualityReview(report)}
                               >
                                 复检处置 ({revCount})
-                              </button>
+                              </RoleGuardedButton>
                             )}
                             {hasGap && row.taskId && (
                               <button
@@ -201,9 +207,11 @@ export const ReconciliationQualityTab: React.FC<ReconciliationQualityTabProps> =
                               </button>
                             )}
                             {report.status !== 'REVERSED' && (
-                              <button
+                              <RoleGuardedButton
                                 type="button"
                                 className="btn sm"
+                                auth={auth}
+                                capability="PLAN_WRITE"
                                 style={reversalCheck.eligible ? { color: 'var(--err, #b91c1c)' } : undefined}
                                 disabled={busy || !reversalCheck.eligible}
                                 title={
@@ -224,7 +232,7 @@ export const ReconciliationQualityTab: React.FC<ReconciliationQualityTabProps> =
                                 }
                               >
                                 冲销报工
-                              </button>
+                              </RoleGuardedButton>
                             )}
                           </div>
                         </td>
@@ -280,26 +288,28 @@ export const ReconciliationQualityTab: React.FC<ReconciliationQualityTabProps> =
                                       </td>
                                       <td style={{ textAlign: 'right' }}>
                                         {!revoked && (d.id || d.dispositionId) ? (
-                                          <button
+                                          <RoleGuardedButton
                                             type="button"
                                             className="btn sm"
+                                            auth={auth}
+                                            capability="QUALITY_WRITE"
                                             style={{ color: 'var(--err, #b91c1c)' }}
                                             onClick={() =>
-                                              onOpenRevokeDraft({
-                                                reportId: row.reportId,
-                                                taskName: row.taskName,
-                                                dispositionId: String(d.id || d.dispositionId),
-                                                pieceId: info.pieceId,
-                                                dispositionLabel: dispLabel,
-                                                inspector: info.inspector,
-                                                origReason: info.reason,
-                                                operator: '',
-                                                reason: ''
-                                              })
-                                            }
-                                          >
-                                            撤销处置
-                                          </button>
+                                                onOpenRevokeDraft({
+                                                  reportId: row.reportId,
+                                                  taskName: row.taskName,
+                                                  dispositionId: String(d.id || d.dispositionId),
+                                                  pieceId: info.pieceId,
+                                                  dispositionLabel: dispLabel,
+                                                  inspector: info.inspector,
+                                                  origReason: info.reason,
+                                                  operator: '',
+                                                  reason: ''
+                                                })
+                                              }
+                                            >
+                                              撤销处置
+                                            </RoleGuardedButton>
                                         ) : (
                                           <span className="muted" style={{ fontSize: 11.5 }}>
                                             {info.revokedReason

@@ -1,8 +1,11 @@
 import React from 'react';
 import { fmtTime, shortId, fmtM } from '../../lib/core/util.js';
 import { SegmentedControl, CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { RoleGuardedButton } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 
 interface DocumentOrdersTabViewsProps {
+  auth?: AuthSession | null;
   tab: 'receipt' | 'issue' | 'transfer' | 'count';
   searchQuery: string;
   onChangeSearchQuery: (q: string) => void;
@@ -24,6 +27,7 @@ interface DocumentOrdersTabViewsProps {
 }
 
 export const DocumentOrdersTabViews: React.FC<DocumentOrdersTabViewsProps> = ({
+  auth,
   tab,
   searchQuery,
   onChangeSearchQuery,
@@ -61,9 +65,15 @@ export const DocumentOrdersTabViews: React.FC<DocumentOrdersTabViewsProps> = ({
             显示 {filteredReceipts.length} / 共 {receipts.length} 张采购入库单
           </span>
           <div className="mp-toolbar-actions">
-            <button type="button" className="btn sm pri" onClick={onOpenReceiptModal}>
+            <RoleGuardedButton
+              type="button"
+              className="btn sm pri"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
+              onClick={onOpenReceiptModal}
+            >
               ＋ 新建采购入库单
-            </button>
+            </RoleGuardedButton>
           </div>
         </div>
         {lastReceiptRolls.length > 0 && (
@@ -233,9 +243,15 @@ export const DocumentOrdersTabViews: React.FC<DocumentOrdersTabViewsProps> = ({
             />
           </div>
           <div className="mp-toolbar-actions">
-            <button type="button" className="btn sm pri" onClick={onOpenIssueModal}>
+            <RoleGuardedButton
+              type="button"
+              className="btn sm pri"
+              auth={auth}
+              capability="WAREHOUSE_WRITE"
+              onClick={onOpenIssueModal}
+            >
               ＋ 新建领/退料单
-            </button>
+            </RoleGuardedButton>
           </div>
         </div>
         {filteredIssues.length > 0 ? (

@@ -95,19 +95,20 @@ async function enableOnlyJavaFastStrategy(page) {
   await page.locator('#engine-status').click();
   const dialog = page.locator('dialog#studio-settings-dialog[open]');
   await dialog.waitFor();
-  const javaFastInput = dialog.locator('#cfg-strategy-JAVA_FAST');
-  await javaFastInput.waitFor();
-  if (!(await javaFastInput.isChecked())) {
-    await javaFastInput.click();
+  const javaFastGroup = dialog.locator('#cfg-strategy-JAVA_FAST');
+  await javaFastGroup.waitFor();
+  const javaFastOnBtn = javaFastGroup.getByRole('radio', { name: '开启', exact: true });
+  if ((await javaFastOnBtn.getAttribute('aria-checked')) !== 'true') {
+    await javaFastOnBtn.click();
   }
   const rows = dialog.locator('[data-strategy-id]');
   const total = await rows.count();
   for (let i = 0; i < total; i++) {
     const row = rows.nth(i);
     const sid = await row.getAttribute('data-strategy-id');
-    const cb = row.locator('input[type="checkbox"]');
-    if (sid !== 'JAVA_FAST' && (await cb.isChecked())) {
-      await cb.click();
+    const offBtn = row.getByRole('radio', { name: '关闭', exact: true });
+    if (sid !== 'JAVA_FAST' && (await offBtn.getAttribute('aria-checked')) !== 'true') {
+      await offBtn.click();
     }
   }
   await dialog.getByRole('button', { name: '保存并应用', exact: true }).click();

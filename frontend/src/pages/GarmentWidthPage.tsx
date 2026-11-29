@@ -13,6 +13,7 @@ import {
 } from '../lib/model/garment.js';
 import { showcaseScene } from '../lib/model/showcase.js';
 import { useWorkbench2DActions } from '../store/selectors';
+import type { AuthSession } from '../utils/authClient';
 import {
   CodeBadge,
   SegmentedControl,
@@ -57,9 +58,14 @@ export {
   buildTrialDetailNotes
 } from './garment/garmentWidthUtils';
 
-export const GarmentWidthPage: React.FC<{ exampleId?: string; embedded?: boolean }> = ({
+export const GarmentWidthPage: React.FC<{
+  exampleId?: string;
+  embedded?: boolean;
+  auth?: AuthSession;
+}> = ({
   exampleId: routeExampleId,
-  embedded = false
+  embedded = false,
+  auth
 }) => {
   const initialEx = resolveInitialExample(routeExampleId);
   const initialIsDxf = Boolean(initialEx.source);
@@ -579,6 +585,7 @@ export const GarmentWidthPage: React.FC<{ exampleId?: string; embedded?: boolean
         </>
       ) : (
         <GarmentCutPlanPanel
+          auth={auth}
           form={cutPlanForm}
           onFormChange={setCutPlanForm}
           result={cutPlanResult}

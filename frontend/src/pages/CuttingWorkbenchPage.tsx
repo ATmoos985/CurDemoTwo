@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStudioStore } from '../store/useStudioStore';
 import type { StudioSettings } from '../store/studioSettings';
 import type { WorkbenchBoardHandle } from '../components/canvas/canvasTypes';
+import type { AuthSession } from '../utils/authClient';
 import '../styles/theme-workbench-v2.css';
 import './workbench/multiMaterialWorkbench.css';
 import './workbench/draftInbox.css';
@@ -57,7 +58,8 @@ export const CuttingWorkbenchPage: React.FC<{
   resultId?: string;
   draftId?: string;
   forceDimension?: '2D' | '1D';
-}> = ({ taskId, resultId, draftId, forceDimension }) => {
+  auth?: AuthSession;
+}> = ({ taskId, resultId, draftId, forceDimension, auth }) => {
   const s = useStudioStore();
   const extSettings = s.settings as StudioSettings & {
     showWorkflowGuide?: boolean;
@@ -181,83 +183,41 @@ export const CuttingWorkbenchPage: React.FC<{
   }, [s.activeSchemeId2D]);
 
   const {
-    recoverableDraft,
-    markDraftHydratedClean,
-    clearLocalDraftForTask,
-    handleRestoreLocalDraft,
-    handleIgnoreLocalDraft
+    recoverableDraft, markDraftHydratedClean, clearLocalDraftForTask,
+    handleRestoreLocalDraft, handleIgnoreLocalDraft
   } = useWorkbenchLocalDraft({
-    activeDraftTaskKey,
-    activeDimension: s.activeDimension,
-    scenario2D: s.scenario2D,
-    multiWidthsText2D: s.multiWidthsText2D,
-    canvasMode: s.canvasMode,
-    canvasWidthMm: s.canvasWidthMm,
-    canvasLengthMm: s.canvasLengthMm,
-    windowStartY2D: s.windowStartY2D,
-    pieceGapMm: s.pieceGapMm,
-    trimStartMm: s.trimStartMm,
-    selectedRollId: s.selectedRollId,
-    selectedRemnantId: s.selectedRemnantId,
-    materialModel2D: s.materialModel2D,
-    activeDemands2D: s.activeDemands2D,
-    schemes2D: s.schemes2D,
-    activeSchemeId2D: s.activeSchemeId2D,
-    scenario1D: s.scenario1D,
-    slitMaterialMode: s.slitMaterialMode,
-    slitWidthMode: s.slitWidthMode,
-    slitProfile: s.slitProfile,
-    slitMotherWidthMm: s.slitMotherWidthMm,
-    slitLeftTrimMm: s.slitLeftTrimMm,
-    slitRightTrimMm: s.slitRightTrimMm,
-    slitMinWidthMm: s.slitMinWidthMm,
-    slitMaxWidthMm: s.slitMaxWidthMm,
-    slitWidthStepMm: s.slitWidthStepMm,
-    slitOverCap: s.slitOverCap,
-    slitFixedLengthMm: s.slitFixedLengthMm,
-    slitAvoidDefects: s.slitAvoidDefects,
-    slitRollId: s.slitRollId,
-    slitMaterialModel: s.slitMaterialModel,
-    slitOrders: s.slitOrders,
+    activeDraftTaskKey, activeDimension: s.activeDimension, scenario2D: s.scenario2D,
+    multiWidthsText2D: s.multiWidthsText2D, canvasMode: s.canvasMode,
+    canvasWidthMm: s.canvasWidthMm, canvasLengthMm: s.canvasLengthMm,
+    windowStartY2D: s.windowStartY2D, pieceGapMm: s.pieceGapMm, trimStartMm: s.trimStartMm,
+    selectedRollId: s.selectedRollId, selectedRemnantId: s.selectedRemnantId,
+    materialModel2D: s.materialModel2D, activeDemands2D: s.activeDemands2D,
+    schemes2D: s.schemes2D, activeSchemeId2D: s.activeSchemeId2D,
+    scenario1D: s.scenario1D, slitMaterialMode: s.slitMaterialMode,
+    slitWidthMode: s.slitWidthMode, slitProfile: s.slitProfile,
+    slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
+    slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm,
+    slitMaxWidthMm: s.slitMaxWidthMm, slitWidthStepMm: s.slitWidthStepMm,
+    slitOverCap: s.slitOverCap, slitFixedLengthMm: s.slitFixedLengthMm,
+    slitAvoidDefects: s.slitAvoidDefects, slitRollId: s.slitRollId,
+    slitMaterialModel: s.slitMaterialModel, slitOrders: s.slitOrders,
     restoreWorkbenchDraft: s.restoreWorkbenchDraft
   });
 
   const {
-    rolls,
-    remnants,
-    poolFamilies,
-    taskSchemes,
-    taskReports,
-    reloadReferenceData,
-    externalPlanLoading,
-    externalPlanError,
-    setExternalPlanError,
-    externalPlanBanner,
-    setExternalPlanBanner,
-    externalPlanDismissed,
-    setExternalPlanDismissed,
-    siblingDrafts,
-    draftInbox,
-    activeDraftBlockedReason,
-    syncExternalPlanBannerWithDraft
+    rolls, remnants, poolFamilies, taskSchemes, taskReports, reloadReferenceData,
+    externalPlanLoading, externalPlanError, setExternalPlanError,
+    externalPlanBanner, setExternalPlanBanner, externalPlanDismissed, setExternalPlanDismissed,
+    siblingDrafts, draftInbox, activeDraftBlockedReason, syncExternalPlanBannerWithDraft
   } = useWorkbenchDataAndDeeplink({
-    taskId,
-    resultId,
-    draftId,
-    activeDimension: s.activeDimension,
-    loadedTaskId: s.loadedTaskId,
-    slitLoadedTaskId: s.slitLoadedTaskId,
-    activeScheme2D,
-    activeScheme1D,
-    syncTemplatesFromServer: s.syncTemplatesFromServer,
+    taskId, resultId, draftId, activeDimension: s.activeDimension,
+    loadedTaskId: s.loadedTaskId, slitLoadedTaskId: s.slitLoadedTaskId,
+    activeScheme2D, activeScheme1D, syncTemplatesFromServer: s.syncTemplatesFromServer,
     syncDemandFamilyProgress: s.syncDemandFamilyProgress,
     loadDemandFamilyIntoWorkbench: s.loadDemandFamilyIntoWorkbench,
-    setActiveDimension: s.setActiveDimension,
-    setCanvasSpec: s.setCanvasSpec,
-    setActiveDemands2D: s.setActiveDemands2D,
-    setSchemes2D: s.setSchemes2D,
-    setSlitSpec: s.setSlitSpec,
-    setSlitSchemes: s.setSlitSchemes,
+    setActiveDimension: s.setActiveDimension, setCanvasSpec: s.setCanvasSpec,
+    setActiveDemands2D: s.setActiveDemands2D, setSchemes2D: s.setSchemes2D,
+    setSlitSpec: s.setSlitSpec, setSlitSchemes: s.setSlitSchemes,
     setActiveSlitScheme: s.setActiveSlitScheme,
     getSchemes2D: () => useStudioStore.getState().schemes2D,
     getSlitSchemes: () => useStudioStore.getState().slitSchemes,
@@ -620,6 +580,7 @@ export const CuttingWorkbenchPage: React.FC<{
 
   return (
     <WorkbenchWorkspaceView
+      auth={auth}
       splitCls={splitCls}
       leftCollapsed={leftCollapsed}
       rightCollapsed={rightCollapsed}
@@ -795,6 +756,7 @@ export const CuttingWorkbenchPage: React.FC<{
         onQuickExportExcel1D: () => exportExcel1D(activeScheme1D)
       }}
       rightProps={{
+        auth,
         rightPaneRef,
         collapsed: rightCollapsed,
         onCollapse: () => setRightCollapsed(true),

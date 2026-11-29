@@ -6,12 +6,14 @@ assert.ok(base && ['localhost', '127.0.0.1'].includes(new URL(base).hostname));
 assert.ok(new URL(base).port && new URL(base).port !== '8080', 'isolated service required');
 
 const MODERN_ROUTES = [
+  ['overview', 'CutPlan 总览大屏'],
   ['demands', '需求管理'],
   ['demand-library', '需求库'],
   ['clusters', '需求模板库'],
   ['workbench', '搭切工作台'],
   ['slitting', '搭切工作台'],
   ['results', '结果管理'],
+  ['ai-hub', 'AI 协作与 MCP 接入中心'],
   ['reconciliation', '复检补排与对账'],
   ['cost-analytics', '成本与备料'],
   ['inventory', '库存'],
@@ -65,6 +67,35 @@ const LEGACY_REDIRECTS = [
       'app-ui-preview 仅用于免登模式（auth.enabled=false）；认证模式请运行 auth-rbac-agent-audit'
     );
 
+    await check('sidebar 3-group default collapse & brand logo jumps to overview in both states', async () => {
+      await page.goto(base + '/app/#/workbench');
+      await page.getByRole('heading', { name: '搭切工作台', exact: true, level: 1 }).waitFor();
+
+      const catLabels = await page
+        .locator('#nav .nav-group-label')
+        .evaluateAll((els) => els.map((e) => e.textContent.trim()));
+      assert.deepEqual(catLabels, ['生产主流程', '库存与车间（可选）', '核算与试验（可选）']);
+      assert.equal(await page.locator('#nav-sub-flow').isHidden(), false);
+      assert.equal(await page.locator('#nav-sub-inventory').isHidden(), true);
+      assert.equal(await page.locator('#nav-sub-analytics').isHidden(), true);
+
+      // 点击左上角 CutPlan 徽标（展开态）直达总览大屏
+      await page.locator('.mp-nav-brand').click();
+      await page.waitForFunction(() => location.hash === '#/overview');
+      await page.getByRole('heading', { name: 'CutPlan 总览大屏', exact: true, level: 1 }).waitFor();
+      assert.equal(await page.locator('.mp-nav-brand').getAttribute('aria-current'), 'page');
+
+      // 切回工作台并收起侧栏后，再次点击左上角 CutPlan 徽标仍直达总览大屏
+      await page.goto(base + '/app/#/workbench');
+      await page.getByTestId('topbar-nav-toggle').click();
+      await page.locator('.app.nav-collapsed').waitFor();
+      await page.locator('.mp-nav-brand').click();
+      await page.waitForFunction(() => location.hash === '#/overview');
+      await page.getByRole('heading', { name: 'CutPlan 总览大屏', exact: true, level: 1 }).waitFor();
+      await page.getByTestId('topbar-nav-toggle').click();
+      assert.deepEqual(errors, []);
+    });
+
     for (const [route, heading] of MODERN_ROUTES) {
       await check('route loads: ' + route, async () => {
         await page.goto(base + '/app/#/' + route);
@@ -112,7 +143,7 @@ const LEGACY_REDIRECTS = [
       await page.getByRole('heading', { name: 'CutPlan 工业排产与裁切工作台', exact: true, level: 1 }).waitFor();
       await page.getByRole('heading', { name: '企业认证登录', exact: true, level: 2 }).waitFor();
       assert.equal(await page.locator('nav').count(), 0);
-      await page.getByText('当前节点未启用强制认证（cutdemo.auth.enabled=false）', { exact: true }).waitFor();
+      await page.getByText('当前节点处于免登沙盒模式（cutdemo.auth.enabled=false）', { exact: true }).waitFor();
       await page.getByRole('button', { name: '进入工作台', exact: true }).click();
       await page.waitForFunction(() => location.hash === '#/workbench');
       await page.getByRole('heading', { name: '搭切工作台', exact: true, level: 1 }).waitFor();

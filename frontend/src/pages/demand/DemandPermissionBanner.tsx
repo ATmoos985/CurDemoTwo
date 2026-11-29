@@ -1,6 +1,6 @@
 import React from 'react';
 import { AuthSession } from '../../utils/authClient';
-import { canWriteDemandPlan, formatDemandRoleLabel } from './demandCreateTypes';
+import { RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
 
 export interface DemandPermissionBannerProps {
   auth?: AuthSession;
@@ -8,21 +8,16 @@ export interface DemandPermissionBannerProps {
 }
 
 /**
- * 需求域只读角色提示条：当开启企业认证且当前用户不具备 PLAN_WRITE（ADMIN/PLANNER）权限时展示。
+ * 需求域只读角色提示条：统一委托 RoleReadOnlyBanner 展示 PLAN_WRITE 权限边界。
  */
 export const DemandPermissionBanner: React.FC<DemandPermissionBannerProps> = ({
   auth,
-  actionSummary = '新建/修改需求、写入需求池或管理纸样模板'
-}) => {
-  if (canWriteDemandPlan(auth)) return null;
-  const roleLabel = formatDemandRoleLabel(auth);
-  return (
-    <div className="dc-perm-banner" role="status" data-testid="demand-readonly-banner">
-      <span className="dc-perm-badge">只读模式</span>
-      <span>
-        当前登录角色为 <strong>{roleLabel}</strong>，{actionSummary}需要{' '}
-        <strong>系统管理员 (ADMIN)</strong> 或 <strong>排产计划员 (PLANNER)</strong> 权限。
-      </span>
-    </div>
-  );
-};
+  actionSummary = '新建/修改需求、写入需求池或管理纸样模板需排产计划员 (PLANNER) 或系统管理员 (ADMIN) 权限。'
+}) => (
+  <RoleReadOnlyBanner
+    auth={auth}
+    capability="PLAN_WRITE"
+    actionSummary={actionSummary}
+    testId="demand-readonly-banner"
+  />
+);

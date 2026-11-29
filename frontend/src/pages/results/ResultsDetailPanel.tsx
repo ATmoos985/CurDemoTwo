@@ -4,10 +4,13 @@ import { CadCanvasView } from '../../components/CadCanvasView';
 import { SlittingStripBar } from '../CuttingWorkbenchPage';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
 import { OperationFeedbackCard } from '../../components/OperationFeedbackCard';
+import { RoleGuardedButton, RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import type { ExportSlittingFormat } from '../../utils/exportApiClient';
 import { STATE_BADGE, sanitizeSchemeTitle } from './resultsSceneUtils';
 
 export interface ResultsDetailPanelProps {
+  auth?: AuthSession | null;
   activeEntry: any;
   activeScheme: any;
   busy: boolean;
@@ -50,6 +53,7 @@ export interface ResultsDetailPanelProps {
 }
 
 export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
+  auth,
   activeEntry,
   activeScheme,
   busy,
@@ -108,6 +112,13 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
 
   return (
     <>
+      <div style={{ marginBottom: 8 }}>
+        <RoleReadOnlyBanner
+          auth={auth}
+          capability="EXECUTION_WRITE"
+          actionSummary="完工记账与 MES 派工需排产计划员、现场操作员或管理员；绑卷、补片、冲销与作废需排产计划员或管理员。您可正常预览并导出 DXF / G-Code / PDF / Excel。"
+        />
+      </div>
       <div className="mp-res-detail-card">
         <div className="mp-res-detail-head">
           <div className="mp-res-detail-identity">
@@ -133,34 +144,59 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
           <div className="mp-res-detail-actions">
             {activeEntry.canComplete && (
               <>
-                <button type="button" className="btn pri" disabled={busy} onClick={onOpenQuickComplete}>
+                <RoleGuardedButton
+                  type="button"
+                  className="btn pri"
+                  auth={auth}
+                  capability="EXECUTION_WRITE"
+                  disabled={busy}
+                  onClick={onOpenQuickComplete}
+                >
                   一键完工记账
-                </button>
-                <button type="button" className="btn" disabled={busy} onClick={onOpenCompleteModal}>
+                </RoleGuardedButton>
+                <RoleGuardedButton
+                  type="button"
+                  className="btn"
+                  auth={auth}
+                  capability="EXECUTION_WRITE"
+                  disabled={busy}
+                  onClick={onOpenCompleteModal}
+                >
                   明细核销 (登记异常/余料)
-                </button>
+                </RoleGuardedButton>
               </>
             )}
             {(activeScheme.state === 'READY_TO_CUT' || activeScheme.state === 'DISPATCHED_MES') && (
-              <button type="button" className="btn" disabled={busy} onClick={onDispatchMes}>
+              <RoleGuardedButton
+                type="button"
+                className="btn"
+                auth={auth}
+                capability="EXECUTION_WRITE"
+                disabled={busy}
+                onClick={onDispatchMes}
+              >
                 {activeScheme.state === 'DISPATCHED_MES' ? '重新导出 MES 派工包' : '下发 MES 派工单'}
-              </button>
+              </RoleGuardedButton>
             )}
             {canGenerateReplenish && (
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="btn soft-accent"
+                auth={auth}
+                capability="PLAN_WRITE"
                 disabled={busy}
                 onClick={onOpenReplenishModal}
                 title="按源方案母卷缸号/色号一键创建高优同缸加急补片任务"
               >
                 一键生成同缸加急补片单
-              </button>
+              </RoleGuardedButton>
             )}
             {schemeReversal.showAction && (
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="mp-ghost-btn mp-btn-danger-ghost"
+                auth={auth}
+                capability="PLAN_WRITE"
                 disabled={busy || !schemeReversal.eligible}
                 onClick={onOpenReverseModal}
                 title={
@@ -170,17 +206,19 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
                 }
               >
                 冲销报工
-              </button>
+              </RoleGuardedButton>
             )}
             {activeEntry.canCancel && (
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="mp-ghost-btn mp-btn-danger-ghost"
+                auth={auth}
+                capability="PLAN_WRITE"
                 disabled={busy}
                 onClick={onOpenCancelConfirm}
               >
                 作废并退回需求
-              </button>
+              </RoleGuardedButton>
             )}
           </div>
         </div>
@@ -482,14 +520,16 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
                       </option>
                     ))}
                   </select>
-                  <button
+                  <RoleGuardedButton
                     type="button"
                     className="btn sm pri"
+                    auth={auth}
+                    capability="PLAN_WRITE"
                     disabled={busy || !bindRollId}
                     onClick={() => onBindStockRoll(false)}
                   >
                     绑定所选在库母卷并校验疵点
-                  </button>
+                  </RoleGuardedButton>
                   <span className="mp-toolbar-count">或</span>
                 </>
               ) : (
@@ -504,14 +544,16 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
                 value={newRollCode}
                 onChange={(e) => onSetNewRollCode(e.target.value)}
               />
-              <button
+              <RoleGuardedButton
                 type="button"
                 className={`btn sm ${matchingPassedRolls.length > 0 ? 'soft-accent' : 'pri'}`}
+                auth={auth}
+                capability="PLAN_WRITE"
                 disabled={busy}
                 onClick={() => onBindStockRoll(true)}
               >
                 ＋ 按方案规格新建待检母卷
-              </button>
+              </RoleGuardedButton>
             </div>
             {(pendingCreatedRollId || matchingPendingRolls.length > 0) &&
               (() => {

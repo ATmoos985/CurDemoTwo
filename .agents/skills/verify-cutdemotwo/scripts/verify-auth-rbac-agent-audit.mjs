@@ -507,8 +507,8 @@ try {
     await adminPage.locator('[data-testid="account-menu-trigger"]').waitFor({ state: 'visible', timeout: 10000 });
     const navGroups = await adminPage.locator('nav .nav-group').count();
     const navItems = await adminPage.locator('nav .nav-main a[href^="#/"]').count();
-    assert.equal(navGroups, 5, `ADMIN 侧栏应有 5 组业务导航，实际: ${navGroups}`);
-    assert.equal(navItems, 12, `ADMIN 侧栏应有 12 项业务导航，实际: ${navItems}`);
+    assert.equal(navGroups, 3, `ADMIN 侧栏应有 3 组业务导航，实际: ${navGroups}`);
+    assert.equal(navItems, 11, `ADMIN 侧栏应有 11 项业务导航，实际: ${navItems}`);
     return { redirectHash, navGroups, navItems };
   });
 
@@ -758,7 +758,7 @@ try {
     const navLinks = await plannerPage.locator('nav .nav-main a[href^="#/"]').count();
     assert.equal(await plannerPage.locator('nav .nav-main a[href="#/users"]').count(), 0);
     assert.equal(await plannerPage.locator('nav .nav-main a[href="#/audit-logs"]').count(), 0);
-    assert.equal(navLinks, 12, `PLANNER 导航链接应为 12 项，实际: ${navLinks}`);
+    assert.equal(navLinks, 11, `PLANNER 导航链接应为 11 项，实际: ${navLinks}`);
 
     await plannerPage.goto(`${baseUrl}/app/#/users`, { waitUntil: 'networkidle' });
     const forbidden = plannerPage.locator('section.sec-forbidden-card[role="alert"]');
@@ -2153,8 +2153,8 @@ try {
     await plannerPage.goto(`${baseUrl}/app/#/workbench`, { waitUntil: 'networkidle' });
     const plannerGroupCount = await plannerPage.locator('nav .nav-group').count();
     const plannerNavCount = await plannerPage.locator('nav .nav-main a[href^="#/"]').count();
-    assert.equal(plannerGroupCount, 5, `PLANNER 分组应为 5，实际 ${plannerGroupCount}`);
-    assert.equal(plannerNavCount, 12, `PLANNER 导航数应为 12，实际 ${plannerNavCount}`);
+    assert.equal(plannerGroupCount, 3, `PLANNER 分组应为 3，实际 ${plannerGroupCount}`);
+    assert.equal(plannerNavCount, 11, `PLANNER 导航数应为 11，实际 ${plannerNavCount}`);
     assert.equal(await plannerPage.locator('nav .nav-main a[href="#/profile"]').count(), 0);
     assert.equal(await plannerPage.locator('nav .nav-main a[href="#/users"]').count(), 0);
     assert.equal(await plannerPage.locator('nav .nav-main a[href="#/audit-logs"]').count(), 0);
@@ -2170,8 +2170,8 @@ try {
 
     const adminNavCount = await plannerPage.locator('nav .nav-main a[href^="#/"]').count();
     const adminGroupCount = await plannerPage.locator('nav .nav-group').count();
-    assert.equal(adminGroupCount, 5, `ADMIN 分组应为 5，实际 ${adminGroupCount}`);
-    assert.equal(adminNavCount, 12, `ADMIN 导航数应为 12，实际 ${adminNavCount}`);
+    assert.equal(adminGroupCount, 3, `ADMIN 分组应为 3，实际 ${adminGroupCount}`);
+    assert.equal(adminNavCount, 11, `ADMIN 导航数应为 11，实际 ${adminNavCount}`);
     return { plannerGroupCount, plannerNavCount, adminNavCount, adminGroupCount };
   });
 } catch (err) {

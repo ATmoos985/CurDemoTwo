@@ -86,6 +86,16 @@ export const UsersAdminPage: React.FC<UsersAdminPageProps> = ({ auth, embedded =
     };
   }, [userItems, agentItems]);
 
+  const handleUsersDataChange = useCallback((items: UserAccountView[]) => {
+    setUserItems(items);
+    setUserCount(items.length);
+  }, []);
+
+  const handleAgentsDataChange = useCallback((items: AgentCredentialView[]) => {
+    setAgentItems(items);
+    setAgentCount(items.length);
+  }, []);
+
   if (!allowed) {
     return (
       <div className={`mp-page-shell ${embedded ? 'is-embedded' : ''}`}>
@@ -242,18 +252,12 @@ export const UsersAdminPage: React.FC<UsersAdminPageProps> = ({ auth, embedded =
       {tab === 'users' ? (
         <UserAccountsPanel
           onCountChange={setUserCount}
-          onDataChange={(items) => {
-            setUserItems(items);
-            setUserCount(items.length);
-          }}
+          onDataChange={handleUsersDataChange}
         />
       ) : (
         <AgentCredentialsPanel
           onCountChange={setAgentCount}
-          onDataChange={(items) => {
-            setAgentItems(items);
-            setAgentCount(items.length);
-          }}
+          onDataChange={handleAgentsDataChange}
         />
       )}
     </div>

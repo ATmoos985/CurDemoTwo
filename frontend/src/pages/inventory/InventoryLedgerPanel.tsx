@@ -1,6 +1,8 @@
 import React from 'react';
 import { fmtM, fmtN } from '../../lib/core/util.js';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { RoleGuardedButton } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import {
   InventoryActionKind,
   InventoryViewScope,
@@ -12,6 +14,7 @@ import {
 } from './inventoryTypes';
 
 export interface InventoryLedgerPanelProps {
+  auth?: AuthSession | null;
   filteredProducts: ProductGroup[];
   activeProduct: ProductGroup | null;
   selectedModel: string;
@@ -35,6 +38,7 @@ export interface InventoryLedgerPanelProps {
 }
 
 export const InventoryLedgerPanel: React.FC<InventoryLedgerPanelProps> = ({
+  auth,
   filteredProducts,
   activeProduct,
   onSelectModel,
@@ -122,9 +126,11 @@ export const InventoryLedgerPanel: React.FC<InventoryLedgerPanelProps> = ({
                 </b>
                 <span>块 ({fmtN(activeProduct.availableRemnantAreaM2, 2)} m²)</span>
               </div>
-              <button
+              <RoleGuardedButton
                 type="button"
                 className="btn sm"
+                auth={auth}
+                capability="WAREHOUSE_WRITE"
                 onClick={() =>
                   onOpenAction('receive', {
                     rollId: '',
@@ -135,7 +141,7 @@ export const InventoryLedgerPanel: React.FC<InventoryLedgerPanelProps> = ({
                 }
               >
                 ＋ 补录同品母卷
-              </button>
+              </RoleGuardedButton>
             </div>
           </div>
 
@@ -325,15 +331,17 @@ export const InventoryLedgerPanel: React.FC<InventoryLedgerPanelProps> = ({
                                       : '跑疵点'}
                                   </a>
                                   {!isScrappedRoll && (
-                                    <button
+                                    <RoleGuardedButton
                                       type="button"
                                       className="btn sm"
+                                      auth={auth}
+                                      capability="WAREHOUSE_WRITE"
                                       style={{ color: 'var(--err, #b91c1c)' }}
                                       title="执行母卷级受控报废（清零未切余量并留痕）"
                                       onClick={() => onOpenAction('scrapRoll', { scrapRollId: r.rollId })}
                                     >
                                       报废
-                                    </button>
+                                    </RoleGuardedButton>
                                   )}
                                 </div>
                               </td>
@@ -480,9 +488,11 @@ export const InventoryLedgerPanel: React.FC<InventoryLedgerPanelProps> = ({
                                     </button>
                                   )}
                                   {isQuarantined && (
-                                    <button
+                                    <RoleGuardedButton
                                       type="button"
                                       className="btn sm soft-accent"
+                                      auth={auth}
+                                      capability="QUALITY_WRITE"
                                       title="对隔离料头执行质量复验放行或判废"
                                       onClick={() =>
                                         onOpenAction('release', {
@@ -492,12 +502,14 @@ export const InventoryLedgerPanel: React.FC<InventoryLedgerPanelProps> = ({
                                       }
                                     >
                                       复验放行
-                                    </button>
+                                    </RoleGuardedButton>
                                   )}
                                   {(rm.status === 'AVAILABLE' || isQuarantined) && (
-                                    <button
+                                    <RoleGuardedButton
                                       type="button"
                                       className="btn sm"
+                                      auth={auth}
+                                      capability={isQuarantined ? 'QUALITY_WRITE' : 'WAREHOUSE_WRITE'}
                                       onClick={() =>
                                         isQuarantined
                                           ? onOpenAction('release', {
@@ -508,7 +520,7 @@ export const InventoryLedgerPanel: React.FC<InventoryLedgerPanelProps> = ({
                                       }
                                     >
                                       报废
-                                    </button>
+                                    </RoleGuardedButton>
                                   )}
                                 </div>
                               </td>

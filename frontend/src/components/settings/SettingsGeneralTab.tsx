@@ -177,6 +177,20 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
               />
             </SettingsRow>
 
+            <SettingsRow
+              rowId="cfg-row-expand-inv"
+              highlighted={highlightedRowId === 'cfg-row-expand-inv'}
+              label="默认展开工厂库存模块"
+              description="开启后左侧栏默认展开「库存与车间（可选）」分组，适合仓管与验布岗位"
+            >
+              <BinarySegmented
+                id="cfg-expand-inventory-nav"
+                ariaLabel="默认展开工厂库存模块"
+                checked={draft.expandInventoryNav}
+                onChange={(checked) => patchDraft({ expandInventoryNav: checked })}
+              />
+            </SettingsRow>
+
             <details className="mp-cfg-fold">
               <summary>查看起刀零点坐标示意与历史方案兼容规则</summary>
               <div className="mp-cfg-fold-body">

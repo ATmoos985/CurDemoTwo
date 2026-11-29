@@ -81,7 +81,8 @@ describe('Wave 1 需求建单减法、三页规整与权限控制', () => {
     expect(canWriteDemandPlan(makeAuth('OPERATOR', true))).toBe(false);
     expect(canWriteDemandPlan(makeAuth('INSPECTOR', true))).toBe(false);
     expect(canWriteDemandPlan(makeAuth('WAREHOUSE', true))).toBe(false);
-    expect(canWriteDemandPlan(makeAuth('OPERATOR', true, ['PLAN_WRITE']))).toBe(true);
+    // USER 主体严格以 role 为准，不因冗余 scopes 越权放行
+    expect(canWriteDemandPlan(makeAuth('OPERATOR', true, ['PLAN_WRITE']))).toBe(false);
   });
 
   it('DemandCreatePage / DemandLibraryPage / ClusterCenterPage 在只读角色下展示角色提示条并禁用写按钮', () => {

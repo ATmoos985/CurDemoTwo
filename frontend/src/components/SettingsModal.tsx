@@ -171,7 +171,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       cleanups.push(() => el.removeEventListener('beforematch', onBeforeMatch));
     }
     return () => cleanups.forEach((fn) => fn());
-  }, [activeTab]);
+  }, [activeTab, open, searchQuery]);
 
   useEffect(() => {
     const dialog = dialogRef.current;

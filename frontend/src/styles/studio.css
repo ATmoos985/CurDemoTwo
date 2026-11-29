@@ -77,6 +77,7 @@
     }
 
     .nav-sublist[hidden] {
+      display: none;
       content-visibility: hidden;
       block-size: 0;
       opacity: 0;

@@ -10,7 +10,7 @@ description: >-
 
 本技能面向接手任务、首次操作本仓库的 Agent，提供**零猜测、零污染正式 `8080` 与正式 `data/cutdemo-state.json`** 的真机验收标准流。
 
-- **主交互面**：React SPA 工作台（`http://127.0.0.1:<PORT>/app/`，6 组 15 项导航，18 个现代 Hash 路由如 `#/workbench`、`#/slitting`、`#/inspection`、`#/login`、`#/profile`、`#/users`、`#/audit-logs` 及 `?taskId=&resultId=&draftId=` 深链）
+- **主交互面**：React SPA 工作台（`http://127.0.0.1:<PORT>/app/`，3 组 11 项精简业务导航 + 左上角徽标直达 `#/overview` 总览大屏，20 个现代 Hash 路由如 `#/overview`、`#/workbench`、`#/ai-hub`、`#/slitting`、`#/inspection`、`#/login`、`#/profile`、`#/users`、`#/audit-logs` 及 `?taskId=&resultId=&draftId=` 深链）
 - **次交互面**：Spring Boot REST / SSE API（`/api/v2/*`、`/api/v2/workbench/*`，含健康探针 `/api/health`）、OpenAPI 3.1（`/api-v2/openapi.json`）、MCP 服务（`integrations/mcp`，25 工具 + PNG 预览）
 - **统一辅助控制器**：[`scripts/verify-ctl.mjs`](./scripts/verify-ctl.mjs)（零外部依赖，跨平台）
 - **功能验收地图索引**：[`features/README.md`](./features/README.md)（驱动前必读）
@@ -66,7 +66,7 @@ node .agents/skills/verify-cutdemotwo/scripts/verify-ctl.mjs doctor --session "<
 先查阅 [`features/README.md`](./features/README.md) 选择对应功能地图，优先通过控制器驱动当前托管的 **11 套端到端验收脚本**（4 套仓库现役 Playwright 脚本 + 1 套 MCP 真机脚本 + 6 套技能专项驱动脚本）：
 
 ```powershell
-# A. 全路由渲染（18 现代路由含 #/slitting、#/profile、#/users、#/audit-logs 与 #/login 免登跳转）、旧书签重定向、筛选与零写零错冒烟（27 项，只读）
+# A. 全路由渲染（20 现代路由含 #/overview、#/ai-hub、#/slitting、#/profile、#/users、#/audit-logs 与 #/login 免登跳转）、旧书签重定向、筛选与零写零错冒烟（只读）
 node .agents/skills/verify-cutdemotwo/scripts/verify-ctl.mjs drive --session "<sessionFile>" --script ui-preview
 
 # B. 下单 -> 排料工作台 -> 选定方案锁料 -> 新建待检卷/质检放行/绑卷 -> 完工记账 -> 空间条 -> 设置弹窗（5 阶段闭环）

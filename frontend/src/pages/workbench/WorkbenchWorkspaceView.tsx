@@ -14,10 +14,9 @@ import {
   LocalDraftRecoveryBanner,
   TaskExecutionSyncBar
 } from './WorkbenchStatusBanners';
-import {
-  WorkbenchSwitchConfirmModal,
-  type PendingConfirmAction
-} from './WorkbenchSwitchConfirmModal';
+import { WorkbenchSwitchConfirmModal, type PendingConfirmAction } from './WorkbenchSwitchConfirmModal';
+import { RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
+import type { AuthSession } from '../../utils/authClient';
 import type {
   BatchGuardWarning,
   SchemeExecutionSummary,
@@ -27,6 +26,7 @@ import type { ExternalPlanBannerMeta } from './workbenchDeeplinkUtils';
 import type { WorkbenchDraftDto } from './draftInboxApi';
 
 export interface WorkbenchWorkspaceViewProps {
+  auth?: AuthSession | null;
   splitCls: string;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
@@ -59,6 +59,7 @@ export interface WorkbenchWorkspaceViewProps {
 }
 
 export const WorkbenchWorkspaceView: React.FC<WorkbenchWorkspaceViewProps> = ({
+  auth,
   splitCls,
   leftCollapsed,
   rightCollapsed,
@@ -92,6 +93,11 @@ export const WorkbenchWorkspaceView: React.FC<WorkbenchWorkspaceViewProps> = ({
   return (
     <div className="react-page studio-2d-page wb-v2">
       <WorkbenchTopBar {...topBarProps} />
+      <RoleReadOnlyBanner
+        auth={auth}
+        capability="PLAN_WRITE"
+        actionSummary="发起求解排版、生成联排草案与「选定此方案」落库需排产计划员 (PLANNER) 或系统管理员 (ADMIN)；您仍可查看已排方案图纸与导出文件。"
+      />
 
       {!externalPlanDismissed && (externalPlanLoading || externalPlanError || externalPlanBanner) && (
         <ExternalPlanBanner
