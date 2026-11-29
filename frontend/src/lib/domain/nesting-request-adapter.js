@@ -264,13 +264,34 @@ export function buildSafeNestingRequest2D({
         const validKitRatio = kitRatioNum !== null && Number.isInteger(kitRatioNum) && kitRatioNum > 0 ? kitRatioNum : null;
         const rawGrainGroup = d.grainGroupId ?? d.rule?.grainGroupId;
         const grainGroupId = typeof rawGrainGroup === 'string' && rawGrainGroup.trim() ? rawGrainGroup.trim() : null;
+        const rawGrainLocked = d.grainLocked ?? d.rule?.grainLocked;
+        const grainLocked = typeof rawGrainLocked === 'boolean' ? rawGrainLocked : null;
+        const rawEdgeBanding = d.edgeBandingMm ?? d.rule?.edgeBandingMm;
+        const edgeBandingNum = (
+            rawEdgeBanding !== undefined
+            && rawEdgeBanding !== null
+            && rawEdgeBanding !== ''
+            && typeof rawEdgeBanding !== 'boolean'
+        )
+            ? Number(rawEdgeBanding)
+            : NaN;
+        const validEdgeBandingMm = Number.isFinite(edgeBandingNum) && edgeBandingNum >= 0 ? edgeBandingNum : null;
         const hasBaseRule = d.rule && typeof d.rule === 'object';
-        const mergedRule = (hasBaseRule || kitGroupId || validKitRatio !== null || grainGroupId)
+        const mergedRule = (
+            hasBaseRule
+            || kitGroupId
+            || validKitRatio !== null
+            || grainGroupId
+            || grainLocked !== null
+            || validEdgeBandingMm !== null
+        )
             ? {
                 ...(hasBaseRule ? d.rule : {}),
                 ...(grainGroupId ? {grainGroupId} : {}),
                 ...(kitGroupId ? {kitGroupId} : {}),
-                ...(validKitRatio !== null ? {kitRatio: validKitRatio} : {})
+                ...(validKitRatio !== null ? {kitRatio: validKitRatio} : {}),
+                ...(grainLocked !== null ? {grainLocked} : {}),
+                ...(validEdgeBandingMm !== null ? {edgeBandingMm: validEdgeBandingMm} : {})
             }
             : null;
         return {

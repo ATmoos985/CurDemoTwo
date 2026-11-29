@@ -28,7 +28,11 @@ export const CONSTRAINT_PACKS = Object.freeze({
         trimBottomMm: 0,
         commonEdgeBonus: 0,
         stagnationMs: 1800,
-        kitBindingEnabled: false
+        kitBindingEnabled: false,
+        leadInMm: 0,
+        thermalSpreadRadiusMm: 0,
+        enforceWoodGrain: false,
+        edgeBandingAllowanceMm: 0
     }),
     board: Object.freeze({
         packId: 'board',
@@ -39,7 +43,11 @@ export const CONSTRAINT_PACKS = Object.freeze({
         trimBottomMm: 10,
         commonEdgeBonus: 0.35,
         stagnationMs: 1800,
-        kitBindingEnabled: false
+        kitBindingEnabled: false,
+        leadInMm: 0,
+        thermalSpreadRadiusMm: 0,
+        enforceWoodGrain: true,
+        edgeBandingAllowanceMm: 1.0
     }),
     garment: Object.freeze({
         packId: 'garment',
@@ -50,7 +58,11 @@ export const CONSTRAINT_PACKS = Object.freeze({
         trimBottomMm: 0,
         commonEdgeBonus: 0.1,
         stagnationMs: 2200,
-        kitBindingEnabled: true
+        kitBindingEnabled: true,
+        leadInMm: 0,
+        thermalSpreadRadiusMm: 0,
+        enforceWoodGrain: false,
+        edgeBandingAllowanceMm: 0
     }),
     'sheet-metal': Object.freeze({
         packId: 'sheet-metal',
@@ -61,12 +73,46 @@ export const CONSTRAINT_PACKS = Object.freeze({
         trimBottomMm: 5,
         commonEdgeBonus: 0.85,
         stagnationMs: 2000,
-        kitBindingEnabled: false
+        kitBindingEnabled: false,
+        leadInMm: 3.0,
+        thermalSpreadRadiusMm: 40.0,
+        enforceWoodGrain: false,
+        edgeBandingAllowanceMm: 0
     })
 });
 
 export const constraintPack = id => (id && Object.prototype.hasOwnProperty.call(CONSTRAINT_PACKS, id) ? CONSTRAINT_PACKS[id] : null);
 export const listConstraintPacks = () => Object.values(CONSTRAINT_PACKS);
+
+/** 生成当前契约包生效的深度工艺原语摘要标签列表，供设置页与单测共用。 */
+export function summarizeConstraintPackPrimitives(packOrId) {
+    const pack = typeof packOrId === 'string'
+        ? constraintPack(packOrId.trim())
+        : (packOrId && typeof packOrId === 'object' ? packOrId : null);
+    if (!pack) return [];
+
+    const pills = [];
+    if (pack.enforceWoodGrain) pills.push('顺纹锁角');
+    if (Number(pack.edgeBandingAllowanceMm) > 0) pills.push(`封边 ${Number(pack.edgeBandingAllowanceMm)}mm`);
+    if (Number(pack.leadInMm) > 0) pills.push(`激光引入线 ${Number(pack.leadInMm)}mm`);
+    if (Number(pack.thermalSpreadRadiusMm) > 0) pills.push(`热分散半径 ${Number(pack.thermalSpreadRadiusMm)}mm`);
+
+    const tl = Number(pack.trimLeftMm) || 0;
+    const tr = Number(pack.trimRightMm) || 0;
+    const tt = Number(pack.trimTopMm) || 0;
+    const tb = Number(pack.trimBottomMm) || 0;
+    if (tl > 0 && tl === tr && tt === 0 && tb === 0) {
+        pills.push(`左右布边 ${tl}mm`);
+    } else if (tl > 0 && tl === tr && tl === tt && tl === tb) {
+        pills.push(`四边留边 ${tl}mm`);
+    } else if (tl > 0 || tr > 0 || tt > 0 || tb > 0) {
+        pills.push(`修边 L${tl}/R${tr}/T${tt}/B${tb}mm`);
+    }
+
+    if (pack.kitBindingEnabled) pills.push('成套齐套绑定');
+    if (Number(pack.commonEdgeBonus) > 0) pills.push(`共边激励 ${Number(pack.commonEdgeBonus)}`);
+    return pills;
+}
 
 /** 将契约包标识/对象与可选覆盖项（如极速早停 stagnationMs）规范化为后端同构 ConstraintPack；未启用时返回 null。 */
 export function buildConstraintPackPayload(packOrId, overrides = {}) {
@@ -81,6 +127,11 @@ export function buildConstraintPackPayload(packOrId, overrides = {}) {
         return null;
     }
     const q = v => Math.max(0, Math.round((Number(v) || 0) * 10) / 10);
+    const pickNonNeg = (ov, bv) => {
+        const hasOv = ov !== undefined && ov !== null && ov !== '' && typeof ov !== 'boolean' && Number.isFinite(Number(ov));
+        return q(hasOv ? Number(ov) : bv);
+    };
+    const pickBool = (ov, bv) => (typeof ov === 'boolean' ? ov : Boolean(bv));
     if (!base) {
         return {
             packId: 'custom',
@@ -91,7 +142,11 @@ export function buildConstraintPackPayload(packOrId, overrides = {}) {
             trimBottomMm: 0,
             commonEdgeBonus: 0,
             stagnationMs: overrideStagMs,
-            kitBindingEnabled: false
+            kitBindingEnabled: false,
+            leadInMm: 0,
+            thermalSpreadRadiusMm: 0,
+            enforceWoodGrain: false,
+            edgeBandingAllowanceMm: 0
         };
     }
     const baseStag = Math.max(0, Math.round(Number(base.stagnationMs) || 0));
@@ -104,7 +159,11 @@ export function buildConstraintPackPayload(packOrId, overrides = {}) {
         trimBottomMm: q(base.trimBottomMm),
         commonEdgeBonus: Math.max(0, Number(base.commonEdgeBonus) || 0),
         stagnationMs: overrideStagMs !== null ? overrideStagMs : baseStag,
-        kitBindingEnabled: Boolean(base.kitBindingEnabled)
+        kitBindingEnabled: Boolean(base.kitBindingEnabled),
+        leadInMm: pickNonNeg(overrides?.leadInMm, base.leadInMm),
+        thermalSpreadRadiusMm: pickNonNeg(overrides?.thermalSpreadRadiusMm, base.thermalSpreadRadiusMm),
+        enforceWoodGrain: pickBool(overrides?.enforceWoodGrain, base.enforceWoodGrain),
+        edgeBandingAllowanceMm: pickNonNeg(overrides?.edgeBandingAllowanceMm, base.edgeBandingAllowanceMm)
     };
 }
 
@@ -112,15 +171,17 @@ export const SHEET_METAL = Object.freeze({
     id: 'sheet-metal',
     name: '钣金 · 激光下料',
     dimension: '二维',
-    lead: '冷轧/不锈钢整板激光套料：四边板缘安全留边、鼓励共边切割降穿孔数，兼容异形轮廓与内孔。',
-    cuts: ['共边激光套料', '四边板缘留边', '异形内孔排料', '停滞极速早停'],
+    lead: '冷轧/不锈钢整板激光套料：四边板缘安全留边、激光引入线与热影响分散、鼓励共边切割降穿孔数，兼容异形轮廓与内孔。',
+    cuts: ['共边激光套料', '引入线与热分散', '四边板缘留边', '异形内孔排料', '停滞极速早停'],
     rules: [
         rule('四边板缘留边', '左右上下默认各留 5 mm 夹持安全区', 'ready', '排料策略与时限 → 行业契约包'),
+        rule('激光引入线补偿', '默认 3 mm 引入线避障校验，防止穿孔点碰伤相邻件与板缘', 'ready', '排料策略与时限 → 行业契约包'),
+        rule('热影响区分散', '默认 40 mm 热分散半径引导路径分散排布，减少热聚集变形', 'ready', '排料策略与时限 → 行业契约包'),
         rule('共边切割激励', '高共边权重引导相邻直边贴合减少激光穿孔', 'ready', '排料策略与时限 → 行业契约包'),
         rule('90° 步进旋转', '无拉丝方向限制时允许 90°/180° 旋转套料', 'ready', '设置 → 裁切工艺与预设'),
         rule('极速早停控制', '停滞阈值内无显著利用率提升自动收工', 'ready', '排料策略与时限 → 极速早停'),
         rule('内孔与复杂轮廓', '支持带孔洞多边形净面积计算与避障', 'ready', '工作台 → DXF 纸样导入'),
-        rule('微连接 / 蛙跳引线补偿', '暂仅输出净轮廓与基础切割顺序', 'none', '')
+        rule('蛙跳与动态穿孔时序', '已支持引入线与热分散；蛙跳路径优化未支持', 'none', '')
     ],
     presets: [{
         id: 'sheet-metal',
@@ -187,17 +248,18 @@ export const INDUSTRIES = Object.freeze([
     },
     {
         id: 'board', name: '板材', dimension: '二维',
-        lead: '定尺整板开料：贯通直切并输出刀序；木纹板禁止旋转，素色板允许旋转以换取更高出材率。',
-        cuts: ['贯通直切', '纹理方向', '缺陷区避让', '余料回收'],
+        lead: '定尺整板开料：贯通直切并输出刀序；契约包支持顺纹锁角与 1 mm 封边留量，素色板允许旋转以换取更高出材率。',
+        cuts: ['贯通直切', '顺纹锁角', '封边留量', '缺陷区避让', '余料回收'],
         rules: [
             rule('贯通直切 + 刀序', '全刀直切，输出切割顺序', 'ready', '场景演示 · 板材'),
-            rule('纹理方向', '木纹板禁止旋转，素色板允许 90°', 'ready', '场景演示 · 板材'),
+            rule('纹理方向与顺纹锁角', '木纹板禁止旋转；契约包默认开启顺纹锁角（enforceWoodGrain），支持裁片 grainLocked 锁定 0°', 'ready', '排料策略与时限 → 行业契约包'),
+            rule('封边留量', '契约包默认预留 1 mm 封边余量，支持裁片级 edgeBandingMm 透传', 'ready', '排料策略与时限 → 行业契约包'),
             rule('缺陷区避让', '缺陷以禁入区外扩安全距离', 'ready', '设置 → 工艺与切刀'),
             rule('余料回收', '按最小回收尺寸划分整板余料', 'ready', '设置 → 料头管理策略'),
             rule('锯缝补偿', '以裁片间距近似；引擎按 0 刀缝计算', 'demo', '操作台 → 机台与工艺参数'),
-            rule('板边修边', '仅起始端修边，四边修边未支持', 'demo', '设置 → 工艺与切刀'),
+            rule('板边四边修边', '契约包默认四边各留 10 mm 修边，亦可配置首端修边', 'ready', '排料策略与时限 → 行业契约包'),
             rule('多板联合排料 · 板材库存', '', 'none', ''),
-            rule('封边 · 排钻 · 标签', '', 'none', '')
+            rule('排钻 · 标签', '', 'none', '')
         ],
         presets: [
             {id: 'board-plain', name: '板材 · 素色板',

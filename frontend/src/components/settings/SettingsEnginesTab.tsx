@@ -8,7 +8,10 @@ import {
   StudioSettings,
   WORKBENCH_STRATEGIES_2D
 } from '../../store/studioSettings';
-import { listConstraintPacks } from '../../lib/domain/industry-profiles.js';
+import {
+  listConstraintPacks,
+  summarizeConstraintPackPrimitives
+} from '../../lib/domain/industry-profiles.js';
 import { NumberInput } from '../ui/NumberInput';
 import {
   BinarySegmented,
@@ -118,7 +121,29 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               rowId="cfg-row-constraint-pack"
               highlighted={highlightedRowId === 'cfg-row-constraint-pack'}
               label="行业契约包 (ConstraintPack)"
-              description="按行业预设四边安全留边、共边切割激励与成套齐套约束，缺省保持纯几何求解"
+              description={(() => {
+                const pills = summarizeConstraintPackPrimitives(draft.constraintPackId);
+                return (
+                  <>
+                    <div>按行业预设四边安全留边、顺纹封边、激光引入线/热分散与成套齐套约束，缺省保持纯几何求解</div>
+                    <div
+                      className="mp-cfg-pack-pills"
+                      data-testid="constraint-pack-primitives"
+                      style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}
+                    >
+                      {pills.length > 0 ? (
+                        pills.map((text) => (
+                          <span key={text} className="mp-cfg-sub-pill num">
+                            {text}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="mp-cfg-sub-pill">当前未启用（纯几何求解）</span>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
             >
               <SegmentedPill<ConstraintPackId>
                 ariaLabel="行业契约包"
