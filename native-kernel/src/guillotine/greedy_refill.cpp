@@ -149,8 +149,10 @@ void runSingleGreedyHeuristicCore(const ProblemContext& ctx,
                                 int64_t expandV = std::max<int64_t>(0, (pv + opt.dv) - pl.v1Curr);
                                 int64_t expandU = std::max<int64_t>(0, (pu + opt.du) - st.u2Curr);
                                 int64_t slackU = std::abs((st.u2Curr - st.u2Prev) - opt.du);
+                                int64_t patJumpPen = (item.hasPattern() && expandV > 0 && pv > pl.v1Prev)
+                                    ? (expandV * ctx.U * 8) : 0;
                                 int64_t pen = expandV * ctx.U + expandU * (pl.v1Curr - pl.v1Prev)
-                                            + (preferTightFit ? slackU * 10 : 0) + pi;
+                                            + patJumpPen + (preferTightFit ? slackU * 10 : 0) + pi;
                                 if (pen < bestPenalty) {
                                     bestPenalty = pen; found = true; bestIsSoft = !avoidAll; bestType = 0;
                                     bestPlateIdx = pi; bestStackIdx = si; bestU = pu; bestV = pv; bestOpt = opt;
@@ -510,18 +512,18 @@ void refillResidualPockets(const ProblemContext& ctx, SearchOutcome& bestOutcome
     };
 
     // Pass 1: Fill existing stacks inside each plate without overflowing into next plate
-    for (size_t pi = 0; pi < plates.size(); ++pi) {
+    for (size_t pi = 0; pi < plates.size() && !ctx.timeUp(); ++pi) {
         int64_t vMax = (pi + 1 < plates.size()) ? (plates[pi + 1].v1Prev - ctx.effSep) : ctx.V;
-        for (size_t si = 0; si < plates[pi].stacks.size(); ++si) {
+        for (size_t si = 0; si < plates[pi].stacks.size() && !ctx.timeUp(); ++si) {
             fillStackV(plates[pi], plates[pi].stacks[si], vMax);
         }
     }
 
     // Pass 2: Open new 2-cut stacks on the right side of existing plates
     if (ctx.maxStages >= 2) {
-        for (size_t pi = 0; pi < plates.size(); ++pi) {
+        for (size_t pi = 0; pi < plates.size() && !ctx.timeUp(); ++pi) {
             int64_t vMax = (pi + 1 < plates.size()) ? (plates[pi + 1].v1Prev - ctx.effSep) : ctx.V;
-            while (!plates[pi].stacks.empty()) {
+            while (!plates[pi].stacks.empty() && !ctx.timeUp()) {
                 int64_t uStart = plates[pi].stacks.back().u2Curr + ctx.effSep;
                 if (uStart >= ctx.U) break;
                 int64_t pVHi = (ctx.maxStages == 2) ? plates[pi].v1Curr : vMax;
@@ -591,13 +593,13 @@ void refillResidualPockets(const ProblemContext& ctx, SearchOutcome& bestOutcome
     };
 
     for (auto& pl : plates) {
-        if (pl.v1Prev - cursorV > 0) {
+        if (!ctx.timeUp() && pl.v1Prev - cursorV > 0) {
             fillGapWithPlates(cursorV, pl.v1Prev - ctx.effSep);
         }
         cursorV = std::max(cursorV, pl.v1Curr + ctx.effSep);
         newPlates.push_back(std::move(pl));
     }
-    if (cursorV < ctx.V) {
+    if (!ctx.timeUp() && cursorV < ctx.V) {
         fillGapWithPlates(cursorV, ctx.V);
     }
 

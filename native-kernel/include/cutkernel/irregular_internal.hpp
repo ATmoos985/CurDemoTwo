@@ -4,12 +4,15 @@
 #include "clipper2/clipper.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <random>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -20,7 +23,7 @@ namespace cutkernel::irregular {
 inline int resolveWorkerThreads(int requested) {
     if (requested > 0) return requested;
     int hw = static_cast<int>(std::thread::hardware_concurrency());
-    return std::min(std::max(1, hw), 4);
+    return std::min(std::max(1, hw), 6);
 }
 
 inline constexpr double SCALE = 100.0; // 0.01 mm integer precision
@@ -232,6 +235,46 @@ struct NfpEntry {
     IRect totalBbox;
 };
 
+template <typename V>
+struct ShardedCache {
+    static constexpr size_t NUM_SHARDS = 32;
+    struct Shard {
+        mutable std::shared_mutex mtx;
+        std::unordered_map<uint64_t, std::unique_ptr<V>> map;
+    };
+    mutable std::array<Shard, NUM_SHARDS> shards;
+
+    static size_t shardIndex(uint64_t key) {
+        uint64_t mixed = key ^ (key >> 16) ^ (key >> 32) ^ (key >> 48);
+        return static_cast<size_t>(mixed) & (NUM_SHARDS - 1);
+    }
+
+    const V* findPtr(uint64_t key) const {
+        const Shard& s = shards[shardIndex(key)];
+        std::shared_lock<std::shared_mutex> lk(s.mtx);
+        auto it = s.map.find(key);
+        return (it != s.map.end()) ? it->second.get() : nullptr;
+    }
+
+    const V& insertOrGet(uint64_t key, V&& val) const {
+        Shard& s = shards[shardIndex(key)];
+        std::unique_lock<std::shared_mutex> lk(s.mtx);
+        auto it = s.map.find(key);
+        if (it != s.map.end()) return *it->second;
+        auto ptr = std::make_unique<V>(std::move(val));
+        const V& ref = *ptr;
+        s.map.emplace(key, std::move(ptr));
+        return ref;
+    }
+
+    void clear() {
+        for (auto& s : shards) {
+            std::unique_lock<std::shared_mutex> lk(s.mtx);
+            s.map.clear();
+        }
+    }
+};
+
 class NfpCache {
 public:
     explicit NfpCache(const PreparedContext& ctx, const NfpCache* sharedPairSrc = nullptr, bool shareStatic = false)
@@ -244,22 +287,24 @@ public:
         sharedPairSrc_ = &src;
         shareStaticIfp_ = false;
     }
-    void prewarmAll(bool includeSoftStaticIfp);
-    bool isFullyPrewarmed() const { return fullyPrewarmed_; }
-    const NfpEntry& getOuterNfpEntry(int typeA, int rotA, int typeB, int rotB);
-    const Clipper2Lib::Paths64& getOuterNfp(int typeA, int rotA, int typeB, int rotB) {
+    void clearStaticIfp() { staticIfpCache_.clear(); }
+    void prewarmAll(bool includeSoftStaticIfp, int workers = 1);
+    bool isFullyPrewarmed() const { return concurrentSafe_; }
+    bool isConcurrentSafe() const { return concurrentSafe_; }
+    const NfpEntry& getOuterNfpEntry(int typeA, int rotA, int typeB, int rotB) const;
+    const Clipper2Lib::Paths64& getOuterNfp(int typeA, int rotA, int typeB, int rotB) const {
         return getOuterNfpEntry(typeA, rotA, typeB, rotB).paths;
     }
-    const Clipper2Lib::Paths64& getStaticIfp(int typeIdx, int rotIdx, bool avoidSoftDefects);
+    const Clipper2Lib::Paths64& getStaticIfp(int typeIdx, int rotIdx, bool avoidSoftDefects) const;
     const Clipper2Lib::Paths64& getHoleIfp(int outerType, int outerRot, int holeIdx,
-                                           int innerType, int innerRot);
+                                           int innerType, int innerRot) const;
 private:
     const PreparedContext& ctx_;
     const NfpCache* sharedPairSrc_ = nullptr;
     bool shareStaticIfp_ = false;
-    bool fullyPrewarmed_ = false;
-    std::unordered_map<uint64_t, NfpEntry> outerCache_;
-    std::unordered_map<uint64_t, Clipper2Lib::Paths64> staticIfpCache_, holeIfpCache_;
+    bool concurrentSafe_ = false;
+    ShardedCache<NfpEntry> outerCache_;
+    ShardedCache<Clipper2Lib::Paths64> staticIfpCache_, holeIfpCache_;
     static NfpEntry buildEntry(Clipper2Lib::Paths64&& ps);
     static uint64_t outerKey(int tA, int rA, int tB, int rB) {
         return (uint64_t(tA) << 48) | (uint64_t(rA) << 32) | (uint64_t(tB) << 16) | uint64_t(rB);

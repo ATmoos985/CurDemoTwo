@@ -19,7 +19,7 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         return ps[a].exactBbox.maxY > ps[b].exactBbox.maxY;
     });
-    size_t limit = std::min<size_t>(order.size(), 24);
+    size_t limit = std::min<size_t>(order.size(), 28);
     for (size_t k = 0; k < limit && std::chrono::steady_clock::now() < deadline; ++k) {
         size_t idx = order[k];
         const auto& item = ctx.itemTypes[ps[idx].typeIdx];
@@ -89,6 +89,16 @@ void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest) {
             localBest = sharedBest->sol;
         }
     }
+}
+
+void updateStripLengthContext(PreparedContext& subCtx, NfpCache& subNfp, int64_t newLen) {
+    subCtx.matH64 = newLen;
+    subCtx.matHMm = toMm(newLen);
+    if (subCtx.isRectMaterial && subCtx.matOuter.size() == 4) {
+        subCtx.matOuter[2].y = newLen;
+        subCtx.matOuter[3].y = newLen;
+    }
+    subNfp.clearStaticIfp();
 }
 
 } // namespace
@@ -168,7 +178,7 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
                 return bestSol.placements[a].exactBbox.maxY > bestSol.placements[b].exactBbox.maxY;
             });
             std::vector<uint8_t> drop(totalN, 0);
-            size_t dropTarget = std::clamp<size_t>(4 + (rng() % 5), 4, totalN / 2);
+            size_t dropTarget = std::clamp<size_t>(4 + (rng() % 5), 4, std::min<size_t>(16, totalN / 2));
             if ((iter % 3) == 1) {
                 for (size_t k = 0; k < dropTarget; ++k) drop[byY[k]] = 1;
             } else {
@@ -255,6 +265,9 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
         }
     }
 
+    PreparedContext subCtx = ctx;
+    NfpCache subNfp(subCtx, &nfp, false);
+
     double stepRatio = ctx.isStripMode ? 0.024 : 0.0625;
     int bandPhase = static_cast<int>(seedBase % 3);
     while (std::chrono::steady_clock::now() < deadline) {
@@ -270,30 +283,30 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
         bool resolved = false;
         int64_t resolvedLen = targetLen;
         std::vector<PlacementState> cand;
-        PreparedContext subCtx = ctx;
-        subCtx.matH64 = targetLen; subCtx.matHMm = toMm(targetLen);
-        if (ctx.isRectMaterial) subCtx.matOuter = rectPath64(0, 0, ctx.matW64, targetLen);
-        NfpCache subNfp(subCtx, &nfp, false);
+        updateStripLengthContext(subCtx, subNfp, targetLen);
 
         std::vector<PlacementState> nearCompleteSeed;
         {
             std::vector<PlacementState> kept;
             std::vector<PieceOrderEntry> removedOrder;
-            if (bandPhase % 3 == 0) {
+            size_t totalN = bestSol.placements.size();
+            if (bandPhase % 3 == 0 && totalN <= 40) {
                 int64_t ruinCutoff = targetLen - std::max<int64_t>(26000, delta * 5);
                 for (const auto& p : bestSol.placements) {
                     const auto& ori = ctx.itemTypes[p.typeIdx].orientations[p.oriIdx];
                     if (p.y64 + ori.exactBbox.maxY > ruinCutoff) removedOrder.push_back({p.typeIdx, p.oriIdx});
                     else kept.push_back(p);
                 }
-            } else if (bandPhase % 3 == 1) {
-                std::vector<size_t> byY(bestSol.placements.size());
+            } else if (bandPhase % 3 != 2 || totalN > 40) {
+                std::vector<size_t> byY(totalN);
                 std::iota(byY.begin(), byY.end(), 0);
                 std::sort(byY.begin(), byY.end(), [&](size_t a, size_t b) {
                     return bestSol.placements[a].exactBbox.maxY < bestSol.placements[b].exactBbox.maxY;
                 });
-                size_t keepN = byY.size() * (35 + static_cast<size_t>(seed % 35)) / 100;
-                for (size_t k = 0; k < byY.size(); ++k) {
+                size_t minKeep = (totalN > 36) ? (totalN - std::min<size_t>(24, totalN / 2)) : (totalN * 35 / 100);
+                size_t maxKeep = (totalN > 36) ? (totalN - std::min<size_t>(10, totalN / 4)) : (totalN * 70 / 100);
+                size_t keepN = minKeep + static_cast<size_t>(seed % std::max<size_t>(1, maxKeep - minKeep + 1));
+                for (size_t k = 0; k < totalN; ++k) {
                     const auto& p = bestSol.placements[byY[k]];
                     if (k < keepN && p.exactBbox.maxY <= targetLen) kept.push_back(p);
                     else removedOrder.push_back({p.typeIdx, p.oriIdx});
@@ -381,12 +394,9 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                 resolved = true;
             } else if (std::chrono::steady_clock::now() < deadline && globalRefLen - targetLen > 400) {
                 int64_t midLen = targetLen + (globalRefLen - targetLen) * 45 / 100;
-                PreparedContext midCtx = ctx;
-                midCtx.matH64 = midLen; midCtx.matHMm = toMm(midLen);
-                if (ctx.isRectMaterial) midCtx.matOuter = rectPath64(0, 0, ctx.matW64, midLen);
-                NfpCache midNfp(midCtx, &nfp, false);
-                if (tryResolveOverlapGls(midCtx, cand, midLen, seed++,
-                        std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(130)), &midNfp)) {
+                updateStripLengthContext(subCtx, subNfp, midLen);
+                if (tryResolveOverlapGls(subCtx, cand, midLen, seed++,
+                        std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(130)), &subNfp)) {
                     resolved = true; resolvedLen = midLen;
                 }
             }

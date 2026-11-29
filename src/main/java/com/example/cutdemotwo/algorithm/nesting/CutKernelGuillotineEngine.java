@@ -47,7 +47,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
     private static final int UNITS_PER_MM = 10;
     private static final int DIAGNOSTIC_LOG_TAIL_BYTES = 4096;
     private static final int DEFAULT_MAX_CONCURRENT_PROCESSES =
-            Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+            Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() / 2));
     private static final Semaphore SHARED_PROCESS_PERMITS = new Semaphore(DEFAULT_MAX_CONCURRENT_PROCESSES, true);
     private static final AtomicInteger ACTIVE_PROCESSES = new AtomicInteger(0);
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -240,7 +240,9 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
     static int resolveThreads(int activeTasks, int availableProcessors) {
         int cpus = Math.max(1, availableProcessors);
         int active = Math.max(1, activeTasks);
-        return Math.max(1, Math.min(4, Math.min(cpus, 4 / active)));
+        int budget = Math.max(4, Math.min(12, (cpus * 3) / 4));
+        int cap = (active == 1) ? Math.min(6, cpus) : 4;
+        return Math.max(1, Math.min(cap, Math.min(cpus, budget / active)));
     }
 
     static Semaphore resolvePermitSemaphore(int configuredMax, AtomicReference<PermitPool> poolRef) {

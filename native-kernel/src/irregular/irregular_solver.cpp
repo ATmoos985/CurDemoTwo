@@ -507,7 +507,7 @@ IrregularResponse solve(const IrregularRequest& req) {
         for (size_t ei = 0; ei < ctx.exclusions.size(); ++ei) if (!it.isHardDefect[ei]) hasSoftDefects = true;
 
     NfpCache nfp(ctx);
-    if (workers > 1) nfp.prewarmAll(hasSoftDefects);
+    if (workers > 1) nfp.prewarmAll(hasSoftDefects, workers);
 
     auto totalBudget = ctx.deadline - ctx.startTime;
     int gaPct = ctx.isStripMode ? 26 : (ctx.totalRequested <= 20 ? 25 : (ctx.totalRequested <= 32 ? 32 : 42));
@@ -522,8 +522,8 @@ IrregularResponse solve(const IrregularRequest& req) {
         if (!bestSol.complete && lnsKnapsackRefine(ctx, nfp, bestSol, refineDeadline, workers)) ++exploredStates;
         if (bestSol.complete && std::chrono::steady_clock::now() < refineDeadline) {
             if (stripSeeds.empty()) stripSeeds.push_back(bestSol);
-            size_t targetParallel = (workers > 1 && nfp.isFullyPrewarmed() && (ctx.isStripMode || ctx.totalRequested >= 16))
-                ? static_cast<size_t>(std::min(workers, 4))
+            size_t targetParallel = (workers > 1 && nfp.isConcurrentSafe() && (ctx.isStripMode || ctx.totalRequested >= 16))
+                ? static_cast<size_t>(std::min(workers, 6))
                 : ((ctx.isStripMode || ctx.totalRequested <= 48) ? std::min<size_t>(stripSeeds.size(), 2) : 1);
 
             if (targetParallel > 1 && stripSeeds.size() < targetParallel && std::chrono::steady_clock::now() + std::chrono::milliseconds(120) < refineDeadline) {
@@ -531,9 +531,9 @@ IrregularResponse solve(const IrregularRequest& req) {
                     PlacementMode::MAX_CONTACT_LOCAL, PlacementMode::MIN_BBOX, PlacementMode::COMPACT_GRAVITY, PlacementMode::BOTTOM_LEFT
                 };
                 std::mt19937_64 sRng(778899ULL);
-                for (int k = 0; k < 4 && stripSeeds.size() < targetParallel; ++k) {
-                    auto seq = buildStrategyOrder(ctx, 14 + (k % 3), sRng);
-                    auto s = constructNfpPartial(ctx, nfp, {}, seq, EXTRA_MODES[k % 4], false, true,
+                for (int k = 0; k < 6 && stripSeeds.size() < targetParallel; ++k) {
+                    auto seq = buildStrategyOrder(ctx, 14 + (k % 5), sRng);
+                    auto s = constructNfpPartial(ctx, nfp, {}, seq, EXTRA_MODES[k % 4], (k % 2 == 0), true,
                         std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(90)), 1001ULL + k);
                     if (s.complete && validateSolutionExact(ctx, s.placements)) {
                         addDiverseSeed(stripSeeds, s, 6);
@@ -542,7 +542,7 @@ IrregularResponse solve(const IrregularRequest& req) {
                 }
             }
 
-            if (workers > 1 && stripSeeds.size() > 1 && nfp.isFullyPrewarmed()) {
+            if (workers > 1 && stripSeeds.size() > 1 && nfp.isConcurrentSafe()) {
                 size_t nThr = std::min<size_t>(targetParallel, stripSeeds.size());
                 SharedBestStrip sharedBest;
                 sharedBest.bestLen64.store(bestSol.usedLength64, std::memory_order_relaxed);
@@ -555,7 +555,7 @@ IrregularResponse solve(const IrregularRequest& req) {
                         NfpCache localNfp(ctx, &nfp, true);
                         SolutionState localSol = (si == 0) ? bestSol : stripSeeds[si];
                         bool chg = false;
-                        if (ctx.isStripMode && ctx.totalRequested <= 40 && si == 1) {
+                        if (ctx.isStripMode && ctx.totalRequested <= 96 && si == 1) {
                             chg = stripOrderIls(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest);
                         } else {
                             chg = glsCompactStrip(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest);

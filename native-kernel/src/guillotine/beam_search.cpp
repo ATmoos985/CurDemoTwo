@@ -132,7 +132,10 @@ struct SharedBeamState {
         if (mv.softHits == 0) {
             bestNoSoftArea.store(mv.itemArea, std::memory_order_relaxed);
             if (mv.itemArea == ctx.totalDemandArea) {
-                bestNoSoftUsedV.store(computeMaxPv(bestOutcome.bestActions), std::memory_order_relaxed);
+                bestNoSoftUsedV.store(exactUsedV, std::memory_order_relaxed);
+                if (!ctx.req.continuesAfterRegion) {
+                    optimalStop.store(true, std::memory_order_relaxed);
+                }
             }
             if (mv.itemArea == ctx.U * ctx.V && mv.itemArea == ctx.totalDemandArea) {
                 optimalStop.store(true, std::memory_order_relaxed);
@@ -239,8 +242,21 @@ void runBeamWorker(const ProblemContext& ctx,
                     shared.tryCommitLeaf(ctx, arena, childIdx, mv);
                 }
             }
+            arena.advanceLayer();
         }
         shared.exploredNodes.fetch_add(localExplored, std::memory_order_relaxed);
+
+        if (ctx.totalDemandPieces >= 1000 && round >= 0 &&
+            shared.bestNoSoftArea.load(std::memory_order_relaxed) == ctx.totalDemandArea) {
+            int64_t bv = shared.bestNoSoftUsedV.load(std::memory_order_relaxed);
+            if (bv > 0 && bv < std::numeric_limits<int64_t>::max()) {
+                double effUtil = static_cast<double>(ctx.totalDemandArea) /
+                    (static_cast<double>(ctx.U) * static_cast<double>(bv));
+                if (!ctx.req.continuesAfterRegion || effUtil >= 0.960) {
+                    shared.optimalStop.store(true, std::memory_order_relaxed);
+                }
+            }
+        }
 
         if (!ctx.timeUp()) {
             shared.updateMaxBeamWidth(beamWidth);
@@ -291,7 +307,8 @@ void runIterativeBeamSearch(const ProblemContext& ctx, SearchOutcome& bestOutcom
     }
 
     SharedBeamState shared(bestOutcome);
-    int nThreads = std::min(4, resolveGuillotineThreads(ctx.req.threads));
+    int threadCap = (ctx.numTypes >= 500) ? 4 : 6;
+    int nThreads = std::min(threadCap, resolveGuillotineThreads(ctx.req.threads));
 
     if (nThreads <= 1) {
         runBeamWorker(ctx, initialQty, 0, 1, maxBeam, shared);

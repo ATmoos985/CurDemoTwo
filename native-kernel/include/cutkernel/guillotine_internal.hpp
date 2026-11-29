@@ -100,7 +100,7 @@ struct SearchNode {
     int64_t wasteArea = 0;
     int32_t totalPlaced = 0;
     int32_t softHits = 0;
-    int32_t qtyOffset = -1; // index into Arena::qtyPool when numTypes > 16
+    int32_t layerSlot = -1; // index into Arena::currLayerQty_/nextLayerQty_ when numTypes > 16
     std::array<uint16_t, 16> inlineQty{};
 
     uint64_t qtyHash = 0;
@@ -140,16 +140,16 @@ public:
 
     const SearchNode& node(int32_t idx) const { return nodes_[idx]; }
     int32_t size() const { return static_cast<int32_t>(nodes_.size()); }
-    int remainingQty(int32_t nodeIdx, int itemIdx) const;
     void extractRemainingQty(int32_t nodeIdx, std::vector<int>& out) const;
-    bool sameRemainingQty(int32_t nodeA, int32_t nodeB) const;
+    void advanceLayer();
 
     void clear();
 
 private:
     int numTypes_ = 0;
     std::vector<SearchNode> nodes_;
-    std::vector<uint16_t> qtyPool_;
+    std::vector<uint16_t> currLayerQty_;
+    std::vector<uint16_t> nextLayerQty_;
 };
 
 struct ProblemContext {
@@ -234,7 +234,7 @@ inline int resolveGuillotineThreads(int requested) {
     unsigned int hw = std::thread::hardware_concurrency();
     int hwCap = hw > 0 ? static_cast<int>(hw) : 4;
     if (requested <= 0) {
-        return std::max(1, std::min(4, hwCap));
+        return std::max(1, std::min(6, hwCap));
     }
     return std::max(1, std::min(requested, std::max(16, hwCap)));
 }

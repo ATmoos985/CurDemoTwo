@@ -98,7 +98,7 @@ class CutKernelGuillotineEngineTests {
         assertEquals(4600L, root.get("timeLimitMs").asLong());
         assertEquals(CutKernelGuillotineEngine.nativeTimeLimitMs(5), root.get("timeLimitMs").asLong());
         int threads = root.get("threads").asInt();
-        assertTrue(threads >= 1 && threads <= 4, "threads 应在 1..4 之间: " + threads);
+        assertTrue(threads >= 1 && threads <= 6, "threads 应在 1..6 之间: " + threads);
         assertEquals(10000L, root.get("rollW").asLong());
         assertEquals(7750L, root.get("rollH").asLong());
         assertTrue(root.get("horizontalFirst").asBoolean());
@@ -329,11 +329,13 @@ class CutKernelGuillotineEngineTests {
         assertEquals(4600L, CutKernelGuillotineEngine.nativeTimeLimitMs(5));
         assertEquals(19550L, CutKernelGuillotineEngine.nativeTimeLimitMs(20));
 
-        assertEquals(4, CutKernelGuillotineEngine.resolveThreads(1, 8));
-        assertEquals(2, CutKernelGuillotineEngine.resolveThreads(2, 8));
-        assertEquals(1, CutKernelGuillotineEngine.resolveThreads(3, 8));
+        assertEquals(6, CutKernelGuillotineEngine.resolveThreads(1, 8));
+        assertEquals(3, CutKernelGuillotineEngine.resolveThreads(2, 8));
+        assertEquals(2, CutKernelGuillotineEngine.resolveThreads(3, 8));
         assertEquals(1, CutKernelGuillotineEngine.resolveThreads(5, 8));
         assertEquals(2, CutKernelGuillotineEngine.resolveThreads(1, 2));
+        assertEquals(6, CutKernelGuillotineEngine.resolveThreads(1, 16));
+        assertEquals(3, CutKernelGuillotineEngine.resolveThreads(4, 16));
 
         Path inFile = tempDir.resolve("in.json");
         Path outFile = tempDir.resolve("out.json");

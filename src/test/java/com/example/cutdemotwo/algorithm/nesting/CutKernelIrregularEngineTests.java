@@ -126,7 +126,7 @@ class CutKernelIrregularEngineTests {
         assertEquals("KNAPSACK", root.get("mode").asText());
         assertEquals(CutKernelIrregularEngine.nativeTimeLimitMs(5), root.get("timeLimitMs").asLong());
         int threads = root.get("threads").asInt();
-        assertTrue(threads >= 1 && threads <= 4, "threads 应在 1..4 之间: " + threads);
+        assertTrue(threads >= 1 && threads <= 6, "threads 应在 1..6 之间: " + threads);
         assertEquals(1000.0, root.get("materialWidth").asDouble(), 1e-6);
         assertEquals(900.0, root.get("materialHeight").asDouble(), 1e-6);
         assertEquals(4, root.get("materialOuter").size());

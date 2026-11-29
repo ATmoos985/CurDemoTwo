@@ -565,7 +565,7 @@ bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState&
 
     for (int round = 0; std::chrono::steady_clock::now() < deadline && !bestSol.complete; ++round) {
         if (parallelOk) {
-            int nThr = std::min(workerThreads, 4);
+            int nThr = std::min(workerThreads, 6);
             std::vector<SolutionState> cands(nThr);
             std::vector<std::thread> threads;
             threads.reserve(nThr);

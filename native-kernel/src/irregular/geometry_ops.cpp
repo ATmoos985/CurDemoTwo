@@ -208,6 +208,19 @@ Clipper2Lib::Path64 buildConservativeProxy(const Clipper2Lib::Path64& exactCCW, 
 
     Clipper2Lib::Path64 cur = exactCCW;
     ensurePositiveWinding(cur);
+    if (cur.size() > 3) {
+        Clipper2Lib::Path64 clean;
+        clean.reserve(cur.size());
+        size_t n0 = cur.size();
+        for (size_t i = 0; i < n0; ++i) {
+            const auto& a = cur[(i + n0 - 1) % n0];
+            const auto& b = cur[i];
+            const auto& c = cur[(i + 1) % n0];
+            if (std::abs(crossD(a, b, c)) <= 1.0 && dotD(a, b, c) >= 0.0) continue;
+            clean.push_back(b);
+        }
+        if (clean.size() >= 3) cur.swap(clean);
+    }
     IRect baseBox = computeBbox(cur);
     double maxAllowAdd = std::max(1e5, static_cast<double>(baseBox.width()) * baseBox.height() * 0.08);
 
@@ -218,19 +231,26 @@ Clipper2Lib::Path64 buildConservativeProxy(const Clipper2Lib::Path64& exactCCW, 
         double bestAdded = std::numeric_limits<double>::infinity();
 
         for (size_t i = 0; i < n; ++i) {
-            const auto &a = cur[(i + n - 1) % n], &b = cur[i], &c = cur[(i + 1) % n];
+            size_t prevIdx = (i + n - 1) % n, nextIdx = (i + 1) % n;
+            const auto &a = cur[prevIdx], &b = cur[i], &c = cur[nextIdx];
             double cr = crossD(a, b, c);
             if (cr <= 0.5) {
                 double added = std::max(0.0, -cr * 0.5);
                 if (added >= bestAdded) continue;
+                int64_t tMinX = std::min({a.x, b.x, c.x}), tMaxX = std::max({a.x, b.x, c.x});
+                int64_t tMinY = std::min({a.y, b.y, c.y}), tMaxY = std::max({a.y, b.y, c.y});
                 bool ok = true;
                 for (size_t k = 0; k < n && ok; ++k) {
                     size_t kn = (k + 1) % n;
-                    if (k == (i + n - 1) % n || k == i || kn == (i + n - 1) % n || kn == (i + 1) % n) continue;
+                    if (k == prevIdx || k == i || kn == prevIdx || kn == nextIdx) continue;
+                    if (std::max(cur[k].x, cur[kn].x) < tMinX || std::min(cur[k].x, cur[kn].x) > tMaxX ||
+                        std::max(cur[k].y, cur[kn].y) < tMinY || std::min(cur[k].y, cur[kn].y) > tMaxY) continue;
                     if (segmentsIntersectOrTouch(a, c, cur[k], cur[kn])) ok = false;
                 }
                 for (size_t v = 0; v < n && ok; ++v) {
-                    if (v != (i + n - 1) % n && v != i && v != (i + 1) % n && pointInTriangle(cur[v], a, b, c)) ok = false;
+                    if (v == prevIdx || v == i || v == nextIdx) continue;
+                    if (cur[v].x < tMinX || cur[v].x > tMaxX || cur[v].y < tMinY || cur[v].y > tMaxY) continue;
+                    if (pointInTriangle(cur[v], a, b, c)) ok = false;
                 }
                 if (ok) { bestAdded = added; bestKind = 1; bestIdx = i; }
             } else {
@@ -240,15 +260,21 @@ Clipper2Lib::Path64 buildConservativeProxy(const Clipper2Lib::Path64& exactCCW, 
                 if (!rayRayIntersect(a, b, d, c, pInt)) continue;
                 double added = crossD(b, c, pInt) * 0.5;
                 if (added <= 0.0 || added > maxAllowAdd || added >= bestAdded) continue;
+                int64_t tMinX = std::min({b.x, c.x, pInt.x}), tMaxX = std::max({b.x, c.x, pInt.x});
+                int64_t tMinY = std::min({b.y, c.y, pInt.y}), tMaxY = std::max({b.y, c.y, pInt.y});
                 bool ok = true;
                 for (size_t k = 0; k < n && ok; ++k) {
                     size_t kn = (k + 1) % n;
-                    if (k == (i + n - 1) % n || k == i || k == (i + 1) % n) continue;
+                    if (k == prevIdx || k == i || k == nextIdx) continue;
+                    if (std::max(cur[k].x, cur[kn].x) < tMinX || std::min(cur[k].x, cur[kn].x) > tMaxX ||
+                        std::max(cur[k].y, cur[kn].y) < tMinY || std::min(cur[k].y, cur[kn].y) > tMaxY) continue;
                     if (segmentsIntersectOrTouch(b, pInt, cur[k], cur[kn]) ||
                         segmentsIntersectOrTouch(c, pInt, cur[k], cur[kn])) ok = false;
                 }
                 for (size_t v = 0; v < n && ok; ++v) {
-                    if (v != i && v != (i + 1) % n && pointInTriangle(cur[v], b, c, pInt)) ok = false;
+                    if (v == i || v == nextIdx) continue;
+                    if (cur[v].x < tMinX || cur[v].x > tMaxX || cur[v].y < tMinY || cur[v].y > tMaxY) continue;
+                    if (pointInTriangle(cur[v], b, c, pInt)) ok = false;
                 }
                 if (ok) { bestAdded = added; bestKind = 2; bestIdx = i; bestP = pInt; }
             }
@@ -429,12 +455,13 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
             }
             po.exactAreaMm2 = std::max(0.0, polygonAreaMm2(po.exactOuter) - holeArea);
 
+            int proxyCap = (po.exactOuter.size() > 160) ? 28 : ((po.exactOuter.size() > 96) ? 36 : 48);
             bool proxySimp = false;
-            po.proxyOuter = buildConservativeProxy(po.exactOuter, 48, &proxySimp);
+            po.proxyOuter = buildConservativeProxy(po.exactOuter, proxyCap, &proxySimp);
             if (proxySimp) typeSanitized = true;
 
             po.collOuter = (ctx.gapHalfPad64 > 0)
-                ? inflateConservative(po.proxyOuter, static_cast<double>(ctx.gapHalfPad64), 48)
+                ? inflateConservative(po.proxyOuter, static_cast<double>(ctx.gapHalfPad64), proxyCap)
                 : po.proxyOuter;
             po.collBbox = computeBbox(po.collOuter);
             po.proxyConvex = decomposeConvexCCW(po.proxyOuter);

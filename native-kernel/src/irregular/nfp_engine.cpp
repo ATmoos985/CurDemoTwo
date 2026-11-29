@@ -324,12 +324,10 @@ NfpEntry NfpCache::buildEntry(Clipper2Lib::Paths64&& ps) {
     return entry;
 }
 
-const NfpEntry& NfpCache::getOuterNfpEntry(int typeA, int rotA, int typeB, int rotB) {
+const NfpEntry& NfpCache::getOuterNfpEntry(int typeA, int rotA, int typeB, int rotB) const {
+    if (sharedPairSrc_) return sharedPairSrc_->getOuterNfpEntry(typeA, rotA, typeB, rotB);
     uint64_t k = outerKey(typeA, rotA, typeB, rotB);
-    if (sharedPairSrc_) {
-        if (auto it = sharedPairSrc_->outerCache_.find(k); it != sharedPairSrc_->outerCache_.end()) return it->second;
-    }
-    if (auto it = outerCache_.find(k); it != outerCache_.end()) return it->second;
+    if (const NfpEntry* hit = outerCache_.findPtr(k)) return *hit;
 
     const auto& oriA = ctx_.itemTypes[typeA].orientations[rotA];
     const auto& oriB = ctx_.itemTypes[typeB].orientations[rotB];
@@ -368,15 +366,13 @@ const NfpEntry& NfpCache::getOuterNfpEntry(int typeA, int rotA, int typeB, int r
             }
         }
     }
-    return outerCache_.emplace(k, buildEntry(std::move(nfp))).first->second;
+    return outerCache_.insertOrGet(k, buildEntry(std::move(nfp)));
 }
 
-const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool avoidSoftDefects) {
+const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool avoidSoftDefects) const {
+    if (sharedPairSrc_ && shareStaticIfp_) return sharedPairSrc_->getStaticIfp(typeIdx, rotIdx, avoidSoftDefects);
     uint64_t k = ifpKey(typeIdx, rotIdx, avoidSoftDefects);
-    if (sharedPairSrc_ && shareStaticIfp_) {
-        if (auto it = sharedPairSrc_->staticIfpCache_.find(k); it != sharedPairSrc_->staticIfpCache_.end()) return it->second;
-    }
-    if (auto it = staticIfpCache_.find(k); it != staticIfpCache_.end()) return it->second;
+    if (const auto* hit = staticIfpCache_.findPtr(k)) return *hit;
 
     const auto& item = ctx_.itemTypes[typeIdx];
     const auto& ori = item.orientations[rotIdx];
@@ -425,16 +421,14 @@ const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool
             if (!forbid.empty()) ifp = Clipper2Lib::Difference(ifp, forbid, Clipper2Lib::FillRule::NonZero);
         }
     }
-    return staticIfpCache_.emplace(k, std::move(ifp)).first->second;
+    return staticIfpCache_.insertOrGet(k, std::move(ifp));
 }
 
 const Clipper2Lib::Paths64& NfpCache::getHoleIfp(int outerType, int outerRot, int holeIdx,
-                                                 int innerType, int innerRot) {
+                                                 int innerType, int innerRot) const {
+    if (sharedPairSrc_) return sharedPairSrc_->getHoleIfp(outerType, outerRot, holeIdx, innerType, innerRot);
     uint64_t k = holeKey(outerType, outerRot, holeIdx, innerType, innerRot);
-    if (sharedPairSrc_) {
-        if (auto it = sharedPairSrc_->holeIfpCache_.find(k); it != sharedPairSrc_->holeIfpCache_.end()) return it->second;
-    }
-    if (auto it = holeIfpCache_.find(k); it != holeIfpCache_.end()) return it->second;
+    if (const auto* hit = holeIfpCache_.findPtr(k)) return *hit;
     const auto& outerOri = ctx_.itemTypes[outerType].orientations[outerRot];
     const auto& innerOri = ctx_.itemTypes[innerType].orientations[innerRot];
     Clipper2Lib::Paths64 hIfp;
@@ -442,29 +436,50 @@ const Clipper2Lib::Paths64& NfpCache::getHoleIfp(int outerType, int outerRot, in
         hIfp = computeHoleIfpPaths(outerOri.collHoles[holeIdx],
                                    innerOri.collOuter, innerOri.collConvex, innerOri.collBbox);
     }
-    return holeIfpCache_.emplace(k, std::move(hIfp)).first->second;
+    return holeIfpCache_.insertOrGet(k, std::move(hIfp));
 }
 
-void NfpCache::prewarmAll(bool includeSoftStaticIfp) {
+void NfpCache::prewarmAll(bool includeSoftStaticIfp, int workers) {
     int totalOris = 0;
     for (const auto& it : ctx_.itemTypes) totalOris += static_cast<int>(it.orientations.size());
     int nTypes = static_cast<int>(ctx_.itemTypes.size());
-    for (int tA = 0; tA < nTypes; ++tA) {
-        int rA = static_cast<int>(ctx_.itemTypes[tA].orientations.size());
-        for (int a = 0; a < rA; ++a) {
-            if (!sharedPairSrc_ || !shareStaticIfp_) {
+    if (!sharedPairSrc_ || !shareStaticIfp_) {
+        for (int tA = 0; tA < nTypes; ++tA) {
+            int rA = static_cast<int>(ctx_.itemTypes[tA].orientations.size());
+            for (int a = 0; a < rA; ++a) {
                 getStaticIfp(tA, a, true);
                 if (includeSoftStaticIfp) getStaticIfp(tA, a, false);
             }
-            if (totalOris <= 64) {
-                for (int tB = 0; tB < nTypes; ++tB) {
-                    int rB = static_cast<int>(ctx_.itemTypes[tB].orientations.size());
-                    for (int b = 0; b < rB; ++b) getOuterNfpEntry(tA, a, tB, b);
-                }
-            }
         }
     }
-    fullyPrewarmed_ = (totalOris <= 64);
+    if (totalOris <= 64 && totalOris > 0) {
+        std::vector<std::array<int, 4>> pairs;
+        pairs.reserve(static_cast<size_t>(totalOris * totalOris));
+        for (int tA = 0; tA < nTypes; ++tA) {
+            int rA = static_cast<int>(ctx_.itemTypes[tA].orientations.size());
+            for (int a = 0; a < rA; ++a)
+                for (int tB = 0; tB < nTypes; ++tB) {
+                    int rB = static_cast<int>(ctx_.itemTypes[tB].orientations.size());
+                    for (int b = 0; b < rB; ++b) pairs.push_back({tA, a, tB, b});
+                }
+        }
+        auto budget = (ctx_.deadline - ctx_.startTime) / 5;
+        auto pwDead = std::min(ctx_.deadline, ctx_.startTime + std::min(budget, std::chrono::steady_clock::duration(std::chrono::milliseconds(1000))));
+        int nThr = std::clamp(workers, 1, 6);
+        std::atomic<size_t> idx{0};
+        std::vector<std::thread> ths;
+        for (int t = 0; t < nThr; ++t) {
+            ths.emplace_back([&]() {
+                while (std::chrono::steady_clock::now() < pwDead) {
+                    size_t k = idx.fetch_add(1, std::memory_order_relaxed);
+                    if (k >= pairs.size()) break;
+                    getOuterNfpEntry(pairs[k][0], pairs[k][1], pairs[k][2], pairs[k][3]);
+                }
+            });
+        }
+        for (auto& th : ths) th.join();
+    }
+    concurrentSafe_ = true;
 }
 
 double satConvexOverlapScore(const ConvexPoly& a, int64_t ax, int64_t ay,

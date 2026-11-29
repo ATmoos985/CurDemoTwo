@@ -32,10 +32,13 @@ int32_t SearchTreeArena::addRoot(const std::vector<int>& initialQty) {
             qh ^= splitMix64Local(static_cast<uint64_t>(i + 1) * 1000003ULL + q);
         }
     } else {
-        root.qtyOffset = static_cast<int32_t>(qtyPool_.size());
+        currLayerQty_.clear();
+        nextLayerQty_.clear();
+        root.layerSlot = 0;
+        currLayerQty_.resize(static_cast<size_t>(numTypes_));
         for (int i = 0; i < numTypes_; ++i) {
             uint16_t q = static_cast<uint16_t>(std::max(0, initialQty[i]));
-            qtyPool_.push_back(q);
+            currLayerQty_[i] = q;
             qh ^= splitMix64Local(static_cast<uint64_t>(i + 1) * 1000003ULL + q);
         }
     }
@@ -65,19 +68,17 @@ int32_t SearchTreeArena::addChild(const CandidateMove& move) {
         uint16_t curQ = child.inlineQty[move.action.itemIdx];
         child.inlineQty[move.action.itemIdx] = static_cast<uint16_t>(curQ > dec ? (curQ - dec) : 0);
     } else {
-        child.qtyOffset = static_cast<int32_t>(qtyPool_.size());
-        qtyPool_.insert(qtyPool_.end(), qtyPool_.begin() + p.qtyOffset, qtyPool_.begin() + p.qtyOffset + numTypes_);
-        uint16_t curQ = qtyPool_[child.qtyOffset + move.action.itemIdx];
-        qtyPool_[child.qtyOffset + move.action.itemIdx] = static_cast<uint16_t>(curQ > dec ? (curQ - dec) : 0);
+        size_t nt = static_cast<size_t>(numTypes_);
+        child.layerSlot = static_cast<int32_t>(nextLayerQty_.size() / nt);
+        size_t baseSrc = static_cast<size_t>(std::max(0, p.layerSlot)) * nt;
+        size_t baseDst = nextLayerQty_.size();
+        nextLayerQty_.resize(baseDst + nt);
+        std::copy_n(currLayerQty_.data() + baseSrc, nt, nextLayerQty_.data() + baseDst);
+        uint16_t curQ = nextLayerQty_[baseDst + static_cast<size_t>(move.action.itemIdx)];
+        nextLayerQty_[baseDst + static_cast<size_t>(move.action.itemIdx)] = static_cast<uint16_t>(curQ > dec ? (curQ - dec) : 0);
     }
     nodes_.push_back(child);
     return static_cast<int32_t>(nodes_.size()) - 1;
-}
-
-int SearchTreeArena::remainingQty(int32_t nodeIdx, int itemIdx) const {
-    const SearchNode& n = nodes_[nodeIdx];
-    if (numTypes_ <= 16) return n.inlineQty[itemIdx];
-    return qtyPool_[n.qtyOffset + itemIdx];
 }
 
 void SearchTreeArena::extractRemainingQty(int32_t nodeIdx, std::vector<int>& out) const {
@@ -86,28 +87,22 @@ void SearchTreeArena::extractRemainingQty(int32_t nodeIdx, std::vector<int>& out
     if (numTypes_ <= 16) {
         for (int i = 0; i < numTypes_; ++i) out[i] = n.inlineQty[i];
     } else {
-        const uint16_t* ptr = &qtyPool_[n.qtyOffset];
+        const uint16_t* ptr = currLayerQty_.data() + static_cast<size_t>(std::max(0, n.layerSlot)) * static_cast<size_t>(numTypes_);
         for (int i = 0; i < numTypes_; ++i) out[i] = ptr[i];
     }
 }
 
-bool SearchTreeArena::sameRemainingQty(int32_t nodeA, int32_t nodeB) const {
-    const SearchNode& a = nodes_[nodeA];
-    const SearchNode& b = nodes_[nodeB];
-    if (numTypes_ <= 16) {
-        for (int i = 0; i < numTypes_; ++i) {
-            if (a.inlineQty[i] != b.inlineQty[i]) return false;
-        }
-        return true;
+void SearchTreeArena::advanceLayer() {
+    if (numTypes_ > 16) {
+        currLayerQty_.swap(nextLayerQty_);
+        nextLayerQty_.clear();
     }
-    const uint16_t* pa = &qtyPool_[a.qtyOffset];
-    const uint16_t* pb = &qtyPool_[b.qtyOffset];
-    return std::equal(pa, pa + numTypes_, pb);
 }
 
 void SearchTreeArena::clear() {
     nodes_.clear();
-    qtyPool_.clear();
+    currLayerQty_.clear();
+    nextLayerQty_.clear();
 }
 
 ProblemContext::ProblemContext(const SolveRequest& request) : req(request) {
