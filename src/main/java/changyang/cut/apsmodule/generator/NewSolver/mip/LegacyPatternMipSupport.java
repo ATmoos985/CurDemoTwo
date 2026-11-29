@@ -2,6 +2,7 @@ package changyang.cut.apsmodule.generator.NewSolver.mip;
 
 import com.google.ortools.linearsolver.MPSolver;
 import com.google.ortools.linearsolver.MPVariable;
+import changyang.cut.apsmodule.generator.NewSolver.config.OrToolsNativeLoader;
 import changyang.cut.apsmodule.generator.NewSolver.config.SolverParameters;
 import changyang.cut.apsmodule.generator.NewSolver.model.PatternCandidate;
 
@@ -63,6 +64,7 @@ final class LegacyPatternMipSupport {
     }
 
     static MPSolver createMIPSolver(SolverParameters params) {
+        OrToolsNativeLoader.ensureLoaded();
         MPSolver solver = MPSolver.createSolver("SCIP");
         if (solver != null) {
             // 仅 SCIP 接受该参数串；CBC 回退路径不应用。
