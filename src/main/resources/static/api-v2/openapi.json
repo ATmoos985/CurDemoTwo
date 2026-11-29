@@ -14147,6 +14147,8 @@
         "required": [
           "status",
           "storageStatus",
+          "cutkernelGuillotineAvailable",
+          "cutkernelIrregularAvailable",
           "packingsolverAvailable",
           "packingsolverIrregularAvailable",
           "slittingAvailable"
@@ -14184,6 +14186,12 @@
               "integer",
               "null"
             ]
+          },
+          "cutkernelGuillotineAvailable": {
+            "type": "boolean"
+          },
+          "cutkernelIrregularAvailable": {
+            "type": "boolean"
           },
           "packingsolverAvailable": {
             "type": "boolean"

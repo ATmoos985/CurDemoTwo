@@ -95,7 +95,10 @@ class CutKernelGuillotineEngineTests {
         JsonNode root = JSON.readTree(raw);
 
         assertEquals("1", root.get("schemaVersion").asText());
-        assertEquals(3900L, root.get("timeLimitMs").asLong());
+        assertEquals(4600L, root.get("timeLimitMs").asLong());
+        assertEquals(CutKernelGuillotineEngine.nativeTimeLimitMs(5), root.get("timeLimitMs").asLong());
+        int threads = root.get("threads").asInt();
+        assertTrue(threads >= 1 && threads <= 4, "threads 应在 1..4 之间: " + threads);
         assertEquals(10000L, root.get("rollW").asLong());
         assertEquals(7750L, root.get("rollH").asLong());
         assertTrue(root.get("horizontalFirst").asBoolean());
@@ -318,5 +321,42 @@ class CutKernelGuillotineEngineTests {
         );
         EngineResult res = engine.solve(prob);
         assertTrue(res.isSuccess(), "真实原生可执行文件协议往返不得失败: " + res.getMessage());
+    }
+
+    @Test
+    void nativeBudgetMemoryGuardConcurrencyPermitAndThreadScaling() throws Exception {
+        assertEquals(820L, CutKernelGuillotineEngine.nativeTimeLimitMs(1));
+        assertEquals(4600L, CutKernelGuillotineEngine.nativeTimeLimitMs(5));
+        assertEquals(19550L, CutKernelGuillotineEngine.nativeTimeLimitMs(20));
+
+        assertEquals(4, CutKernelGuillotineEngine.resolveThreads(1, 8));
+        assertEquals(2, CutKernelGuillotineEngine.resolveThreads(2, 8));
+        assertEquals(1, CutKernelGuillotineEngine.resolveThreads(3, 8));
+        assertEquals(1, CutKernelGuillotineEngine.resolveThreads(5, 8));
+        assertEquals(2, CutKernelGuillotineEngine.resolveThreads(1, 2));
+
+        Path inFile = tempDir.resolve("in.json");
+        Path outFile = tempDir.resolve("out.json");
+        List<String> linuxCmd = CutKernelGuillotineEngine.buildNativeCommand(
+                "data/solver/cutkernel_guillotine", inFile, outFile, 256, "Linux");
+        assertEquals("/bin/sh", linuxCmd.get(0));
+        assertTrue(linuxCmd.get(2).contains("ulimit -v \"$1\""));
+        assertEquals(Long.toString(256L * 1024L), linuxCmd.get(4));
+
+        List<String> clampedLow = CutKernelGuillotineEngine.buildNativeCommand(
+                "data/solver/cutkernel_guillotine", inFile, outFile, 32, "Linux");
+        assertEquals(Long.toString(128L * 1024L), clampedLow.get(4));
+
+        List<String> winCmd = CutKernelGuillotineEngine.buildNativeCommand(
+                "data/solver/cutkernel_guillotine.exe", inFile, outFile, 256, "Windows 11");
+        assertEquals("--input", winCmd.get(1));
+
+        var ref = new java.util.concurrent.atomic.AtomicReference<CutKernelGuillotineEngine.PermitPool>();
+        var sem = CutKernelGuillotineEngine.resolvePermitSemaphore(1, ref);
+        assertTrue(CutKernelGuillotineEngine.acquirePermit(sem, 200L));
+        assertFalse(CutKernelGuillotineEngine.acquirePermit(sem, 100L), "并发上限为 1 时第二个许可必须阻塞超时");
+        sem.release();
+        assertTrue(CutKernelGuillotineEngine.acquirePermit(sem, 200L));
+        sem.release();
     }
 }

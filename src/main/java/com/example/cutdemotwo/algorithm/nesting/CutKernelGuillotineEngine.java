@@ -29,7 +29,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 自主可控 C++20 二维直刀求解内核 {@code cutkernel-guillotine} 的 Java 桥接适配层。
@@ -41,10 +46,24 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
     private static final Logger log = LoggerFactory.getLogger(CutKernelGuillotineEngine.class);
     private static final int UNITS_PER_MM = 10;
     private static final int DIAGNOSTIC_LOG_TAIL_BYTES = 4096;
+    private static final int DEFAULT_MAX_CONCURRENT_PROCESSES =
+            Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+    private static final Semaphore SHARED_PROCESS_PERMITS = new Semaphore(DEFAULT_MAX_CONCURRENT_PROCESSES, true);
+    private static final AtomicInteger ACTIVE_PROCESSES = new AtomicInteger(0);
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    record PermitPool(int limit, Semaphore semaphore) {}
 
     @Value("${cutkernel.guillotine.executable.path:data/solver/cutkernel_guillotine.exe}")
     private String solverPath = "data/solver/cutkernel_guillotine.exe";
+
+    @Value("${cutkernel.guillotine.memory-limit-mb:${cutkernel.memory-limit-mb:512}}")
+    private int memoryLimitMb = 512;
+
+    @Value("${cutkernel.guillotine.max-concurrent-processes:${cutkernel.max-concurrent-processes:0}}")
+    private int maxConcurrentProcesses = 0;
+
+    private final AtomicReference<PermitPool> permitPoolRef = new AtomicReference<>();
 
     private final ToolpathOptimizerService toolpathOptimizerService;
     private final CutBoundaryCompletionService cutBoundaryCompletionService;
@@ -114,6 +133,17 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
                 .filter(p -> p != null && p.quantity() > 0)
                 .toList();
 
+        Semaphore semaphore = resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
+        long acquireWaitMs = Math.max(2000L, Math.min(30_000L, req.timeLimitSeconds() * 2000L));
+        if (!acquirePermit(semaphore, acquireWaitMs)) {
+            EngineResult busy = new EngineResult();
+            busy.setSuccess(false);
+            busy.setFailureStatus("FAILED");
+            busy.setMessage("自主直刀内核并发队列繁忙，等待超时；请稍后重试");
+            return busy;
+        }
+
+        int activeCount = ACTIVE_PROCESSES.incrementAndGet();
         Path tmpDir = null;
         Path solverLog = null;
         try {
@@ -122,18 +152,17 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             Path inputFile = tmpDir.resolve("input.json");
             Path outputFile = tmpDir.resolve("output.json");
 
-            String inputJson = buildProtocolJson(req, itemTypes);
+            int threads = resolveThreads(activeCount);
+            String inputJson = buildProtocolJson(req, itemTypes, threads);
             Files.writeString(inputFile, inputJson, StandardCharsets.UTF_8);
 
-            ProcessBuilder pb = new ProcessBuilder(
-                    solverPath,
-                    "--input", inputFile.toAbsolutePath().toString(),
-                    "--output", outputFile.toAbsolutePath().toString()
-            );
+            ProcessBuilder pb = new ProcessBuilder(buildNativeCommand(
+                    solverPath, inputFile, outputFile, memoryLimitMb, System.getProperty("os.name", "")));
             pb.redirectErrorStream(true);
             pb.redirectOutput(solverLog.toFile());
 
-            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, (req.timeLimitSeconds() + 5L) * 1000L);
+            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(
+                    pb, (req.timeLimitSeconds() + 5L) * 1000L, IsolatedProcessRunner.DEFAULT_POLL_MILLIS, true);
             if (run.timedOut()) {
                 logDiagnosticTail("cutkernel-guillotine timed out", solverLog, -1);
                 throw new IOException("自主直刀内核求解超过时限，已终止；库存未变更");
@@ -172,17 +201,106 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             err.setMessage("自主直刀内核执行异常: " + e.getMessage());
             return err;
         } finally {
+            ACTIVE_PROCESSES.decrementAndGet();
+            semaphore.release();
             IsolatedProcessRunner.deleteTempDirectory(tmpDir);
         }
     }
 
     static long nativeTimeLimitMs(int requestedSeconds) {
-        double margin = Math.min(1.8, Math.max(0.75, requestedSeconds * 0.22));
+        double margin = Math.min(0.45, Math.max(0.18, requestedSeconds * 0.08));
         double budget = Math.max(0.35, requestedSeconds - margin);
         return Math.max(350L, Math.round(budget * 1000.0));
     }
 
+    static int clampMemoryLimitMb(int configuredMb) {
+        return Math.min(4096, Math.max(128, configuredMb));
+    }
+
+    static int effectiveMaxConcurrentProcesses(int configuredMax) {
+        return configuredMax > 0 ? Math.min(16, configuredMax) : DEFAULT_MAX_CONCURRENT_PROCESSES;
+    }
+
+    static int activeProcessCount() {
+        return ACTIVE_PROCESSES.get();
+    }
+
+    static int incrementActiveProcesses() {
+        return ACTIVE_PROCESSES.incrementAndGet();
+    }
+
+    static void decrementActiveProcesses() {
+        ACTIVE_PROCESSES.decrementAndGet();
+    }
+
+    static int resolveThreads(int activeTasks) {
+        return resolveThreads(activeTasks, Runtime.getRuntime().availableProcessors());
+    }
+
+    static int resolveThreads(int activeTasks, int availableProcessors) {
+        int cpus = Math.max(1, availableProcessors);
+        int active = Math.max(1, activeTasks);
+        return Math.max(1, Math.min(4, Math.min(cpus, 4 / active)));
+    }
+
+    static Semaphore resolvePermitSemaphore(int configuredMax, AtomicReference<PermitPool> poolRef) {
+        if (configuredMax <= 0) {
+            return SHARED_PROCESS_PERMITS;
+        }
+        int limit = effectiveMaxConcurrentProcesses(configuredMax);
+        PermitPool current = poolRef.get();
+        if (current != null && current.limit() == limit) {
+            return current.semaphore();
+        }
+        PermitPool created = new PermitPool(limit, new Semaphore(limit, true));
+        if (poolRef.compareAndSet(current, created)) {
+            return created.semaphore();
+        }
+        PermitPool updated = poolRef.get();
+        return updated != null && updated.limit() == limit ? updated.semaphore() : created.semaphore();
+    }
+
+    static boolean acquirePermit(Semaphore semaphore, long waitMs) {
+        ComputationCancellation.check();
+        try {
+            return semaphore.tryAcquire(Math.max(100L, waitMs), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("计算收到停止请求");
+        }
+    }
+
+    static List<String> buildNativeCommand(
+            String executablePath,
+            Path inputFile,
+            Path outputFile,
+            int memoryLimitMb,
+            String osName) {
+        String exeAbs = Path.of(executablePath).toAbsolutePath().toString();
+        String inAbs = inputFile.toAbsolutePath().toString();
+        String outAbs = outputFile.toAbsolutePath().toString();
+        boolean isLinux = osName != null && osName.toLowerCase(Locale.ROOT).contains("linux");
+        if (isLinux) {
+            long limitKb = clampMemoryLimitMb(memoryLimitMb) * 1024L;
+            return List.of(
+                    "/bin/sh",
+                    "-c",
+                    "ulimit -v \"$1\" && exec \"$2\" --input \"$3\" --output \"$4\"",
+                    "cutkernel",
+                    Long.toString(limitKb),
+                    exeAbs,
+                    inAbs,
+                    outAbs
+            );
+        }
+        return List.of(exeAbs, "--input", inAbs, "--output", outAbs);
+    }
+
     static String buildProtocolJson(NestingProblem req, List<NestingProblem.Part> itemTypes) {
+        return buildProtocolJson(req, itemTypes, resolveThreads(Math.max(1, ACTIVE_PROCESSES.get())));
+    }
+
+    static String buildProtocolJson(NestingProblem req, List<NestingProblem.Part> itemTypes, Integer threads) {
         CoordinateFrame frame = CoordinateFrame.of(req);
         double activeL = frame.activeLength();
         long rollWUnits = nativeUnits(frame.width());
@@ -297,7 +415,8 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
                 nativeUnits(Math.max(0.0, req.process().minReusableWidth())),
                 nativeUnits(Math.max(0.0, req.process().minReusableHeight())),
                 defectBoxes,
-                itemSpecs
+                itemSpecs,
+                threads
         );
         return JSON.writeValueAsString(payload);
     }
@@ -571,7 +690,8 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             long minReusableW,
             long minReusableH,
             List<ProtocolDefect> defects,
-            List<ProtocolItemType> itemTypes
+            List<ProtocolItemType> itemTypes,
+            Integer threads
     ) {}
 
     private record ProtocolPlacedPiece(int typeId, long x, long y, long w, long h, boolean rotated) {}

@@ -71,14 +71,6 @@ public class SolverFactory implements NestingSolver {
         return fallback != null && fallback.isAvailable() ? fallback.getEngineType() : null;
     }
 
-    public ICutSolverEngine getEngine(String solverType) {
-        if (solverType == null || solverType.trim().isEmpty()) {
-            solverType = "packingsolver";
-        }
-        ICutSolverEngine engine = engineMap.get(solverType.toLowerCase());
-        return engine;
-    }
-
     public List<EngineCapabilities> capabilities() {
         return engineMap.values().stream()
                 .filter(engine -> !"javairregular".equalsIgnoreCase(engine.getEngineType()))

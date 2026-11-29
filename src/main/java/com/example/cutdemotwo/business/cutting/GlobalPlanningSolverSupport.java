@@ -338,21 +338,27 @@ final class GlobalPlanningSolverSupport {
         }
     }
 
-    /** 严格通过 NestingSolver.capabilities() 选择已就绪的可用引擎，兼容原生就绪与纯 Java 降级环境。 */
+    /** 严格通过 NestingSolver.capabilities() 优先选用自主可控内核，不可用时再降级回退。 */
     private String resolveAvailableEngine(boolean isContour) {
         var caps = nestingSolver.capabilities();
         if (caps == null || caps.isEmpty()) return "auto";
         String requiredMode = isContour ? "CONTOUR" : "GUILLOTINE";
-        String preferred = isContour ? "deepnest" : "javaguillotine";
-        String nativePreferred = isContour ? "packingsolver-irregular" : "packingsolver";
-        String fallbackId = null;
+        String autonomousNative = isContour ? "cutkernel-irregular" : "cutkernel-guillotine";
+        String autonomousJava = isContour ? "deepnest" : "javaguillotine";
+        String legacyNative = isContour ? "packingsolver-irregular" : "packingsolver";
+        String javaFallbackId = null;
+        String legacyFallbackId = null;
+        String anyFallbackId = null;
         for (var cap : caps) {
             if (!cap.available() || cap.modes() == null || !cap.modes().contains(requiredMode)) continue;
-            if (nativePreferred.equalsIgnoreCase(cap.id())) return cap.id();
-            if (preferred.equalsIgnoreCase(cap.id())) fallbackId = cap.id();
-            else if (fallbackId == null) fallbackId = cap.id();
+            if (autonomousNative.equalsIgnoreCase(cap.id())) return cap.id();
+            if (autonomousJava.equalsIgnoreCase(cap.id())) javaFallbackId = cap.id();
+            else if (legacyNative.equalsIgnoreCase(cap.id())) legacyFallbackId = cap.id();
+            else if (anyFallbackId == null) anyFallbackId = cap.id();
         }
-        return fallbackId != null ? fallbackId : "auto";
+        if (javaFallbackId != null) return javaFallbackId;
+        if (legacyFallbackId != null) return legacyFallbackId;
+        return anyFallbackId != null ? anyFallbackId : "auto";
     }
 
     static List<GlobalPlanningModels.NormalizedDemand> currentRemainingDemands(

@@ -125,6 +125,8 @@ class CutKernelIrregularEngineTests {
         assertEquals("1", root.get("schemaVersion").asText());
         assertEquals("KNAPSACK", root.get("mode").asText());
         assertEquals(CutKernelIrregularEngine.nativeTimeLimitMs(5), root.get("timeLimitMs").asLong());
+        int threads = root.get("threads").asInt();
+        assertTrue(threads >= 1 && threads <= 4, "threads 应在 1..4 之间: " + threads);
         assertEquals(1000.0, root.get("materialWidth").asDouble(), 1e-6);
         assertEquals(900.0, root.get("materialHeight").asDouble(), 1e-6);
         assertEquals(4, root.get("materialOuter").size());
@@ -440,5 +442,34 @@ class CutKernelIrregularEngineTests {
         EngineResult res = engine.solve(prob);
         assertTrue(res.isSuccess(), "真实原生异形内核协议往返不得失败: " + res.getMessage());
         assertNull(PolygonResultValidator.validate(prob, res), "真实原生异形内核输出必须通过独立终检");
+    }
+
+    @Test
+    void protocolThreadsAndLinuxMemoryGuardFollowActiveConcurrency() {
+        CutKernelIrregularEngine.buildProtocolJson(
+                new NestingProblem("1", "mm",
+                        new Material("m1", Shape.rectangle(1000, 800), List.of(), false),
+                        List.of(new Part(1, "R1", Shape.rectangle(200, 200), 1, false)),
+                        contourProcess("left-top", 0.0, 0.0), "cutkernel-irregular", 3),
+                List.of(new Part(1, "R1", Shape.rectangle(200, 200), 1, false)),
+                "KNAPSACK",
+                2
+        );
+        String json2 = CutKernelIrregularEngine.buildProtocolJson(
+                new NestingProblem("1", "mm",
+                        new Material("m1", Shape.rectangle(1000, 800), List.of(), false),
+                        List.of(new Part(1, "R1", Shape.rectangle(200, 200), 1, false)),
+                        contourProcess("left-top", 0.0, 0.0), "cutkernel-irregular", 3),
+                List.of(new Part(1, "R1", Shape.rectangle(200, 200), 1, false)),
+                "STRIP_COMPACT",
+                2
+        );
+        assertEquals(2, JSON.readTree(json2).get("threads").asInt());
+
+        List<String> linuxCmd = CutKernelGuillotineEngine.buildNativeCommand(
+                "data/solver/cutkernel_irregular", tempDir.resolve("in.json"), tempDir.resolve("out.json"), 512, "Linux");
+        assertEquals("/bin/sh", linuxCmd.get(0));
+        assertTrue(linuxCmd.get(2).contains("ulimit -v \"$1\""));
+        assertEquals(Long.toString(512L * 1024L), linuxCmd.get(4));
     }
 }

@@ -33,6 +33,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 自主可控 C++20 二维异形内核 {@code cutkernel-irregular} 的 Java 桥接适配层。
@@ -51,6 +53,14 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
 
     @Value("${cutkernel.irregular.executable.path:data/solver/cutkernel_irregular.exe}")
     private String solverPath = "data/solver/cutkernel_irregular.exe";
+
+    @Value("${cutkernel.irregular.memory-limit-mb:${cutkernel.memory-limit-mb:512}}")
+    private int memoryLimitMb = 512;
+
+    @Value("${cutkernel.irregular.max-concurrent-processes:${cutkernel.max-concurrent-processes:0}}")
+    private int maxConcurrentProcesses = 0;
+
+    private final AtomicReference<CutKernelGuillotineEngine.PermitPool> permitPoolRef = new AtomicReference<>();
 
     @Override
     public String getEngineType() {
@@ -110,6 +120,13 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             return empty;
         }
 
+        Semaphore semaphore = CutKernelGuillotineEngine.resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
+        long acquireWaitMs = Math.max(2000L, Math.min(30_000L, problem.timeLimitSeconds() * 2000L));
+        if (!CutKernelGuillotineEngine.acquirePermit(semaphore, acquireWaitMs)) {
+            return failure("FAILED", "自主异形内核并发队列繁忙，等待超时；请稍后重试");
+        }
+
+        int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
         Path tmpDir = null;
         Path solverLog = null;
         try {
@@ -118,19 +135,18 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             Path inputFile = tmpDir.resolve("input.json");
             Path outputFile = tmpDir.resolve("output.json");
 
-            String inputJson = buildProtocolJson(problem, itemTypes, mode);
+            int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
+            String inputJson = buildProtocolJson(problem, itemTypes, mode, threads);
             Files.writeString(inputFile, inputJson, StandardCharsets.UTF_8);
 
-            ProcessBuilder pb = new ProcessBuilder(
-                    Path.of(solverPath).toAbsolutePath().toString(),
-                    "--input", inputFile.toString(),
-                    "--output", outputFile.toString()
-            );
+            ProcessBuilder pb = new ProcessBuilder(CutKernelGuillotineEngine.buildNativeCommand(
+                    solverPath, inputFile, outputFile, memoryLimitMb, System.getProperty("os.name", "")));
             pb.directory(tmpDir.toFile());
             pb.redirectErrorStream(true);
             pb.redirectOutput(solverLog.toFile());
 
-            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, (problem.timeLimitSeconds() + 5L) * 1000L);
+            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(
+                    pb, (problem.timeLimitSeconds() + 5L) * 1000L, IsolatedProcessRunner.DEFAULT_POLL_MILLIS, true);
             if (run.timedOut()) {
                 logDiagnosticTail("cutkernel-irregular timed out", solverLog, -1);
                 throw new IOException("自主异形内核求解超过时限，已终止；库存未变更");
@@ -161,6 +177,8 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             }
             return failure("FAILED", "自主异形内核执行异常: " + e.getMessage());
         } finally {
+            CutKernelGuillotineEngine.decrementActiveProcesses();
+            semaphore.release();
             IsolatedProcessRunner.deleteTempDirectory(tmpDir);
         }
     }
@@ -172,6 +190,12 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
     }
 
     static String buildProtocolJson(NestingProblem problem, List<Part> itemTypes, String mode) {
+        int threads = CutKernelGuillotineEngine.resolveThreads(
+                Math.max(1, CutKernelGuillotineEngine.activeProcessCount()));
+        return buildProtocolJson(problem, itemTypes, mode, threads);
+    }
+
+    static String buildProtocolJson(NestingProblem problem, List<Part> itemTypes, String mode, Integer threads) {
         Shape matShape = problem.material().shape();
         double matW = problem.width();
         double matH = problem.height();
@@ -286,7 +310,8 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                 preferRight,
                 preferBottom,
                 exclusions,
-                specs
+                specs,
+                threads
         );
         return JSON.writeValueAsString(payload);
     }
@@ -433,7 +458,8 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             boolean preferRight,
             boolean preferBottom,
             List<ProtocolExclusion> exclusions,
-            List<ProtocolItemType> itemTypes
+            List<ProtocolItemType> itemTypes,
+            Integer threads
     ) {}
 
     private record ProtocolPlacement(int typeId, double x, double y, int angleDeg) {}

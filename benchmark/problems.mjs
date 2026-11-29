@@ -201,9 +201,11 @@ function distinct(pieces) {
 
 const FIXED = {
     guillotine: { kind: 'nesting', title: '裁切试验台默认：二维避疵，1 件', build: guillotine },
+    'guillotine-cutkernel': { kind: 'nesting', title: '自主二维直刀（cutkernel-guillotine）：二维避疵，1 件', build: () => ({ ...guillotine(), engine: 'cutkernel-guillotine' }) },
     'guillotine-java': { kind: 'nesting', title: '自主二维直刀（javaguillotine）：二维避疵，1 件', build: () => ({ ...guillotine(), engine: 'javaguillotine' }) },
     'scenario4-java': { kind: 'nesting', title: '自主二维直刀（javaguillotine）：预设案例 4（74 件）', build: () => ({ ...scenarioExample(4), engine: 'javaguillotine' }) },
     contour14: { kind: 'nesting', title: '裁切试验台异形示例（自主 deepnest）：L 形 8 件 + 三角 6 件', build: contour14 },
+    'contour14-cutkernel': { kind: 'nesting', title: '自主异形内核（cutkernel-irregular）：L 形 8 件 + 三角 6 件', build: () => ({ ...contour14(), engine: 'cutkernel-irregular' }) },
     'contour14-native': { kind: 'nesting', title: '异形原生对照（packingsolver-irregular）：L 形 8 件 + 三角 6 件', build: () => ({ ...contour14(), engine: 'packingsolver-irregular' }) },
     'contour-holes-16': { kind: 'nesting', title: '复杂异形带内孔（deepnest）：双孔L型+中空六边形+开槽梯形共 16 件', build: contourHoles16 },
     'nesting-2d-job': { kind: 'optimization-job', title: '2D 异步作业闭环门禁（javaguillotine）：二维避疵 1 件', build: nesting2dJob },
@@ -231,7 +233,7 @@ SETS.all = [...SETS.demo, ...SETS.large];
 
 /** Named problems for --list; the scenario/synthetic/distinct families also accept other sizes. */
 export function problemNames() {
-    return [...new Set([...SETS.all, ...SETS['v2-gate'], ...SETS.compare, 'distinct2000'])];
+    return [...new Set([...SETS.all, ...SETS['v2-gate'], ...SETS.compare, 'guillotine-cutkernel', 'contour14-cutkernel', 'distinct2000'])];
 }
 
 export function problemKind(body) {
@@ -252,13 +254,81 @@ export function problem(name) {
     throw new Error(`未知题目 ${name}；可用：${problemNames().join(', ')}，以及 synthetic<N>、distinct<N>`);
 }
 
-/** The engine SolverFactory dispatches to: an explicit engine, otherwise by process mode. */
-export function expectedEngine(body) {
+function toAvailableSet(availableEngines) {
+    if (!availableEngines) return null;
+    if (availableEngines instanceof Set) return availableEngines;
+    if (Array.isArray(availableEngines)) {
+        return new Set(
+            availableEngines
+                .filter(item => typeof item === 'string' || (item && item.available && item.id))
+                .map(item => (typeof item === 'string' ? item : item.id))
+        );
+    }
+    if (typeof availableEngines === 'object') {
+        return new Set(Object.entries(availableEngines).filter(([, ok]) => Boolean(ok)).map(([id]) => id));
+    }
+    return null;
+}
+
+function hasAdvancedRectConstraints(body) {
+    const p = body?.process ?? {};
+    const m = body?.material ?? {};
+    return Boolean(
+        m.fabricRule ||
+        p.kerf > 0 ||
+        p.pieceGap > 0 ||
+        p.maxStages != null ||
+        body?.parts?.some(part => part?.rule) ||
+        m.exclusions?.some(ex => ex?.severity != null || ex?.avoidancePolicy)
+    );
+}
+
+function hasAdvancedContourConstraints(body) {
+    const p = body?.process ?? {};
+    const m = body?.material ?? {};
+    const hasHoles = Boolean(
+        (Array.isArray(m.shape?.holes) && m.shape.holes.length > 0) ||
+        body?.parts?.some(part => Array.isArray(part?.shape?.holes) && part.shape.holes.length > 0)
+    );
+    return Boolean(
+        hasHoles ||
+        m.fabricRule ||
+        p.kerf > 0 ||
+        body?.parts?.some(part => part?.rule) ||
+        m.exclusions?.some(ex => ex?.severity != null || ex?.avoidancePolicy)
+    );
+}
+
+/** The engine SolverFactory dispatches to: explicit engine (respecting constraint routing), or auto by availability. */
+export function expectedEngine(body, availableEngines = null) {
+    const avail = toAvailableSet(availableEngines);
     if (body?.problemType === 'SLITTING_1D') return 'ortools-1d';
-    if (body?.problemType === 'NESTING_2D') return expectedEngine(body.problem);
-    if (Array.isArray(body?.demands) && body?.materialModel) return 'javaguillotine';
-    if (body.engine && body.engine !== 'auto') return body.engine;
-    return { CROSSCUT: 'crosscut', CONTOUR: 'deepnest' }[body.process.mode] ?? 'packingsolver';
+    if (body?.problemType === 'NESTING_2D') return expectedEngine(body.problem, avail);
+    if (Array.isArray(body?.demands) && body?.materialModel) {
+        if (avail?.has('cutkernel-guillotine')) return 'cutkernel-guillotine';
+        return 'javaguillotine';
+    }
+    const mode = body?.process?.mode;
+    const requested = body?.engine;
+    if (requested && requested !== 'auto') {
+        if (avail) {
+            if (requested === 'packingsolver' && hasAdvancedRectConstraints(body)) {
+                return avail.has('cutkernel-guillotine') ? 'cutkernel-guillotine' : 'javaguillotine';
+            }
+            if (requested === 'packingsolver-irregular' && hasAdvancedContourConstraints(body)) {
+                return avail.has('cutkernel-irregular') ? 'cutkernel-irregular' : 'deepnest';
+            }
+        }
+        return requested;
+    }
+    if (mode === 'CROSSCUT') return 'crosscut';
+    if (mode === 'CONTOUR') {
+        if (avail?.has('cutkernel-irregular')) return 'cutkernel-irregular';
+        return 'deepnest';
+    }
+    if (avail?.has('cutkernel-guillotine')) return 'cutkernel-guillotine';
+    if (avail && hasAdvancedRectConstraints(body)) return 'javaguillotine';
+    return 'packingsolver';
 }
 
 export function hash(body) {

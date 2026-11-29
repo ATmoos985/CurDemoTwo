@@ -1274,4 +1274,97 @@ class GlobalPlanningAndCostTests {
             }
         }
     }
+
+    @Test
+    void multiMaterialPlanningPrefersAutonomousCutKernelEnginesOverPackingSolver() throws Exception {
+        Path stateFile = temp.resolve("routing-priority.json");
+        FileInventoryStore store = new FileInventoryStore(stateFile.toString());
+        RemnantService inv = new RemnantService(store, false);
+        inv.saveOrUpdateMotherRoll(new MotherRollInfo(
+                "ROLL-CK", "MODEL-CK", "BAT-1", "织厂", "涤棉", "本白", 200.0, "涤棉", 1500.0, 20000.0, "R-1"));
+
+        var cutkernelRectCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var packingsolverRectCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var cutkernelContourCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var packingsolverContourCalls = new java.util.concurrent.atomic.AtomicInteger();
+
+        var javaGuillotine = new JavaGuillotineSolverEngine();
+        var deepnest = new DeepnestSolverEngine();
+        var solver = new SolverFactory(List.of(
+                new com.example.cutdemotwo.algorithm.nesting.ICutSolverEngine() {
+                    @Override public String getEngineType() { return "cutkernel-guillotine"; }
+                    @Override public boolean isAvailable() { return true; }
+                    @Override public com.example.cutdemotwo.contracts.nesting.EngineCapabilities capabilities() {
+                        return new com.example.cutdemotwo.contracts.nesting.EngineCapabilities(
+                                "cutkernel-guillotine", "1", List.of("RECTANGLE"), List.of("GUILLOTINE"),
+                                List.of("MAXIMIZE_PIECE_AREA"), 0.1, true);
+                    }
+                    @Override public com.example.cutdemotwo.algorithm.nesting.EngineResult solve(NestingProblem p) {
+                        cutkernelRectCalls.incrementAndGet();
+                        return javaGuillotine.solve(p);
+                    }
+                },
+                new com.example.cutdemotwo.algorithm.nesting.ICutSolverEngine() {
+                    @Override public String getEngineType() { return "packingsolver"; }
+                    @Override public boolean isAvailable() { return true; }
+                    @Override public com.example.cutdemotwo.contracts.nesting.EngineCapabilities capabilities() {
+                        return new com.example.cutdemotwo.contracts.nesting.EngineCapabilities(
+                                "packingsolver", "2", List.of("RECTANGLE"), List.of("GUILLOTINE"),
+                                List.of("MAXIMIZE_PIECE_AREA"), 0.1, true);
+                    }
+                    @Override public com.example.cutdemotwo.algorithm.nesting.EngineResult solve(NestingProblem p) {
+                        packingsolverRectCalls.incrementAndGet();
+                        return javaGuillotine.solve(p);
+                    }
+                },
+                new com.example.cutdemotwo.algorithm.nesting.ICutSolverEngine() {
+                    @Override public String getEngineType() { return "cutkernel-irregular"; }
+                    @Override public boolean isAvailable() { return true; }
+                    @Override public com.example.cutdemotwo.contracts.nesting.EngineCapabilities capabilities() {
+                        return new com.example.cutdemotwo.contracts.nesting.EngineCapabilities(
+                                "cutkernel-irregular", "1", List.of("RECTANGLE", "POLYGON"), List.of("CONTOUR"),
+                                List.of("MAXIMIZE_PIECE_AREA"), 0.1, true);
+                    }
+                    @Override public com.example.cutdemotwo.algorithm.nesting.EngineResult solve(NestingProblem p) {
+                        cutkernelContourCalls.incrementAndGet();
+                        return deepnest.solve(p);
+                    }
+                },
+                new com.example.cutdemotwo.algorithm.nesting.ICutSolverEngine() {
+                    @Override public String getEngineType() { return "packingsolver-irregular"; }
+                    @Override public boolean isAvailable() { return true; }
+                    @Override public com.example.cutdemotwo.contracts.nesting.EngineCapabilities capabilities() {
+                        return new com.example.cutdemotwo.contracts.nesting.EngineCapabilities(
+                                "packingsolver-irregular", "1", List.of("RECTANGLE", "POLYGON"), List.of("CONTOUR"),
+                                List.of("MAXIMIZE_PIECE_AREA"), 0.1, true);
+                    }
+                    @Override public com.example.cutdemotwo.algorithm.nesting.EngineResult solve(NestingProblem p) {
+                        packingsolverContourCalls.incrementAndGet();
+                        return deepnest.solve(p);
+                    }
+                },
+                javaGuillotine,
+                deepnest
+        ));
+
+        var planning = new GlobalPlanningService(inv, solver);
+        var rectRes = planning.planMultiMaterial(new GlobalPlanningService.MultiMaterialPlanRequest(
+                null, "MODEL-CK", "BAT-1", "本白", false, 0, List.of("ROLL-CK"), 4000L, 0.0, 0.0,
+                List.of(new GlobalPlanningService.DemandItem(1, "矩形片", 700, 800, 2, false, null, null))
+        ));
+        assertEquals(2, rectRes.placedByRoll());
+        assertTrue(cutkernelRectCalls.get() > 0, "直刀全局排产应优先选用 cutkernel-guillotine");
+        assertEquals(0, packingsolverRectCalls.get());
+
+        NestingProblem.Shape poly = new NestingProblem.Shape("POLYGON", 500, 400, List.of(
+                new NestingProblem.Point(0, 0), new NestingProblem.Point(500, 0),
+                new NestingProblem.Point(500, 400), new NestingProblem.Point(0, 400)));
+        var contourRes = planning.planMultiMaterial(new GlobalPlanningService.MultiMaterialPlanRequest(
+                null, "MODEL-CK", "BAT-1", "本白", false, 0, List.of("ROLL-CK"), 4000L, 0.0, 0.0,
+                List.of(new GlobalPlanningService.DemandItem(1, "异形片", 500, 400, 2, false, null, poly))
+        ));
+        assertEquals(2, contourRes.placedByRoll());
+        assertTrue(cutkernelContourCalls.get() > 0, "异形全局排产应优先选用 cutkernel-irregular");
+        assertEquals(0, packingsolverContourCalls.get());
+    }
 }

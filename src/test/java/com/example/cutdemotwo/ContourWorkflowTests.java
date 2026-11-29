@@ -117,4 +117,28 @@ class ContourWorkflowTests {
         assertEquals(cuts.size(),optimizer.validateReorderedCuts(cuts,result,0,0,true).size());
         assertThrows(IllegalArgumentException.class,()->optimizer.validateReorderedCuts(cuts,result.subList(0,5),0,0,true));
     }
+    @Test void contourBinarySearchSharesTotalTimeBudgetInsteadOfFourTimesExpansion(){
+        var observedLimits = new ArrayList<Integer>();
+        ICutSolverEngine timedEngine = new ICutSolverEngine() {
+            public String getEngineType(){return "deepnest";}
+            public boolean isAvailable(){return true;}
+            public EngineCapabilities capabilities(){return new EngineCapabilities(getEngineType(),"1",List.of("RECTANGLE","POLYGON"),List.of("CONTOUR"),List.of("MAXIMIZE_PIECE_AREA"),.1,true);}
+            public EngineResult solve(NestingProblem p){
+                observedLimits.add(p.timeLimitSeconds());
+                var result=new EngineResult();result.setSuccess(true);
+                if(p.height()>=220)for(var d:p.parts())for(int i=0;i<d.quantity();i++)
+                    result.getPlacements().add(new NestingResult.Placement(i+1,d.id(),d.name(),10+i*220,20,d.shape(),0));
+                return result;
+            }
+        };
+        var r = request();
+        r.setTimeLimitSeconds(6);
+        var res = FabricSolveAdapter.solve(new SolverFactory(List.of(timedEngine)), r);
+        assertTrue(res.isSuccess());
+        assertFalse(observedLimits.isEmpty());
+        assertEquals(3, observedLimits.get(0), "6s 预算初排应分配约一半时间而非全部 6s");
+        assertTrue(observedLimits.stream().skip(1).allMatch(s -> s <= 2), "二分单轮上限不得占满 totalSeconds: " + observedLimits);
+        int sum = observedLimits.stream().mapToInt(Integer::intValue).sum();
+        assertTrue(sum <= 9, "初排+二分重排各轮分配预算之和不得膨胀至 4×，实际=" + observedLimits);
+    }
 }

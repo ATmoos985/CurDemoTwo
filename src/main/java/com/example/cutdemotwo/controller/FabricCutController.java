@@ -226,6 +226,8 @@ public class FabricCutController {
         boolean any2DAvailable = capabilities.stream().anyMatch(com.example.cutdemotwo.contracts.nesting.EngineCapabilities::available);
         boolean slittingAvailable = slittingEngines.stream().anyMatch(ISlittingSolverEngine::isAvailable);
 
+        map.put("cutkernelGuillotineAvailable", capabilities.stream().anyMatch(e -> "cutkernel-guillotine".equals(e.id()) && e.available()));
+        map.put("cutkernelIrregularAvailable", capabilities.stream().anyMatch(e -> "cutkernel-irregular".equals(e.id()) && e.available()));
         map.put("packingsolverAvailable", capabilities.stream().anyMatch(e -> "packingsolver".equals(e.id()) && e.available()));
         // Null unless the native engine is missing and a registered stand-in will run (and be labelled) instead.
         map.put("packingsolverFallback", solverFactory != null ? solverFactory.fallbackFor("packingsolver") : null);

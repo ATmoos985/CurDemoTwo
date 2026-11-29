@@ -10,7 +10,7 @@ import {
     formatTable, formatProblems, formatHeader, formatRun, formatThresholdReport, formatReport
 } from './lib.mjs';
 import { buildAuthHeaders, parseRunArgs } from './run.mjs';
-import { assertSafePort, parseGateArgs, buildJavaArgs, captureDataFingerprint, directoryFingerprint, sha256File, verifyDataFingerprint } from './gate.mjs';
+import { assertSafePort, parseGateArgs, buildJavaArgs, detectNativeSolvers, captureDataFingerprint, directoryFingerprint, sha256File, verifyDataFingerprint } from './gate.mjs';
 
 // Hashes of the exact request bodies sent in the earlier ad-hoc runs (02 and 05 notes), so results stay comparable.
 test('synthetic problems reproduce the request bodies of the earlier COPIES and -e runs', () => {
@@ -627,6 +627,56 @@ test('Windows OS 真实 FileStream.Lock 字节锁冲突下 captureDataFingerprin
             assert.notEqual(fp2.auditFingerprint, 'MISSING');
             assert.notEqual(directoryFingerprint(draftsDir), 'MISSING');
         }
+    } finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('gate.mjs 探测 cutkernel_* 二进制并正确路由 cutkernel 预期引擎', () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'bench-cutkernel-detect-'));
+    try {
+        const solverDir = path.join(tmp, 'data', 'solver');
+        mkdirSync(solverDir, { recursive: true });
+        const ext = process.platform === 'win32' ? '.exe' : '';
+        const ckRect = path.join(solverDir, `cutkernel_guillotine${ext}`);
+        const ckIrreg = path.join(solverDir, `cutkernel_irregular${ext}`);
+        writeFileSync(ckRect, 'stub');
+        writeFileSync(ckIrreg, 'stub');
+
+        const detected = detectNativeSolvers(tmp);
+        assert.equal(detected.cutkernelGuillotinePath, ckRect);
+        assert.equal(detected.cutkernelIrregularPath, ckIrreg);
+        assert.equal(detected.rectSolverPath, null);
+        assert.equal(detected.irregularSolverPath, null);
+
+        const javaArgs = buildJavaArgs({
+            jarPath: 'app.jar',
+            port: 18399,
+            statePath: '/tmp/cutdemo-state.json',
+            ...detected
+        });
+        assert.ok(javaArgs.includes(`--cutkernel.guillotine.executable.path=${ckRect}`));
+        assert.ok(javaArgs.includes(`--cutkernel.irregular.executable.path=${ckIrreg}`));
+
+        assert.equal(expectedEngine(problem('guillotine-cutkernel').body), 'cutkernel-guillotine');
+        assert.equal(expectedEngine(problem('contour14-cutkernel').body), 'cutkernel-irregular');
+
+        const ckReady = [
+            { id: 'cutkernel-guillotine', available: true },
+            { id: 'cutkernel-irregular', available: true },
+            { id: 'packingsolver', available: true },
+            { id: 'packingsolver-irregular', available: true },
+            { id: 'javaguillotine', available: true },
+            { id: 'deepnest', available: true }
+        ];
+        assert.equal(expectedEngine(problem('scenario4').body, ckReady), 'cutkernel-guillotine');
+        assert.equal(expectedEngine(problem('contour14').body, ckReady), 'cutkernel-irregular');
+        assert.equal(expectedEngine(problem('multi-material-relay').body, ckReady), 'cutkernel-guillotine');
+        assert.equal(expectedEngine(problem('contour-holes-16').body, ckReady), 'cutkernel-irregular');
+        assert.equal(
+            expectedEngine({ ...problem('contour-holes-16').body, engine: 'packingsolver-irregular' }, ckReady),
+            'cutkernel-irregular'
+        );
     } finally {
         rmSync(tmp, { recursive: true, force: true });
     }

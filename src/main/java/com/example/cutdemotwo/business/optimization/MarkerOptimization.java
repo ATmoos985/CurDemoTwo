@@ -65,13 +65,18 @@ final class MarkerOptimization {
         boolean compact = "2".equals(input.strategy().version()) && refiner != null
                 && input.strategy().maxTrials() > 1 && original.timeLimitSeconds() > 1;
         Optional<Function<NestingProblem, NestingResult>> strip = Optional.empty();
-        if (compact && input.strategy().maxTrials() >= 3 && original.timeLimitSeconds() >= 5)
+        if (compact && original.timeLimitSeconds() >= 4)
             strip = refiner.stripSearch(original, input.allowFallback());
         long exitMargin = Math.min(500_000_000L, Math.max(150_000_000L, original.timeLimitSeconds() * 80_000_000L));
         long jobDeadline = started + Math.max(500_000_000L, original.timeLimitSeconds() * 1_000_000_000L - exitMargin);
         long fillBudget = input.strategy().gapFillLimits() != null && original.timeLimitSeconds() >= 6 ? 1_000_000_000L : 0;
         long deadline = jobDeadline - fillBudget;
-        long budget = deadline - started - ((compact ? 1 : 0) + (strip.isPresent() ? 3 : 0)) * 1_000_000_000L;
+        long workWindowNanos = Math.max(0L, deadline - started);
+        long compactReserveNanos = compact
+                ? (strip.isPresent() ? Math.min(500_000_000L, workWindowNanos / 12) : 1_000_000_000L)
+                : 0L;
+        long stripReserveNanos = strip.isPresent() ? Math.round(workWindowNanos * 0.70) : 0L;
+        long budget = Math.max(0L, workWindowNanos - compactReserveNanos - stripReserveNanos);
         int searchTrials = input.strategy().maxTrials() - (compact ? 1 : 0) - (strip.isPresent() ? 1 : 0);
         double high = original.height();
         // Rotated parts may use their shorter dimension along the feed direction.
@@ -96,11 +101,15 @@ final class MarkerOptimization {
                     0, best.elapsedMs(), best.engine(), best.engineVersion(), "SEED"));
             searchTrials = Math.max(0, searchTrials - 1);
         }
-        for (int i = 0; i < searchTrials; i++) {
-            if (Thread.currentThread().isInterrupted() || System.nanoTime() - started >= budget) break;
+        int plannedSearchTrials = strip.isPresent() ? Math.min(searchTrials, 2) : searchTrials;
+        for (int i = 0; i < plannedSearchTrials; i++) {
+            long remainingBudget = budget - (System.nanoTime() - started);
+            if (Thread.currentThread().isInterrupted()
+                    || (strip.isPresent() ? remainingBudget < 700_000_000L : remainingBudget <= 0L)) break;
             double length = i == 0 ? high : Math.ceil((low + high) / 2 * 10) / 10;
-            int seconds = Math.max(1, (int)((budget - (System.nanoTime() - started)) / 1_000_000_000L
-                    / (searchTrials - i)));
+            int seconds = strip.isPresent()
+                    ? Math.max(1, (int) Math.min(2L, Math.max(1L, remainingBudget / 1_000_000_000L / (plannedSearchTrials - i))))
+                    : Math.max(1, (int)(remainingBudget / 1_000_000_000L / (plannedSearchTrials - i)));
             var candidate = new NestingProblem(original.schemaVersion(), original.unit(),
                     new NestingProblem.Material(original.material().id(), NestingProblem.Shape.rectangle(original.width(), length),
                             original.material().exclusions(), original.material().continuesAfterRegion(), original.material().fabricRule()),
@@ -122,10 +131,24 @@ final class MarkerOptimization {
             }
             if (high - low <= 10) break;
         }
-        int stripSeconds = (int)Math.min(3, (deadline - System.nanoTime() - 1_000_000_000L) / 1_000_000_000L);
-        if (strip.isPresent() && latest != null && !"CANCELLED".equals(latest.status()) && failureCode == null
-                && !Thread.currentThread().isInterrupted() && stripSeconds >= 1) {
-            var candidate = new NestingProblem(original.schemaVersion(), original.unit(), original.material(), original.parts(),
+        long stripAvailableNanos = deadline - System.nanoTime() - compactReserveNanos;
+        int stripSeconds = stripAvailableNanos >= 600_000_000L
+                ? Math.max(1, (int) Math.round(stripAvailableNanos / 1_000_000_000.0))
+                : 0;
+        boolean preCancelled = (latest != null && "CANCELLED".equals(latest.status())) || Thread.currentThread().isInterrupted();
+        if (strip.isPresent() && !preCancelled && failureCode == null && stripSeconds >= 1) {
+            double upperHeight = original.height();
+            if (best != null && Double.isFinite(bestLength) && bestLength > 0) {
+                double ceiledBest = Math.ceil(bestLength * 10.0 - 1e-9) / 10.0;
+                upperHeight = Math.max(low, Math.min(original.height(), ceiledBest));
+            }
+            var stripMaterial = upperHeight < original.height() - 1e-6
+                    ? new NestingProblem.Material(original.material().id(),
+                            NestingProblem.Shape.rectangle(original.width(), upperHeight),
+                            original.material().exclusions(), original.material().continuesAfterRegion(),
+                            original.material().fabricRule())
+                    : original.material();
+            var candidate = new NestingProblem(original.schemaVersion(), original.unit(), stripMaterial, original.parts(),
                     original.process(), original.engine(), stripSeconds);
             progress.accept("固定门幅，直接搜索更短的齐套唛架");
             var direct = strip.get().apply(candidate);

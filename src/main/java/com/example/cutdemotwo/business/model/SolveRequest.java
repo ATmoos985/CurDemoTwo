@@ -10,7 +10,7 @@ public class SolveRequest {
     private double rollL = 5000.0;
     private boolean allowLongitudinal = true;
     private boolean allowRotation = false;
-    private String solver = "packingsolver";
+    private String solver = "auto";
     private List<Defect> defects = new ArrayList<>();
     private List<PieceDemand> demands = new ArrayList<>();
     private String firstStageOrientation = "horizontal";

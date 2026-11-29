@@ -295,4 +295,84 @@ class MarkerOptimizationTests {
             assertTrue(placed.x() + placed.shape().width() <= 980.0 + 0.001, "唛架结果不得侵占右布边");
         }
     }
+
+    @Test void stripSearchReceivesMajorBudgetWithoutThreeSecondCapAndUsesBestLengthAsUpperBound() {
+        for (int totalSeconds : List.of(4, 8, 20)) {
+            var base = request("packingsolver-irregular").nestingProblem();
+            var prob = new NestingProblem(base.schemaVersion(), base.unit(), base.material(),
+                    base.parts(), base.process(), base.engine(), totalSeconds);
+            var input = new OptimizationRequest("2.0", "NESTING_2D", "strip-budget-" + totalSeconds, prob,
+                    false, true, new OptimizationRequest.Strategy("marker-shortening", "2", 7));
+            var observedPreTrials = new AtomicInteger();
+            var observedStripSeconds = new AtomicInteger();
+            var observedStripUpperHeight = new java.util.concurrent.atomic.AtomicReference<Double>();
+            var nativeEngine = new IrregularPackingSolverService() {
+                @Override public boolean isAvailable() { return true; }
+                @Override public EngineResult solve(NestingProblem p) {
+                    observedPreTrials.incrementAndGet();
+                    var r = new EngineResult();
+                    r.setSuccess(true);
+                    r.getPlacements().add(new NestingResult.Placement(1, 1, "front", 0, 0, p.parts().get(0).shape(), 0));
+                    if (p.height() >= 600) {
+                        r.getPlacements().add(new NestingResult.Placement(2, 1, "front", 0, 500, p.parts().get(0).shape(), 0));
+                    }
+                    return r;
+                }
+                @Override public EngineResult solveStripCandidate(NestingProblem p) {
+                    observedStripSeconds.set(p.timeLimitSeconds());
+                    observedStripUpperHeight.set(p.height());
+                    var r = new EngineResult();
+                    r.setSuccess(true);
+                    r.getPlacements().add(new NestingResult.Placement(1, 1, "front", 0, 0, p.parts().get(0).shape(), 0));
+                    r.getPlacements().add(new NestingResult.Placement(2, 1, "front", 0, 100, p.parts().get(0).shape(), 0));
+                    return r;
+                }
+            };
+            var outcome = MarkerOptimization.solve(input, new SolverFactory(List.of(nativeEngine)), msg -> {});
+            assertTrue(MarkerOptimization.complete(outcome.layout()));
+            assertTrue(observedPreTrials.get() <= 2, "支持 StripSearchCapable 时只应前置必要快速试排，实际=" + observedPreTrials.get());
+            assertEquals(600.0, observedStripUpperHeight.get(), 1e-6, "STRIP_SEARCH 必须使用前置试排得到的 bestLength 作为材料高度上界");
+            assertEquals(200.0, outcome.marker().occupiedLengthMm(), 1e-6);
+            int minExpectedStripSeconds = (int) Math.floor(totalSeconds * 0.65);
+            assertTrue(observedStripSeconds.get() >= minExpectedStripSeconds,
+                    "总时长 " + totalSeconds + "s 时 STRIP_SEARCH 至少应拿到 " + minExpectedStripSeconds + "s，实际=" + observedStripSeconds.get());
+            if (totalSeconds >= 8) {
+                assertTrue(observedStripSeconds.get() > 3, "必须移除 3s 死上限，实际=" + observedStripSeconds.get());
+            }
+        }
+    }
+
+    @Test void stripSearchStillRunsWithInitialPlacementsWhenSearchTrialsIsZero() {
+        var base = request("packingsolver-irregular").nestingProblem();
+        var prob = new NestingProblem(base.schemaVersion(), base.unit(), base.material(),
+                base.parts(), base.process(), base.engine(), 8);
+        var seed = List.of(
+                new OptimizationRequest.InitialPlacement(1, 0d, 0d, 0),
+                new OptimizationRequest.InitialPlacement(1, 0d, 140d, 0)
+        );
+        var input = new OptimizationRequest("2.0", "NESTING_2D", "strip-seed-zero-search", prob,
+                false, true, new OptimizationRequest.Strategy("marker-shortening", "2", 3, null, seed));
+        var observedStripHeight = new java.util.concurrent.atomic.AtomicReference<Double>();
+        var observedStripSeconds = new AtomicInteger();
+        var nativeEngine = new IrregularPackingSolverService() {
+            @Override public boolean isAvailable() { return true; }
+            @Override public EngineResult solve(NestingProblem p) {
+                throw new AssertionError("searchTrials == 0 时不应调用普通 solve");
+            }
+            @Override public EngineResult solveStripCandidate(NestingProblem p) {
+                observedStripHeight.set(p.height());
+                observedStripSeconds.set(p.timeLimitSeconds());
+                var r = new EngineResult();
+                r.setSuccess(true);
+                r.getPlacements().add(new NestingResult.Placement(1, 1, "front", 0, 0, p.parts().get(0).shape(), 0));
+                r.getPlacements().add(new NestingResult.Placement(2, 1, "front", 0, 100, p.parts().get(0).shape(), 0));
+                return r;
+            }
+        };
+        var outcome = MarkerOptimization.solve(input, new SolverFactory(List.of(nativeEngine)), msg -> {});
+        assertEquals(240.0, observedStripHeight.get(), 1e-6);
+        assertTrue(observedStripSeconds.get() >= 5, "8s 预算下 STRIP_SEARCH 应拿到 >= 5s，实际=" + observedStripSeconds.get());
+        assertEquals("STRIP_SEARCH", outcome.marker().trials().get(1).phase());
+        assertEquals(200.0, outcome.marker().occupiedLengthMm(), 1e-6);
+    }
 }

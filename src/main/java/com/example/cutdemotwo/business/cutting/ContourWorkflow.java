@@ -19,6 +19,10 @@ public final class ContourWorkflow {
     }
 
     static NestingProblem problem(SolveRequest r, double length) {
+        return problem(r, length, r.getTimeLimitSeconds());
+    }
+
+    static NestingProblem problem(SolveRequest r, double length, int timeLimitSeconds) {
         r.validateSettings();
         if (!Double.isFinite(r.getRollW()) || r.getRollW() <= 0 || !Double.isFinite(length) || length <= 0)
             throw new IllegalArgumentException("布幅和加工区长度必须为正数");
@@ -56,14 +60,20 @@ public final class ContourWorkflow {
         String rawSolver = r.getSolver();
         String contourEngine = (rawSolver == null || rawSolver.isBlank() || "packingsolver".equalsIgnoreCase(rawSolver))
                 ? "auto" : rawSolver;
+        int boundedSeconds = Math.max(1, Math.min(60, timeLimitSeconds));
         return new NestingProblem("1", "mm", new NestingProblem.Material("work-region",
                 NestingProblem.Shape.rectangle(r.getRollW(), length), exclusions, false), parts,
                 new NestingProblem.Process("CONTOUR", "SHEET", "left-top", "none", 0, 0, 0, 0,
-                        "MAXIMIZE_PIECE_AREA", r.getPieceGap()), contourEngine, r.getTimeLimitSeconds());
+                        "MAXIMIZE_PIECE_AREA", r.getPieceGap()), contourEngine, boundedSeconds);
     }
 
     static SolveResponse solve(NestingSolver factory, SolveRequest r) {
-        var input = problem(r, r.getRollL());
+        r.validateSettings();
+        int totalSeconds = Math.max(1, r.getTimeLimitSeconds());
+        long started = System.nanoTime();
+        long deadlineNanos = started + totalSeconds * 1_000_000_000L;
+        int initialSeconds = totalSeconds <= 1 ? 1 : Math.max(1, (totalSeconds + 1) / 2);
+        var input = problem(r, r.getRollL(), initialSeconds);
         var best = factory.solve(input);
         if (!complete(input, best)) {
             var failed = SolveResponseMapper.toLegacy(r, best);
@@ -78,10 +88,16 @@ public final class ContourWorkflow {
         double high = extent(best.placements());
         double low = Math.max(r.getTrimStart(), input.parts().stream().mapToDouble(p ->
                 PolygonGeometry.area(p.shape()) * p.quantity()).sum() / r.getRollW());
-        // Bounded search keeps a complete incumbent; a failed trial is not a proof of impossibility.
+        // Bounded search keeps a complete incumbent within totalSeconds; a failed trial is not a proof of impossibility.
         for (int i = 0; i < 3 && high-low > 1; i++) {
+            if (Thread.currentThread().isInterrupted()) break;
+            long remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L;
+            if (remainingMs < 750L) break;
+            int remainingRounds = 3 - i;
+            int trialCap = Math.max(1, (totalSeconds - initialSeconds + 1) / 2);
+            int trialSeconds = Math.max(1, (int) Math.min(trialCap, Math.max(1L, remainingMs / 1000L / remainingRounds)));
             double length = Math.floor((high+low)*5)/10;
-            var trial = problem(r, length);
+            var trial = problem(r, length, trialSeconds);
             var result = factory.solve(trial);
             if (complete(trial, result)) { best=result; high=extent(result.placements()); }
             else low=length;

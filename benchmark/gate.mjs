@@ -151,7 +151,9 @@ export function buildJavaArgs({
     authSecret = 'cutdemo-bench-gate-secret-32bytes-minimum',
     allowFallback = false,
     rectSolverPath = null,
-    irregularSolverPath = null
+    irregularSolverPath = null,
+    cutkernelGuillotinePath = null,
+    cutkernelIrregularPath = null
 }) {
     const args = [
         '-jar', jarPath,
@@ -168,6 +170,8 @@ export function buildJavaArgs({
     ];
     if (rectSolverPath) args.push(`--packingsolver.executable.path=${rectSolverPath}`);
     if (irregularSolverPath) args.push(`--packingsolver.irregular.executable.path=${irregularSolverPath}`);
+    if (cutkernelGuillotinePath) args.push(`--cutkernel.guillotine.executable.path=${cutkernelGuillotinePath}`);
+    if (cutkernelIrregularPath) args.push(`--cutkernel.irregular.executable.path=${cutkernelIrregularPath}`);
     if (auth) {
         args.push(
             '--cutdemo.auth.enabled=true',
@@ -251,13 +255,17 @@ function checkPortFree(port) {
     });
 }
 
-function detectNativeSolvers(rootDir = REPO_ROOT) {
+export function detectNativeSolvers(rootDir = REPO_ROOT) {
     const ext = process.platform === 'win32' ? '.exe' : '';
     const rect = path.join(rootDir, 'data', 'solver', `packingsolver_rectangleguillotine${ext}`);
     const irregular = path.join(rootDir, 'data', 'solver', `packingsolver_irregular${ext}`);
+    const cutkernelGuillotine = path.join(rootDir, 'data', 'solver', `cutkernel_guillotine${ext}`);
+    const cutkernelIrregular = path.join(rootDir, 'data', 'solver', `cutkernel_irregular${ext}`);
     return {
         rectSolverPath: existsSync(rect) ? rect : null,
-        irregularSolverPath: existsSync(irregular) ? irregular : null
+        irregularSolverPath: existsSync(irregular) ? irregular : null,
+        cutkernelGuillotinePath: existsSync(cutkernelGuillotine) ? cutkernelGuillotine : null,
+        cutkernelIrregularPath: existsSync(cutkernelIrregular) ? cutkernelIrregular : null
     };
 }
 

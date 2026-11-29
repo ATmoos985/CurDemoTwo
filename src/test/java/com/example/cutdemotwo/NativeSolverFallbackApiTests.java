@@ -53,6 +53,8 @@ class NativeSolverFallbackApiTests {
             var response = send(healthPath, null);
             assertEquals(200, response.statusCode(), response.body());
             var health = json.readTree(response.body());
+            assertFalse(health.get("cutkernelGuillotineAvailable").asBoolean(), response.body());
+            assertFalse(health.get("cutkernelIrregularAvailable").asBoolean(), response.body());
             assertFalse(health.get("packingsolverAvailable").asBoolean(), response.body());
             assertEquals("javaguillotine", health.get("packingsolverFallback").asText(), response.body());
             assertFalse(health.get("packingsolverIrregularAvailable").asBoolean(), response.body());

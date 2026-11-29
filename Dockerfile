@@ -59,9 +59,13 @@ FROM maven:3.9-eclipse-temurin-17-noble AS build
 ARG REQUIRE_NATIVE_SOLVERS=true
 WORKDIR /workspace
 COPY --from=solver /output /opt/solver
+COPY --from=cutkernel /output/cutkernel_guillotine /opt/solver/cutkernel_guillotine
+COPY --from=cutkernel /output/cutkernel_irregular /opt/solver/cutkernel_irregular
 COPY --from=frontend-tests /frontend-tests-passed /tmp/frontend-tests-passed
 ENV PACKINGSOLVER_PATH=/opt/solver/packingsolver_rectangleguillotine
 ENV PACKINGSOLVER_IRREGULAR_PATH=/opt/solver/packingsolver_irregular
+ENV CUTKERNEL_GUILLOTINE_PATH=/opt/solver/cutkernel_guillotine
+ENV CUTKERNEL_IRREGULAR_PATH=/opt/solver/cutkernel_irregular
 COPY pom.xml .
 COPY src ./src
 COPY --from=frontend-tests /workspace/src/main/resources/static/app ./src/main/resources/static/app
