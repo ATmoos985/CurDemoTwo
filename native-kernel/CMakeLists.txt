@@ -29,9 +29,42 @@ add_executable(cutkernel_guillotine
 )
 target_link_libraries(cutkernel_guillotine PRIVATE cutkernel_guillotine_lib)
 
+add_library(clipper2_lib STATIC
+    third_party/clipper2/src/clipper.engine.cpp
+    third_party/clipper2/src/clipper.offset.cpp
+    third_party/clipper2/src/clipper.rectclip.cpp
+    third_party/clipper2/src/clipper.triangulation.cpp
+)
+target_include_directories(clipper2_lib PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clipper2/include
+)
+
+add_library(cutkernel_irregular_lib STATIC
+    src/irregular/geometry_ops.cpp
+    src/irregular/nfp_engine.cpp
+    src/irregular/gls_compactor.cpp
+    src/irregular/irregular_solver.cpp
+)
+target_include_directories(cutkernel_irregular_lib PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
+)
+target_link_libraries(cutkernel_irregular_lib PUBLIC clipper2_lib)
+
+add_executable(cutkernel_irregular
+    src/main_irregular.cpp
+)
+target_link_libraries(cutkernel_irregular PRIVATE cutkernel_irregular_lib)
+
 enable_testing()
 add_executable(cutkernel_guillotine_tests
     tests/test_guillotine.cpp
 )
 target_link_libraries(cutkernel_guillotine_tests PRIVATE cutkernel_guillotine_lib)
 add_test(NAME cutkernel_guillotine_tests COMMAND cutkernel_guillotine_tests)
+
+add_executable(cutkernel_irregular_tests
+    tests/test_irregular.cpp
+)
+target_link_libraries(cutkernel_irregular_tests PRIVATE cutkernel_irregular_lib)
+add_test(NAME cutkernel_irregular_tests COMMAND cutkernel_irregular_tests)
