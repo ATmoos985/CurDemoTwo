@@ -873,8 +873,8 @@ async function main() {
         );
         await fastCard.click();
 
-        const baselineCard = page.locator('.slit-scheme-card', { hasText: '独立分切' });
-        await baselineCard.waitFor({ state: 'visible', timeout: 10000 });
+        const baselineCardCount = await page.locator('.slit-scheme-card', { hasText: '独立分切' }).count();
+        assert.strictEqual(baselineCardCount, 0, '工作台不应渲染系统独立分切基线卡片');
 
         await page.locator('.pane-h', { hasText: '刀组排布' }).waitFor({ state: 'visible', timeout: 10000 });
         await page.locator('.slit-pattern-row').first().waitFor({ state: 'visible', timeout: 10000 });

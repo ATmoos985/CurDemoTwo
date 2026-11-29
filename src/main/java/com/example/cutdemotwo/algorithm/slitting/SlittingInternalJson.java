@@ -72,6 +72,7 @@ final class SlittingInternalJson {
         if (p.batchRegularizationMode() != null) field(sb, "batchRegularizationMode", p.batchRegularizationMode(), false);
         fieldOptInt(sb, "minRepetitionsPerPattern", p.minRepetitionsPerPattern());
         fieldOptInt(sb, "maxExtraRolls", p.maxExtraRolls());
+        if (p.engine() != null) field(sb, "engine", p.engine(), false);
         sb.append('}');
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -110,7 +111,8 @@ final class SlittingInternalJson {
                 asOptInt(m.get("kerfMm")), candidates,
                 asStr(m.get("batchRegularizationMode")),
                 asOptInt(m.get("minRepetitionsPerPattern")),
-                asOptInt(m.get("maxExtraRolls")));
+                asOptInt(m.get("maxExtraRolls")),
+                asStr(m.get("engine")));
     }
 
     static byte[] writeResult(SlittingResult r) {

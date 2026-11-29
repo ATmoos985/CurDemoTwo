@@ -193,6 +193,12 @@ public final class SlittingValidation {
                 }
             }
         }
+        if (p.engine() != null
+                && !SlittingProblem.ENGINE_ORTOOLS.equals(p.engine())
+                && !SlittingProblem.ENGINE_HIGHS.equals(p.engine())) {
+            throw new ValidationException("INVALID_INPUT",
+                    "一维分切求解引擎 engine 仅支持 ortools-1d 或 highs-1d");
+        }
     }
 
     public static void validateResult(SlittingProblem problem, SlittingResult result) {

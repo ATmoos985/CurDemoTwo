@@ -17,7 +17,11 @@ import { DefectScheduleRow } from './workbenchTypes';
 import { WorkbenchContextMenu } from './WorkbenchContextMenu';
 import { ToolpathPlayerBar } from './ToolpathPlayerBar';
 import { ExpandLeftIcon, ExpandRightIcon } from '../../components/ui/LayoutIcons';
-import { describeBatchRegularizationBadge } from './slittingBatchRegUtils';
+import {
+  describeBatchRegularizationBadge,
+  describeSlittingFastPreviewStatus,
+  formatSlittingEngineShortLabel
+} from './slittingBatchRegUtils';
 
 export interface WorkbenchCenterPanelProps {
   is2D: boolean;
@@ -79,7 +83,6 @@ export interface WorkbenchCenterPanelProps {
   slitSchemes: SlittingSchemeRun[];
   activeScheme1D: SlittingSchemeRun | null;
   setActiveSlitScheme: (id: string) => void;
-  baselineCars1D: number;
   solveElapsedMs: number;
   slitMaterialMode: 'VIRTUAL_ROLL' | 'STOCK_ROLL';
   slitMotherWidthMm: number;
@@ -154,7 +157,6 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
   slitSchemes,
   activeScheme1D,
   setActiveSlitScheme,
-  baselineCars1D,
   solveElapsedMs,
   slitMaterialMode,
   slitMotherWidthMm,
@@ -551,7 +553,7 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
   }
 
   const bestSolved1DId =
-    slitSchemes.find((s) => s.state === 'SUCCEEDED' && s.strategyId !== 'BASELINE')?.id || null;
+    slitSchemes.find((s) => s.state === 'SUCCEEDED')?.id || null;
 
   return (
     /* 1D Slitting Center View */
@@ -611,25 +613,22 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
             <div
               className="cards slit-scheme-grid"
               style={{
-                gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, slitSchemes.length))}, minmax(0, 1fr))`
+                gridTemplateColumns: `repeat(${Math.min(2, Math.max(1, slitSchemes.length))}, minmax(0, 1fr))`
               }}
             >
               {slitSchemes.map((s) => {
                 const isRunning = s.state === 'RUNNING';
                 const isFailed = s.state === 'FAILED' || s.state === 'TIMED_OUT';
                 const isSolved = s.state === 'SUCCEEDED';
-                const isBaseline = s.strategyId === 'BASELINE';
-                const isBest = isSolved && !isBaseline && s.id === bestSolved1DId;
-                const savedCars =
-                  isSolved && !isBaseline && baselineCars1D > 0
-                    ? Math.max(0, baselineCars1D - s.totalCars)
-                    : 0;
+                const isBest = isSolved && s.id === bestSolved1DId;
+                const fastPreviewBadge =
+                  s.strategyId === 'FAST' && isSolved
+                    ? describeSlittingFastPreviewStatus(s.missingRolls, s.overproducedRolls)
+                    : null;
                 const techTitle =
                   s.strategyId === 'FAST'
-                    ? '快捷分切方案'
-                    : s.strategyId === 'QUALITY'
-                    ? '精细分切方案'
-                    : '逐规格独立分切基线';
+                    ? '快捷预览：快速检查能否搭切与是否需要超产（自动跳过批量规整）'
+                    : '精确优化解：最终生产优化方案（支持深度压车、压组与批量规整）';
 
                 return (
                   <div
@@ -645,6 +644,11 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                     {isRunning && <span className="slit-progress-line" aria-hidden="true" />}
                     <div className="slit-card-head">
                       <span className="slit-card-name">{s.strategyName}</span>
+                      {s.engine && (
+                        <span className="tag num" title={`求解引擎：${s.engine}`}>
+                          {formatSlittingEngineShortLabel(s.engine)}
+                        </span>
+                      )}
                       {isBest && <span className="tag ok">最优</span>}
                       <span className="sp" />
                       {isRunning ? (
@@ -676,19 +680,25 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                             {s.totalCars}
                             <em>车</em>
                           </b>
-                          {savedCars > 0 && (
-                            <span
-                              className="slit-save-pill num"
-                              title={`较独立分切节省 ${savedCars} 车`}
-                            >
-                              −{savedCars}车
-                            </span>
-                          )}
                         </div>
                         <div className="d num slit-card-meta">
                           <span>{s.avgUtilizationPct}%</span>
                           <span>·</span>
                           <span>{s.patterns?.length ?? 0} 组</span>
+                          {fastPreviewBadge && (
+                            <span
+                              className={
+                                fastPreviewBadge.tone === 'ok'
+                                  ? 'slit-breg-pill is-ok'
+                                  : fastPreviewBadge.tone === 'err'
+                                  ? 'slit-warn-pill is-err'
+                                  : 'slit-warn-pill'
+                              }
+                              title={fastPreviewBadge.title}
+                            >
+                              {fastPreviewBadge.compactLabel}
+                            </span>
+                          )}
                           {s.batchRegularization && (() => {
                             const badge = describeBatchRegularizationBadge(s.batchRegularization);
                             return (
@@ -700,10 +710,10 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                               </span>
                             );
                           })()}
-                          {s.missingRolls > 0 && (
+                          {!fastPreviewBadge && s.missingRolls > 0 && (
                             <span className="slit-warn-pill is-err">缺 {s.missingRolls}</span>
                           )}
-                          {s.overproducedRolls > 0 && (
+                          {!fastPreviewBadge && s.overproducedRolls > 0 && (
                             <span className="slit-warn-pill">超 {s.overproducedRolls}</span>
                           )}
                         </div>

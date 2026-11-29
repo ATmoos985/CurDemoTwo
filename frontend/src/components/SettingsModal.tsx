@@ -333,18 +333,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const allEngines = useMemo(() => {
     if (!cap) return [];
+    const slittingList = Array.isArray(cap.slittingEngines) && cap.slittingEngines.length > 0
+      ? cap.slittingEngines
+      : cap.slittingEngine
+      ? [cap.slittingEngine]
+      : [];
     return [
       ...(cap.engines || []),
-      ...(cap.slittingEngine
-        ? [
-            {
-              ...cap.slittingEngine,
-              shapes: ['1D STRIP'],
-              modes: ['SLITTING'],
-              coordinateResolutionMm: cap.slittingEngine.lengthResolutionMm
-            }
-          ]
-        : [])
+      ...slittingList.map((se: any) => ({
+        ...se,
+        shapes: ['1D STRIP'],
+        modes: ['SLITTING'],
+        coordinateResolutionMm: se.lengthResolutionMm ?? 1
+      }))
     ];
   }, [cap]);
 

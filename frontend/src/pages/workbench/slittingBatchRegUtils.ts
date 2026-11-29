@@ -43,6 +43,47 @@ export interface BatchRegularizationBadgeInfo {
   title: string;
 }
 
+export interface SlittingFastPreviewBadge {
+  label: string;
+  compactLabel: string;
+  tone: 'ok' | 'warn' | 'err';
+  title: string;
+}
+
+export function formatSlittingEngineShortLabel(engine?: string | null): string {
+  return engine === 'highs-1d' ? 'HiGHS' : 'OR-Tools';
+}
+
+export function describeSlittingFastPreviewStatus(
+  missingRolls: number,
+  overproducedRolls: number
+): SlittingFastPreviewBadge {
+  const missing = Math.max(0, Math.round(missingRolls || 0));
+  const over = Math.max(0, Math.round(overproducedRolls || 0));
+  if (missing > 0) {
+    return {
+      label: `未齐套 · 缺 ${missing} 卷`,
+      compactLabel: `缺 ${missing} 卷`,
+      tone: 'err',
+      title: '快捷预览存在未满足规格需求，请检查母卷宽幅、切边或放宽超产上限'
+    };
+  }
+  if (over > 0) {
+    return {
+      label: `可搭切 · 需超产 ${over} 卷`,
+      compactLabel: `可搭切 · 超 ${over} 卷`,
+      tone: 'warn',
+      title: `快捷预览可完成全部需求，但产生 ${over} 卷超产；建议再运行精确解压缩车数与超产`
+    };
+  }
+  return {
+    label: '可搭切 · 零超产',
+    compactLabel: '可搭切 · 零超产',
+    tone: 'ok',
+    title: '快捷预览零超产即可搭切齐套；建议再运行精确解获取最优生产方案'
+  };
+}
+
 function toOptionalInt(raw: number | null | undefined): number | null {
   if (raw === null || raw === undefined) return null;
   const n = Number(raw);

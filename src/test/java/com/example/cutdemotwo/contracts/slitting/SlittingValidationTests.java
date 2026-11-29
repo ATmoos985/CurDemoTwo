@@ -200,5 +200,13 @@ class SlittingValidationTests {
         // 关闭批量规整却返回了 batchRegularization 摘要 -> 拒收
         assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateResult(
                 base, validRegResult));
+
+        // 5. engine 可选引擎字段校验与序列化兼容性
+        assertNull(base.engine());
+        assertFalse(mapper.writeValueAsString(base).contains("\"engine\""));
+        assertDoesNotThrow(() -> SlittingValidation.validateProblem(base.withEngine(SlittingProblem.ENGINE_ORTOOLS)));
+        assertDoesNotThrow(() -> SlittingValidation.validateProblem(base.withEngine(SlittingProblem.ENGINE_HIGHS)));
+        assertThrows(SlittingValidation.ValidationException.class,
+                () -> SlittingValidation.validateProblem(base.withEngine("unknown-1d")));
     }
 }

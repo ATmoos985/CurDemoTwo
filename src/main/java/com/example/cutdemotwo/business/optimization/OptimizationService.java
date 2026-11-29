@@ -38,6 +38,7 @@ public class OptimizationService implements AutoCloseable {
 
     private final NestingSolver solvers;
     private final ISlittingSolverEngine slitting;
+    private final Map<String, ISlittingSolverEngine> slittingEngines;
     private final OptimizationJobStore store;
     private final LeasedOptimizationJobStore shared;
 
@@ -79,6 +80,16 @@ public class OptimizationService implements AutoCloseable {
                 terminalRetentionHours, slittingChildXmx, 0);
     }
 
+    public OptimizationService(NestingSolver solvers,
+                               ISlittingSolverEngine slitting,
+                               OptimizationJobStore store,
+                               int workers, int queueCapacity, int maxStored,
+                               long terminalRetentionHours, String slittingChildXmx,
+                               int configuredSlittingWorkers) {
+        this(solvers, slitting, store, workers, queueCapacity, maxStored,
+                terminalRetentionHours, slittingChildXmx, configuredSlittingWorkers, List.of());
+    }
+
     @Autowired
     public OptimizationService(NestingSolver solvers,
                                ISlittingSolverEngine slitting,
@@ -88,9 +99,11 @@ public class OptimizationService implements AutoCloseable {
                                @Value("${cutdemo.jobs.max-stored:1000}") int maxStored,
                                @Value("${cutdemo.jobs.terminal-retention-hours:168}") long terminalRetentionHours,
                                @Value("${cutdemo.slitting.child-xmx:768m}") String slittingChildXmx,
-                               @Value("${cutdemo.jobs.slitting-workers:0}") int configuredSlittingWorkers) {
+                               @Value("${cutdemo.jobs.slitting-workers:0}") int configuredSlittingWorkers,
+                               @Autowired(required = false) List<ISlittingSolverEngine> availableSlittingEngines) {
         this.solvers = solvers;
         this.slitting = slitting;
+        this.slittingEngines = OptimizationResultSupport.buildSlittingEngineMap(slitting, availableSlittingEngines);
         this.store = store;
         this.workers = workers;
         this.queueCapacity = queueCapacity;
@@ -115,7 +128,7 @@ public class OptimizationService implements AutoCloseable {
         this.terminalRetentionHours = terminalRetentionHours;
         this.terminalRetentionMillis = TimeUnit.HOURS.toMillis(terminalRetentionHours);
         this.executionPool = new OptimizationExecutionPool(
-                solvers, slitting, shared, sseHub, workers, this.slittingWorkers, queueCapacity);
+                solvers, slitting, this.slittingEngines, shared, sseHub, workers, this.slittingWorkers, queueCapacity);
 
         try {
             if (shared != null) {
@@ -146,12 +159,23 @@ public class OptimizationService implements AutoCloseable {
     }
 
     public Map<String, Object> capabilities() {
-        return Map.of(
-                "schemaVersion", "2.0",
-                "problemTypes", List.of("NESTING_2D", "SLITTING_1D"),
-                "inputProfile", "nesting-v1",
-                "inputProfiles", List.of("nesting-v1", "slitting-v1"),
-                "slittingEngine", Map.of(
+        var slittingList = slittingEngines.values().stream()
+                .map(engine -> Map.<String, Object>of(
+                        "id", engine.getEngineType(),
+                        "available", engine.isAvailable(),
+                        "default", engine == slitting || Objects.equals(engine.getEngineType(), slitting.getEngineType()),
+                        "cancellation", "isolated-process",
+                        "maxOrders", 500,
+                        "maxTotalProducedRolls", 100000,
+                        "lengthResolutionMm", 1,
+                        "maxTimeLimitSeconds", MAX_SLITTING_TIME_LIMIT_SECONDS))
+                .toList();
+        return Map.ofEntries(
+                Map.entry("schemaVersion", "2.0"),
+                Map.entry("problemTypes", List.of("NESTING_2D", "SLITTING_1D")),
+                Map.entry("inputProfile", "nesting-v1"),
+                Map.entry("inputProfiles", List.of("nesting-v1", "slitting-v1")),
+                Map.entry("slittingEngine", Map.of(
                         "id", slitting.getEngineType(),
                         "available", slitting.isAvailable(),
                         "cancellation", "isolated-process",
@@ -159,9 +183,10 @@ public class OptimizationService implements AutoCloseable {
                         "maxTotalProducedRolls", 100000,
                         "lengthResolutionMm", 1,
                         "maxHeapMiB", slittingMaxHeapMiB,
-                        "maxTimeLimitSeconds", MAX_SLITTING_TIME_LIMIT_SECONDS),
-                "engines", solvers.capabilities(),
-                "limits", Map.ofEntries(
+                        "maxTimeLimitSeconds", MAX_SLITTING_TIME_LIMIT_SECONDS)),
+                Map.entry("slittingEngines", slittingList),
+                Map.entry("engines", solvers.capabilities()),
+                Map.entry("limits", Map.ofEntries(
                         Map.entry("workers", workers),
                         Map.entry("nestingWorkers", workers),
                         Map.entry("slittingWorkers", slittingWorkers),
@@ -173,8 +198,8 @@ public class OptimizationService implements AutoCloseable {
                         Map.entry("maxContourPieces", 200),
                         Map.entry("maxTimeLimitSeconds", MAX_NESTING_TIME_LIMIT_SECONDS),
                         Map.entry("maxNestingTimeLimitSeconds", MAX_NESTING_TIME_LIMIT_SECONDS),
-                        Map.entry("maxSlittingTimeLimitSeconds", MAX_SLITTING_TIME_LIMIT_SECONDS)),
-                "features", Map.of(
+                        Map.entry("maxSlittingTimeLimitSeconds", MAX_SLITTING_TIME_LIMIT_SECONDS))),
+                Map.entry("features", Map.of(
                         "polling", true,
                         "cancellation", "cooperative-request",
                         "hardPreemption", false,
@@ -182,16 +207,16 @@ public class OptimizationService implements AutoCloseable {
                         "storage", shared == null ? "single-dispatcher-local-files" : "jdbc-leases",
                         "distributedWorkers", shared != null,
                         "sse", true,
-                        "inventoryWrites", false),
-                "units", Map.of("length", "mm", "area", "mm2"),
-                "strategies", List.of(
+                        "inventoryWrites", false)),
+                Map.entry("units", Map.of("length", "mm", "area", "mm2")),
+                Map.entry("strategies", List.of(
                         Map.of("id", "marker-shortening", "version", "1", "maxTrials", 12),
-                        Map.of("id", "marker-shortening", "version", "2", "maxTrials", 12)));
+                        Map.of("id", "marker-shortening", "version", "2", "maxTrials", 12))));
     }
 
     public ProblemCheck validate(OptimizationRequest request) {
         try {
-            return OptimizationResultSupport.validateProblemRequest(request, solvers, slitting);
+            return OptimizationResultSupport.validateProblemRequest(request, solvers, slitting, slittingEngines);
         } catch (OptimizationFailure failure) {
             throw toFailure(failure);
         }
@@ -516,7 +541,13 @@ public class OptimizationService implements AutoCloseable {
 
             long start = System.nanoTime();
             if ("SLITTING_1D".equals(document.input().problemType())) {
-                var slittingResult = slitting.solve(document.input().slittingProblem());
+                ISlittingSolverEngine engine = OptimizationResultSupport.resolveSlittingEngine(
+                        document.input().slittingProblem(), slitting, slittingEngines,
+                        Boolean.TRUE.equals(document.input().allowFallback()));
+                if (engine == null) {
+                    throw new IllegalStateException("未找到可用的 1D 求解引擎: " + document.input().slittingProblem().engine());
+                }
+                var slittingResult = engine.solve(document.input().slittingProblem());
                 StoredOptimizationJob finalDoc;
                 synchronized (lockFor(id)) {
                     document = required(id);

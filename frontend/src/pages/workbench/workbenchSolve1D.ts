@@ -17,7 +17,6 @@ import {
   validateSlittingBatchRegularization
 } from './slittingBatchRegUtils';
 import { OptimizationSession } from '../../lib/domain/job-client.js';
-import { independentBaseline, planSummary } from '../../lib/domain/linear-model.js';
 import { toast } from '../../lib/core/util.js';
 import type { LastConfirmSummary } from './workbenchTypes';
 
@@ -145,62 +144,6 @@ export async function executeSolve1D(
     : [slitProfile];
 
   try {
-    const baselineInput = {
-      motherWidth: effMotherW,
-      leftTrim: effLeftTrim,
-      rightTrim: effRightTrim,
-      orderItems: validOrders.map((o) => ({
-        width: Math.floor(o.widthMm),
-        length: Math.floor(o.lengthMm > 0 ? o.lengthMm : slitFixedLengthMm),
-        quantity: Math.floor(o.quantity),
-        surfaceTreatment: o.surfaceTreatment?.trim() || '不电晕/不涂布'
-      }))
-    };
-    const baseGroups = independentBaseline(baselineInput);
-    const baseSummary = planSummary(baseGroups, baselineInput);
-    const baselineRun: SlittingSchemeRun = {
-      id: 'SLIT-BASELINE',
-      strategyId: 'BASELINE',
-      strategyName: '独立分切',
-      state: 'SUCCEEDED',
-      motherWidthMm: effMotherW,
-      leftTrimMm: effLeftTrim,
-      rightTrimMm: effRightTrim,
-      totalCars: baseSummary.rolls,
-      missingRolls: baseSummary.shortage || 0,
-      overproducedRolls: baseSummary.surplus || 0,
-      avgUtilizationPct: Number((baseSummary.rate || 0).toFixed(2)),
-      elapsedMs: 1,
-      patterns: baseGroups.map((g: any, i: number) => {
-        const widthCounts = new Map<number, number>();
-        for (const w of g.comboExpanded || []) {
-          const nw = Number(w);
-          widthCounts.set(nw, (widthCounts.get(nw) || 0) + 1);
-        }
-        const stations = Array.from(widthCounts.entries()).map(
-          ([widthMm, countPerRepetition]) => ({ widthMm, countPerRepetition })
-        );
-        const usedW = stations.reduce((s, it) => s + it.widthMm * it.countPerRepetition, 0);
-        return {
-          id: `BASE-${i + 1}`,
-          lengthMm: g.length || slitFixedLengthMm,
-          repetitions: g.usageCount || 1,
-          stations,
-          usedWidthMm: usedW,
-          spareWidthMm: Math.max(0, effMotherW - effLeftTrim - effRightTrim - usedW)
-        };
-      }),
-      fulfillment: validOrders.map((o) => ({
-        orderId: o.id,
-        name: o.name,
-        widthMm: o.widthMm,
-        requested: o.quantity,
-        produced: o.quantity,
-        missing: 0,
-        overproduced: 0
-      }))
-    };
-
     const profileLabel = (profile: SlittingProfile) =>
       profile === 'FAST' ? '快捷解' : '精确解';
 
@@ -208,6 +151,7 @@ export async function executeSolve1D(
       id: `SLIT-${profile}`,
       strategyId: profile,
       strategyName: profileLabel(profile),
+      engine: advOpts.engine || 'ortools-1d',
       state: 'RUNNING',
       motherWidthMm: effMotherW,
       leftTrimMm: effLeftTrim,
@@ -219,7 +163,7 @@ export async function executeSolve1D(
       patterns: [],
       fulfillment: []
     });
-    setSlitSchemes([...runProfiles.map(makePending), baselineRun]);
+    setSlitSchemes(runProfiles.map(makePending));
 
     const liveRuns = new Map<SlittingProfile, SlittingSchemeRun>(
       runProfiles.map((prof) => [prof, makePending(prof)])
@@ -284,7 +228,7 @@ export async function executeSolve1D(
               const currentOrdered = sortSchemes(
                 runProfiles.map((p) => liveRuns.get(p) || makePending(p))
               );
-              setSlitSchemes([...currentOrdered, baselineRun]);
+              setSlitSchemes(currentOrdered);
             }
           }
         });
@@ -303,6 +247,7 @@ export async function executeSolve1D(
           id: `SLIT-${profile}`,
           strategyId: profile,
           strategyName: profileLabel(profile),
+          engine: typeof s.engine === 'string' ? s.engine : advOpts.engine || 'ortools-1d',
           state: 'SUCCEEDED',
           motherWidthMm: effMotherW,
           leftTrimMm: effLeftTrim,
@@ -365,13 +310,13 @@ export async function executeSolve1D(
           const currentOrdered = sortSchemes(
             runProfiles.map((p) => liveRuns.get(p) || makePending(p))
           );
-          setSlitSchemes([...currentOrdered, baselineRun]);
+          setSlitSchemes(currentOrdered);
           return done;
         })
       )
     );
     const orderedResults = sortSchemes(results);
-    setSlitSchemes([...orderedResults, baselineRun]);
+    setSlitSchemes(orderedResults);
     const bestSolved = orderedResults.find((r) => r.state === 'SUCCEEDED');
     if (!bestSolved) {
       toast(orderedResults[0]?.errorMessage || '分切求解未返回有效方案', true);

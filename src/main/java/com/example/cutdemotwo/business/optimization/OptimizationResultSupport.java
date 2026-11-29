@@ -30,10 +30,63 @@ final class OptimizationResultSupport {
         return unit == 'g' ? Math.multiplyExact(amount, 1024) : amount;
     }
 
+    static Map<String, ISlittingSolverEngine> buildSlittingEngineMap(
+            ISlittingSolverEngine primary,
+            List<ISlittingSolverEngine> all
+    ) {
+        var map = new LinkedHashMap<String, ISlittingSolverEngine>();
+        if (primary != null && primary.getEngineType() != null) {
+            map.put(primary.getEngineType(), primary);
+        }
+        if (all != null) {
+            for (ISlittingSolverEngine engine : all) {
+                if (engine != null && engine.getEngineType() != null) {
+                    map.putIfAbsent(engine.getEngineType(), engine);
+                }
+            }
+        }
+        return Map.copyOf(map);
+    }
+
+    static ISlittingSolverEngine resolveSlittingEngine(
+            SlittingProblem problem,
+            ISlittingSolverEngine defaultSlitting,
+            Map<String, ISlittingSolverEngine> slittingEngines,
+            boolean allowFallback
+    ) {
+        if (problem == null || problem.engine() == null || problem.engine().isBlank()) {
+            return defaultSlitting;
+        }
+        String requested = problem.engine();
+        ISlittingSolverEngine target = slittingEngines != null ? slittingEngines.get(requested) : null;
+        if (target == null && defaultSlitting != null && Objects.equals(requested, defaultSlitting.getEngineType())) {
+            target = defaultSlitting;
+        }
+        if (target == null) {
+            if (allowFallback && defaultSlitting != null && defaultSlitting.isAvailable()) {
+                return defaultSlitting;
+            }
+            return null;
+        }
+        if (!target.isAvailable() && allowFallback && defaultSlitting != null && defaultSlitting.isAvailable()) {
+            return defaultSlitting;
+        }
+        return target;
+    }
+
     static ProblemCheck validateProblemRequest(
             OptimizationRequest request,
             NestingSolver solvers,
             ISlittingSolverEngine slitting
+    ) {
+        return validateProblemRequest(request, solvers, slitting, buildSlittingEngineMap(slitting, null));
+    }
+
+    static ProblemCheck validateProblemRequest(
+            OptimizationRequest request,
+            NestingSolver solvers,
+            ISlittingSolverEngine defaultSlitting,
+            Map<String, ISlittingSolverEngine> slittingEngines
     ) {
         if (request == null || request.problem() == null || request.allowFallback() == null || request.requireComplete() == null
                 || request.clientRequestId() == null || request.clientRequestId().isBlank() || request.clientRequestId().length() > 128)
@@ -41,19 +94,31 @@ final class OptimizationResultSupport {
         if (!"2.0".equals(request.schemaVersion()))
             throw new OptimizationFailure("UNSUPPORTED_CONSTRAINT", "当前仅支持 schemaVersion=2.0", 422, false);
         if ("SLITTING_1D".equals(request.problemType())) {
-            if (!(request.problem() instanceof SlittingProblem))
+            if (!(request.problem() instanceof SlittingProblem sp))
                 throw new OptimizationFailure("INVALID_INPUT", "问题类型与内容不匹配", 400, false);
             if (request.strategy() != null)
                 throw new OptimizationFailure("UNSUPPORTED_CONSTRAINT", "一维问题不支持唛架策略", 422, false);
-            if (!slitting.isAvailable())
-                throw new OptimizationFailure("ENGINE_UNAVAILABLE", "一维计算运行时不可用", 503, true);
             try {
-                SlittingValidation.validateProblem(request.slittingProblem());
-                return new ProblemCheck("VALID", "一维分切问题合法", slitting.getEngineType(), slitting.getEngineType(), null);
+                SlittingValidation.validateProblem(sp);
             } catch (SlittingValidation.ValidationException e) {
                 int status = "INVALID_INPUT".equals(e.getCode()) ? 400 : 422;
                 throw new OptimizationFailure(e.getCode(), e.getMessage(), status, false);
             }
+            boolean allowFallback = Boolean.TRUE.equals(request.allowFallback());
+            ISlittingSolverEngine resolved = resolveSlittingEngine(sp, defaultSlitting, slittingEngines, allowFallback);
+            if (resolved == null) {
+                throw new OptimizationFailure("UNSUPPORTED_CONSTRAINT", "不支持的一维求解引擎: " + sp.engine(), 422, false);
+            }
+            if (!resolved.isAvailable()) {
+                throw new OptimizationFailure("ENGINE_UNAVAILABLE", "一维计算运行时不可用: " + resolved.getEngineType(), 503, true);
+            }
+            String requestedEngine = (sp.engine() != null && !sp.engine().isBlank())
+                    ? sp.engine()
+                    : resolved.getEngineType();
+            String fallbackReason = !Objects.equals(requestedEngine, resolved.getEngineType())
+                    ? "请求引擎 " + requestedEngine + " 当前不可用或未注册，已自动回退至 " + resolved.getEngineType()
+                    : null;
+            return new ProblemCheck("VALID", "一维分切问题合法", requestedEngine, resolved.getEngineType(), fallbackReason);
         }
         if (!"NESTING_2D".equals(request.problemType()))
             throw new OptimizationFailure("UNSUPPORTED_CONSTRAINT", "不支持的作业类型: " + request.problemType(), 422, false);

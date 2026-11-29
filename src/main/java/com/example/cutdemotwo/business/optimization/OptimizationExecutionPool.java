@@ -43,6 +43,7 @@ final class OptimizationExecutionPool {
 
     private final NestingSolver solvers;
     private final ISlittingSolverEngine slitting;
+    private final Map<String, ISlittingSolverEngine> slittingEngines;
     private final LeasedOptimizationJobStore shared;
     private final OptimizationSseHub sseHub;
     private final int workers;
@@ -71,8 +72,25 @@ final class OptimizationExecutionPool {
             int slittingWorkers,
             int queueCapacity
     ) {
+        this(solvers, slitting, OptimizationResultSupport.buildSlittingEngineMap(slitting, null),
+                shared, sseHub, workers, slittingWorkers, queueCapacity);
+    }
+
+    OptimizationExecutionPool(
+            NestingSolver solvers,
+            ISlittingSolverEngine slitting,
+            Map<String, ISlittingSolverEngine> slittingEngines,
+            LeasedOptimizationJobStore shared,
+            OptimizationSseHub sseHub,
+            int workers,
+            int slittingWorkers,
+            int queueCapacity
+    ) {
         this.solvers = solvers;
         this.slitting = slitting;
+        this.slittingEngines = slittingEngines != null
+                ? slittingEngines
+                : OptimizationResultSupport.buildSlittingEngineMap(slitting, null);
         this.shared = shared;
         this.sseHub = sseHub;
         this.workers = workers;
@@ -269,8 +287,13 @@ final class OptimizationExecutionPool {
 
             // 3. 按 1D 独立执行池空闲槽位领取 SLITTING_1D 作业（与 2D 彻底物理隔离，绝不相互抢槽）
             while (!closing && activeLeasesFor("SLITTING_1D") < slittingWorkers) {
-                var lease = shared.claim(owner1d, LEASE_MILLIS, document ->
-                        "SLITTING_1D".equals(document.input().problemType()) && slitting.isAvailable());
+                var lease = shared.claim(owner1d, LEASE_MILLIS, document -> {
+                    if (!"SLITTING_1D".equals(document.input().problemType())) return false;
+                    ISlittingSolverEngine engine = OptimizationResultSupport.resolveSlittingEngine(
+                            document.input().slittingProblem(), slitting, slittingEngines,
+                            Boolean.TRUE.equals(document.input().allowFallback()));
+                    return engine != null && engine.isAvailable();
+                });
                 if (lease == null) break;
                 var local = new LocalLease(lease, "SLITTING_1D");
                 String id = lease.document().job().id();
@@ -338,7 +361,12 @@ final class OptimizationExecutionPool {
             if ("SLITTING_1D".equals(input.problemType())) {
                 var p = input.slittingProblem();
                 var bounded = p.withTimeLimitSeconds(seconds);
-                var result = slitting.solve(bounded);
+                ISlittingSolverEngine engine = OptimizationResultSupport.resolveSlittingEngine(
+                        bounded, slitting, slittingEngines, Boolean.TRUE.equals(input.allowFallback()));
+                if (engine == null) {
+                    throw new IllegalStateException("未找到可用的 1D 求解引擎: " + p.engine());
+                }
+                var result = engine.solve(bounded);
                 Thread.interrupted();
                 if (!local.lost) {
                     var written = new StoredOptimizationJob[1];

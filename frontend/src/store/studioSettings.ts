@@ -9,6 +9,7 @@ export type SettingsTabId =
   | 'users'
   | 'audit';
 export type SlittingProfile = 'FAST' | 'QUALITY';
+export type SlittingEngineId = 'ortools-1d' | 'highs-1d';
 export type { SlittingWidthMode, SlittingWidthPreset } from './slittingPresets';
 export {
   DEFAULT_SLITTING_PRESETS,
@@ -60,6 +61,7 @@ export interface SlittingSolverOptions {
   seqGroupAlpha: number;
   seqGroupBeta: number;
   lnsEnabled: boolean;
+  engine?: SlittingEngineId;
 }
 
 /** 一维分切可选刀架物理硬约束（全部对应 SlittingProblem.java 与 optimization-request.schema.json 精确字段）。 */
@@ -213,6 +215,7 @@ export interface StudioSettings {
   constraintPackId: ConstraintPackId;
   stagnationMs: number;
   slitProfile: SlittingProfile;
+  slitEngine: SlittingEngineId;
   slitRunBothProfiles: boolean;
   slitTimeLimitSeconds: number;
   slitTopK: number;
@@ -237,6 +240,7 @@ export interface StudioSettings {
 
 export const DEFAULT_SLITTING_SOLVER_SETTINGS = {
   slitProfile: 'FAST' as SlittingProfile,
+  slitEngine: 'ortools-1d' as SlittingEngineId,
   slitRunBothProfiles: false,
   slitTimeLimitSeconds: 30,
   slitTopK: 3,
@@ -327,7 +331,8 @@ export function extractSlittingSolverOptions(settings: StudioSettings): Slitting
     underPenalty: Math.max(0, Number(settings.slitUnderPenalty) || 0),
     seqGroupAlpha: Math.max(0, Number(settings.slitSeqGroupAlpha) || 0),
     seqGroupBeta: Math.max(0, Number(settings.slitSeqGroupBeta) || 0),
-    lnsEnabled: Boolean(settings.slitLnsEnabled)
+    lnsEnabled: Boolean(settings.slitLnsEnabled),
+    engine: settings.slitEngine === 'highs-1d' ? 'highs-1d' : 'ortools-1d'
   };
 }
 
@@ -493,6 +498,10 @@ export function loadStudioSettings(): StudioSettings {
         localStorage.getItem('cutplan.slit.profile') === 'QUALITY'
           ? 'QUALITY'
           : DEFAULT_STUDIO_SETTINGS.slitProfile,
+      slitEngine:
+        localStorage.getItem('cutplan.slit.engine') === 'highs-1d'
+          ? 'highs-1d'
+          : DEFAULT_STUDIO_SETTINGS.slitEngine,
       slitRunBothProfiles:
         localStorage.getItem('cutplan.slit.runBothProfiles') === '1'
           ? true
@@ -727,6 +736,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     constraintPackId: normalizeConstraintPackId(next.constraintPackId),
     stagnationMs: Math.min(60000, Math.max(0, Math.round(Number(next.stagnationMs) || 0))),
     slitProfile: next.slitProfile === 'QUALITY' ? 'QUALITY' : 'FAST',
+    slitEngine: next.slitEngine === 'highs-1d' ? 'highs-1d' : 'ortools-1d',
     slitRunBothProfiles: Boolean(next.slitRunBothProfiles),
     slitTimeLimitSeconds: Math.min(180, Math.max(1, Math.round(next.slitTimeLimitSeconds))),
     slitTopK: Math.min(50, Math.max(0, Math.round(next.slitTopK))),
@@ -785,6 +795,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     localStorage.setItem('cutplan.studio.constraintPackId', sanitized.constraintPackId);
     localStorage.setItem('cutplan.studio.stagnationMs', String(sanitized.stagnationMs));
     localStorage.setItem('cutplan.slit.profile', sanitized.slitProfile);
+    localStorage.setItem('cutplan.slit.engine', sanitized.slitEngine);
     localStorage.setItem(
       'cutplan.slit.runBothProfiles',
       sanitized.slitRunBothProfiles ? '1' : '0'

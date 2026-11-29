@@ -38,11 +38,14 @@ public record SlittingProblem(
         @JsonInclude(JsonInclude.Include.NON_NULL) List<CandidateRollWidth> candidateRollWidths,
         @JsonInclude(JsonInclude.Include.NON_NULL) String batchRegularizationMode,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer minRepetitionsPerPattern,
-        @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxExtraRolls
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxExtraRolls,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String engine
 ) implements OptimizationProblem {
     public static final String BATCH_REG_OFF = "OFF";
     public static final String BATCH_REG_ZERO_OVER_EVEN = "ZERO_OVER_EVEN";
     public static final String BATCH_REG_EVEN_HALFSPACE = "EVEN_HALFSPACE";
+    public static final String ENGINE_ORTOOLS = "ortools-1d";
+    public static final String ENGINE_HIGHS = "highs-1d";
     public static final int DEFAULT_MIN_REPETITIONS_PER_PATTERN = 4;
     public static final int DEFAULT_MAX_EXTRA_ROLLS = 0;
 
@@ -71,7 +74,7 @@ public record SlittingProblem(
                 totalOverCap, profile, orders, timeLimitSeconds,
                 null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null,
-                null, null, null);
+                null, null, null, null);
     }
 
     /** 向后兼容 22 参构造器：保留原有高级求解参数调用方零修改兼容。 */
@@ -104,7 +107,7 @@ public record SlittingProblem(
                 topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 null, null, null, null, null, null,
-                null, null, null);
+                null, null, null, null);
     }
 
     /** 向后兼容 28 参构造器：保留原有物理刀架约束与多宽母卷池调用方零修改兼容。 */
@@ -144,7 +147,50 @@ public record SlittingProblem(
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
                 kerfMm, candidateRollWidths,
-                null, null, null);
+                null, null, null, null);
+    }
+
+    /** 向后兼容 31 参构造器：保留现有批量规整调用方零修改兼容，默认使用主引擎 ortools-1d。 */
+    public SlittingProblem(
+            String schemaVersion,
+            String unit,
+            int motherWidthMm,
+            int leftTrimMm,
+            int rightTrimMm,
+            int minWidthMm,
+            int maxWidthMm,
+            int widthStepMm,
+            int totalOverCap,
+            String profile,
+            List<Order> orders,
+            int timeLimitSeconds,
+            Integer topK,
+            Integer maxIterations,
+            Integer maxPatterns,
+            Integer maxDistinctWidths,
+            Long stageTimeLimitMs,
+            Boolean useOptimizedAssignment,
+            Double underPenalty,
+            Double seqGroupAlpha,
+            Double seqGroupBeta,
+            Boolean lnsEnabled,
+            Integer maxKnives,
+            Integer minBladeSpacingMm,
+            Integer forbiddenNarrowEdgeMinMm,
+            Integer forbiddenNarrowEdgeMaxMm,
+            Integer kerfMm,
+            List<CandidateRollWidth> candidateRollWidths,
+            String batchRegularizationMode,
+            Integer minRepetitionsPerPattern,
+            Integer maxExtraRolls
+    ) {
+        this(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm, maxWidthMm, widthStepMm,
+                totalOverCap, profile, orders, timeLimitSeconds,
+                topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
+                useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
+                maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
+                kerfMm, candidateRollWidths,
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, null);
     }
 
     public SlittingProblem withTimeLimitSeconds(int seconds) {
@@ -154,7 +200,7 @@ public record SlittingProblem(
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
                 kerfMm, candidateRollWidths,
-                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls);
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, engine);
     }
 
     public SlittingProblem withBatchRegularization(
@@ -168,7 +214,17 @@ public record SlittingProblem(
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
                 kerfMm, candidateRollWidths,
-                mode, minRepsPerPattern, maxExtraRollsBudget);
+                mode, minRepsPerPattern, maxExtraRollsBudget, engine);
+    }
+
+    public SlittingProblem withEngine(String targetEngine) {
+        return new SlittingProblem(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm,
+                maxWidthMm, widthStepMm, totalOverCap, profile, orders, timeLimitSeconds,
+                topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
+                useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
+                maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
+                kerfMm, candidateRollWidths,
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, targetEngine);
     }
 
     public String effectiveBatchRegularizationMode() {

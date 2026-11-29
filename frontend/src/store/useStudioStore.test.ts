@@ -244,7 +244,7 @@ describe('正交域切片联动与纯辅助逻辑回归验证', () => {
     expect(switchBetter?.activeSchemeId2D).toBe('S-5');
   });
 
-  it('Workbench1D 订单行增删改与优选非 BASELINE 方案切换行为一致', () => {
+  it('Workbench1D 订单行增删改与优选 SUCCEEDED 方案切换行为一致', () => {
     useStudioStore.getState().loadClusterInto1D('CLUSTER_SLIT_CURTAIN', false);
     const initialCount = useStudioStore.getState().slitOrders.length;
     useStudioStore.getState().addSlitOrder();
@@ -263,32 +263,34 @@ describe('正交域切片联动与纯辅助逻辑回归验证', () => {
 
     useStudioStore.getState().setSlitSchemes([
       {
-        id: 'BASE-1',
-        strategyId: 'BASELINE',
-        strategyName: '基线',
-        state: 'SUCCEEDED',
+        id: 'QUALITY-1',
+        strategyId: 'QUALITY',
+        strategyName: '精确解',
+        engine: 'ortools-1d',
+        state: 'FAILED',
         motherWidthMm: 2000,
         leftTrimMm: 10,
         rightTrimMm: 10,
-        totalCars: 10,
+        totalCars: 0,
         missingRolls: 0,
         overproducedRolls: 0,
-        avgUtilizationPct: 80,
+        avgUtilizationPct: 0,
         patterns: [],
         fulfillment: []
       },
       {
         id: 'FAST-1',
         strategyId: 'FAST',
-        strategyName: '快速优化',
+        strategyName: '快捷解',
+        engine: 'ortools-1d',
         state: 'SUCCEEDED',
         motherWidthMm: 2000,
         leftTrimMm: 10,
         rightTrimMm: 10,
-        totalCars: 8,
+        totalCars: 9,
         missingRolls: 0,
-        overproducedRolls: 0,
-        avgUtilizationPct: 92,
+        overproducedRolls: 1,
+        avgUtilizationPct: 90,
         patterns: [],
         fulfillment: []
       }

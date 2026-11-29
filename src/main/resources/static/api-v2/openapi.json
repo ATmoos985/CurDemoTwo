@@ -9576,6 +9576,18 @@
             "minimum": 0,
             "maximum": 100,
             "description": "Optional maximum extra mother rolls allowed above L1 lower bound for regularization (0-100, default 0 when enabled; preserves peak utilization unless explicitly raised)."
+          },
+          "engine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ortools-1d",
+              "highs-1d",
+              null
+            ],
+            "description": "Optional 1D slitting solver engine override (default null uses primary ortools-1d; highs-1d is optionally selectable)."
           }
         },
         "required": [

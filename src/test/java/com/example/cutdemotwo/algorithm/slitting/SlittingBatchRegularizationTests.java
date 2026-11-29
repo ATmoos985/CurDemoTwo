@@ -287,6 +287,36 @@ class SlittingBatchRegularizationTests {
         }
     }
 
+    @Test
+    void fastPreviewProfileSkipsBatchRegularizationOnBothEngines() {
+        SlittingProblem fastWithReg = new SlittingProblem(
+                "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "FAST",
+                SlittingQualityBenchmarkTest.t2985Orders(), 15,
+                null, null, null, 5, null, null, null, null, null, null)
+                .withBatchRegularization(SlittingProblem.BATCH_REG_ZERO_OVER_EVEN, 4, 0);
+
+        HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine();
+        if (highs.isAvailable()) {
+            SlittingResult highsRes = highs.solve(fastWithReg);
+            SlittingValidation.validateResult(fastWithReg, highsRes);
+            assertNotNull(highsRes.batchRegularization());
+            assertTrue(highsRes.batchRegularization().fallbackTriggered());
+            assertEquals("OFF", highsRes.batchRegularization().appliedMode());
+            assertTrue(highsRes.batchRegularization().fallbackReason() != null
+                    && highsRes.batchRegularization().fallbackReason().contains("快捷预览"));
+        }
+
+        try (LinearSlittingSolverEngine ortools = new LinearSlittingSolverEngine()) {
+            SlittingResult ortRes = ortools.solve(fastWithReg);
+            SlittingValidation.validateResult(fastWithReg, ortRes);
+            assertNotNull(ortRes.batchRegularization());
+            assertTrue(ortRes.batchRegularization().fallbackTriggered());
+            assertEquals("OFF", ortRes.batchRegularization().appliedMode());
+            assertTrue(ortRes.batchRegularization().fallbackReason() != null
+                    && ortRes.batchRegularization().fallbackReason().contains("快捷预览"));
+        }
+    }
+
     private static int totalCars(SlittingResult r) {
         return r.patterns().stream().mapToInt(SlittingResult.Pattern::repetitions).sum();
     }

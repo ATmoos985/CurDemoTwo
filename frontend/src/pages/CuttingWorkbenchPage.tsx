@@ -554,10 +554,6 @@ export const CuttingWorkbenchPage: React.FC<{
     () => (s.schemes2D.length ? Math.max(...s.schemes2D.map((x) => x.utilizationPct)) : 0),
     [s.schemes2D]
   );
-  const baseline1D = useMemo(
-    () => s.slitSchemes.find((item) => item.strategyId === 'BASELINE') || null,
-    [s.slitSchemes]
-  );
   const defectSchedules1D = useMemo(
     () =>
       computeDefectSchedules1D({
@@ -746,7 +742,6 @@ export const CuttingWorkbenchPage: React.FC<{
         slitSchemes: s.slitSchemes,
         activeScheme1D,
         setActiveSlitScheme: s.setActiveSlitScheme,
-        baselineCars1D: baseline1D?.totalCars || 0,
         solveElapsedMs: solver.solveElapsedMs,
         slitMaterialMode: s.slitMaterialMode,
         slitMotherWidthMm: s.slitMotherWidthMm,

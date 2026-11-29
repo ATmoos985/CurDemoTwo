@@ -3,6 +3,7 @@ import { toast, fmtN } from '../../lib/core/util.js';
 import {
   ConstraintPackId,
   DEFAULT_SLITTING_SOLVER_SETTINGS,
+  SlittingEngineId,
   SlittingProfile,
   StudioSettings,
   WORKBENCH_STRATEGIES_2D
@@ -256,8 +257,8 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               label="默认求解档位"
               description={
                 draft.slitProfile === 'QUALITY'
-                  ? '精确解：多候选深度寻优，优先压低排产车数与换刀组数'
-                  : '快捷解：轻量快速求解，优先在较短时间内产出稳定方案'
+                  ? '精确解：最终生产优化解，执行深度压车、压组与批量规整'
+                  : '快捷解：数秒内预览能否搭切与是否需要超产，自动跳过批量规整'
               }
             >
               <SegmentedPill<SlittingProfile>
@@ -268,6 +269,27 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                   { value: 'QUALITY', label: '精确解' }
                 ]}
                 onChange={(v) => patchDraft({ slitProfile: v })}
+              />
+            </SettingsRow>
+
+            <SettingsRow
+              rowId="cfg-row-slit-engine"
+              highlighted={highlightedRowId === 'cfg-row-slit-engine'}
+              label="一维求解引擎"
+              description={
+                draft.slitEngine === 'highs-1d'
+                  ? 'HiGHS（可选）：全空间枚举 + IR-L1 稀疏精确与数学下界证明'
+                  : 'OR-Tools（默认）：覆盖快捷预览、精确压车及全套物理约束兜底'
+              }
+            >
+              <SegmentedPill<SlittingEngineId>
+                ariaLabel="一维求解引擎"
+                value={draft.slitEngine || 'ortools-1d'}
+                options={[
+                  { value: 'ortools-1d', label: 'OR-Tools（默认）' },
+                  { value: 'highs-1d', label: 'HiGHS（可选）' }
+                ]}
+                onChange={(v) => patchDraft({ slitEngine: v })}
               />
             </SettingsRow>
 
@@ -432,17 +454,6 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                     onChange={(checked) =>
                       patchDraft({ slitUseOptimizedAssignment: checked })
                     }
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  label="启用深度邻域优化（LNS）"
-                  description="仅精确解生效，大单会增加耗时"
-                >
-                  <BinarySegmented
-                    id="cfg-slit-lns"
-                    ariaLabel="启用深度邻域优化"
-                    checked={draft.slitLnsEnabled}
-                    onChange={(checked) => patchDraft({ slitLnsEnabled: checked })}
                   />
                 </SettingsRow>
                 <details className="mp-cfg-fold">

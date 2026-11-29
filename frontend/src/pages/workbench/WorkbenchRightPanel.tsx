@@ -28,7 +28,9 @@ import { SlittingConfigCard } from './SlittingConfigCard';
 import { MultiMaterialRightSection } from './MultiMaterialRightSection';
 import {
   describeBatchRegularizationBadge,
-  formatBatchRegularizationUtilizationNote
+  describeSlittingFastPreviewStatus,
+  formatBatchRegularizationUtilizationNote,
+  formatSlittingEngineShortLabel
 } from './slittingBatchRegUtils';
 
 export interface WorkbenchRightPanelProps {
@@ -421,6 +423,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
         ) : !is2D && activeScheme1D && activeScheme1D.state === 'SUCCEEDED' ? (() => {
           const br = activeScheme1D.batchRegularization ?? null;
           const brBadge = br ? describeBatchRegularizationBadge(br) : null;
+          const fastBadge =
+            activeScheme1D.strategyId === 'FAST'
+              ? describeSlittingFastPreviewStatus(activeScheme1D.missingRolls, activeScheme1D.overproducedRolls)
+              : null;
+          const engineLabel = formatSlittingEngineShortLabel(activeScheme1D.engine);
           const zeroOddAndSmall =
             br != null && br.oddPatternCount === 0 && br.smallPatternCount === 0;
           return (
@@ -428,6 +435,20 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             <div className="value-hero-head">
               <div className="value-hero-title">{activeScheme1D.strategyName}</div>
               <div className="slit-hero-badges">
+                {fastBadge && (
+                  <span
+                    className={
+                      fastBadge.tone === 'ok'
+                        ? 'slit-breg-pill is-ok num'
+                        : fastBadge.tone === 'err'
+                        ? 'slit-warn-pill is-err num'
+                        : 'slit-warn-pill num'
+                    }
+                    title={fastBadge.title}
+                  >
+                    {fastBadge.label}
+                  </span>
+                )}
                 {brBadge && (
                   <span
                     className={`slit-breg-pill is-${brBadge.tone} num`}
@@ -436,9 +457,15 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                     {brBadge.label}
                   </span>
                 )}
+                <span className="tag num">{engineLabel}</span>
                 <span className="tag ok">已验证</span>
               </div>
             </div>
+            {fastBadge && (
+              <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>
+                快捷预览仅验证能否搭切及是否需超产；请运行「精确」获取最终优化解
+              </div>
+            )}
 
             <div className="value-kpi-grid num">
               <div
@@ -804,7 +831,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 type="button"
                 role="radio"
                 aria-checked={!settings.slitRunBothProfiles && slitProfile === 'FAST'}
-                title="仅运行快捷解，快速出图"
+                title="快捷预览：几秒内验证能否搭切与是否需要超产（跳过批量规整）"
                 className={!settings.slitRunBothProfiles && slitProfile === 'FAST' ? 'on' : ''}
                 onClick={() => {
                   setSlitSpec({ slitProfile: 'FAST' });
@@ -819,7 +846,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 type="button"
                 role="radio"
                 aria-checked={!settings.slitRunBothProfiles && slitProfile === 'QUALITY'}
-                title="仅运行精确解，深度压车"
+                title="精确优化解：最终生产优化方案（支持深度压车与批量规整）"
                 className={!settings.slitRunBothProfiles && slitProfile === 'QUALITY' ? 'on' : ''}
                 onClick={() => {
                   setSlitSpec({ slitProfile: 'QUALITY' });
@@ -834,12 +861,31 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 type="button"
                 role="radio"
                 aria-checked={settings.slitRunBothProfiles}
-                title="并行运行快捷解与精确解，先出先看"
+                title="并行运行快捷预览与精确优化解"
                 className={settings.slitRunBothProfiles ? 'on' : ''}
                 onClick={() => updateStudioSettings({ ...settings, slitRunBothProfiles: true })}
               >
                 双档
               </button>
+            </div>
+            <div className="seg" role="radiogroup" aria-label="一维求解引擎">
+              {(['ortools-1d', 'highs-1d'] as const).map((eng) => {
+                const isHighs = eng === 'highs-1d';
+                const active = (settings.slitEngine || 'ortools-1d') === eng;
+                return (
+                  <button
+                    key={eng}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={isHighs ? '可选切换：HiGHS 第一性原理全空间求解引擎' : '默认主引擎：OR-Tools（快捷预览与精确优化）'}
+                    className={active ? 'on' : ''}
+                    onClick={() => updateStudioSettings({ ...settings, slitEngine: eng })}
+                  >
+                    {isHighs ? 'HiGHS' : 'OR-Tools'}
+                  </button>
+                );
+              })}
             </div>
             <div className="seg" role="radiogroup" aria-label="一维求解目标">
               <button

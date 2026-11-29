@@ -504,5 +504,39 @@ describe('一维批量规整（去奇数车/去零碎车）请求构建、最小
       smallPatternCount: 1,
       minRepetitionsObserved: 2
     });
+
+    const reqDefaultEngine = buildSlittingOptimizationRequest({
+      profile: 'FAST',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 30,
+      timeLimitSeconds: 30,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions(DEFAULT_STUDIO_SETTINGS),
+      clientRequestId: 'slit-eng-default'
+    });
+    expect(reqDefaultEngine.problem).not.toHaveProperty('engine');
+
+    const reqHighsEngine = buildSlittingOptimizationRequest({
+      profile: 'QUALITY',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 0,
+      timeLimitSeconds: 60,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions({ ...DEFAULT_STUDIO_SETTINGS, slitEngine: 'highs-1d' }),
+      clientRequestId: 'slit-eng-highs'
+    });
+    expect(reqHighsEngine.problem.engine).toBe('highs-1d');
   });
 });

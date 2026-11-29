@@ -110,6 +110,42 @@ class OptimizationApiTests {
         assertEquals("SUCCEEDED",job.state(),job.toString());
         var result=json.readValue(call("/api/v2/optimization-results/"+id,null,null).body(),OptimizationResult.class);
         assertEquals("COMPLETE",result.fulfillmentStatus());assertNull(result.layout());assertNotNull(result.slitting());
+        assertEquals("ortools-1d", result.slitting().engine());
         assertTrue(inventory.getMotherRolls().isEmpty());assertFalse(Files.exists(temp.resolve("inventory.json")));
+
+        // 校验 slittingEngines 暴露、非法 engine 拒收及可选 highs-1d 路由
+        var capJson = json.readTree(call("/api/v2/capabilities", null, null).body());
+        assertTrue(capJson.has("slittingEngines") && capJson.get("slittingEngines").isArray());
+        List<String> slittingIds = new ArrayList<>();
+        capJson.get("slittingEngines").forEach(node -> slittingIds.add(node.get("id").asText()));
+        assertTrue(slittingIds.containsAll(List.of("ortools-1d", "highs-1d")), "capabilities 应暴露双 1D 引擎: " + slittingIds);
+
+        assertEquals(400, call("/api/v2/problem-validations",
+                body.replace("\"profile\": \"FAST\"", "\"profile\": \"FAST\", \"engine\": \"bad-engine\""), null).statusCode());
+
+        boolean highsReady = false;
+        for (var node : capJson.get("slittingEngines")) {
+            if ("highs-1d".equals(node.get("id").asText()) && node.get("available").asBoolean()) {
+                highsReady = true;
+            }
+        }
+        String highsBody = body.replace("\"profile\": \"FAST\"", "\"profile\": \"QUALITY\", \"engine\": \"highs-1d\"");
+        var highsVal = call("/api/v2/problem-validations", highsBody, null);
+        if (highsReady) {
+            assertEquals(200, highsVal.statusCode(), highsVal.body());
+            assertEquals("highs-1d", json.readTree(highsVal.body()).get("engine").asText());
+            var highsAcc = call("/api/v2/optimization-jobs", highsBody, UUID.randomUUID().toString());
+            assertEquals(202, highsAcc.statusCode(), highsAcc.body());
+            String hid = json.readTree(highsAcc.body()).get("id").asText();
+            OptimizationJob hJob = null;
+            for (int i = 0; i < 200; i++) {
+                hJob = json.readValue(call("/api/v2/optimization-jobs/" + hid, null, null).body(), OptimizationJob.class);
+                if (hJob.terminal()) break;
+                Thread.sleep(50);
+            }
+            assertEquals("SUCCEEDED", hJob.state(), hJob.toString());
+            var hRes = json.readValue(call("/api/v2/optimization-results/" + hid, null, null).body(), OptimizationResult.class);
+            assertEquals("highs-1d", hRes.slitting().engine());
+        }
     }
 }

@@ -202,8 +202,9 @@ export interface SlittingBatchRegularizationSummary {
 
 export interface SlittingSchemeRun {
   id: string;
-  strategyId: 'BASELINE' | 'FAST' | 'QUALITY';
+  strategyId: 'FAST' | 'QUALITY';
   strategyName: string;
+  engine?: string | null;
   state: 'IDLE' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'TIMED_OUT';
   motherWidthMm: number;
   leftTrimMm: number;

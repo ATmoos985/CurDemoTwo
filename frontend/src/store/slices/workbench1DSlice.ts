@@ -75,17 +75,13 @@ export function createWorkbench1DSlice(
         const keepActive =
           st.activeSlitSchemeId != null &&
           schemes.some(
-            (s) =>
-              s.id === st.activeSlitSchemeId &&
-              s.state === 'SUCCEEDED' &&
-              s.strategyId !== 'BASELINE'
+            (s) => s.id === st.activeSlitSchemeId && s.state === 'SUCCEEDED'
           );
         return {
           slitSchemes: schemes,
           activeSlitSchemeId: keepActive
             ? st.activeSlitSchemeId
-            : schemes.find((s) => s.state === 'SUCCEEDED' && s.strategyId !== 'BASELINE')?.id ||
-              schemes.find((s) => s.state === 'SUCCEEDED')?.id ||
+            : schemes.find((s) => s.state === 'SUCCEEDED')?.id ||
               schemes[0]?.id ||
               null
         };

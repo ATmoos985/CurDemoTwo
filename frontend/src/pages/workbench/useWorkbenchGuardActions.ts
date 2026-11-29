@@ -77,7 +77,7 @@ export function useWorkbenchGuardActions(params: UseWorkbenchGuardActionsParams)
       return schemes2D.some((s) => !s.confirmedSchemeId) || Boolean(activeScheme2D?.layoutDirty);
     }
     return slitSchemes.some(
-      (s) => s.state === 'SUCCEEDED' && !s.confirmedSchemeId && s.strategyId !== 'BASELINE'
+      (s) => s.state === 'SUCCEEDED' && !s.confirmedSchemeId
     );
   }, [is2D, schemes2D, activeScheme2D?.layoutDirty, slitSchemes]);
 

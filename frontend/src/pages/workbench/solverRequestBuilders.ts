@@ -105,6 +105,7 @@ export function buildSlittingOptimizationRequest(params: BuildSlittingOptimizati
       lnsEnabled: advOpts.lnsEnabled,
       ...physicalFields,
       ...batchRegFields,
+      ...(advOpts.engine === 'highs-1d' ? { engine: 'highs-1d' as const } : {}),
       orders: orders.map((o) => ({
         id: o.id,
         widthMm: Math.floor(o.widthMm),

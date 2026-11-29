@@ -814,19 +814,23 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                     constrained, OrToolsSlittingDiagnostics.none("CONSTRAINED", System.currentTimeMillis() - kernelStartedAt));
         }
 
+        boolean fast = "FAST".equals(p.profile());
         String batchRegFallbackReason = null;
         if (p.isBatchRegularizationEnabled()) {
-            OrToolsBatchRegularizationAdapter.AttemptOutcome regOutcome =
-                    OrToolsBatchRegularizationAdapter.trySolve(p, internalBudgetMs, kernelStartedAt);
-            if (regOutcome.detailed() != null) {
-                return regOutcome.detailed();
+            if (fast) {
+                batchRegFallbackReason = "快捷预览模式已跳过批量规整，专注验证能否搭切与是否需超产；请使用精确解执行最终优化";
+            } else {
+                OrToolsBatchRegularizationAdapter.AttemptOutcome regOutcome =
+                        OrToolsBatchRegularizationAdapter.trySolve(p, internalBudgetMs, kernelStartedAt);
+                if (regOutcome.detailed() != null) {
+                    return regOutcome.detailed();
+                }
+                batchRegFallbackReason = regOutcome.fallbackReason();
+                long elapsedSoFar = System.currentTimeMillis() - kernelStartedAt;
+                internalBudgetMs = Math.max(1_000L, internalBudgetMs - elapsedSoFar);
             }
-            batchRegFallbackReason = regOutcome.fallbackReason();
-            long elapsedSoFar = System.currentTimeMillis() - kernelStartedAt;
-            internalBudgetMs = Math.max(1_000L, internalBudgetMs - elapsedSoFar);
         }
 
-        boolean fast = "FAST".equals(p.profile());
         var config = new SolverConfig(p.minWidthMm(), p.maxWidthMm(), p.widthStepMm(), p.motherWidthMm());
         config.setMode(p.minWidthMm() == p.maxWidthMm() ? "fixed" : "variable");
 

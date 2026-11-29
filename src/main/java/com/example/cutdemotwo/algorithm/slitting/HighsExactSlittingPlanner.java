@@ -80,6 +80,8 @@ final class HighsExactSlittingPlanner {
         int maxDistinct = problem.maxDistinctWidths() != null
                 ? problem.maxDistinctWidths() : DEFAULT_MAX_DISTINCT_WIDTHS;
         boolean regEnabled = problem.isBatchRegularizationEnabled();
+        boolean fastProfile = "FAST".equals(problem.profile());
+        boolean effectiveRegEnabled = regEnabled && !fastProfile;
         int remainingOverCap = problem.totalOverCap();
         List<SolvedGroup> solvedGroups = new ArrayList<>(groups.size());
         int groupRemaining = groups.size();
@@ -91,9 +93,11 @@ final class HighsExactSlittingPlanner {
         boolean allL2Proven = true;
         int totalEnumerated = 0;
         int totalLpCalls = 0;
-        boolean anyRegFallback = false;
+        boolean anyRegFallback = regEnabled && fastProfile;
         boolean anyRegApplied = false;
-        String firstRegFallbackReason = null;
+        String firstRegFallbackReason = (regEnabled && fastProfile)
+                ? "快捷预览模式已跳过批量规整，专注验证能否搭切与是否需超产；请使用精确解执行最终优化"
+                : null;
         Set<String> usedChannels = new LinkedHashSet<>();
 
         for (var entry : groups.entrySet()) {
@@ -131,8 +135,8 @@ final class HighsExactSlittingPlanner {
                         "全量花型数超过安全上限 " + MAX_ENUMERATED_PATTERNS + " 或枚举超时");
             }
 
-            // 若启用可配置批量规整：前置共享调度器尝试模式 1/2；不适用或超限时安全回退下方标准精确解
-            if (regEnabled && strictEnum.patternCount() > 0) {
+            // 若启用可配置批量规整（仅精确解执行，FAST 快捷解跳过）：前置共享调度器尝试模式 1/2
+            if (effectiveRegEnabled && strictEnum.patternCount() > 0) {
                 int origRollsLb = estimateGroupL1LowerBound(
                         strictEnum, problem.maxWidthMm(), remainingOverCap, problem.profile(), bridge, backend, groupDeadline);
                 totalLpCalls++;
@@ -163,7 +167,7 @@ final class HighsExactSlittingPlanner {
                 if (firstRegFallbackReason == null) {
                     firstRegFallbackReason = regOut.fallbackReason();
                 }
-            } else if (regEnabled) {
+            } else if (effectiveRegEnabled) {
                 anyRegFallback = true;
                 if (firstRegFallbackReason == null) {
                     firstRegFallbackReason = "严格区间无合法全量花型，已自动回退标准精确解";

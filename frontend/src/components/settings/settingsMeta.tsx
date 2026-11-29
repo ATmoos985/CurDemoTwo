@@ -298,10 +298,11 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-stagnation', title: '极速早停停滞阈值', keywords: '早停 停滞 stagnation 毫秒 收敛' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-fallback', title: '备用引擎自动回退', keywords: '回退 备用 引擎 容错' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-strategies2d', title: '二维并行排料策略', keywords: '策略 经向 旋转 异形 进化 基线' },
-  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-profile', title: '一维默认求解档位（快捷解 / 精确解）', keywords: '一维 分切 快捷解 精确解 档位' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-profile', title: '一维默认求解档位（快捷解 / 精确解）', keywords: '一维 分切 快捷解 精确解 预览 档位' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-engine', title: '一维求解引擎（OR-Tools / HiGHS）', keywords: '一维 引擎 ortools highs 切换' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-both', title: '同时对照快捷解与精确解', keywords: '一维 对照 快捷解 精确解' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-time', title: '一维总求解时限', keywords: '一维 分切 时限 秒' },
-  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-adv', title: '一维底层算法超参', keywords: 'topk 迭代 花型池 超产 宽幅 换刀 lns', developerOnly: true },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-adv', title: '一维底层算法超参', keywords: 'topk 迭代 花型池 超产 宽幅 换刀', developerOnly: true },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-engine-table', title: '求解内核能力与引擎状态表', keywords: '内核 引擎 并发 线程 状态', developerOnly: true },
 
   { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-row-export-prefix', title: 'CAM 导出文件前缀', keywords: '导出 前缀 dxf nc cam 文件名' },
