@@ -30,6 +30,8 @@ class NativeSolverFallbackApiTests {
         r.add("cutdemo.seed-demo-data", () -> false);
         r.add("packingsolver.executable.path", () -> temp.resolve("missing-packingsolver.exe").toString());
         r.add("packingsolver.irregular.executable.path", () -> temp.resolve("missing-packingsolver-irregular.exe").toString());
+        r.add("cutkernel.guillotine.executable.path", () -> temp.resolve("missing-cutkernel-guillotine.exe").toString());
+        r.add("cutkernel.irregular.executable.path", () -> temp.resolve("missing-cutkernel-irregular.exe").toString());
     }
     @Value("${local.server.port}") int port;
     private final ObjectMapper json = new ObjectMapper();

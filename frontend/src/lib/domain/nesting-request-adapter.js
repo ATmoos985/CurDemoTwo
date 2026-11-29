@@ -211,7 +211,7 @@ export function buildSafeNestingRequest2D({
     const engine = strategy.enginePref === 'deepnest'
         ? (mode === 'CONTOUR' ? 'deepnest' : 'javaguillotine')
         : strategy.enginePref === 'java'
-        ? (mode === 'CONTOUR' ? 'javairregular' : 'javaguillotine')
+        ? (mode === 'CONTOUR' ? 'cutkernel-irregular' : 'javaguillotine')
         : 'auto';
 
     const openLengthScenario = scenario !== 'FIXED_BED';

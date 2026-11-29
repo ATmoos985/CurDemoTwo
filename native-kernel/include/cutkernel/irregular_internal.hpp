@@ -1,0 +1,275 @@
+#pragma once
+
+#include "cutkernel/irregular_protocol.hpp"
+#include "clipper2/clipper.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace cutkernel::irregular {
+
+inline constexpr double SCALE = 100.0; // 0.01 mm integer precision
+inline constexpr int64_t SCALE_I64 = 100;
+
+inline int64_t toI64(double mm) { return static_cast<int64_t>(std::llround(mm * SCALE)); }
+inline double toMm(int64_t units) { return static_cast<double>(units) / SCALE; }
+
+inline double crossD(const Clipper2Lib::Point64& a, const Clipper2Lib::Point64& b, const Clipper2Lib::Point64& c) {
+    return static_cast<double>(b.x - a.x) * static_cast<double>(c.y - a.y)
+         - static_cast<double>(b.y - a.y) * static_cast<double>(c.x - a.x);
+}
+
+inline double dotD(const Clipper2Lib::Point64& a, const Clipper2Lib::Point64& b, const Clipper2Lib::Point64& c) {
+    return static_cast<double>(b.x - a.x) * static_cast<double>(c.x - b.x)
+         + static_cast<double>(b.y - a.y) * static_cast<double>(c.y - b.y);
+}
+
+inline int sgnD(double v) { return (v > 0.5) ? 1 : ((v < -0.5) ? -1 : 0); }
+
+inline Clipper2Lib::Path64 rectPath64(int64_t x0, int64_t y0, int64_t x1, int64_t y1) {
+    return {
+        Clipper2Lib::Point64(x0, y0), Clipper2Lib::Point64(x1, y0),
+        Clipper2Lib::Point64(x1, y1), Clipper2Lib::Point64(x0, y1)
+    };
+}
+
+struct IRect {
+    int64_t minX = 0, minY = 0, maxX = 0, maxY = 0;
+    int64_t width() const { return maxX - minX; }
+    int64_t height() const { return maxY - minY; }
+    bool valid() const { return maxX > minX && maxY > minY; }
+    bool intersects(const IRect& o, int64_t pad = 0) const {
+        return maxX >= o.minX - pad && minX <= o.maxX + pad
+            && maxY >= o.minY - pad && minY <= o.maxY + pad;
+    }
+};
+
+inline IRect computeBbox(const Clipper2Lib::Path64& path) {
+    IRect r;
+    if (path.empty()) return r;
+    r.minX = r.maxX = path[0].x;
+    r.minY = r.maxY = path[0].y;
+    for (size_t i = 1; i < path.size(); ++i) {
+        r.minX = std::min(r.minX, path[i].x);
+        r.minY = std::min(r.minY, path[i].y);
+        r.maxX = std::max(r.maxX, path[i].x);
+        r.maxY = std::max(r.maxY, path[i].y);
+    }
+    return r;
+}
+
+inline double signedArea2D(const Clipper2Lib::Path64& path) {
+    if (path.size() < 3) return 0.0;
+    double sum = 0.0;
+    size_t n = path.size();
+    for (size_t i = 0; i < n; ++i) {
+        size_t j = (i + 1) % n;
+        sum += static_cast<double>(path[i].x) * static_cast<double>(path[j].y)
+             - static_cast<double>(path[j].x) * static_cast<double>(path[i].y);
+    }
+    return sum;
+}
+
+inline double polygonAreaMm2(const Clipper2Lib::Path64& path) {
+    return std::abs(signedArea2D(path)) / (2.0 * SCALE * SCALE);
+}
+
+inline void ensurePositiveWinding(Clipper2Lib::Path64& path) {
+    if (signedArea2D(path) < 0.0) std::reverse(path.begin(), path.end());
+}
+
+struct ConvexPoly {
+    Clipper2Lib::Path64 pts;
+    IRect bbox;
+};
+
+struct PreparedOri {
+    int oriIdx = 0;
+    int angleDeg = 0;
+    double widthMm = 0.0, heightMm = 0.0;
+    int64_t width64 = 0, height64 = 0;
+    double anchorX = 0.0, anchorY = 0.0;
+
+    Clipper2Lib::Path64 exactOuter;
+    Clipper2Lib::Paths64 exactHoles;
+    Clipper2Lib::Path64 proxyOuter;
+    Clipper2Lib::Path64 collOuter;
+    Clipper2Lib::Paths64 collHoles;
+
+    IRect exactBbox, collBbox;
+    std::vector<ConvexPoly> collConvex;
+    std::vector<ConvexPoly> proxyConvex;
+    double exactAreaMm2 = 0.0, collAreaMm2 = 0.0;
+};
+
+struct PreparedItemType {
+    int typeIdx = 0, typeId = 0, qty = 0;
+    double netArea = 0.0;
+    double minXMm = 0.0, maxXMm = 0.0;
+    int64_t minX64 = 0, maxX64 = 0;
+    bool useExplicitHardDefects = false;
+    std::vector<uint8_t> isHardDefect;
+    bool patternMatchX = false, patternMatchY = false;
+    double patternPeriodX = 0.0, patternPeriodY = 0.0;
+    double patternPhaseX = 0.0, patternPhaseY = 0.0;
+    double patternTolerance = 1.0;
+    std::vector<PreparedOri> orientations;
+};
+
+struct PreparedExclusion {
+    int id = 0;
+    Clipper2Lib::Path64 poly;
+    IRect bbox;
+    std::vector<ConvexPoly> convex;
+};
+
+struct PreparedContext {
+    IrregularRequest req;
+    bool isStripMode = false, isRectMaterial = true;
+    double matWMm = 0.0, matHMm = 0.0;
+    int64_t matW64 = 0, matH64 = 0;
+    Clipper2Lib::Path64 matOuter, matHull;
+    Clipper2Lib::Paths64 matHoles, matConcavities;
+    double matAreaMm2 = 0.0;
+    double effectiveGapMm = 0.0;
+    int64_t gapHalfPad64 = 0, gapFullPad64 = 0;
+    std::vector<PreparedExclusion> exclusions;
+    std::vector<PreparedItemType> itemTypes;
+    int totalRequested = 0, sanitizedCount = 0;
+    double totalRequestedAreaMm2 = 0.0;
+    std::chrono::steady_clock::time_point startTime, deadline;
+};
+
+struct PlacementState {
+    int instId = 0, typeIdx = 0, oriIdx = 0;
+    int64_t x64 = 0, y64 = 0;
+    IRect collBbox, exactBbox;
+};
+
+struct SolutionState {
+    std::vector<PlacementState> placements;
+    int placedCount = 0;
+    double placedAreaMm2 = 0.0;
+    int64_t usedLength64 = 0;
+    double softPenalty = 0.0;
+    bool complete = false;
+};
+
+inline void updatePlacementBox(const PreparedContext& ctx, PlacementState& p) {
+    const auto& ori = ctx.itemTypes[p.typeIdx].orientations[p.oriIdx];
+    p.collBbox = {ori.collBbox.minX + p.x64, ori.collBbox.minY + p.y64,
+                  ori.collBbox.maxX + p.x64, ori.collBbox.maxY + p.y64};
+    p.exactBbox = {ori.exactBbox.minX + p.x64, ori.exactBbox.minY + p.y64,
+                   ori.exactBbox.maxX + p.x64, ori.exactBbox.maxY + p.y64};
+}
+
+// geometry_ops.cpp
+Clipper2Lib::Path64 sanitizePolygon(const std::vector<Point2D>& pts, bool* wasSanitized);
+Clipper2Lib::Path64 buildConservativeProxy(const Clipper2Lib::Path64& exactCCW, int maxVerts, bool* simplified);
+Clipper2Lib::Path64 inflateConservative(const Clipper2Lib::Path64& ccw, double deltaUnits, int maxVerts);
+Clipper2Lib::Paths64 shrinkPolygon(const Clipper2Lib::Path64& ccw, double deltaUnits);
+Clipper2Lib::Path64 convexHullCCW(const Clipper2Lib::Path64& pts);
+PreparedContext buildPreparedContext(const IrregularRequest& req);
+
+double axisPatternErrorMm(double coordMm, double anchorMm, double phaseMm, double periodMm);
+double snapAxisNearestMm(double rawMm, double anchorMm, double phaseMm, double periodMm,
+                         double tolMm, double minBoundMm, double maxBoundMm);
+bool isPlacementDomainFeasible(const PreparedContext& ctx, const PreparedItemType& item,
+                               const PreparedOri& ori, int64_t x64, int64_t y64);
+double overlapAreaExactMm2(const Clipper2Lib::Paths64& a, const Clipper2Lib::Paths64& b);
+bool isInsideMaterialExact(const PreparedContext& ctx, const PreparedOri& ori, int64_t x64, int64_t y64);
+bool violatesMinGapExact(const PreparedOri& oriA, int64_t ax, int64_t ay,
+                         const PreparedOri& oriB, int64_t bx, int64_t by, double minGapMm);
+bool validateSolutionExact(const PreparedContext& ctx, const std::vector<PlacementState>& placements,
+                           std::string* errOut = nullptr);
+
+// nfp_engine.cpp
+std::vector<ConvexPoly> decomposeConvexCCW(const Clipper2Lib::Path64& ccwPoly);
+Clipper2Lib::Path64 minkowskiSumConvexCCW(const Clipper2Lib::Path64& p, const Clipper2Lib::Path64& q);
+Clipper2Lib::Paths64 computeOuterNfpPaths(const Clipper2Lib::Path64& polyA,
+                                          const std::vector<ConvexPoly>& convA,
+                                          const Clipper2Lib::Path64& polyB,
+                                          const std::vector<ConvexPoly>& convB);
+Clipper2Lib::Paths64 computeConvexIfp(const Clipper2Lib::Path64& convexContainer,
+                                      const Clipper2Lib::Path64& polyB, const IRect& bboxB);
+double satConvexOverlapScore(const ConvexPoly& a, int64_t ax, int64_t ay,
+                             const ConvexPoly& b, int64_t bx, int64_t by,
+                             int64_t* outPushX = nullptr, int64_t* outPushY = nullptr);
+double pairCollisionPenalty(const PreparedContext& ctx,
+                            const PreparedOri& oriA, int64_t ax, int64_t ay,
+                            const PreparedOri& oriB, int64_t bx, int64_t by,
+                            int64_t* outPushX = nullptr, int64_t* outPushY = nullptr);
+double obstacleCollisionPenalty(const PreparedContext& ctx, const PreparedItemType& item,
+                                const PreparedOri& ori, int64_t x64, int64_t y64,
+                                double* outSoftPenalty = nullptr);
+
+class NfpCache {
+public:
+    explicit NfpCache(const PreparedContext& ctx) : ctx_(ctx) {}
+    void inheritPairCachesFrom(const NfpCache& src) {
+        outerCache_ = src.outerCache_;
+        holeIfpCache_ = src.holeIfpCache_;
+    }
+    const Clipper2Lib::Paths64& getOuterNfp(int typeA, int rotA, int typeB, int rotB);
+    const Clipper2Lib::Paths64& getStaticIfp(int typeIdx, int rotIdx, bool avoidSoftDefects);
+    const Clipper2Lib::Paths64& getHoleIfp(int outerType, int outerRot, int holeIdx,
+                                           int innerType, int innerRot);
+private:
+    const PreparedContext& ctx_;
+    std::unordered_map<uint64_t, Clipper2Lib::Paths64> outerCache_, staticIfpCache_, holeIfpCache_;
+    static uint64_t outerKey(int tA, int rA, int tB, int rB) {
+        return (uint64_t(tA) << 48) | (uint64_t(rA) << 32) | (uint64_t(tB) << 16) | uint64_t(rB);
+    }
+    static uint64_t ifpKey(int t, int r, bool avoidSoft) {
+        return (uint64_t(t) << 20) | (uint64_t(r) << 4) | (avoidSoft ? 1ULL : 0ULL);
+    }
+    static uint64_t holeKey(int ot, int orot, int hidx, int it, int irot) {
+        return (uint64_t(ot) << 48) | (uint64_t(orot) << 38) | (uint64_t(hidx) << 26)
+             | (uint64_t(it) << 12) | uint64_t(irot);
+    }
+};
+
+// irregular_solver.cpp (reusable partial NFP constructor for LNS)
+enum class PlacementMode {
+    COMPACT_GRAVITY, BOTTOM_LEFT, LEFT_BOTTOM, MIN_BBOX, CONTACT_CLUSTER, MAX_CONTACT_LOCAL
+};
+struct PieceOrderEntry {
+    int typeIdx = 0;
+    int preferredOri = 0;
+};
+
+SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
+                                  const std::vector<PlacementState>& basePlaced,
+                                  const std::vector<PieceOrderEntry>& order,
+                                  PlacementMode mode, bool greedyAngles, bool avoidSoftDefects,
+                                  std::chrono::steady_clock::time_point deadline,
+                                  uint64_t graspSeed = 0);
+bool runWindowGaSearch(const PreparedContext& ctx, NfpCache& nfp, SolutionState& ioBest,
+                       uint64_t seed, std::chrono::steady_clock::time_point deadline);
+bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
+                        std::chrono::steady_clock::time_point deadline);
+
+// gls_compactor.cpp
+bool isTimedOut(const PreparedContext& ctx, int marginMs = 0);
+double computeSolutionArea(const PreparedContext& ctx, const std::vector<PlacementState>& ps);
+int64_t computeUsedLength64(const PreparedContext& ctx, const std::vector<PlacementState>& ps);
+void compactDirectionalCorner(const PreparedContext& ctx, std::vector<PlacementState>& placements,
+                              int64_t maxLength64, int64_t dxMain, int64_t dyMain,
+                              std::chrono::steady_clock::time_point deadline);
+void compactDirectional(const PreparedContext& ctx, std::vector<PlacementState>& placements,
+                        int64_t maxLength64, std::chrono::steady_clock::time_point deadline);
+bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState>& ioPlacements,
+                          int64_t targetLen64, uint64_t seed,
+                          std::chrono::steady_clock::time_point deadline,
+                          NfpCache* nfpOpt = nullptr);
+bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                     std::chrono::steady_clock::time_point deadline);
+bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                       std::chrono::steady_clock::time_point deadline);
+
+} // namespace cutkernel::irregular

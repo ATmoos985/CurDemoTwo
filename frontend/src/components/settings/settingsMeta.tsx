@@ -219,8 +219,8 @@ const ENGINE_DISPLAY_NAMES: Record<string, string> = {
   crosscut: '通幅横切引擎',
   deepnest: '异形轮廓排料引擎',
   'cutkernel-guillotine': '自主高精度直刀内核 (C++)',
+  'cutkernel-irregular': '自主高精度异形内核 (C++)',
   javaguillotine: '二维直刀排料引擎',
-  javairregular: '异形快速排料引擎',
   packingsolver: '高精度直刀引擎',
   'packingsolver-irregular': '高精度异形引擎',
   'ortools-1d': '一维分切搭切引擎'

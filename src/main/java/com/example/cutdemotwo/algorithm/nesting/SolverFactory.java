@@ -38,6 +38,7 @@ public class SolverFactory implements NestingSolver {
     private static final Map<String, String> FALLBACKS = Map.of(
             "cutkernel-guillotine", "javaguillotine",
             "packingsolver", "javaguillotine",
+            "cutkernel-irregular", "deepnest",
             "packingsolver-irregular", "deepnest"
     );
     /** 原生 C++ 引擎尚未支持窗帘声明式约束，检测到窗帘规则时需跳过并路由至自主引擎。 */
@@ -79,7 +80,9 @@ public class SolverFactory implements NestingSolver {
     }
 
     public List<EngineCapabilities> capabilities() {
-        return engineMap.values().stream().map(ICutSolverEngine::capabilities)
+        return engineMap.values().stream()
+                .filter(engine -> !"javairregular".equalsIgnoreCase(engine.getEngineType()))
+                .map(ICutSolverEngine::capabilities)
                 .sorted(Comparator.comparing(EngineCapabilities::id)).toList();
     }
 
@@ -111,7 +114,13 @@ public class SolverFactory implements NestingSolver {
         if (autoRequested)
             requested = switch (mode) {
                 case "CROSSCUT" -> "crosscut";
-                case "CONTOUR" -> "deepnest";
+                case "CONTOUR" -> {
+                    ICutSolverEngine cutKernelIrreg = engineMap.get("cutkernel-irregular");
+                    if (cutKernelIrreg != null && cutKernelIrreg.isAvailable()) {
+                        yield "cutkernel-irregular";
+                    }
+                    yield "deepnest";
+                }
                 default -> {
                     ICutSolverEngine cutKernel = engineMap.get("cutkernel-guillotine");
                     if (cutKernel != null && cutKernel.isAvailable()) {
@@ -133,6 +142,11 @@ public class SolverFactory implements NestingSolver {
                 ICutSolverEngine cutKernel = engineMap.get("cutkernel-guillotine");
                 if (cutKernel != null && cutKernel.isAvailable()) {
                     autonomousId = "cutkernel-guillotine";
+                }
+            } else if (requiresAutonomousContour && "packingsolver-irregular".equals(requestedLower)) {
+                ICutSolverEngine cutKernelIrreg = engineMap.get("cutkernel-irregular");
+                if (cutKernelIrreg != null && cutKernelIrreg.isAvailable()) {
+                    autonomousId = "cutkernel-irregular";
                 }
             }
             ICutSolverEngine autonomous = autonomousId == null ? null : engineMap.get(autonomousId);

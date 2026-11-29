@@ -1,14 +1,14 @@
 ﻿<#
 .SYNOPSIS
-    一键在 Windows 上配置、编译、测试并安装 CutDemoTwo 自主可控 C++20 二维直刀内核 (cutkernel_guillotine)。
+    一键在 Windows 上配置、编译、测试并安装 CutDemoTwo 自主可控 C++20 二维内核 (cutkernel_guillotine 与 cutkernel_irregular)。
 
 .DESCRIPTION
     1. 自动探测 Visual Studio 2019/2022 BuildTools (vswhere.exe + vcvars64.bat)
     2. 自动探测 CMake (>= 3.20，回退 CLion 自带版本) 与 Ninja (回退 CLion 自带版本)
     3. 配置并构建 Release + 静态运行时 (/MT) 到 data/solver-build/native-kernel-win
-    4. 编译 cutkernel_guillotine 与 cutkernel_guillotine_tests，并运行单元测试
-    5. 测试通过后安装 cutkernel_guillotine.exe 至 data/solver/cutkernel_guillotine.exe
-       并复制 nlohmann/json 许可证至 data/solver/licenses/LICENSE-nlohmann-json.MIT
+    4. 编译 cutkernel_guillotine、cutkernel_guillotine_tests、cutkernel_irregular 与 cutkernel_irregular_tests，并依次运行单元测试
+    5. 测试通过后安装 cutkernel_guillotine.exe 与 cutkernel_irregular.exe 至 data/solver/
+       并复制 nlohmann/json 与 Clipper2 许可证至 data/solver/licenses/
 
 .PARAMETER SkipTests
     跳过编译后的 C++ 单元测试运行（不建议在正式构建时开启）。
@@ -36,9 +36,12 @@ $SourceDir = Join-Path $RepoRoot 'native-kernel'
 $BuildDir = Join-Path $RepoRoot 'data\solver-build\native-kernel-win'
 $InstallDir = Join-Path $RepoRoot 'data\solver'
 $LicenseDir = Join-Path $InstallDir 'licenses'
-$TargetExe = Join-Path $InstallDir 'cutkernel_guillotine.exe'
-$SourceLicense = Join-Path $SourceDir 'third_party\nlohmann\LICENSE.MIT'
-$TargetLicense = Join-Path $LicenseDir 'LICENSE-nlohmann-json.MIT'
+$TargetGuillotineExe = Join-Path $InstallDir 'cutkernel_guillotine.exe'
+$TargetIrregularExe = Join-Path $InstallDir 'cutkernel_irregular.exe'
+$SourceNlohmannLicense = Join-Path $SourceDir 'third_party\nlohmann\LICENSE.MIT'
+$TargetNlohmannLicense = Join-Path $LicenseDir 'LICENSE-nlohmann-json.MIT'
+$SourceClipperLicense = Join-Path $SourceDir 'third_party\clipper2\LICENSE'
+$TargetClipperLicense = Join-Path $LicenseDir 'LICENSE-clipper2.txt'
 
 function Write-Step([string]$Message) {
     Write-Host "[cutkernel-build] $Message" -ForegroundColor Cyan
@@ -221,46 +224,64 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $parallelJobs = if ($Jobs -gt 0) { $Jobs } else { [Math]::Max(2, [Environment]::ProcessorCount) }
+$targets = @('cutkernel_guillotine', 'cutkernel_guillotine_tests', 'cutkernel_irregular', 'cutkernel_irregular_tests')
 $buildArgs = @(
     '--build', $BuildDir,
-    '--target', 'cutkernel_guillotine', 'cutkernel_guillotine_tests',
+    '--target'
+) + $targets + @(
     '--parallel', "$parallelJobs"
 )
 if (-not $ninjaExe) {
     $buildArgs += @('--config', 'Release')
 }
 
-Write-Step "编译 cutkernel_guillotine 与 cutkernel_guillotine_tests (并行度=$parallelJobs)"
+Write-Step "编译 $($targets -join '、') (并行度=$parallelJobs)"
 & $cmakeExe @buildArgs
 if ($LASTEXITCODE -ne 0) {
     throw "CMake 编译失败，退出码：$LASTEXITCODE"
 }
 
-$builtSolver = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_guillotine.exe'
-$builtTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_guillotine_tests.exe'
+$builtGuillotineSolver = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_guillotine.exe'
+$builtGuillotineTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_guillotine_tests.exe'
+$builtIrregularSolver = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_irregular.exe'
+$builtIrregularTests = Resolve-BuiltBinary -BaseBuildDir $BuildDir -ExeName 'cutkernel_irregular_tests.exe'
 
 if ($SkipTests) {
-    Write-Step "已开启 -SkipTests，跳过运行 cutkernel_guillotine_tests.exe"
+    Write-Step "已开启 -SkipTests，跳过运行 cutkernel_guillotine_tests.exe 与 cutkernel_irregular_tests.exe"
 } else {
-    Write-Step "运行 C++ 单元测试: $builtTests"
-    & $builtTests
-    if ($LASTEXITCODE -ne 0) {
-        throw "cutkernel_guillotine_tests.exe 单元测试失败，退出码：$LASTEXITCODE；中止安装。"
+    foreach ($testItem in @(
+        @{ Name = 'cutkernel_guillotine_tests.exe'; Path = $builtGuillotineTests },
+        @{ Name = 'cutkernel_irregular_tests.exe'; Path = $builtIrregularTests }
+    )) {
+        Write-Step "运行 C++ 单元测试 ($($testItem.Name)): $($testItem.Path)"
+        & $testItem.Path
+        if ($LASTEXITCODE -ne 0) {
+            throw "$($testItem.Name) 单元测试失败，退出码：$LASTEXITCODE；中止安装。"
+        }
+        Write-Step "$($testItem.Name) 单元测试通过 (退出码 0)"
     }
-    Write-Step "C++ 单元测试通过 (退出码 0)"
 }
 
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 New-Item -ItemType Directory -Path $LicenseDir -Force | Out-Null
 
-Copy-Item -LiteralPath $builtSolver -Destination $TargetExe -Force
-Write-Step "已安装内核可执行文件: $TargetExe"
+foreach ($binaryItem in @(
+    @{ Src = $builtGuillotineSolver; Dst = $TargetGuillotineExe },
+    @{ Src = $builtIrregularSolver; Dst = $TargetIrregularExe }
+)) {
+    Copy-Item -LiteralPath $binaryItem.Src -Destination $binaryItem.Dst -Force
+    Write-Step "已安装内核可执行文件: $($binaryItem.Dst)"
+}
 
-if (Test-Path -LiteralPath $SourceLicense) {
-    Copy-Item -LiteralPath $SourceLicense -Destination $TargetLicense -Force
-    Write-Step "已安装第三方许可证: $TargetLicense"
-} else {
-    Write-Warning "未找到许可证文件：$SourceLicense"
+foreach ($licenseItem in @(
+    @{ Src = $SourceNlohmannLicense; Dst = $TargetNlohmannLicense },
+    @{ Src = $SourceClipperLicense; Dst = $TargetClipperLicense }
+)) {
+    if (-not (Test-Path -LiteralPath $licenseItem.Src)) {
+        throw "未找到第三方许可证文件：$($licenseItem.Src)"
+    }
+    Copy-Item -LiteralPath $licenseItem.Src -Destination $licenseItem.Dst -Force
+    Write-Step "已安装第三方许可证: $($licenseItem.Dst)"
 }
 
 Write-Step "构建与安装完成！"

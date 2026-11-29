@@ -5,11 +5,13 @@ RUN apt-get -o Acquire::Retries=5 update \
     && rm -rf /var/lib/apt/lists/*
 COPY native-kernel ./native-kernel
 RUN cmake -S native-kernel -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    && cmake --build build --target cutkernel_guillotine cutkernel_guillotine_tests --parallel 2 \
+    && cmake --build build --target cutkernel_guillotine cutkernel_guillotine_tests cutkernel_irregular cutkernel_irregular_tests --parallel 2 \
     && ctest --test-dir build --output-on-failure \
     && mkdir -p /output/licenses \
     && cp build/cutkernel_guillotine /output/cutkernel_guillotine \
-    && cp native-kernel/third_party/nlohmann/LICENSE.MIT /output/licenses/LICENSE-nlohmann-json.MIT
+    && cp build/cutkernel_irregular /output/cutkernel_irregular \
+    && cp native-kernel/third_party/nlohmann/LICENSE.MIT /output/licenses/LICENSE-nlohmann-json.MIT \
+    && cp native-kernel/third_party/clipper2/LICENSE /output/licenses/LICENSE-clipper2.txt
 
 FROM ubuntu:24.04 AS solver
 ARG PACKINGSOLVER_REVISION=3f4faae1a4bc42e2276c5729878933010d37ca14
@@ -75,9 +77,13 @@ RUN apt-get -o Acquire::Retries=5 update \
 COPY --from=build /workspace/target/CutDemoTwo-0.0.1-SNAPSHOT.jar /app/app.jar
 COPY --from=solver /output /opt/solver
 COPY --from=cutkernel /output/cutkernel_guillotine /opt/solver/cutkernel_guillotine
+COPY --from=cutkernel /output/cutkernel_irregular /opt/solver/cutkernel_irregular
+COPY --from=cutkernel /output/licenses/LICENSE-nlohmann-json.MIT /opt/solver/licenses/LICENSE-nlohmann-json.MIT
+COPY --from=cutkernel /output/licenses/LICENSE-clipper2.txt /opt/solver/licenses/LICENSE-clipper2.txt
 ENV PACKINGSOLVER_PATH=/opt/solver/packingsolver_rectangleguillotine
 ENV PACKINGSOLVER_IRREGULAR_PATH=/opt/solver/packingsolver_irregular
 ENV CUTKERNEL_GUILLOTINE_PATH=/opt/solver/cutkernel_guillotine
+ENV CUTKERNEL_IRREGULAR_PATH=/opt/solver/cutkernel_irregular
 USER cutdemo
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 CMD curl --fail --silent http://127.0.0.1:8080/api/health || exit 1
