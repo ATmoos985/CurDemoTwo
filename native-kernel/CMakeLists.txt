@@ -25,6 +25,7 @@ endif()
 
 add_library(cutkernel_guillotine_lib STATIC
     src/guillotine/guillotine_solver.cpp
+    src/guillotine/multi_bin_solver.cpp
     src/guillotine/branching_scheme.cpp
     src/guillotine/beam_search.cpp
     src/guillotine/greedy_refill.cpp
@@ -86,3 +87,9 @@ add_executable(cutkernel_irregular_tests
 )
 target_link_libraries(cutkernel_irregular_tests PRIVATE cutkernel_irregular_lib)
 add_test(NAME cutkernel_irregular_tests COMMAND cutkernel_irregular_tests)
+
+add_executable(cutkernel_multibin_tests
+    tests/test_multi_bin.cpp
+)
+target_link_libraries(cutkernel_multibin_tests PRIVATE cutkernel_guillotine_lib)
+add_test(NAME cutkernel_multibin_tests COMMAND cutkernel_multibin_tests)
