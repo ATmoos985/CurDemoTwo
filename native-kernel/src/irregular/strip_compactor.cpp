@@ -258,10 +258,10 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
                 }
             }
             if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, tailOrder, &fixedPrefix);
-            const std::atomic<int64_t>* boundPtr = (!laserActive && sharedBest) ? &sharedBest->bestLen64 : nullptr;
+            const std::atomic<int64_t>* boundPtr = (ctx.totalRequested >= 80 && !laserActive && sharedBest) ? &sharedBest->bestLen64 : nullptr;
             s = constructNfpPartial(ctx, nfp, fixedPrefix, tailOrder, pm, (rng() % 3 != 0), true, deadline, 0ULL, laser, boundPtr);
         } else {
-            const std::atomic<int64_t>* boundPtr = (!laserActive && sharedBest) ? &sharedBest->bestLen64 : nullptr;
+            const std::atomic<int64_t>* boundPtr = (ctx.totalRequested >= 80 && !laserActive && sharedBest) ? &sharedBest->bestLen64 : nullptr;
             s = constructNfpPartial(ctx, nfp, {}, candSeq, pm, greedyAng, true, deadline, 0ULL, laser, boundPtr);
         }
         if (!s.complete) continue;

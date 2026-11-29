@@ -145,7 +145,7 @@ int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 
         auto evalOne = [&](NfpCache& localNfp, size_t idx) -> SolutionState {
             uint64_t gSeed = (ctx.totalRequested <= 32 && (gen > 0 || idx >= 14)) ? (seedVal + gen * 131ULL + idx * 17ULL) : 0ULL;
-            const std::atomic<int64_t>* boundPtr = (ctx.isStripMode && !laserActive && stripBound64.load(std::memory_order_relaxed) < std::numeric_limits<int64_t>::max())
+            const std::atomic<int64_t>* boundPtr = (ctx.isStripMode && ctx.totalRequested >= 80 && !laserActive && stripBound64.load(std::memory_order_relaxed) < std::numeric_limits<int64_t>::max())
                 ? &stripBound64 : nullptr;
             auto s = constructNfpPartial(ctx, localNfp, {}, pop[idx].seq, pop[idx].mode, pop[idx].greedyAngles, true, deadline, gSeed, laser, boundPtr);
             if (!s.placements.empty()) {
@@ -291,7 +291,7 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
     }
     const PlacementSpatialIndex* gridPtr = useGrid ? &grid : nullptr;
     const bool laserActive = (laser && laser->active);
-    const bool canUseMonoY = (!ctx.req.preferBottom);
+    const bool canUseMonoY = (!ctx.req.preferBottom && ctx.totalRequested >= 80 && ctx.isStripMode);
 
     double mergeW = modeMergeWeight(ctx, mode);
     bool useCommonEdge = (ctx.req.commonEdgeBonus > 0.0 && ctx.req.pieceGap <= ctx.req.kerf + 1e-6);
@@ -303,7 +303,7 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
     for (size_t step = 0; step < order.size(); ++step) {
         if (ctx.shouldStopAt(deadline)) break;
         if (sharedMaxLen64 && ctx.isStripMode && !ctx.req.preferBottom &&
-            curMaxY >= sharedMaxLen64->load(std::memory_order_relaxed)) {
+            curMaxY >= sharedMaxLen64->load(std::memory_order_relaxed) + 4000) {
             break;
         }
         int ti = order[step].typeIdx;
@@ -341,7 +341,7 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                 }
                 const int64_t floorY = (canUseMonoY && !item.patternMatchX && !item.patternMatchY)
                     ? monoMinY[ti][oi] : std::numeric_limits<int64_t>::min();
-                if (floorY > ce.bbox.minY + 300) {
+                if (floorY > ce.bbox.minY + 1500) {
                     Clipper2Lib::Rect64 rc(ce.bbox.minX - 2, floorY - 2, ce.bbox.maxX + 2, ce.bbox.maxY + 2);
                     if (rc.right > rc.left && rc.bottom > rc.top) {
                         ce.feasible = Clipper2Lib::RectClip(rc, ce.feasible);
@@ -426,8 +426,8 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                 }
                 if (canUseMonoY && !item.patternMatchX && !item.patternMatchY) {
                     int64_t safeFloorY = std::min(droppedMinY, minValidYInOri);
-                    if (safeFloorY < std::numeric_limits<int64_t>::max() / 2 && safeFloorY - 2 > monoMinY[ti][oi]) {
-                        monoMinY[ti][oi] = safeFloorY - 2;
+                    if (safeFloorY < std::numeric_limits<int64_t>::max() / 2 && safeFloorY - 200 > monoMinY[ti][oi]) {
+                        monoMinY[ti][oi] = safeFloorY - 200;
                     }
                 }
             }
