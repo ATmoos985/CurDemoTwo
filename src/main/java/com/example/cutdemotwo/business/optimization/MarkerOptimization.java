@@ -62,11 +62,16 @@ final class MarkerOptimization {
         validate(input);
         var original = input.nestingProblem();
         long started = System.nanoTime();
-        boolean compact = "2".equals(input.strategy().version()) && refiner != null
-                && input.strategy().maxTrials() > 1 && original.timeLimitSeconds() > 1;
+        boolean version2MultiTrial = "2".equals(input.strategy().version()) && refiner != null
+                && input.strategy().maxTrials() > 1;
         Optional<Function<NestingProblem, NestingResult>> strip = Optional.empty();
-        if (compact && original.timeLimitSeconds() >= 4)
+        if (version2MultiTrial && original.timeLimitSeconds() >= 4)
             strip = refiner.stripSearch(original, input.allowFallback());
+        String requestedEngine = original.engine();
+        boolean autonomousStripEngine = requestedEngine == null || requestedEngine.isBlank()
+                || "auto".equalsIgnoreCase(requestedEngine) || "cutkernel-irregular".equalsIgnoreCase(requestedEngine);
+        boolean compact = version2MultiTrial && original.timeLimitSeconds() > 1
+                && !(strip.isPresent() && autonomousStripEngine);
         long exitMargin = Math.min(500_000_000L, Math.max(150_000_000L, original.timeLimitSeconds() * 80_000_000L));
         long jobDeadline = started + Math.max(500_000_000L, original.timeLimitSeconds() * 1_000_000_000L - exitMargin);
         long fillBudget = input.strategy().gapFillLimits() != null && original.timeLimitSeconds() >= 6 ? 1_000_000_000L : 0;
@@ -75,7 +80,7 @@ final class MarkerOptimization {
         long compactReserveNanos = compact
                 ? (strip.isPresent() ? Math.min(500_000_000L, workWindowNanos / 12) : 1_000_000_000L)
                 : 0L;
-        long stripReserveNanos = strip.isPresent() ? Math.round(workWindowNanos * 0.70) : 0L;
+        long stripReserveNanos = strip.isPresent() ? Math.round(workWindowNanos * 0.85) : 0L;
         long budget = Math.max(0L, workWindowNanos - compactReserveNanos - stripReserveNanos);
         int searchTrials = input.strategy().maxTrials() - (compact ? 1 : 0) - (strip.isPresent() ? 1 : 0);
         double high = original.height();
@@ -101,14 +106,17 @@ final class MarkerOptimization {
                     0, best.elapsedMs(), best.engine(), best.engineVersion(), "SEED"));
             searchTrials = Math.max(0, searchTrials - 1);
         }
-        int plannedSearchTrials = strip.isPresent() ? Math.min(searchTrials, 2) : searchTrials;
+        int plannedSearchTrials = strip.isPresent()
+                ? (input.strategy().initialPlacements() != null ? 0 : Math.min(searchTrials, 1))
+                : searchTrials;
         for (int i = 0; i < plannedSearchTrials; i++) {
             long remainingBudget = budget - (System.nanoTime() - started);
             if (Thread.currentThread().isInterrupted()
-                    || (strip.isPresent() ? remainingBudget < 700_000_000L : remainingBudget <= 0L)) break;
+                    || remainingBudget <= 0L
+                    || (strip.isPresent() && i > 0 && remainingBudget < 700_000_000L)) break;
             double length = i == 0 ? high : Math.ceil((low + high) / 2 * 10) / 10;
             int seconds = strip.isPresent()
-                    ? Math.max(1, (int) Math.min(2L, Math.max(1L, remainingBudget / 1_000_000_000L / (plannedSearchTrials - i))))
+                    ? 1
                     : Math.max(1, (int)(remainingBudget / 1_000_000_000L / (plannedSearchTrials - i)));
             var candidate = new NestingProblem(original.schemaVersion(), original.unit(),
                     new NestingProblem.Material(original.material().id(), NestingProblem.Shape.rectangle(original.width(), length),
@@ -137,8 +145,10 @@ final class MarkerOptimization {
                 : 0;
         boolean preCancelled = (latest != null && "CANCELLED".equals(latest.status())) || Thread.currentThread().isInterrupted();
         if (strip.isPresent() && !preCancelled && failureCode == null && stripSeconds >= 1) {
+            boolean hasSeed = input.strategy().initialPlacements() != null;
+            boolean tightenUpperHeight = hasSeed || "packingsolver-irregular".equalsIgnoreCase(requestedEngine);
             double upperHeight = original.height();
-            if (best != null && Double.isFinite(bestLength) && bestLength > 0) {
+            if (tightenUpperHeight && best != null && Double.isFinite(bestLength) && bestLength > 0) {
                 double ceiledBest = Math.ceil(bestLength * 10.0 - 1e-9) / 10.0;
                 upperHeight = Math.max(low, Math.min(original.height(), ceiledBest));
             }

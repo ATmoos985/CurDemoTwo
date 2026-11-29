@@ -375,4 +375,55 @@ class MarkerOptimizationTests {
         assertEquals("STRIP_SEARCH", outcome.marker().trials().get(1).phase());
         assertEquals(200.0, outcome.marker().occupiedLengthMm(), 1e-6);
     }
+
+    @Test void cutkernelIrregularRunsSingleQuickPreTrialSkipsJavaCompactionAndKeepsFullHeightForStripSearch() {
+        var base = request("cutkernel-irregular").nestingProblem();
+        var prob = new NestingProblem(base.schemaVersion(), base.unit(), base.material(),
+                base.parts(), base.process(), "cutkernel-irregular", 8);
+        var input = new OptimizationRequest("2.0", "NESTING_2D", "cutkernel-strip-direct", prob,
+                false, true, new OptimizationRequest.Strategy("marker-shortening", "2", 7));
+        var observedPreTrials = new AtomicInteger();
+        var observedPreTrialSeconds = new AtomicInteger();
+        var observedStripHeight = new java.util.concurrent.atomic.AtomicReference<Double>();
+        var observedStripSeconds = new AtomicInteger();
+        class FakeAutonomousStripEngine implements ICutSolverEngine, StripSearchCapable {
+            @Override public String getEngineType() { return "cutkernel-irregular"; }
+            @Override public boolean isAvailable() { return true; }
+            @Override public EngineCapabilities capabilities() {
+                return new EngineCapabilities("cutkernel-irregular", "1",
+                        List.of("RECTANGLE", "POLYGON"), List.of("CONTOUR"), List.of("MAXIMIZE_PIECE_AREA"), .1, true);
+            }
+            @Override public EngineResult solve(NestingProblem p) {
+                observedPreTrials.incrementAndGet();
+                observedPreTrialSeconds.set(p.timeLimitSeconds());
+                var r = new EngineResult();
+                r.setSuccess(true);
+                r.getPlacements().add(new NestingResult.Placement(1, 1, "front", 0, 0, p.parts().get(0).shape(), 0));
+                r.getPlacements().add(new NestingResult.Placement(2, 1, "front", 0, 500, p.parts().get(0).shape(), 0));
+                return r;
+            }
+            @Override public EngineResult solveStripCandidate(NestingProblem p) {
+                observedStripHeight.set(p.height());
+                observedStripSeconds.set(p.timeLimitSeconds());
+                var r = new EngineResult();
+                r.setSuccess(true);
+                r.getPlacements().add(new NestingResult.Placement(1, 1, "front", 0, 0, p.parts().get(0).shape(), 0));
+                r.getPlacements().add(new NestingResult.Placement(2, 1, "front", 0, 100, p.parts().get(0).shape(), 0));
+                return r;
+            }
+        }
+        var outcome = MarkerOptimization.solve(input, new SolverFactory(List.of(new FakeAutonomousStripEngine())), msg -> {});
+        assertTrue(MarkerOptimization.complete(outcome.layout()));
+        assertEquals(1, observedPreTrials.get(), "自主原生内核应仅做 1 轮极速前置试排");
+        assertEquals(1, observedPreTrialSeconds.get(), "前置极速试排时间应限定为 1s");
+        assertEquals(prob.height(), observedStripHeight.get(), 1e-6, "自主原生 STRIP_SEARCH 应放开传入原始高度避免被次优初排锁窄");
+        assertTrue(observedStripSeconds.get() >= 6, "8s 预算下主预算直投 solveStripCandidate 至少应拿到 6s，实际=" + observedStripSeconds.get());
+        var trials = outcome.marker().trials();
+        assertEquals(2, trials.size(), "跳过 Java COMPACTION 后应仅包含 1 轮前置试排与 1 轮 STRIP_SEARCH");
+        assertNull(trials.get(0).phase());
+        assertEquals("STRIP_SEARCH", trials.get(1).phase());
+        assertFalse(trials.stream().anyMatch(t -> "COMPACTION".equals(t.phase())), "自主原生内核应跳过冗余纯 Java COMPACTION");
+        assertEquals(600.0, outcome.marker().firstOccupiedLengthMm(), 1e-6);
+        assertEquals(200.0, outcome.marker().occupiedLengthMm(), 1e-6);
+    }
 }
