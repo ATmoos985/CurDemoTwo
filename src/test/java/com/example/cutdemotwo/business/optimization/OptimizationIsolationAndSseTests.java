@@ -270,4 +270,73 @@ class OptimizationIsolationAndSseTests {
             slowSubmitter.join(5_000L);
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nestingExecutionBindsIncumbentStreamContextToSseAndClearsOnExit(boolean jdbc) throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean listenerSeen = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicReference<Thread> workerThreadRef = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean listenerLeakedAfterWorker = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        var fastEngine = new CrossCutSolverService();
+        var streamingEngine = new com.example.cutdemotwo.algorithm.nesting.ICutSolverEngine() {
+            @Override public String getEngineType() { return "stream-probe"; }
+            @Override public boolean isAvailable() { return true; }
+            @Override public com.example.cutdemotwo.contracts.nesting.EngineCapabilities capabilities() {
+                return new com.example.cutdemotwo.contracts.nesting.EngineCapabilities(
+                        "stream-probe", "1", List.of("RECTANGLE"), List.of("CROSSCUT"), List.of("INPUT_ORDER"), 0.1, true);
+            }
+            @Override public com.example.cutdemotwo.algorithm.nesting.EngineResult solve(com.example.cutdemotwo.contracts.nesting.NestingProblem p) {
+                workerThreadRef.set(Thread.currentThread());
+                listenerSeen.set(com.example.cutdemotwo.algorithm.api.IncumbentStreamContext.hasListener());
+                entered.countDown();
+                try {
+                    proceed.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                com.example.cutdemotwo.algorithm.api.IncumbentStreamContext.publish(125L, 2, 1200.0, 83.4);
+                return fastEngine.solve(p);
+            }
+        };
+
+        // 利用同工作线程下一次无绑定检查（或 1D 任务）验证 ThreadLocal 已在 finally 中清除
+        var checkNoLeak1D = new ISlittingSolverEngine() {
+            @Override public String getEngineType() { return "slitting-check"; }
+            @Override public boolean isAvailable() { return true; }
+            @Override public SlittingResult solve(SlittingProblem problem) {
+                if (com.example.cutdemotwo.algorithm.api.IncumbentStreamContext.hasListener()) {
+                    listenerLeakedAfterWorker.set(true);
+                }
+                return fakeSlittingResult();
+            }
+        };
+
+        var service = new OptimizationService(
+                new SolverFactory(List.of(streamingEngine, fastEngine)),
+                checkNoLeak1D,
+                createStore(jdbc, "incumbent-bind-" + jdbc),
+                1, 4, 100, 168L, "768m", 1);
+        services.add(service);
+
+        try {
+            var job = service.submit("stream-bind-key-" + jdbc, request("stream-probe", 1, 5, false));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            assertTrue(listenerSeen.get(), "2D 任务执行期间必须绑定 IncumbentStreamContext 监听器");
+            var emitter = service.subscribeEvents(job.id());
+            assertNotNull(emitter);
+
+            proceed.countDown();
+            assertEquals("SUCCEEDED", finished(service, job.id()).state());
+
+            // 再提交一个 2D crosscut（不发布 incumbent，但同线程可检查前序已恢复为空；先通过 1D 校验）
+            var sJob = service.submit("slit-leak-check-" + jdbc, slittingRequest("slit-check"));
+            assertEquals("SUCCEEDED", finished(service, sJob.id()).state());
+            assertFalse(listenerLeakedAfterWorker.get());
+        } finally {
+            proceed.countDown();
+        }
+    }
 }

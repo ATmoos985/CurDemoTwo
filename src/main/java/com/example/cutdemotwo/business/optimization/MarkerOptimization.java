@@ -113,7 +113,7 @@ final class MarkerOptimization {
             var candidate = new NestingProblem(original.schemaVersion(), original.unit(),
                     new NestingProblem.Material(original.material().id(), NestingProblem.Shape.rectangle(original.width(), length),
                             original.material().exclusions(), original.material().continuesAfterRegion(), original.material().fabricRule()),
-                    original.parts(), original.process(), original.engine(), seconds);
+                    original.parts(), original.process(), original.engine(), seconds, original.constraintPack());
             progress.accept("试排 " + (history.size() + 1) + " / " + input.strategy().maxTrials() + "，长度 " + length + " mm");
             latest = solve.apply(candidate, input.allowFallback());
             boolean complete = complete(latest);
@@ -149,7 +149,7 @@ final class MarkerOptimization {
                             original.material().fabricRule())
                     : original.material();
             var candidate = new NestingProblem(original.schemaVersion(), original.unit(), stripMaterial, original.parts(),
-                    original.process(), original.engine(), stripSeconds);
+                    original.process(), original.engine(), stripSeconds, original.constraintPack());
             progress.accept("固定门幅，直接搜索更短的齐套唛架");
             var direct = strip.get().apply(candidate);
             boolean all = complete(direct);

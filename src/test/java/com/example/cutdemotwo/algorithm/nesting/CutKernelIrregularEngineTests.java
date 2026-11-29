@@ -1,7 +1,9 @@
 package com.example.cutdemotwo.algorithm.nesting;
 
+import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
 import com.example.cutdemotwo.algorithm.nesting.constraints.PatternRepeatRule;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Exclusion;
@@ -471,5 +473,45 @@ class CutKernelIrregularEngineTests {
         assertEquals("/bin/sh", linuxCmd.get(0));
         assertTrue(linuxCmd.get(2).contains("ulimit -v \"$1\""));
         assertEquals(Long.toString(512L * 1024L), linuxCmd.get(4));
+    }
+
+    @Test
+    void buildProtocolJsonMapsConstraintPackAndKitPrimitives() throws Exception {
+        ConstraintPack pack = new ConstraintPack("sheet-metal-custom", "钣金定制", 5.5, 6.5, 7.5, 8.5, 2.5, 1600L, true);
+        Material mat = new Material("m-metal", Shape.rectangle(1500, 1200), List.of(), false);
+        Part p1 = new Part(1, "L件", lShapeWithHole(), 2, false, true,
+                new PartRule("MAIN", false, null, null, null, null, "G_VELVET", "KIT_PAIR", 2));
+        Part p2 = new Part(2, "普通件", Shape.rectangle(200, 150), 1, true, null, null);
+        NestingProblem prob = new NestingProblem(
+                "1", "mm", mat, List.of(p1, p2),
+                contourProcess("left-top", 3.0, 1.5),
+                "cutkernel-irregular", 5, pack
+        );
+
+        try (var scope = IncumbentStreamContext.bind((elapsed, placed, usedLen, util) -> {})) {
+            JsonNode streamedRoot = JSON.readTree(
+                    CutKernelIrregularEngine.buildProtocolJson(prob, prob.parts(), "KNAPSACK", 2));
+            assertTrue(streamedRoot.get("streamIncumbents").asBoolean());
+            assertEquals(1600L, streamedRoot.get("stagnationMs").asLong());
+            assertEquals(2.5, streamedRoot.get("commonEdgeBonus").asDouble(), 1e-6);
+            assertEquals(5.5, streamedRoot.get("trimLeft").asDouble(), 1e-6);
+            assertEquals(6.5, streamedRoot.get("trimRight").asDouble(), 1e-6);
+            assertEquals(7.5, streamedRoot.get("trimTop").asDouble(), 1e-6);
+            assertEquals(8.5, streamedRoot.get("trimBottom").asDouble(), 1e-6);
+
+            JsonNode it0 = streamedRoot.get("itemTypes").get(0);
+            assertEquals("G_VELVET", it0.get("orientationGroupId").asText());
+            assertEquals("KIT_PAIR", it0.get("kitGroupId").asText());
+            assertEquals(2, it0.get("kitRatio").asInt());
+
+            JsonNode it1 = streamedRoot.get("itemTypes").get(1);
+            assertEquals("", it1.get("orientationGroupId").asText());
+            assertEquals("", it1.get("kitGroupId").asText());
+            assertEquals(1, it1.get("kitRatio").asInt());
+        }
+
+        JsonNode noStreamRoot = JSON.readTree(
+                CutKernelIrregularEngine.buildProtocolJson(prob, prob.parts(), "KNAPSACK", 2));
+        assertFalse(noStreamRoot.get("streamIncumbents").asBoolean());
     }
 }

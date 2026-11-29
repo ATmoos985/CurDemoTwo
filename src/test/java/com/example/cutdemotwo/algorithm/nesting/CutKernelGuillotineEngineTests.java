@@ -1,5 +1,7 @@
 package com.example.cutdemotwo.algorithm.nesting;
 
+import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Exclusion;
@@ -360,5 +362,55 @@ class CutKernelGuillotineEngineTests {
         sem.release();
         assertTrue(CutKernelGuillotineEngine.acquirePermit(sem, 200L));
         sem.release();
+    }
+
+    @Test
+    void buildProtocolJsonMapsConstraintPackAndKitPrimitivesAndMirrorsFourSideTrim() throws Exception {
+        ConstraintPack pack = new ConstraintPack("board-custom", "定制板材", 12.0, 18.0, 15.0, 22.0, 1.75, 1350L, true);
+        Material mat = new Material("m-board", Shape.rectangle(1200, 2400), List.of(), false);
+        Part p1 = new Part(1, "门扇A", Shape.rectangle(400, 600), 2, false, null,
+                new PartRule("MAIN", false, null, null, null, null, "G_NAP", "KIT_DOOR", 2));
+        Part p2 = new Part(2, "普通件", Shape.rectangle(300, 400), 1, true, null, null);
+        Process leftTopProc = new Process("GUILLOTINE", "SHEET", "left-top", "horizontal",
+                25.0, 100.0, 100.0, 2.0, "MAXIMIZE_PIECE_AREA", 0.0, 3);
+        NestingProblem leftTopReq = new NestingProblem("1", "mm", mat, List.of(p1, p2),
+                leftTopProc, "cutkernel-guillotine", 5, pack);
+
+        JsonNode noStreamRoot;
+        try (var scope = IncumbentStreamContext.bind((elapsed, placed, usedLen, util) -> {})) {
+            JsonNode streamedRoot = JSON.readTree(CutKernelGuillotineEngine.buildProtocolJson(leftTopReq, leftTopReq.parts(), 2));
+            assertTrue(streamedRoot.get("streamIncumbents").asBoolean());
+            assertEquals(1350L, streamedRoot.get("stagnationMs").asLong());
+            assertEquals(1.75, streamedRoot.get("commonEdgeBonus").asDouble(), 1e-6);
+            assertEquals(120L, streamedRoot.get("trimLeft").asLong());
+            assertEquals(180L, streamedRoot.get("trimRight").asLong());
+            assertEquals(150L, streamedRoot.get("trimTop").asLong());
+            assertEquals(220L, streamedRoot.get("trimBottom").asLong());
+            assertEquals(250L, streamedRoot.get("trimStart").asLong());
+            assertEquals(23750L, streamedRoot.get("rollH").asLong());
+
+            JsonNode it0 = streamedRoot.get("itemTypes").get(0);
+            assertEquals("G_NAP", it0.get("orientationGroupId").asText());
+            assertEquals("KIT_DOOR", it0.get("kitGroupId").asText());
+            assertEquals(2, it0.get("kitRatio").asInt());
+
+            JsonNode it1 = streamedRoot.get("itemTypes").get(1);
+            assertEquals("", it1.get("orientationGroupId").asText());
+            assertEquals("", it1.get("kitGroupId").asText());
+            assertEquals(1, it1.get("kitRatio").asInt());
+        }
+        noStreamRoot = JSON.readTree(CutKernelGuillotineEngine.buildProtocolJson(leftTopReq, leftTopReq.parts(), 2));
+        assertFalse(noStreamRoot.get("streamIncumbents").asBoolean());
+
+        // right-bottom 镜像下，局部四边修边必须对应反转
+        Process rightBottomProc = new Process("GUILLOTINE", "SHEET", "right-bottom", "horizontal",
+                25.0, 100.0, 100.0, 2.0, "MAXIMIZE_PIECE_AREA", 0.0, 3);
+        NestingProblem rightBottomReq = new NestingProblem("1", "mm", mat, List.of(p1),
+                rightBottomProc, "cutkernel-guillotine", 5, pack);
+        JsonNode rbRoot = JSON.readTree(CutKernelGuillotineEngine.buildProtocolJson(rightBottomReq, rightBottomReq.parts(), 2));
+        assertEquals(180L, rbRoot.get("trimLeft").asLong());
+        assertEquals(120L, rbRoot.get("trimRight").asLong());
+        assertEquals(220L, rbRoot.get("trimTop").asLong());
+        assertEquals(150L, rbRoot.get("trimBottom").asLong());
     }
 }

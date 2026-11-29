@@ -65,10 +65,37 @@ class NestingKernelTests {
         assertEquals("UNSUPPORTED", kernel.solve(change(p, new NestingProblem.Material("P", polygon, List.of(), false), p.parts(), p.process(), "auto")).status());
         var process = new NestingProblem.Process("CONTOUR", "SHEET", "left-top", "horizontal", 0, 200, 300, 0, "INPUT_ORDER");
         assertEquals("UNSUPPORTED", kernel.solve(change(p, p.material(), p.parts(), process, "auto")).status());
-        process = new NestingProblem.Process("CROSSCUT", "SHEET", "left-top", "horizontal", 0, 200, 300, 2, "INPUT_ORDER");
-        assertEquals("UNSUPPORTED", kernel.solve(change(p, p.material(), p.parts(), process, "auto")).status());
         process = new NestingProblem.Process("CROSSCUT", "SHEET", "left-top", "horizontal", 0, 200, 300, 0, "MINIMIZE_CUTS");
         assertEquals("UNSUPPORTED", kernel.solve(change(p, p.material(), p.parts(), process, "auto")).status());
+    }
+
+    @Test void crosscutSupportsNonZeroKerfInPiecesCutsAndRemnants() {
+        // 1. 母料 2000x3000，kerf=5.0mm，裁片 2000x1000 x 2 + 尾料
+        var mat = new NestingProblem.Material("sheet-k", NestingProblem.Shape.rectangle(2000, 3000), List.of(), false);
+        var parts = List.of(new NestingProblem.Part(1, "整幅帘", NestingProblem.Shape.rectangle(2000, 1000), 2, false));
+        var proc = new NestingProblem.Process("CROSSCUT", "SHEET", "left-top", "horizontal", 0, 200, 300, 5.0, "INPUT_ORDER");
+        var res = kernel.solve(new NestingProblem("1", "mm", mat, parts, proc, "crosscut", 3));
+        assertEquals("FEASIBLE", res.status(), res.message());
+        assertEquals(2, res.placements().size());
+        assertEquals(0.0, res.placements().get(0).y(), 1e-6);
+        assertEquals(1005.0, res.placements().get(1).y(), 1e-6, "第二件起始坐标必须扣减 kerf=5mm");
+        // 切线位于 1002.5 和 2007.5（半刀缝偏移不侵蚀裁片）
+        assertEquals(2, res.cuts().size());
+        assertEquals(1002.5, res.cuts().get(0).startY(), 1e-6);
+        assertEquals(2007.5, res.cuts().get(1).startY(), 1e-6);
+        // 尾料从 2010.0 开始，长度 990.0（严格扣除两刀 kerf）
+        assertEquals(1, res.leftovers().size());
+        assertEquals(2010.0, res.leftovers().get(0).y(), 1e-6);
+        assertEquals(990.0, res.leftovers().get(0).shape().height(), 1e-6);
+
+        // 2. 极限贴底边场景：2005mm 长度排两件 1000mm（中间 5mm kerf）
+        var exactMat = new NestingProblem.Material("sheet-exact", NestingProblem.Shape.rectangle(2000, 2005), List.of(), false);
+        var exactRes = kernel.solve(new NestingProblem("1", "mm", exactMat, parts, proc, "crosscut", 3));
+        assertEquals("FEASIBLE", exactRes.status(), exactRes.message());
+        assertEquals(2, exactRes.placements().size());
+        assertEquals(1005.0, exactRes.placements().get(1).y(), 1e-6);
+        assertEquals(1, exactRes.cuts().size());
+        assertEquals(1002.5, exactRes.cuts().get(0).startY(), 1e-6);
     }
 
     @Test void invalidGeometryDuplicateIdsAndExcessiveQuantitiesAreRejected() {

@@ -93,9 +93,6 @@ public class SolverFactory implements NestingSolver {
         boolean hasHoles = problem.material().shape().hasHoles()
                 || problem.parts().stream().anyMatch(part -> part.shape().hasHoles());
 
-        if ("CROSSCUT".equals(mode)) {
-            supported(!hasKerf, "仅横切模式暂不支持非零刀缝 kerf");
-        }
         boolean requiresAutonomousRect = "GUILLOTINE".equals(mode)
                 && (hasCurtainConstraints || hasKerf || hasRectPieceGap || hasMaxStages);
         boolean requiresAutonomousContour = "CONTOUR".equals(mode)

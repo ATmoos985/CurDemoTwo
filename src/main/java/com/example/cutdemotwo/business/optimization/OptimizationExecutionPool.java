@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.business.optimization;
 
 import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
+import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
@@ -8,7 +9,9 @@ import com.example.cutdemotwo.persistence.LeasedOptimizationJobStore;
 import com.example.cutdemotwo.persistence.OptimizationJobStore;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -309,6 +312,17 @@ final class OptimizationExecutionPool {
         return count;
     }
 
+    IncumbentStreamContext.Scope bindIncumbentStream(String jobId) {
+        return IncumbentStreamContext.bind((elapsedMs, placedCount, usedLengthMm, utilizationPct) -> {
+            Map<String, Object> preview = new LinkedHashMap<>(4);
+            preview.put("elapsedMs", elapsedMs);
+            preview.put("placedCount", placedCount);
+            preview.put("usedLengthMm", usedLengthMm);
+            preview.put("utilizationPct", utilizationPct);
+            sseHub.publishIncumbentPreview(jobId, preview);
+        });
+    }
+
     private void executeShared(LocalLease local) {
         String id = local.lease.document().job().id();
         int attempt = (int) Math.max(1L, local.lease.token());
@@ -340,24 +354,27 @@ final class OptimizationExecutionPool {
             }
             var p = input.nestingProblem();
             var bounded = new NestingProblem(
-                    p.schemaVersion(), p.unit(), p.material(), p.parts(), p.process(), p.engine(), seconds);
+                    p.schemaVersion(), p.unit(), p.material(), p.parts(), p.process(), p.engine(), seconds, p.constraintPack());
             var execution = new OptimizationRequest(input.schemaVersion(), input.problemType(), input.clientRequestId(),
                     bounded, input.allowFallback(), input.requireComplete(), input.strategy());
-            var outcome = execution.strategy() == null
-                    ? new MarkerOptimization.Outcome(solvers.solve(bounded, input.allowFallback()), null, null)
-                    : MarkerOptimization.solve(execution, solvers, message -> {
-                        if (local.lost) return;
-                        var progressed = new StoredOptimizationJob[1];
-                        boolean ok = shared.update(local.lease, current -> {
-                            progressed[0] = OptimizationResultSupport.withMessage(current, message);
-                            return progressed[0];
-                        }, false);
-                        if (!ok) {
-                            Thread.currentThread().interrupt();
-                        } else if (progressed[0] != null) {
-                            sseHub.publishJobEvent(progressed[0], attempt);
-                        }
-                    });
+            MarkerOptimization.Outcome outcome;
+            try (var ignored = bindIncumbentStream(id)) {
+                outcome = execution.strategy() == null
+                        ? new MarkerOptimization.Outcome(solvers.solve(bounded, input.allowFallback()), null, null)
+                        : MarkerOptimization.solve(execution, solvers, message -> {
+                            if (local.lost) return;
+                            var progressed = new StoredOptimizationJob[1];
+                            boolean ok = shared.update(local.lease, current -> {
+                                progressed[0] = OptimizationResultSupport.withMessage(current, message);
+                                return progressed[0];
+                            }, false);
+                            if (!ok) {
+                                Thread.currentThread().interrupt();
+                            } else if (progressed[0] != null) {
+                                sseHub.publishJobEvent(progressed[0], attempt);
+                            }
+                        });
+            }
             Thread.interrupted();
             if (!local.lost) {
                 var written = new StoredOptimizationJob[1];

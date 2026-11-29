@@ -57,8 +57,14 @@ public class CrossCutSolverService implements ICutSolverEngine {
         List<RemnantPiece> remnants = new ArrayList<>();
         List<CutStep> cuts = new ArrayList<>();
         double pieceGap = Math.max(0.0, req.process().pieceGap());
+        double kerf = Math.max(0.0, req.process().kerf());
+        double halfKerf = kerf * 0.5;
+        double minSep = Math.max(pieceGap, kerf);
+        double eps = EngineGeometry.COORDINATE_EPS_MM;
         double cursor = req.process().trimStart();
         if (cursor > 0 && req.width() >= req.process().minReusableWidth() && cursor >= req.process().minReusableHeight()) addRemnant(remnants, req.width(), 0, cursor, overlaps(blocked, 0, cursor));
+        Double lastCutPos = null;
+        double lastPieceEnd = cursor;
         int unmet = 0;
         for (NestingProblem.Part demand : req.parts()) {
             ComputationCancellation.check();
@@ -72,25 +78,47 @@ public class CrossCutSolverService implements ICutSolverEngine {
                     : toBlockedIntervals(pipeline.hardExclusionsFor(req, demand), req.width(), req.height());
             for (int i = 0; i < demand.quantity(); i++) {
                 ComputationCancellation.check();
-                double minStart = pieces.isEmpty() ? cursor : cursor + pieceGap;
+                double minStart = pieces.isEmpty() ? cursor : Math.max(cursor, lastPieceEnd + minSep);
                 // 优先避开全部疵点（含软疵点），放不下再退化为仅避让硬疵点（如辅片放行轻微疵点）
-                double start = nextCrossCutStart(req, pipeline, demand, minStart, length, blocked);
-                if (start + length > req.height() && hardBlocked.size() < blocked.size()) {
-                    start = nextCrossCutStart(req, pipeline, demand, minStart, length, hardBlocked);
+                double start = findNextStart(req, pipeline, demand, minStart, cursor, kerf, length, blocked);
+                if (start + length > req.height() + 1e-9 && hardBlocked.size() < blocked.size()) {
+                    start = findNextStart(req, pipeline, demand, minStart, cursor, kerf, length, hardBlocked);
                 }
-                if (start + length > req.height()) {
+                if (start + length > req.height() + 1e-9) {
                     unmet++;
                     continue;
                 }
-                if (start > cursor) {
-                    if (req.width() >= req.process().minReusableWidth() && start - cursor >= req.process().minReusableHeight()) addRemnant(remnants, req.width(), cursor, start - cursor, overlaps(blocked, cursor, start));
-                    cuts.add(new CutStep(cuts.size() + 1, "横切", start, 0, req.width(), "隔离疵点/间距区后起切"));
+                if (start > cursor + eps) {
+                    double remEnd = kerf > eps ? Math.max(cursor, start - kerf) : start;
+                    if (remEnd - cursor > eps
+                            && req.width() >= req.process().minReusableWidth()
+                            && remEnd - cursor >= req.process().minReusableHeight()) {
+                        addRemnant(remnants, req.width(), cursor, remEnd - cursor, overlaps(blocked, cursor, remEnd));
+                    }
+                    double cutBeforeStart = start - halfKerf;
+                    if (cutBeforeStart >= -eps && (lastCutPos == null || cutBeforeStart > lastCutPos + eps)) {
+                        cuts.add(new CutStep(cuts.size() + 1, "横切", cutBeforeStart, 0, req.width(), "隔离疵点/间距区后起切"));
+                        lastCutPos = cutBeforeStart;
+                    }
                 }
+                double pieceEnd = start + length;
                 pieces.add(new PlacedPiece(pieces.size() + 1, demand.name(), 0, start,
                         req.width(), length, false, demand.id()));
-                cuts.add(new CutStep(cuts.size() + 1, "横切", start + length, 0, req.width(),
-                        "整幅横切 " + demand.name()));
-                cursor = start + length;
+                lastPieceEnd = pieceEnd;
+                if (kerf <= eps) {
+                    cuts.add(new CutStep(cuts.size() + 1, "横切", pieceEnd, 0, req.width(),
+                            "整幅横切 " + demand.name()));
+                    lastCutPos = pieceEnd;
+                    cursor = pieceEnd;
+                } else if (pieceEnd + halfKerf <= req.height() + eps) {
+                    double cutAfterPiece = Math.min(req.height(), pieceEnd + halfKerf);
+                    cuts.add(new CutStep(cuts.size() + 1, "横切", cutAfterPiece, 0, req.width(),
+                            "整幅横切 " + demand.name()));
+                    lastCutPos = cutAfterPiece;
+                    cursor = Math.min(req.height(), pieceEnd + kerf);
+                } else {
+                    cursor = pieceEnd;
+                }
             }
         }
         if (pieces.isEmpty()) {
@@ -98,7 +126,7 @@ public class CrossCutSolverService implements ICutSolverEngine {
             res.setMessage("当前窗口无法排入整幅裁片，请检查尺寸、疵点或扩大窗口");
             return res;
         }
-        if (req.height() > cursor && req.width() >= req.process().minReusableWidth() && req.height() - cursor >= req.process().minReusableHeight()) addRemnant(remnants, req.width(), cursor, req.height() - cursor,
+        if (req.height() > cursor + eps && req.width() >= req.process().minReusableWidth() && req.height() - cursor >= req.process().minReusableHeight()) addRemnant(remnants, req.width(), cursor, req.height() - cursor,
                 overlaps(blocked, cursor, req.height()));
         CoordinateFrame frame = CoordinateFrame.of(req);
         List<CutStep> continuousCuts = GuillotinePostProcessor.optimizeCuts(toolpathOptimizerService, cuts, frame, false);
@@ -126,6 +154,17 @@ public class CrossCutSolverService implements ICutSolverEngine {
         }
         intervals.sort(Comparator.comparingDouble(a -> a[0]));
         return intervals;
+    }
+
+    private double findNextStart(NestingProblem req, ConstraintPipeline pipeline, NestingProblem.Part demand,
+                                 double minStart, double cursor, double kerf, double length, List<double[]> intervals) {
+        double start = nextCrossCutStart(req, pipeline, demand, minStart, length, intervals);
+        double eps = EngineGeometry.COORDINATE_EPS_MM;
+        if (kerf > eps && start > cursor + eps && start < cursor + kerf - eps) {
+            // 需要前隔离切刀时保证在 cursor 与裁片上边之间留足 kerf 锯缝，避免刀线越界或侵蚀前料头
+            start = nextCrossCutStart(req, pipeline, demand, cursor + kerf, length, intervals);
+        }
+        return start;
     }
 
     private double nextCrossCutStart(NestingProblem req, ConstraintPipeline pipeline, NestingProblem.Part demand,

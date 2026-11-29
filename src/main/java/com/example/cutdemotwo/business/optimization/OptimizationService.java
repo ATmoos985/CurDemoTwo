@@ -537,9 +537,12 @@ public class OptimizationService implements AutoCloseable {
                 return;
             }
 
-            var outcome = document.input().strategy() == null
-                    ? new MarkerOptimization.Outcome(solvers.solve(document.input().nestingProblem(), document.input().allowFallback()), null, null)
-                    : MarkerOptimization.solve(document.input(), solvers, message -> progress(id, message));
+            MarkerOptimization.Outcome outcome;
+            try (var ignored = executionPool.bindIncumbentStream(id)) {
+                outcome = document.input().strategy() == null
+                        ? new MarkerOptimization.Outcome(solvers.solve(document.input().nestingProblem(), document.input().allowFallback()), null, null)
+                        : MarkerOptimization.solve(document.input(), solvers, message -> progress(id, message));
+            }
             NestingResult layout = outcome.layout();
 
             StoredOptimizationJob finalDoc;

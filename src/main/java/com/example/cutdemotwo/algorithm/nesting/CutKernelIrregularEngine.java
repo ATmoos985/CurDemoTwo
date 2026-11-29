@@ -1,12 +1,14 @@
 package com.example.cutdemotwo.algorithm.nesting;
 
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
+import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
 import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
 import com.example.cutdemotwo.algorithm.nesting.constraints.GrainGroupRule;
 import com.example.cutdemotwo.algorithm.nesting.constraints.PatternRepeatRule;
 import com.example.cutdemotwo.algorithm.runtime.IsolatedProcessRunner;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Exclusion;
@@ -17,6 +19,7 @@ import com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape;
 import com.example.cutdemotwo.contracts.nesting.NestingResult.Placement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.DeserializationFeature;
@@ -60,7 +63,24 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
     @Value("${cutkernel.irregular.max-concurrent-processes:${cutkernel.max-concurrent-processes:0}}")
     private int maxConcurrentProcesses = 0;
 
+    @Value("${cutkernel.daemon.enabled:true}")
+    private boolean daemonEnabled = true;
+
     private final AtomicReference<CutKernelGuillotineEngine.PermitPool> permitPoolRef = new AtomicReference<>();
+    private final CutKernelDaemonPool daemonPool;
+
+    @Autowired
+    public CutKernelIrregularEngine(CutKernelDaemonPool daemonPool) {
+        this.daemonPool = daemonPool != null ? daemonPool : new CutKernelDaemonPool();
+    }
+
+    public CutKernelIrregularEngine() {
+        this(new CutKernelDaemonPool());
+    }
+
+    CutKernelDaemonPool daemonPool() {
+        return daemonPool;
+    }
 
     @Override
     public String getEngineType() {
@@ -120,8 +140,46 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             return empty;
         }
 
-        Semaphore semaphore = CutKernelGuillotineEngine.resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
         long acquireWaitMs = Math.max(2000L, Math.min(30_000L, problem.timeLimitSeconds() * 2000L));
+        int poolLimit = CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
+
+        if (daemonEnabled && daemonPool != null) {
+            int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
+            try {
+                int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
+                String inputJson = buildProtocolJson(problem, itemTypes, mode, threads);
+                long timeLimitMs = nativeTimeLimitMs(problem.timeLimitSeconds());
+                boolean streamIncumbents = IncumbentStreamContext.hasListener();
+                String rawOutput = daemonPool.execute(
+                        new CutKernelDaemonPool.DaemonRequest(
+                                CutKernelDaemonPool.KernelKind.IRREGULAR,
+                                solverPath,
+                                memoryLimitMb,
+                                poolLimit,
+                                acquireWaitMs,
+                                inputJson,
+                                timeLimitMs,
+                                streamIncumbents
+                        ),
+                        IncumbentStreamContext.current()
+                );
+                return parseResponse(rawOutput, problem, itemTypes);
+            } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
+                log.warn("cutkernel-irregular ({}) 常驻进程池回退至 -i/-o 一次性运行路径：{}", mode, fallback.getMessage());
+            } catch (CancellationException cancelled) {
+                throw cancelled;
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                log.error("cutkernel-irregular daemon execution error", e);
+                return failure("FAILED", "自主异形内核执行异常: " + e.getMessage());
+            } finally {
+                CutKernelGuillotineEngine.decrementActiveProcesses();
+            }
+        }
+
+        Semaphore semaphore = CutKernelGuillotineEngine.resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
         if (!CutKernelGuillotineEngine.acquirePermit(semaphore, acquireWaitMs)) {
             return failure("FAILED", "自主异形内核并发队列繁忙，等待超时；请稍后重试");
         }
@@ -278,6 +336,13 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                 ));
             }
 
+            String orientationGroupId = (part.rule() != null && part.rule().grainGroupId() != null)
+                    ? part.rule().grainGroupId().trim() : "";
+            String kitGroupId = (part.rule() != null && part.rule().kitGroupId() != null)
+                    ? part.rule().kitGroupId().trim() : "";
+            int kitRatio = (part.rule() != null && part.rule().kitRatio() != null)
+                    ? Math.max(1, part.rule().kitRatio()) : 1;
+
             specs.add(new ProtocolItemType(
                     type,
                     part.quantity(),
@@ -293,25 +358,44 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                     patternPhaseX,
                     patternPhaseY,
                     patternTolerance,
+                    orientationGroupId,
+                    kitGroupId,
+                    kitRatio,
                     orientations
             ));
         }
+
+        ConstraintPack pack = problem.constraintPack();
+        double trimLeft = pack != null ? Math.max(0.0, pack.trimLeftMm()) : 0.0;
+        double trimRight = pack != null ? Math.max(0.0, pack.trimRightMm()) : 0.0;
+        double trimTop = pack != null ? Math.max(0.0, pack.trimTopMm()) : 0.0;
+        double trimBottom = pack != null ? Math.max(0.0, pack.trimBottomMm()) : 0.0;
+        double commonEdgeBonus = pack != null ? Math.max(0.0, pack.commonEdgeBonus()) : 0.0;
+        long stagnationMs = pack != null ? Math.max(0L, pack.stagnationMs()) : 0L;
+        boolean streamIncumbents = IncumbentStreamContext.hasListener();
 
         ProtocolRequest payload = new ProtocolRequest(
                 "1",
                 mode,
                 nativeTimeLimitMs(problem.timeLimitSeconds()),
+                threads,
+                streamIncumbents,
+                stagnationMs,
                 matW,
                 matH,
                 materialOuter,
                 materialHoles,
+                trimLeft,
+                trimRight,
+                trimTop,
+                trimBottom,
                 Math.max(0.0, problem.process().pieceGap()),
                 Math.max(0.0, problem.process().kerf()),
+                commonEdgeBonus,
                 preferRight,
                 preferBottom,
                 exclusions,
-                specs,
-                threads
+                specs
         );
         return JSON.writeValueAsString(payload);
     }
@@ -442,6 +526,9 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             double patternPhaseX,
             double patternPhaseY,
             double patternTolerance,
+            String orientationGroupId,
+            String kitGroupId,
+            int kitRatio,
             List<ProtocolOrientation> orientations
     ) {}
 
@@ -449,17 +536,24 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             String schemaVersion,
             String mode,
             long timeLimitMs,
+            Integer threads,
+            boolean streamIncumbents,
+            long stagnationMs,
             double materialWidth,
             double materialHeight,
             List<ProtocolPoint> materialOuter,
             List<List<ProtocolPoint>> materialHoles,
+            double trimLeft,
+            double trimRight,
+            double trimTop,
+            double trimBottom,
             double pieceGap,
             double kerf,
+            double commonEdgeBonus,
             boolean preferRight,
             boolean preferBottom,
             List<ProtocolExclusion> exclusions,
-            List<ProtocolItemType> itemTypes,
-            Integer threads
+            List<ProtocolItemType> itemTypes
     ) {}
 
     private record ProtocolPlacement(int typeId, double x, double y, int angleDeg) {}

@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.algorithm.nesting;
 
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
+import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
 import com.example.cutdemotwo.algorithm.geometry.CoordinateFrame;
 import com.example.cutdemotwo.algorithm.geometry.EngineGeometry;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
@@ -14,6 +15,7 @@ import com.example.cutdemotwo.contracts.geometry.CutStep;
 import com.example.cutdemotwo.contracts.geometry.Defect;
 import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
 import com.example.cutdemotwo.contracts.geometry.RemnantPiece;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import org.slf4j.Logger;
@@ -63,22 +65,37 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
     @Value("${cutkernel.guillotine.max-concurrent-processes:${cutkernel.max-concurrent-processes:0}}")
     private int maxConcurrentProcesses = 0;
 
+    @Value("${cutkernel.daemon.enabled:true}")
+    private boolean daemonEnabled = true;
+
     private final AtomicReference<PermitPool> permitPoolRef = new AtomicReference<>();
 
     private final ToolpathOptimizerService toolpathOptimizerService;
     private final CutBoundaryCompletionService cutBoundaryCompletionService;
+    private final CutKernelDaemonPool daemonPool;
 
     @Autowired
     public CutKernelGuillotineEngine(
             ToolpathOptimizerService toolpathOptimizerService,
-            CutBoundaryCompletionService cutBoundaryCompletionService) {
+            CutBoundaryCompletionService cutBoundaryCompletionService,
+            CutKernelDaemonPool daemonPool) {
         this.toolpathOptimizerService = toolpathOptimizerService;
         this.cutBoundaryCompletionService = cutBoundaryCompletionService;
+        this.daemonPool = daemonPool != null ? daemonPool : new CutKernelDaemonPool();
+    }
+
+    public CutKernelGuillotineEngine(
+            ToolpathOptimizerService toolpathOptimizerService,
+            CutBoundaryCompletionService cutBoundaryCompletionService) {
+        this(toolpathOptimizerService, cutBoundaryCompletionService, new CutKernelDaemonPool());
     }
 
     public CutKernelGuillotineEngine() {
-        this.toolpathOptimizerService = new ToolpathOptimizerService();
-        this.cutBoundaryCompletionService = new CutBoundaryCompletionService();
+        this(new ToolpathOptimizerService(), new CutBoundaryCompletionService(), new CutKernelDaemonPool());
+    }
+
+    CutKernelDaemonPool daemonPool() {
+        return daemonPool;
     }
 
     @Override
@@ -133,8 +150,50 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
                 .filter(p -> p != null && p.quantity() > 0)
                 .toList();
 
-        Semaphore semaphore = resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
         long acquireWaitMs = Math.max(2000L, Math.min(30_000L, req.timeLimitSeconds() * 2000L));
+        int poolLimit = effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
+
+        if (daemonEnabled && daemonPool != null) {
+            int activeCount = ACTIVE_PROCESSES.incrementAndGet();
+            try {
+                int threads = resolveThreads(activeCount);
+                String inputJson = buildProtocolJson(req, itemTypes, threads);
+                long timeLimitMs = nativeTimeLimitMs(req.timeLimitSeconds());
+                boolean streamIncumbents = IncumbentStreamContext.hasListener();
+                String rawOutput = daemonPool.execute(
+                        new CutKernelDaemonPool.DaemonRequest(
+                                CutKernelDaemonPool.KernelKind.GUILLOTINE,
+                                solverPath,
+                                memoryLimitMb,
+                                poolLimit,
+                                acquireWaitMs,
+                                inputJson,
+                                timeLimitMs,
+                                streamIncumbents
+                        ),
+                        IncumbentStreamContext.current()
+                );
+                return parseResponse(rawOutput, req, itemTypes);
+            } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
+                log.warn("cutkernel-guillotine 常驻进程池回退至 -i/-o 一次性运行路径：{}", fallback.getMessage());
+            } catch (CancellationException cancelled) {
+                throw cancelled;
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                log.error("cutkernel-guillotine daemon execution error", e);
+                EngineResult err = new EngineResult();
+                err.setSuccess(false);
+                err.setFailureStatus("FAILED");
+                err.setMessage("自主直刀内核执行异常: " + e.getMessage());
+                return err;
+            } finally {
+                ACTIVE_PROCESSES.decrementAndGet();
+            }
+        }
+
+        Semaphore semaphore = resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
         if (!acquirePermit(semaphore, acquireWaitMs)) {
             EngineResult busy = new EngineResult();
             busy.setSuccess(false);
@@ -375,6 +434,12 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             long anchorX90 = hasPattern ? toUnitsRounded(anchor90[0]) : 0L;
             long anchorY90 = hasPattern ? toUnitsRounded(anchor90[1]) : 0L;
             long patternTolerance = toUnitsRounded(PatternRepeatRule.toleranceMm(part));
+            String orientationGroupId = (part.rule() != null && part.rule().grainGroupId() != null)
+                    ? part.rule().grainGroupId().trim() : "";
+            String kitGroupId = (part.rule() != null && part.rule().kitGroupId() != null)
+                    ? part.rule().kitGroupId().trim() : "";
+            int kitRatio = (part.rule() != null && part.rule().kitRatio() != null)
+                    ? Math.max(1, part.rule().kitRatio()) : 1;
 
             itemSpecs.add(new ProtocolItemType(
                     type,
@@ -396,13 +461,32 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
                     anchorY0,
                     anchorX90,
                     anchorY90,
-                    patternTolerance
+                    patternTolerance,
+                    orientationGroupId,
+                    kitGroupId,
+                    kitRatio
             ));
         }
+
+        ConstraintPack pack = req.constraintPack();
+        long rawTrimLeft = pack != null ? toUnitsRounded(Math.max(0.0, pack.trimLeftMm())) : 0L;
+        long rawTrimRight = pack != null ? toUnitsRounded(Math.max(0.0, pack.trimRightMm())) : 0L;
+        long rawTrimTop = pack != null ? toUnitsRounded(Math.max(0.0, pack.trimTopMm())) : 0L;
+        long rawTrimBottom = pack != null ? toUnitsRounded(Math.max(0.0, pack.trimBottomMm())) : 0L;
+        long trimLeft = frame.isRightOrigin() ? rawTrimRight : rawTrimLeft;
+        long trimRight = frame.isRightOrigin() ? rawTrimLeft : rawTrimRight;
+        long trimTop = frame.isMirrorY() ? rawTrimBottom : rawTrimTop;
+        long trimBottom = frame.isMirrorY() ? rawTrimTop : rawTrimBottom;
+        double commonEdgeBonus = pack != null ? Math.max(0.0, pack.commonEdgeBonus()) : 0.0;
+        long stagnationMs = pack != null ? Math.max(0L, pack.stagnationMs()) : 0L;
+        boolean streamIncumbents = IncumbentStreamContext.hasListener();
 
         ProtocolRequest payload = new ProtocolRequest(
                 "1",
                 nativeTimeLimitMs(req.timeLimitSeconds()),
+                threads,
+                streamIncumbents,
+                stagnationMs,
                 rollWUnits,
                 rollHUnits,
                 horizontalFirst,
@@ -411,14 +495,18 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
                 frame.isMirrorY(),
                 nativeUnits(frame.trimStart()),
                 nativeUnits(frame.height()),
+                trimLeft,
+                trimRight,
+                trimTop,
+                trimBottom,
                 nativeUnits(Math.max(0.0, req.process().kerf())),
                 nativeUnits(Math.max(0.0, req.process().pieceGap())),
+                commonEdgeBonus,
                 req.process().maxStages(),
                 nativeUnits(Math.max(0.0, req.process().minReusableWidth())),
                 nativeUnits(Math.max(0.0, req.process().minReusableHeight())),
                 defectBoxes,
-                itemSpecs,
-                threads
+                itemSpecs
         );
         return JSON.writeValueAsString(payload);
     }
@@ -672,12 +760,18 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             long patternAnchorY0,
             long patternAnchorX90,
             long patternAnchorY90,
-            long patternTolerance
+            long patternTolerance,
+            String orientationGroupId,
+            String kitGroupId,
+            int kitRatio
     ) {}
 
     private record ProtocolRequest(
             String schemaVersion,
             long timeLimitMs,
+            Integer threads,
+            boolean streamIncumbents,
+            long stagnationMs,
             long rollW,
             long rollH,
             boolean horizontalFirst,
@@ -686,14 +780,18 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             boolean mirrorY,
             long trimStart,
             long physicalRollH,
+            long trimLeft,
+            long trimRight,
+            long trimTop,
+            long trimBottom,
             long kerf,
             long pieceGap,
+            double commonEdgeBonus,
             Integer maxStages,
             long minReusableW,
             long minReusableH,
             List<ProtocolDefect> defects,
-            List<ProtocolItemType> itemTypes,
-            Integer threads
+            List<ProtocolItemType> itemTypes
     ) {}
 
     private record ProtocolPlacedPiece(int typeId, long x, long y, long w, long h, boolean rotated) {}
