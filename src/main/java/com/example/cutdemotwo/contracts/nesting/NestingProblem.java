@@ -5,9 +5,17 @@ import java.util.List;
 /** A complete, source-local cutting problem. Contains no inventory or task state. */
 public record NestingProblem(
         String schemaVersion, String unit, Material material, List<Part> parts,
-        Process process, String engine, int timeLimitSeconds) implements com.example.cutdemotwo.contracts.common.OptimizationProblem {
+        Process process, String engine, int timeLimitSeconds,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        ConstraintPack constraintPack
+) implements com.example.cutdemotwo.contracts.common.OptimizationProblem {
     public NestingProblem {
         parts = parts == null ? List.of() : List.copyOf(parts);
+    }
+
+    public NestingProblem(String schemaVersion, String unit, Material material, List<Part> parts,
+                          Process process, String engine, int timeLimitSeconds) {
+        this(schemaVersion, unit, material, parts, process, engine, timeLimitSeconds, null);
     }
 
     public record Point(double x, double y) {}
@@ -105,7 +113,7 @@ public record NestingProblem(
         }
     }
 
-    /** Optional per-part rule (role, bi-axial pattern matching, custom discrete angles, and consistent grain group). */
+    /** Optional per-part rule (role, bi-axial pattern matching, custom discrete angles, consistent grain group, and kit binding). */
     public record PartRule(
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             String role,
@@ -120,7 +128,11 @@ public record NestingProblem(
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             Double patternAnchorXMm,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            String grainGroupId
+            String grainGroupId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String kitGroupId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            Integer kitRatio
     ) {
         public PartRule {
             allowedAnglesDeg = allowedAnglesDeg == null
@@ -128,11 +140,15 @@ public record NestingProblem(
                     : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(allowedAnglesDeg));
         }
         public PartRule(String role, Boolean patternMatch, Double patternAnchorYMm, Double patternToleranceMm) {
-            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, null, null, null);
+            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, null, null, null, null, null);
         }
         public PartRule(String role, Boolean patternMatch, Double patternAnchorYMm, Double patternToleranceMm,
                         List<Integer> allowedAnglesDeg) {
-            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, null, null);
+            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, null, null, null, null);
+        }
+        public PartRule(String role, Boolean patternMatch, Double patternAnchorYMm, Double patternToleranceMm,
+                        List<Integer> allowedAnglesDeg, Double patternAnchorXMm, String grainGroupId) {
+            this(role, patternMatch, patternAnchorYMm, patternToleranceMm, allowedAnglesDeg, patternAnchorXMm, grainGroupId, null, null);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.example.cutdemotwo.controller;
 
+import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
@@ -23,6 +24,12 @@ public class NestingController {
 
     @GetMapping("/engines")
     public List<EngineCapabilities> engines() { return solvers.capabilities(); }
+
+    /** 只读公开目录：返回 4 套标准行业声明式契约包及其适用工艺与默认原语参数。 */
+    @GetMapping("/constraint-packs")
+    public List<ConstraintPackDescriptor> constraintPacks() {
+        return ConstraintPackDescriptor.standardCatalog();
+    }
 
     @PostMapping(value = "/solve", consumes = "application/json")
     public ResponseEntity<NestingResult> solve(@RequestBody String body) {

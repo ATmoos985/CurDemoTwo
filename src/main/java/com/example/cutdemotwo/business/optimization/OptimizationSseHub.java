@@ -18,7 +18,7 @@ import java.util.function.Supplier;
  * 计算作业 SSE 实时事件广播中心：
  * 维护客户端订阅句柄生命周期、严格执行“先注册后重读状态”防竞态窗口，并在终态/断连/超时后立即注销零泄漏。
  */
-final class OptimizationSseHub {
+public final class OptimizationSseHub {
     private static final long MIN_SSE_TIMEOUT_MILLIS = 60_000L;
     private static final long MAX_SSE_TIMEOUT_MILLIS = 300_000L;
 
@@ -28,6 +28,7 @@ final class OptimizationSseHub {
         final SseEmitter emitter;
         final AtomicBoolean closed = new AtomicBoolean(false);
         volatile String lastFingerprint;
+        volatile String lastIncumbentFingerprint;
 
         JobEventSubscriber(String jobId, SseEmitter emitter) {
             this.jobId = jobId;
@@ -40,6 +41,17 @@ final class OptimizationSseHub {
             try {
                 emitter.send(SseEmitter.event().name("progress").data(payload, MediaType.APPLICATION_JSON));
                 lastFingerprint = fingerprint;
+            } catch (IOException | IllegalStateException error) {
+                closeAndUnregister();
+            }
+        }
+
+        synchronized void sendIncumbent(Map<String, Object> payload, String fingerprint) {
+            if (closed.get()) return;
+            if (fingerprint != null && fingerprint.equals(lastIncumbentFingerprint)) return;
+            try {
+                emitter.send(SseEmitter.event().name("incumbent").data(payload, MediaType.APPLICATION_JSON));
+                lastIncumbentFingerprint = fingerprint;
             } catch (IOException | IllegalStateException error) {
                 closeAndUnregister();
             }
@@ -152,6 +164,27 @@ final class OptimizationSseHub {
         }
     }
 
+    /**
+     * 线程安全推送中间更优解（incumbent）流式增量预览事件。
+     * 无活跃订阅者时直接 no-op 返回；对同一解指标指纹去重防刷屏；客户端断连时立即安全注销。
+     */
+    public void publishIncumbentPreview(String jobId, Map<String, Object> preview) {
+        if (jobId == null || jobId.isBlank() || preview == null || preview.isEmpty()) return;
+        var set = eventSubscribers.get(jobId);
+        if (set == null || set.isEmpty()) return;
+
+        Map<String, Object> payloadMap = new LinkedHashMap<>(preview.size() + 1);
+        payloadMap.put("jobId", jobId);
+        payloadMap.putAll(preview);
+        payloadMap.put("jobId", jobId);
+        Map<String, Object> payload = Collections.unmodifiableMap(payloadMap);
+        String fingerprint = incumbentFingerprint(preview);
+
+        for (JobEventSubscriber sub : set) {
+            sub.sendIncumbent(payload, fingerprint);
+        }
+    }
+
     void closeAll() {
         for (var set : List.copyOf(eventSubscribers.values())) {
             for (JobEventSubscriber sub : set) {
@@ -219,5 +252,36 @@ final class OptimizationSseHub {
     private static String eventFingerprint(OptimizationJob job, int attempt) {
         return job.state() + "|" + job.phase() + "|" + attempt + "|" + Objects.toString(job.code(), "")
                 + "|" + Objects.toString(job.message(), "");
+    }
+
+    private static String incumbentFingerprint(Map<String, Object> preview) {
+        TreeMap<String, Object> metrics = new TreeMap<>();
+        for (Map.Entry<String, Object> entry : preview.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || "elapsedMs".equals(key) || "jobId".equals(key)) {
+                continue;
+            }
+            metrics.put(key, entry.getValue());
+        }
+        if (metrics.isEmpty()) {
+            // 若预览载荷仅含耗时等非指标字段，则退回全字段排序指纹避免误去重
+            TreeMap<String, Object> fallback = new TreeMap<>();
+            for (Map.Entry<String, Object> entry : preview.entrySet()) {
+                if (entry.getKey() != null) {
+                    fallback.put(entry.getKey(), entry.getValue());
+                }
+            }
+            return buildFingerprintString(fallback);
+        }
+        return buildFingerprintString(metrics);
+    }
+
+    private static String buildFingerprintString(TreeMap<String, Object> sorted) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Object> entry : sorted.entrySet()) {
+            if (!sb.isEmpty()) sb.append('|');
+            sb.append(entry.getKey()).append('=').append(Objects.toString(entry.getValue(), ""));
+        }
+        return sb.toString();
     }
 }

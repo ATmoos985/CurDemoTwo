@@ -5986,6 +5986,51 @@
         }
       }
     },
+    "/api/v2/nesting/constraint-packs": {
+      "get": {
+        "summary": "查询行业声明式约束契约包标准目录",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "标准行业声明式契约包列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConstraintPackDescriptor"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或访问令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前主体无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/nesting/engines": {
       "get": {
         "summary": "查询二维套料求解引擎列表与能力声明",
@@ -7968,6 +8013,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 60
+          },
+          "constraintPack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConstraintPack"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional declarative industry constraint pack (trim margins, common-edge bonus, stagnation early-stop, kit binding)."
           }
         },
         "required": [
@@ -8675,6 +8731,91 @@
           "requestedEngine",
           "engine",
           "fallbackReason"
+        ]
+      },
+      "ConstraintPack": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Declarative industry constraint pack for 2D nesting.",
+        "properties": {
+          "packId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string"
+          },
+          "trimLeftMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "trimRightMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "trimTopMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "trimBottomMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "commonEdgeBonus": {
+            "type": "number",
+            "minimum": 0
+          },
+          "stagnationMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kitBindingEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "packId",
+          "name",
+          "trimLeftMm",
+          "trimRightMm",
+          "trimTopMm",
+          "trimBottomMm",
+          "commonEdgeBonus",
+          "stagnationMs",
+          "kitBindingEnabled"
+        ]
+      },
+      "ConstraintPackDescriptor": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Catalog metadata entry for a standard industry constraint pack.",
+        "properties": {
+          "packId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "supportedModes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pack": {
+            "$ref": "#/components/schemas/ConstraintPack"
+          }
+        },
+        "required": [
+          "packId",
+          "name",
+          "description",
+          "supportedModes",
+          "pack"
         ]
       },
       "Engine": {
@@ -11095,6 +11236,22 @@
             ],
             "maxLength": 128,
             "description": "Optional consistent nap/grain group identifier; all parts sharing a grainGroupId use the same warp orientation (0 or 180 deg)."
+          },
+          "kitGroupId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128,
+            "description": "Optional kitting group identifier for balanced multi-part set completion."
+          },
+          "kitRatio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Optional quantity ratio per kit set when kitGroupId is specified."
           }
         }
       },
