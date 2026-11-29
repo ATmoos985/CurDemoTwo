@@ -2,6 +2,7 @@ package com.example.cutdemotwo.business.cutting;
 
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -275,10 +276,29 @@ public class GlobalPlanningService {
 
         if (preferRemnants && maxRemnants > 0 && !ctx.candidateRemnants().isEmpty()) {
             List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants = solverSupport.rankRemnants(ctx.candidateRemnants(), ctx.demands());
+            boolean multiBinApplied = false;
+            if (!ctx.isContour() && (sortedRemnants.size() > 1 || maxRemnants > 1)) {
+                long mbBudgetMs = Math.max(400L, (remnantDeadlineNanos - System.nanoTime()) / 1_000_000L);
+                int mbSec = Math.max(1, (int) Math.min(5L, (mbBudgetMs + 999L) / 1000L));
+                Optional<MultiBinResult> mbOpt = solverSupport.trySolveMultiBinRemnants(
+                        sortedRemnants, maxRemnants, ctx.demands(), ctx.pieceGapMm(), mbSec
+                );
+                if (mbOpt.isPresent() && mbOpt.get().feasible() && !mbOpt.get().allocations().isEmpty()) {
+                    double[] savedOut = new double[]{totalSavedAreaM2};
+                    int[] placedOut = new int[]{placedByRemnants};
+                    multiBinApplied = applyMultiBinRemnantAllocations(
+                            mbOpt.get(), sortedRemnants, maxRemnants, demandById, remainingQty,
+                            remnantAllocations, placedOut, savedOut
+                    );
+                    placedByRemnants = placedOut[0];
+                    totalSavedAreaM2 = savedOut[0];
+                }
+            }
             int evalLimit = Math.min(sortedRemnants.size(), Math.max(maxRemnants * 2, 12));
             int evaluated = 0;
 
             for (GlobalPlanningModels.RemnantSnapshot rem : sortedRemnants) {
+                if (multiBinApplied) break;
                 if (remnantAllocations.size() >= maxRemnants) break;
                 if (evaluated >= evalLimit) break;
                 if (GlobalPlanningModels.sumValues(remainingQty) == 0) break;
@@ -301,53 +321,13 @@ public class GlobalPlanningService {
                 if (!res.feasible() || res.placements() == null || res.placements().isEmpty()) {
                     continue;
                 }
-
-                // 统计并按剩余需求池做防御性上限收敛（同步保留真实排布坐标，保证 placements 与 placedCount 严格守恒）
-                Map<Integer, Integer> placedMap = new LinkedHashMap<>();
-                List<NestingResult.Placement> acceptedRaw = new ArrayList<>();
-                for (NestingResult.Placement p : res.placements()) {
-                    int remLeft = remainingQty.getOrDefault(p.demandId(), 0);
-                    int curPlaced = placedMap.getOrDefault(p.demandId(), 0);
-                    if (curPlaced < remLeft) {
-                        placedMap.put(p.demandId(), curPlaced + 1);
-                        acceptedRaw.add(p);
-                    }
+                RemnantBatch batch = acceptRemnantPlacements(
+                        rem, res.placements(), demandById, remainingQty, ctx.isContour(), ctx.pieceGapMm());
+                if (batch != null) {
+                    remnantAllocations.add(batch.allocation());
+                    placedByRemnants += batch.placedCount();
+                    totalSavedAreaM2 += batch.savedAreaM2();
                 }
-                int batchPlaced = GlobalPlanningModels.sumValues(placedMap);
-                if (batchPlaced <= 0) continue;
-
-                double batchPiecesAreaM2 = 0.0;
-                List<AllocatedItem> allocatedItems = new ArrayList<>();
-                for (Map.Entry<Integer, Integer> entry : placedMap.entrySet()) {
-                    int did = entry.getKey();
-                    int qty = entry.getValue();
-                    GlobalPlanningModels.NormalizedDemand d = demandById.get(did);
-                    if (d == null || qty <= 0) continue;
-                    remainingQty.put(did, Math.max(0, remainingQty.getOrDefault(did, 0) - qty));
-                    batchPiecesAreaM2 += d.areaMm2() * qty / 1_000_000.0;
-                    allocatedItems.add(new AllocatedItem(did, d.name(), qty));
-                }
-
-                List<PlacementSnapshot> remPlacements = toPlacementSnapshots(GlobalPlanningSolverSupport.toPlacementDataList(
-                        acceptedRaw, demandById, ctx.isContour(), ctx.pieceGapMm(), rem.width(), rem.length()
-                ));
-                double utilPct = rem.areaM2() > 0 ? Math.min(100.0, batchPiecesAreaM2 / rem.areaM2() * 100.0) : 0.0;
-                remnantAllocations.add(new RemnantAllocation(
-                        rem.id(),
-                        GlobalPlanningModels.round1(rem.width()),
-                        GlobalPlanningModels.round1(rem.length()),
-                        GlobalPlanningModels.round2(utilPct),
-                        batchPlaced,
-                        GlobalPlanningModels.round4(batchPiecesAreaM2),
-                        List.copyOf(allocatedItems),
-                        remPlacements,
-                        GlobalPlanningModels.copyDefects(rem.defects()),
-                        GlobalPlanningModels.blankToNull(rem.materialModel()),
-                        GlobalPlanningModels.blankToNull(rem.batchNo()),
-                        GlobalPlanningModels.blankToNull(rem.color())
-                ));
-                placedByRemnants += batchPlaced;
-                totalSavedAreaM2 += batchPiecesAreaM2;
             }
         }
 
@@ -514,6 +494,105 @@ public class GlobalPlanningService {
                 relayOrder,
                 allocatedItems
         );
+    }
+
+    private record RemnantBatch(RemnantAllocation allocation, int placedCount, double savedAreaM2) {}
+
+    private static boolean applyMultiBinRemnantAllocations(
+            MultiBinResult mbResult,
+            List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants,
+            int maxRemnants,
+            Map<Integer, GlobalPlanningModels.NormalizedDemand> demandById,
+            Map<Integer, Integer> remainingQty,
+            List<RemnantAllocation> targetAllocations,
+            int[] placedByRemnantsOut,
+            double[] savedAreaM2Out
+    ) {
+        Map<String, GlobalPlanningModels.RemnantSnapshot> remById = new LinkedHashMap<>();
+        for (GlobalPlanningModels.RemnantSnapshot rem : sortedRemnants) {
+            remById.put(rem.id(), rem);
+        }
+        Map<Integer, Integer> tempRem = new LinkedHashMap<>(remainingQty);
+        List<RemnantAllocation> tempAlloc = new ArrayList<>();
+        Set<String> usedIds = new HashSet<>();
+        int tempPlaced = 0;
+        double tempSaved = 0.0;
+        for (MultiBinResult.BinAllocation alloc : mbResult.allocations()) {
+            if (tempAlloc.size() >= maxRemnants) break;
+            if (alloc == null || !usedIds.add(alloc.binId())) continue;
+            GlobalPlanningModels.RemnantSnapshot rem = remById.get(alloc.binId());
+            if (rem == null || alloc.placements().isEmpty()) continue;
+            RemnantBatch batch = acceptRemnantPlacements(rem, alloc.placements(), demandById, tempRem, false, 0.0);
+            if (batch != null) {
+                tempAlloc.add(batch.allocation());
+                tempPlaced += batch.placedCount();
+                tempSaved += batch.savedAreaM2();
+            }
+        }
+        if (tempAlloc.isEmpty() || tempPlaced <= 0) {
+            return false;
+        }
+        remainingQty.clear();
+        remainingQty.putAll(tempRem);
+        targetAllocations.addAll(tempAlloc);
+        placedByRemnantsOut[0] += tempPlaced;
+        savedAreaM2Out[0] += tempSaved;
+        return true;
+    }
+
+    private static RemnantBatch acceptRemnantPlacements(
+            GlobalPlanningModels.RemnantSnapshot rem,
+            List<NestingResult.Placement> rawPlacements,
+            Map<Integer, GlobalPlanningModels.NormalizedDemand> demandById,
+            Map<Integer, Integer> remainingQty,
+            boolean isContour,
+            double unpadPieceGapMm
+    ) {
+        Map<Integer, Integer> placedMap = new LinkedHashMap<>();
+        List<NestingResult.Placement> acceptedRaw = new ArrayList<>();
+        for (NestingResult.Placement p : rawPlacements) {
+            if (p == null) continue;
+            int remLeft = remainingQty.getOrDefault(p.demandId(), 0);
+            int curPlaced = placedMap.getOrDefault(p.demandId(), 0);
+            if (curPlaced < remLeft) {
+                placedMap.put(p.demandId(), curPlaced + 1);
+                acceptedRaw.add(p);
+            }
+        }
+        int batchPlaced = GlobalPlanningModels.sumValues(placedMap);
+        if (batchPlaced <= 0) return null;
+
+        double batchPiecesAreaM2 = 0.0;
+        List<AllocatedItem> allocatedItems = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> entry : placedMap.entrySet()) {
+            int did = entry.getKey();
+            int qty = entry.getValue();
+            GlobalPlanningModels.NormalizedDemand d = demandById.get(did);
+            if (d == null || qty <= 0) continue;
+            remainingQty.put(did, Math.max(0, remainingQty.getOrDefault(did, 0) - qty));
+            batchPiecesAreaM2 += d.areaMm2() * qty / 1_000_000.0;
+            allocatedItems.add(new AllocatedItem(did, d.name(), qty));
+        }
+
+        List<PlacementSnapshot> remPlacements = toPlacementSnapshots(GlobalPlanningSolverSupport.toPlacementDataList(
+                acceptedRaw, demandById, isContour, unpadPieceGapMm, rem.width(), rem.length()
+        ));
+        double utilPct = rem.areaM2() > 0 ? Math.min(100.0, batchPiecesAreaM2 / rem.areaM2() * 100.0) : 0.0;
+        RemnantAllocation allocation = new RemnantAllocation(
+                rem.id(),
+                GlobalPlanningModels.round1(rem.width()),
+                GlobalPlanningModels.round1(rem.length()),
+                GlobalPlanningModels.round2(utilPct),
+                batchPlaced,
+                GlobalPlanningModels.round4(batchPiecesAreaM2),
+                List.copyOf(allocatedItems),
+                remPlacements,
+                GlobalPlanningModels.copyDefects(rem.defects()),
+                GlobalPlanningModels.blankToNull(rem.materialModel()),
+                GlobalPlanningModels.blankToNull(rem.batchNo()),
+                GlobalPlanningModels.blankToNull(rem.color())
+        );
+        return new RemnantBatch(allocation, batchPlaced, batchPiecesAreaM2);
     }
 
     private static long elapsedMillis(long startNanos) {

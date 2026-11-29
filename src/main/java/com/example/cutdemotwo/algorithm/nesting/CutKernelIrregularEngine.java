@@ -372,6 +372,11 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         double trimBottom = pack != null ? Math.max(0.0, pack.trimBottomMm()) : 0.0;
         double commonEdgeBonus = pack != null ? Math.max(0.0, pack.commonEdgeBonus()) : 0.0;
         long stagnationMs = pack != null ? Math.max(0L, pack.stagnationMs()) : 0L;
+        double leadInMm = pack != null && Double.isFinite(pack.leadInMm()) ? Math.max(0.0, pack.leadInMm()) : 0.0;
+        double thermalSpreadRadiusMm = pack != null && Double.isFinite(pack.thermalSpreadRadiusMm())
+                ? Math.max(0.0, pack.thermalSpreadRadiusMm()) : 0.0;
+        double thermalPenaltyWeight = thermalSpreadRadiusMm > 0.0 ? 1.0 : 0.0;
+        double microJointMinEdgeMm = 0.0;
         boolean streamIncumbents = IncumbentStreamContext.hasListener();
 
         ProtocolRequest payload = new ProtocolRequest(
@@ -395,7 +400,11 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                 preferRight,
                 preferBottom,
                 exclusions,
-                specs
+                specs,
+                leadInMm,
+                thermalSpreadRadiusMm,
+                thermalPenaltyWeight,
+                microJointMinEdgeMm
         );
         return JSON.writeValueAsString(payload);
     }
@@ -417,7 +426,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
 
         EngineResult res = new EngineResult();
         res.setSuccess(true);
-        res.setMessage(resp.message());
+        res.setMessage(formatResponseMessage(resp, problem));
         res.setSuggestedFeedLength(resp.usedLengthMm() != null && Double.isFinite(resp.usedLengthMm())
                 ? Math.max(0.0, resp.usedLengthMm())
                 : 0.0);
@@ -497,6 +506,25 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         }
     }
 
+    private static String formatResponseMessage(ProtocolResponse resp, NestingProblem problem) {
+        ConstraintPack pack = problem != null ? problem.constraintPack() : null;
+        boolean laserEnabled = pack != null && (pack.leadInMm() > 0.0 || pack.thermalSpreadRadiusMm() > 0.0);
+        boolean hasLaserStats = resp.leadInValidCount() != null
+                || resp.leadInBlockedCount() != null
+                || resp.thermalHotspotCount() != null;
+        String base = resp.message() != null ? resp.message().trim() : "";
+        if (!laserEnabled || !hasLaserStats) {
+            return resp.message();
+        }
+        String laserSummary = String.format(
+                "激光原语[引入线有效=%d, 受阻=%d, 热聚簇=%d]",
+                resp.leadInValidCount() != null ? resp.leadInValidCount() : 0,
+                resp.leadInBlockedCount() != null ? resp.leadInBlockedCount() : 0,
+                resp.thermalHotspotCount() != null ? resp.thermalHotspotCount() : 0
+        );
+        return base.isEmpty() ? laserSummary : (base + "；" + laserSummary);
+    }
+
     private record ProtocolPoint(double x, double y) {}
 
     private record ProtocolExclusion(int id, List<ProtocolPoint> outer) {}
@@ -553,7 +581,11 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             boolean preferRight,
             boolean preferBottom,
             List<ProtocolExclusion> exclusions,
-            List<ProtocolItemType> itemTypes
+            List<ProtocolItemType> itemTypes,
+            double leadInMm,
+            double thermalSpreadRadiusMm,
+            double thermalPenaltyWeight,
+            double microJointMinEdgeMm
     ) {}
 
     private record ProtocolPlacement(int typeId, double x, double y, int angleDeg) {}
@@ -566,6 +598,9 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             Integer sanitizedPartsCount,
             Double usedLengthMm,
             String message,
-            List<ProtocolPlacement> placements
+            List<ProtocolPlacement> placements,
+            Integer leadInValidCount,
+            Integer leadInBlockedCount,
+            Integer thermalHotspotCount
     ) {}
 }

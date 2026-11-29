@@ -9,6 +9,8 @@ import com.example.cutdemotwo.contracts.jobs.ProblemCheck;
 import com.example.cutdemotwo.contracts.jobs.OptimizationRequest.InitialPlacement;
 import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
 
+import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -181,6 +183,104 @@ public class SolverFactory implements NestingSolver {
     }
 
     public NestingResult solve(NestingProblem problem) { return solve(problem, true); }
+
+    @Override
+    public Optional<MultiBinResult> solveMultiBin(MultiBinProblem problem) {
+        if (problem == null || problem.bins().isEmpty() || problem.parts().isEmpty()) {
+            return Optional.empty();
+        }
+        String requested = problem.engine();
+        boolean compatibleEngine = requested == null || requested.isBlank()
+                || "auto".equalsIgnoreCase(requested)
+                || "cutkernel-guillotine".equalsIgnoreCase(requested);
+        if (!compatibleEngine) {
+            return Optional.empty();
+        }
+        if (problem.process() != null && problem.process().mode() != null
+                && !problem.process().mode().isBlank()
+                && !"GUILLOTINE".equalsIgnoreCase(problem.process().mode())) {
+            return Optional.empty();
+        }
+        for (NestingProblem.Part part : problem.parts()) {
+            if (part == null || part.shape() == null || !"RECTANGLE".equals(part.shape().type())
+                    || part.shape().hasHoles()) {
+                return Optional.empty();
+            }
+        }
+        ICutSolverEngine engine = engineMap.get("cutkernel-guillotine");
+        if (!(engine instanceof CutKernelGuillotineEngine guillotine) || !guillotine.isAvailable()) {
+            return Optional.empty();
+        }
+        Optional<MultiBinResult> rawOpt = guillotine.solveMultiBin(problem);
+        if (rawOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        MultiBinResult res = rawOpt.get();
+        if (!res.feasible() || res.allocations().isEmpty()) {
+            return rawOpt;
+        }
+        String error = validateMultiBinResult(problem, res);
+        if (error != null) {
+            log.warn("cutkernel-guillotine 多板求解结果未通过几何/数量守恒校验：{}", error);
+            return Optional.of(MultiBinResult.failure("INVALID_RESULT", error, res.engine(), res.elapsedMs()));
+        }
+        return rawOpt;
+    }
+
+    private static String validateMultiBinResult(MultiBinProblem problem, MultiBinResult result) {
+        final double eps = 1e-3;
+        Map<Integer, NestingProblem.Part> demands = new HashMap<>();
+        for (NestingProblem.Part part : problem.parts()) {
+            if (part != null) {
+                demands.put(part.id(), part);
+            }
+        }
+        Map<Integer, Integer> totalCounts = new HashMap<>();
+        for (MultiBinResult.BinAllocation alloc : result.allocations()) {
+            if (alloc == null || alloc.width() <= 0 || alloc.height() <= 0) {
+                return "多板结果包含无效板材尺寸";
+            }
+            List<double[]> occupied = new ArrayList<>(alloc.placements().size());
+            for (NestingResult.Placement p : alloc.placements()) {
+                if (p == null || p.shape() == null) {
+                    return "多板结果包含空裁片";
+                }
+                NestingProblem.Part demand = demands.get(p.demandId());
+                if (demand == null) {
+                    return "多板结果包含未知需求标识: " + p.demandId();
+                }
+                if (totalCounts.merge(demand.id(), 1, Integer::sum) > demand.quantity()) {
+                    return "多板结果跨板放置总数超过需求量: " + demand.name();
+                }
+                boolean rotated = (Math.floorMod(p.rotationDegrees(), 360) % 180) != 0;
+                if (rotated && (!demand.allowRotation()
+                        || CutKernelGuillotineEngine.isGrainLocked(problem.constraintPack(), demand))) {
+                    return "多板结果违反旋转或顺纹锁定约束: " + demand.name();
+                }
+                double expW = rotated ? demand.shape().height() : demand.shape().width();
+                double expL = rotated ? demand.shape().width() : demand.shape().height();
+                if (Math.abs(p.shape().width() - expW) > eps || Math.abs(p.shape().height() - expL) > eps) {
+                    return "多板结果改变了裁片净尺寸: " + demand.name();
+                }
+                double[] rect = {p.x(), p.y(), p.shape().width(), p.shape().height()};
+                if (!Double.isFinite(rect[0]) || !Double.isFinite(rect[1])
+                        || rect[0] < -eps || rect[1] < -eps
+                        || rect[0] + rect[2] > alloc.width() + eps
+                        || rect[1] + rect[3] > alloc.height() + eps) {
+                    return "多板结果裁片越出板材边界: " + demand.name();
+                }
+                for (double[] prev : occupied) {
+                    boolean overlap = prev[0] + prev[2] > rect[0] + eps && rect[0] + rect[2] > prev[0] + eps
+                            && prev[1] + prev[3] > rect[1] + eps && rect[1] + rect[3] > prev[1] + eps;
+                    if (overlap) {
+                        return "多板结果同板内存在裁片重叠: " + alloc.binId();
+                    }
+                }
+                occupied.add(rect);
+            }
+        }
+        return null;
+    }
 
     @Override
     public Optional<Function<NestingProblem, NestingResult>> stripSearch(NestingProblem problem, boolean allowFallback) {

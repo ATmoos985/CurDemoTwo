@@ -3,6 +3,8 @@ package com.example.cutdemotwo.algorithm.nesting;
 import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
+import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Exclusion;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.FabricRule;
@@ -412,5 +414,108 @@ class CutKernelGuillotineEngineTests {
         assertEquals(120L, rbRoot.get("trimRight").asLong());
         assertEquals(220L, rbRoot.get("trimTop").asLong());
         assertEquals(150L, rbRoot.get("trimBottom").asLong());
+    }
+
+    @Test
+    void edgeBandingRightBottomMirrorsAndPassesValidatorAndMultiBinProtocolMapsBins() throws Exception {
+        CutKernelGuillotineEngine engine = new CutKernelGuillotineEngine();
+        ConstraintPack boardPack = ConstraintPack.board(); // enforceWoodGrain=true, edgeBandingAllowanceMm=1.0
+        Material mat = new Material("sheet-rb", Shape.rectangle(1000, 620), List.of(), false);
+        Part p1 = new Part(1, "门板", Shape.rectangle(400, 300), 1, true);
+        Process rightBottom = new Process(
+                "GUILLOTINE", "SHEET", "right-bottom", "horizontal",
+                20.0, 100.0, 100.0, 0.0, "MAXIMIZE_PIECE_AREA"
+        );
+        NestingProblem req = new NestingProblem("1", "mm", mat, List.of(p1), rightBottom, "cutkernel-guillotine", 3, boardPack);
+
+        JsonNode built = JSON.readTree(CutKernelGuillotineEngine.buildProtocolJson(req, req.parts(), 1));
+        assertFalse(built.get("itemTypes").get(0).get("allowRotation").asBoolean());
+        assertEquals(4020L, built.get("itemTypes").get(0).get("w").asLong());
+        assertEquals(3020L, built.get("itemTypes").get(0).get("h").asLong());
+
+        // activeL=600mm, local (0,0,402,302) -> net local (1,1,400,300)
+        // right-bottom: physX = 1000 - 1 - 400 = 599, physY = 620 - 1 - 300 - 20 = 299
+        String respJson = """
+                {
+                  "schemaVersion": "1",
+                  "status": "FEASIBLE",
+                  "elapsedMs": 15,
+                  "exploredNodes": 8,
+                  "beamWidthReached": 2,
+                  "message": "ok",
+                  "pieces": [
+                    {"typeId": 0, "x": 0, "y": 0, "w": 4020, "h": 3020, "rotated": false}
+                  ],
+                  "cuts": [
+                    {"horizontal": true, "pos": 3020, "start": 0, "end": 10000, "stage": 1},
+                    {"horizontal": false, "pos": 4020, "start": 0, "end": 3020, "stage": 2}
+                  ],
+                  "remnants": [
+                    {"x": 0, "y": 3020, "w": 10000, "h": 2980}
+                  ]
+                }
+                """;
+        EngineResult result = engine.parseResponse(respJson, req, req.parts());
+        assertTrue(result.isSuccess());
+        assertEquals(1, result.getPieces().size());
+        assertEquals(599.0, result.getPieces().get(0).getX(), 1e-6);
+        assertEquals(299.0, result.getPieces().get(0).getY(), 1e-6);
+        assertEquals(400.0, result.getPieces().get(0).getW(), 1e-6);
+        assertEquals(300.0, result.getPieces().get(0).getL(), 1e-6);
+        assertNull(RectangularResultValidator.validate(req, result));
+
+        // 多板协议与响应转换测试（含布边与瑕疵裁剪、余料碰撞过滤）
+        MultiBinProblem.BinInput b1 = new MultiBinProblem.BinInput(
+                "REM-X", 1000, 800, 1, 20.0, true, 5, false,
+                List.of(new Exclusion(1, 50, 500, Shape.rectangle(100, 100), 10.0)),
+                new FabricRule(25.0, 15.0, false, null, null));
+        MultiBinProblem mb = new MultiBinProblem(
+                "1", MultiBinProblem.STRATEGY_REMNANT_FIRST, List.of(b1), List.of(p1),
+                new Process("GUILLOTINE", "SHEET", "left-top", "horizontal", 0, 100, 100, 2.0, "MAXIMIZE_PIECE_AREA"),
+                "cutkernel-guillotine", 3, boardPack);
+        JsonNode mbBuilt = JSON.readTree(CutKernelGuillotineEngine.buildMultiBinProtocolJson(mb, mb.bins(), mb.parts(), 2));
+        assertTrue(mbBuilt.get("multiBin").asBoolean());
+        assertEquals(250L, mbBuilt.get("bins").get(0).get("trimLeft").asLong());
+        assertEquals(150L, mbBuilt.get("bins").get(0).get("trimRight").asLong());
+        assertEquals(100L, mbBuilt.get("bins").get(0).get("trimTop").asLong());
+        assertEquals(4020L, mbBuilt.get("itemTypes").get(0).get("w").asLong());
+
+        String mbRespJson = """
+                {
+                  "schemaVersion": "1",
+                  "status": "FEASIBLE",
+                  "elapsedMs": 18,
+                  "totalPlaced": 1,
+                  "totalRequested": 1,
+                  "binsUsed": 1,
+                  "totalCost": 20.0,
+                  "overallUtilizationPct": 15.0,
+                  "allocations": [
+                    {
+                      "binId": "REM-X",
+                      "copyIndex": 1,
+                      "width": 10000,
+                      "height": 8000,
+                      "usedHeight": 3270,
+                      "unitCost": 20.0,
+                      "isRemnant": true,
+                      "utilizationPct": 15.0,
+                      "pieces": [{"typeId": 0, "x": 250, "y": 100, "w": 4020, "h": 3020, "rotated": false}],
+                      "cuts": [{"horizontal": true, "pos": 3120, "start": 0, "end": 10000, "stage": 1}],
+                      "remnants": [
+                        {"x": 0, "y": 3200, "w": 10000, "h": 4800},
+                        {"x": 250, "y": 100, "w": 1500, "h": 1500}
+                      ]
+                    }
+                  ]
+                }
+                """;
+        MultiBinResult parsedMb = engine.parseMultiBinResponse(mbRespJson, mb, mb.bins(), mb.parts());
+        assertTrue(parsedMb.feasible());
+        assertEquals(1, parsedMb.allocations().size());
+        assertEquals(26.0, parsedMb.allocations().get(0).placements().get(0).x(), 1e-6);
+        assertEquals(11.0, parsedMb.allocations().get(0).placements().get(0).y(), 1e-6);
+        assertEquals(1, parsedMb.allocations().get(0).remnants().size(), "与裁片重叠的坏余料必须被过滤");
+        assertTrue(parsedMb.allocations().get(0).remnants().get(0).hasDefect());
     }
 }

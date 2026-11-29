@@ -513,5 +513,43 @@ class CutKernelIrregularEngineTests {
         JsonNode noStreamRoot = JSON.readTree(
                 CutKernelIrregularEngine.buildProtocolJson(prob, prob.parts(), "KNAPSACK", 2));
         assertFalse(noStreamRoot.get("streamIncumbents").asBoolean());
+        assertEquals(0.0, noStreamRoot.get("leadInMm").asDouble(), 1e-6);
+        assertEquals(0.0, noStreamRoot.get("thermalSpreadRadiusMm").asDouble(), 1e-6);
+        assertEquals(0.0, noStreamRoot.get("thermalPenaltyWeight").asDouble(), 1e-6);
+        assertEquals(0.0, noStreamRoot.get("microJointMinEdgeMm").asDouble(), 1e-6);
+
+        NestingProblem sheetMetalProb = new NestingProblem(
+                "1", "mm", mat, List.of(p2),
+                contourProcess("left-top", 3.0, 1.5),
+                "cutkernel-irregular", 5, ConstraintPack.sheetMetal()
+        );
+        JsonNode laserRoot = JSON.readTree(
+                CutKernelIrregularEngine.buildProtocolJson(sheetMetalProb, sheetMetalProb.parts(), "KNAPSACK", 2));
+        assertEquals(3.0, laserRoot.get("leadInMm").asDouble(), 1e-6);
+        assertEquals(40.0, laserRoot.get("thermalSpreadRadiusMm").asDouble(), 1e-6);
+        assertEquals(1.0, laserRoot.get("thermalPenaltyWeight").asDouble(), 1e-6);
+        assertEquals(0.0, laserRoot.get("microJointMinEdgeMm").asDouble(), 1e-6);
+
+        CutKernelIrregularEngine engine = new CutKernelIrregularEngine();
+        String laserResp = """
+                {
+                  "schemaVersion": "1",
+                  "status": "FEASIBLE",
+                  "elapsedMs": 33,
+                  "exploredStates": 21,
+                  "sanitizedPartsCount": 0,
+                  "usedLengthMm": 150.0,
+                  "leadInValidCount": 1,
+                  "leadInBlockedCount": 0,
+                  "thermalHotspotCount": 0,
+                  "message": "done",
+                  "placements": [{"typeId": 0, "x": 10.0, "y": 10.0, "angleDeg": 0}]
+                }
+                """;
+        EngineResult parsedLaser = engine.parseResponse(laserResp, sheetMetalProb, sheetMetalProb.parts());
+        assertTrue(parsedLaser.isSuccess());
+        assertTrue(parsedLaser.getMessage().contains("done"));
+        assertTrue(parsedLaser.getMessage().contains("引入线有效=1"));
+        assertNull(PolygonResultValidator.validate(sheetMetalProb, parsedLaser));
     }
 }

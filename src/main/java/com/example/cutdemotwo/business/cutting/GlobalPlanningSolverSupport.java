@@ -3,6 +3,8 @@ package com.example.cutdemotwo.business.cutting;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 
@@ -247,20 +249,7 @@ final class GlobalPlanningSolverSupport {
                     ));
                 }
             } else {
-                double x = GlobalPlanningModels.floor1(Math.max(0.0, d.getX()));
-                double y = GlobalPlanningModels.floor1(Math.max(0.0, d.getY()));
-                double right = Math.min(matW, GlobalPlanningModels.ceil1(d.getX() + d.getW()));
-                double bottom = Math.min(matL, GlobalPlanningModels.ceil1(d.getY() + d.getH()));
-                double w = GlobalPlanningModels.round1(right - x);
-                double h = GlobalPlanningModels.round1(bottom - y);
-                double margin = GlobalPlanningModels.ceil1(Math.max(0.0, d.getMargin()));
-                if (w > 0 && h > 0 && x < matW && y < matL) {
-                    exclusions.add(new NestingProblem.Exclusion(
-                            exclusions.size() + 1,
-                            x, y, NestingProblem.Shape.rectangle(w, h), margin,
-                            d.getSeverity(), d.getAvoidanceStrategy()
-                    ));
-                }
+                addRectExclusion(exclusions, d, matW, matL);
             }
         }
 
@@ -335,6 +324,90 @@ final class GlobalPlanningSolverSupport {
             return nestingSolver.solve(problem, true);
         } catch (IllegalArgumentException rejected) {
             return NestingResult.failure("NO_SOLUTION_FOUND", rejected.getMessage(), "auto", 0);
+        }
+    }
+
+    /** 尝试通过 NestingSolver 原生多板/多卷求解器联合规划直刀料头；不支持或异常时返回 empty 以便回退逐块接力。 */
+    Optional<MultiBinResult> trySolveMultiBinRemnants(
+            List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants,
+            int maxRemnants,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            double pieceGapMm,
+            int timeLimitSeconds
+    ) {
+        if (sortedRemnants == null || sortedRemnants.isEmpty() || maxRemnants <= 0
+                || demands == null || demands.isEmpty()) {
+            return Optional.empty();
+        }
+        int evalLimit = Math.min(sortedRemnants.size(), Math.max(maxRemnants * 2, 12));
+        List<MultiBinProblem.BinInput> bins = new ArrayList<>(evalLimit);
+        for (int i = 0; i < evalLimit; i++) {
+            GlobalPlanningModels.RemnantSnapshot rem = sortedRemnants.get(i);
+            double bw = GlobalPlanningModels.floor1(rem.width());
+            double bh = GlobalPlanningModels.floor1(rem.length());
+            if (bw <= 0 || bh <= 0 || !canFitAny(bw, bh, demands, pieceGapMm)) {
+                continue;
+            }
+            List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
+            for (Defect d : rem.defects()) {
+                if (d != null && d.getW() > 0 && d.getH() > 0) {
+                    addRectExclusion(exclusions, d, bw, bh);
+                }
+            }
+            bins.add(new MultiBinProblem.BinInput(
+                    rem.id(), bw, bh, 1, 0.0, true, sortedRemnants.size() - i, false, exclusions, null
+            ));
+        }
+        if (bins.isEmpty()) {
+            return Optional.empty();
+        }
+        List<NestingProblem.Part> parts = demands.stream()
+                .map(d -> new NestingProblem.Part(
+                        d.id(),
+                        d.name(),
+                        NestingProblem.Shape.rectangle(
+                                GlobalPlanningModels.ceil1(d.width()),
+                                GlobalPlanningModels.ceil1(d.length())),
+                        d.quantity(),
+                        d.allowRotation()
+                ))
+                .toList();
+        double effGap = GlobalPlanningModels.ceil1(Math.max(0.0, pieceGapMm));
+        NestingProblem.Process process = new NestingProblem.Process(
+                "GUILLOTINE", "SHEET", "left-top", "horizontal",
+                0.0, 200.0, 300.0, 0.0, "MAXIMIZE_PIECE_AREA", effGap
+        );
+        MultiBinProblem problem = new MultiBinProblem(
+                "1",
+                MultiBinProblem.STRATEGY_REMNANT_FIRST,
+                bins,
+                parts,
+                process,
+                resolveAvailableEngine(false),
+                Math.max(1, timeLimitSeconds)
+        );
+        try {
+            return nestingSolver.solveMultiBin(problem);
+        } catch (RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private static void addRectExclusion(
+            List<NestingProblem.Exclusion> exclusions, Defect d, double matW, double matL) {
+        double x = GlobalPlanningModels.floor1(Math.max(0.0, d.getX()));
+        double y = GlobalPlanningModels.floor1(Math.max(0.0, d.getY()));
+        double right = Math.min(matW, GlobalPlanningModels.ceil1(d.getX() + d.getW()));
+        double bottom = Math.min(matL, GlobalPlanningModels.ceil1(d.getY() + d.getH()));
+        double w = GlobalPlanningModels.round1(right - x);
+        double h = GlobalPlanningModels.round1(bottom - y);
+        double margin = GlobalPlanningModels.ceil1(Math.max(0.0, d.getMargin()));
+        if (w > 0 && h > 0 && x < matW && y < matL) {
+            exclusions.add(new NestingProblem.Exclusion(
+                    exclusions.size() + 1,
+                    x, y, NestingProblem.Shape.rectangle(w, h), margin,
+                    d.getSeverity(), d.getAvoidanceStrategy()
+            ));
         }
     }
 
