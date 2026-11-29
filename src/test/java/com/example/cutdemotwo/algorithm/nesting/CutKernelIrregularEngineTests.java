@@ -310,14 +310,13 @@ class CutKernelIrregularEngineTests {
 
     @Test
     void solverFactoryRoutingAndCapabilitiesHidesJavaIrregular() {
-        ICutSolverEngine javaIrreg = new JavaIrregularSolverEngine();
         ICutSolverEngine deepnest = new DeepnestSolverEngine();
 
-        // 1. capabilities() 必须过滤 javairregular，但显式调用 javairregular 仍可运行
-        SolverFactory hiddenCheckFactory = new SolverFactory(List.of(missingEngine(), javaIrreg, deepnest));
+        // 1. capabilities() 不得暴露已退役的 javairregular，但显式传入历史 javairregular 仍平滑路由至 deepnest
+        SolverFactory hiddenCheckFactory = new SolverFactory(List.of(missingEngine(), deepnest));
         List<EngineCapabilities> caps = hiddenCheckFactory.capabilities();
         assertTrue(caps.stream().noneMatch(c -> "javairregular".equals(c.id())),
-                "capabilities() 不得暴露已收敛下线的 javairregular");
+                "capabilities() 不得暴露已退役的 javairregular");
         assertTrue(caps.stream().anyMatch(c -> "cutkernel-irregular".equals(c.id())));
         assertTrue(caps.stream().anyMatch(c -> "deepnest".equals(c.id())));
 
@@ -330,7 +329,10 @@ class CutKernelIrregularEngineTests {
         );
         NestingResult explicitLegacy = hiddenCheckFactory.solve(simpleProb);
         assertEquals("FEASIBLE", explicitLegacy.status(), explicitLegacy.message());
-        assertEquals("javairregular", explicitLegacy.engine());
+        assertEquals("deepnest", explicitLegacy.engine());
+        assertEquals("javairregular", explicitLegacy.requestedEngine());
+        assertNotNull(explicitLegacy.fallbackReason());
+        assertTrue(explicitLegacy.fallbackReason().contains("deepnest"), explicitLegacy.fallbackReason());
 
         // 2. cutkernel-irregular 未就绪时：auto 走 deepnest，显式 cutkernel-irregular 回退 deepnest
         assertEquals("deepnest", hiddenCheckFactory.fallbackFor("cutkernel-irregular"));
@@ -380,7 +382,7 @@ class CutKernelIrregularEngineTests {
             }
         };
 
-        SolverFactory readyFactory = new SolverFactory(List.of(readyCutKernel, readyPackingIrreg, deepnest, javaIrreg));
+        SolverFactory readyFactory = new SolverFactory(List.of(readyCutKernel, readyPackingIrreg, deepnest));
         assertTrue(readyFactory.capabilities().stream().noneMatch(c -> "javairregular".equals(c.id())));
 
         NestingResult autoPlain = readyFactory.solve(autoProb);

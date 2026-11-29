@@ -27,21 +27,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DeepnestSolverEngineTests {
     private DeepnestSolverEngine deepnestEngine;
-    private JavaIrregularSolverEngine javaHeuristicEngine;
     private IrregularPackingSolverService nativeIrregularEngine;
     private SolverFactory solverFactory;
 
     @BeforeEach
     void setUp() {
         deepnestEngine = new DeepnestSolverEngine();
-        javaHeuristicEngine = new JavaIrregularSolverEngine();
         nativeIrregularEngine = new IrregularPackingSolverService();
         org.springframework.test.util.ReflectionTestUtils.setField(
                 nativeIrregularEngine,
                 "solverPath",
                 Path.of("data/solver/packingsolver_irregular.exe").toString()
         );
-        solverFactory = new SolverFactory(List.of(deepnestEngine, javaHeuristicEngine, nativeIrregularEngine));
+        solverFactory = new SolverFactory(List.of(deepnestEngine, nativeIrregularEngine));
     }
 
     private static Shape polygon(double... xy) {
@@ -338,7 +336,7 @@ class DeepnestSolverEngineTests {
                                 List.of(), 0.0, "deepnest", 4))
         );
 
-        List<String> enginesToCompare = new ArrayList<>(List.of("javairregular", "deepnest"));
+        List<String> enginesToCompare = new ArrayList<>(List.of("deepnest"));
         if (nativeIrregularEngine.isAvailable()) {
             enginesToCompare.add("packingsolver-irregular");
             enginesToCompare.add("packingsolver-strip");
@@ -349,10 +347,7 @@ class DeepnestSolverEngineTests {
                 "Case", "Engine", "Placed", "Strip(mm)", "StripUtil", "SheetUtil", "Time(ms)"));
         report.append("-".repeat(128)).append("\n");
 
-        int deepnestWinsOrTiesVsJava = 0;
-
         for (BenchmarkCase bc : cases) {
-            RunMetrics javaMetrics = null;
             RunMetrics deepnestMetrics = null;
 
             for (String eng : enginesToCompare) {
@@ -377,6 +372,7 @@ class DeepnestSolverEngineTests {
 
                 int reqCount = p.parts().stream().mapToInt(Part::quantity).sum();
                 int placedCount = res.placements().size();
+                assertEquals(reqCount, placedCount, bc.name + " [" + eng + "] should place all pieces");
                 double maxY = res.placements().stream()
                         .mapToDouble(pl -> pl.y() + pl.shape().height()).max().orElse(0.0);
                 double pieceArea = res.metrics().pieceAreaMm2();
@@ -388,7 +384,6 @@ class DeepnestSolverEngineTests {
                 double sheetUtil = (pieceArea / sheetArea) * 100.0;
 
                 RunMetrics rm = new RunMetrics(eng, reqCount, placedCount, maxY, stripUtil, sheetUtil, res.elapsedMs());
-                if ("javairregular".equals(eng)) javaMetrics = rm;
                 if ("deepnest".equals(eng)) deepnestMetrics = rm;
 
                 report.append(String.format("%-48s | %-24s | %3d/%-3d | %9.1f | %8.2f%% | %8.2f%% | %6dms%n",
@@ -397,19 +392,10 @@ class DeepnestSolverEngineTests {
             report.append("-".repeat(128)).append("\n");
 
             assertNotNull(deepnestMetrics);
-            assertNotNull(javaMetrics);
-            // Deepnest must place at least as many pieces as JavaIrregular on concave/interlocking cases
-            assertTrue(deepnestMetrics.placedCount() >= javaMetrics.placedCount(),
-                    "Deepnest placed fewer pieces on " + bc.name);
-            if (deepnestMetrics.placedCount() > javaMetrics.placedCount()
-                    || deepnestMetrics.stripLengthMm() <= javaMetrics.stripLengthMm() + 1.0) {
-                deepnestWinsOrTiesVsJava++;
-            }
+            assertEquals(deepnestMetrics.requestedCount(), deepnestMetrics.placedCount(),
+                    "Deepnest must place complete kit on " + bc.name);
         }
 
         System.out.println(report);
-        assertTrue(deepnestWinsOrTiesVsJava >= 6,
-                "Deepnest NFP+GA should outperform or match AABB skyline heuristic across benchmark suite, got "
-                        + deepnestWinsOrTiesVsJava + "/" + cases.size());
     }
 }

@@ -91,9 +91,9 @@ class IrregularNestingTests {
             assertEquals("异形结果违反旋转约束", PolygonResultValidator.validate(input,
                     candidate(placed(1,0,0,PolygonGeometry.rotate(triangle,angle),angle))));
         }
-        var javaResult = new JavaIrregularSolverEngine().solve(input);
-        assertNull(PolygonResultValidator.validate(input, javaResult));
-        assertEquals(Set.of(0,180), javaResult.getPlacements().stream().map(NestingResult.Placement::rotationDegrees).collect(java.util.stream.Collectors.toSet()));
+        var deepnestResult = new DeepnestSolverEngine().solve(input);
+        assertNull(PolygonResultValidator.validate(input, deepnestResult));
+        assertEquals(Set.of(0,180), deepnestResult.getPlacements().stream().map(NestingResult.Placement::rotationDegrees).collect(java.util.stream.Collectors.toSet()));
         var rotations = new JsonMapper().valueToTree(IrregularPackingSolverService.nativeInput(input, "knapsack"))
                 .path("item_types").get(0).path("allowed_rotations");
         assertEquals(2, rotations.size());

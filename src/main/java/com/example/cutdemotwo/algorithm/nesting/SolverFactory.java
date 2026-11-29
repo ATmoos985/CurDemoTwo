@@ -75,7 +75,6 @@ public class SolverFactory implements NestingSolver {
 
     public List<EngineCapabilities> capabilities() {
         return engineMap.values().stream()
-                .filter(engine -> !"javairregular".equalsIgnoreCase(engine.getEngineType()))
                 .map(ICutSolverEngine::capabilities)
                 .sorted(Comparator.comparing(EngineCapabilities::id)).toList();
     }
@@ -127,7 +126,13 @@ public class SolverFactory implements NestingSolver {
                 && NATIVE_ENGINES_WITHOUT_CURTAIN_SUPPORT.contains(requestedLower))
                 || (requiresAutonomousContour && "packingsolver-irregular".equals(requestedLower)
                 && NATIVE_ENGINES_WITHOUT_CURTAIN_SUPPORT.contains(requestedLower));
-        if (nativeBlockedByConstraints) {
+        if ("javairregular".equals(requestedLower)) {
+            engine = engineMap.get("deepnest");
+            supported(engine != null, "系统未找到排料引擎: " + requested);
+            checkSupport(problem, engine.capabilities());
+            reason = "javairregular 已退役，已路由至 deepnest 求解";
+            log.info("历史引擎兼容路由：{}", reason);
+        } else if (nativeBlockedByConstraints) {
             String autonomousId = FALLBACKS.get(requestedLower);
             if (requiresAutonomousRect && "packingsolver".equals(requestedLower)) {
                 ICutSolverEngine cutKernel = engineMap.get("cutkernel-guillotine");

@@ -28,7 +28,7 @@ class SolverCancellationTests {
         } finally { Thread.interrupted(); }
     }
     @Test void contourStopsBeforeStarting() {
-        interrupted(() -> new JavaIrregularSolverEngine().solve(problem("javairregular", "CONTOUR")));
+        interrupted(() -> new DeepnestSolverEngine().solve(problem("deepnest", "CONTOUR")));
     }
     @Test void guillotineStopsBeforeStarting() {
         interrupted(() -> new JavaGuillotineSolverEngine().solve(problem("javaguillotine", "GUILLOTINE")));
@@ -48,8 +48,8 @@ class SolverCancellationTests {
         assertEquals("FEASIBLE", factory.solve(problem("crosscut", "CROSSCUT")).status());
     }
     @Test void contourValidationCannotPublishAfterInterruption() {
-        var problem = problem("javairregular", "CONTOUR");
-        var candidate = new JavaIrregularSolverEngine().solve(problem);
+        var problem = problem("deepnest", "CONTOUR");
+        var candidate = new DeepnestSolverEngine().solve(problem);
         interrupted(() -> PolygonResultValidator.validate(problem, candidate));
     }
     @Test void rectangleValidationCannotPublishAfterInterruption() {
@@ -62,13 +62,17 @@ class SolverCancellationTests {
                 List.of(new CutStep(1, "横切", 100, 0, 1000, "test")), 0, 0, false));
     }
     @Test void runningContourSearchStopsInsideCandidateLoop() throws Exception {
-        var input = problem("javairregular", "CONTOUR");
+        var lShape = new Shape("POLYGON", 200, 200, List.of(
+                new Point(0, 0), new Point(200, 0), new Point(200, 80),
+                new Point(80, 80), new Point(80, 200), new Point(0, 200)));
         var large = new NestingProblem("1", "mm",
-                new Material("large", Shape.rectangle(10000, 10000), List.of(), false),
-                List.of(new Part(1, "piece", Shape.rectangle(100, 100), 200, true)),
-                input.process(), input.engine(), 10);
-        stopsDuring(() -> new JavaIrregularSolverEngine().solve(large),
-                "isPositionValid", "squeezeLeftUp", "runPlacementPass");
+                new Material("large", Shape.rectangle(5000, 5000), List.of(), false),
+                List.of(new Part(1, "piece", lShape, 80, true)),
+                new NestingProblem.Process("CONTOUR", "SHEET", "left-top", "none",
+                        0, 0, 0, 0, "MAXIMIZE_PIECE_AREA", 2.0),
+                "deepnest", 10);
+        stopsDuring(() -> new DeepnestSolverEngine().solve(large),
+                "runDeepnest", "runDeterministic", "evaluateIndividual", "solve");
     }
     @Test void runningToolpathSearchStopsInsideNearestNeighbourLoop() throws Exception {
         var cuts = new ArrayList<CutStep>();

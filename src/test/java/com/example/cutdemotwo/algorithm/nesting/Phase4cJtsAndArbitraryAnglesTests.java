@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <ol>
  *   <li>JTS 高精度 Outer NFP / 对称反演 / Inner NFP / 精确偏移（BufferOp）几何正确性与并发线程安全；</li>
  *   <li>任意离散角度集（{@code PartRule.allowedAnglesDeg}，如 15°/30°/45°）的输入校验、旋转归一化、
- *       {@code deepnest} 与 {@code javairregular} 求解质量及零容忍终检；</li>
+ *       {@code deepnest} 求解质量及零容忍终检；</li>
  *   <li>旧请求 JSON 序列化与 {@code contourAngles()} 100% 向后兼容。</li>
  * </ol>
  */
@@ -229,12 +229,11 @@ class Phase4cJtsAndArbitraryAnglesTests {
         // 旋转 45° 后宽度 ≈ 197.99, 高度 ≈ 98.995：
         // 1a) 在 310 x 110 超窄板材上（两件并排外接框宽 396 > 310），deepnest 必须依靠精确 JTS NFP 实现 45°/225° 斜边互锁装入 2/2 件
         Shape ultraNarrowSheet = Shape.rectangle(310, 110);
-        // 1b) 在 420 x 110 窄板材上（0°/90°/180°/270° 高度均为 140 > 110，绝对放不下），deepnest 与 javairregular 均须利用 45°/225° 装入 2/2 件
+        // 1b) 在 420 x 110 窄板材上（0°/90°/180°/270° 高度均为 140 > 110，绝对放不下），deepnest 须利用 45°/225° 装入 2/2 件
         Shape narrowSheet = Shape.rectangle(420, 110);
 
         DeepnestSolverEngine deepnest = new DeepnestSolverEngine();
-        JavaIrregularSolverEngine javaIrreg = new JavaIrregularSolverEngine();
-        SolverFactory factory = new SolverFactory(List.of(deepnest, javaIrreg));
+        SolverFactory factory = new SolverFactory(List.of(deepnest));
 
         NestingProblem p45Interlock = contourProblem(ultraNarrowSheet, List.of(triPart), List.of(), 0.0, "deepnest", 3);
         NestingResult resInterlock = factory.solve(p45Interlock);
@@ -247,7 +246,7 @@ class Phase4cJtsAndArbitraryAnglesTests {
         interlockCheck.setPlacements(resInterlock.placements());
         assertNull(PolygonResultValidator.validate(p45Interlock, interlockCheck));
 
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             NestingProblem p45 = contourProblem(narrowSheet, List.of(triPart), List.of(), 0.0, engine, 3);
             NestingResult res = factory.solve(p45);
             assertEquals("FEASIBLE", res.status(), engine + " 应成功求解 45°/225° 场景: " + res.message());
@@ -273,7 +272,7 @@ class Phase4cJtsAndArbitraryAnglesTests {
                 new Part(2, "trap-30", trap, 2, false, null,
                         new PartRule(null, null, null, null, List.of(0, 30, 180, 210)))
         );
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             NestingProblem pMixed = contourProblem(Shape.rectangle(520, 420), mixedParts, List.of(), 4.0, engine, 3);
             NestingResult res = factory.solve(pMixed);
             assertEquals("FEASIBLE", res.status(), engine + " 应成功求解 15°/30° 混合场景: " + res.message());

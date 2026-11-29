@@ -270,17 +270,16 @@ class Phase2IrregularOptimizationTests {
             assertEquals(p1.y(), p2.y(), 1e-6);
         }
 
-        // 2. JavaIrregular 4 趟并行策略确定性
-        JavaIrregularSolverEngine javaIrregular = new JavaIrregularSolverEngine();
-        NestingProblem jp = contourProblem(900, 900, parts, List.of(), 5.0, "javairregular", 5);
-        EngineResult j1 = javaIrregular.solve(jp);
-        EngineResult j2 = javaIrregular.solve(jp);
-        assertTrue(j1.isSuccess() && j2.isSuccess());
-        assertNull(PolygonResultValidator.validate(jp, j1));
-        assertEquals(j1.getPlacements().size(), j2.getPlacements().size());
-        for (int i = 0; i < j1.getPlacements().size(); i++) {
-            Placement p1 = j1.getPlacements().get(i);
-            Placement p2 = j2.getPlacements().get(i);
+        // 2. Deepnest 缩长并行搜索确定性
+        NestingProblem sp = contourProblem(900, 900, parts, List.of(), 5.0, "deepnest", 5);
+        EngineResult s1 = deepnest.solveStripCandidate(sp);
+        EngineResult s2 = deepnest.solveStripCandidate(sp);
+        assertTrue(s1.isSuccess() && s2.isSuccess());
+        assertNull(PolygonResultValidator.validate(sp, s1));
+        assertEquals(s1.getPlacements().size(), s2.getPlacements().size());
+        for (int i = 0; i < s1.getPlacements().size(); i++) {
+            Placement p1 = s1.getPlacements().get(i);
+            Placement p2 = s2.getPlacements().get(i);
             assertEquals(p1.demandId(), p2.demandId());
             assertEquals(p1.rotationDegrees(), p2.rotationDegrees());
             assertEquals(p1.x(), p2.x(), 1e-6);

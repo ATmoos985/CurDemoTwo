@@ -349,7 +349,7 @@ class Wave3NativeProcessAndConstraintsTests {
                 () -> CurtainConstraintPack.forProblem(conflictingGroup).checkProblem(conflictingGroup),
                 "同组无共识经向角必须在阶段 1 被拦截");
 
-        // 2. 异形双引擎（Deepnest & JavaIrregular）端到端同组一致倒顺毛验真
+        // 2. 异形引擎（Deepnest 常规与缩长模式）端到端同组一致倒顺毛验真
         List<Part> groupParts = List.of(
                 new Part(1, "左片", lShape(260, 200, 110, 90), 3, true, true,
                         new PartRule("PRIMARY", false, null, null, List.of(0, 90, 180, 270), null, "SET-1")),
@@ -371,11 +371,11 @@ class Wave3NativeProcessAndConstraintsTests {
         assertNull(PolygonResultValidator.validate(contourGroupProb, deepRes));
         assertGrainGroupsConsistent(contourGroupProb, deepRes.getPlacements());
 
-        EngineResult irregRes = new JavaIrregularSolverEngine().solve(contourGroupProb);
-        assertTrue(irregRes.isSuccess(), "JavaIrregular 同组倒顺毛求解应成功：" + irregRes.getMessage());
-        assertEquals(8, irregRes.getPlacements().size());
-        assertNull(PolygonResultValidator.validate(contourGroupProb, irregRes));
-        assertGrainGroupsConsistent(contourGroupProb, irregRes.getPlacements());
+        EngineResult stripRes = new DeepnestSolverEngine().solveStripCandidate(contourGroupProb);
+        assertTrue(stripRes.isSuccess(), "Deepnest 缩长模式同组倒顺毛求解应成功：" + stripRes.getMessage());
+        assertEquals(8, stripRes.getPlacements().size());
+        assertNull(PolygonResultValidator.validate(contourGroupProb, stripRes));
+        assertGrainGroupsConsistent(contourGroupProb, stripRes.getPlacements());
 
         // 3. 阶段 4 拦截：手工构造同组 0° 与 180° 混向违规结果，PolygonResultValidator 必须拦截
         EngineResult mixedDir = new EngineResult();

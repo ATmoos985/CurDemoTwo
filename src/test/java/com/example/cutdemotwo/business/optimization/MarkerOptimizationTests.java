@@ -161,7 +161,7 @@ class MarkerOptimizationTests {
                 r.schemaVersion(),r.problemType(),r.clientRequestId(),r.problem(),false,true,new OptimizationRequest.Strategy("unknown","1",5))));
     }
     @Test void gapFillIsArchivedWithItsOwnAreaButDoesNotFulfillAnotherGarment() throws Exception {
-        var base = request("javairregular").nestingProblem();
+        var base = request("deepnest").nestingProblem();
         var problem = new NestingProblem(base.schemaVersion(), base.unit(),
                 new NestingProblem.Material("fabric", NestingProblem.Shape.rectangle(100,100), List.of(), false),
                 List.of(new NestingProblem.Part(1,"身片",NestingProblem.Shape.rectangle(60,100),1,false),
@@ -170,7 +170,7 @@ class MarkerOptimizationTests {
         var input = new OptimizationRequest("2.0","NESTING_2D","gap-fill",problem,false,true,
                 new OptimizationRequest.Strategy("marker-shortening","2",1,Map.of(2,2)));
         var store = new FileOptimizationJobStore(temp);
-        var factory = new SolverFactory(List.of(new JavaIrregularSolverEngine()));
+        var factory = new SolverFactory(List.of(new DeepnestSolverEngine()));
         try (var service = new OptimizationService(factory, new com.example.cutdemotwo.algorithm.slitting.LinearSlittingSolverEngine(), store,1,1,100)) {
             String id = service.submit("gap-fill", input).id();
             assertEquals("SUCCEEDED", OptimizationServiceTests.finished(service,id).state());
@@ -244,12 +244,12 @@ class MarkerOptimizationTests {
         }
     }
     @Test void incompleteInitialTrialHasNoCompleteMarkerMetricOrFalseInfeasibilityClaim() throws Exception {
-        var r=request("javairregular");var p=r.nestingProblem();
+        var r=request("deepnest");var p=r.nestingProblem();
         var impossible=new NestingProblem(p.schemaVersion(),p.unit(),p.material(),
                 List.of(new NestingProblem.Part(1,"too tall",NestingProblem.Shape.rectangle(100,2000),1,false)),
                 p.process(),p.engine(),p.timeLimitSeconds());
         var input=new OptimizationRequest(r.schemaVersion(),r.problemType(),r.clientRequestId(),impossible,false,true,r.strategy());
-        try(var service=new OptimizationService(new SolverFactory(List.of(new JavaIrregularSolverEngine())), new com.example.cutdemotwo.algorithm.slitting.LinearSlittingSolverEngine(),new FileOptimizationJobStore(temp),1,1,100)){
+        try(var service=new OptimizationService(new SolverFactory(List.of(new DeepnestSolverEngine())), new com.example.cutdemotwo.algorithm.slitting.LinearSlittingSolverEngine(),new FileOptimizationJobStore(temp),1,1,100)){
             var job=service.submit("marker-incomplete",input);
             assertEquals("SUCCEEDED",OptimizationServiceTests.finished(service,job.id()).state());
             var result=service.result(job.id());
@@ -267,14 +267,14 @@ class MarkerOptimizationTests {
                 new NestingProblem.PartRule("MAIN", true, 10.0, 1.0));
         var problem = new NestingProblem("1", "mm", material, List.of(part),
                 new NestingProblem.Process("CONTOUR", "SHEET", "left-top", "none", 0, 0, 0, 0, "MAXIMIZE_PIECE_AREA", 0),
-                "javairregular", 8);
+                "deepnest", 8);
         var input = new OptimizationRequest("2.0", "NESTING_2D", "marker-fabric-rule", problem, false, true,
                 new OptimizationRequest.Strategy("marker-shortening", "1", 4));
 
         var observedRules = new ArrayList<NestingProblem.FabricRule>();
-        var delegate = new JavaIrregularSolverEngine();
+        var delegate = new DeepnestSolverEngine();
         var spySolver = new SolverFactory(List.of(new ICutSolverEngine() {
-            @Override public String getEngineType() { return "javairregular"; }
+            @Override public String getEngineType() { return "deepnest"; }
             @Override public boolean isAvailable() { return true; }
             @Override public EngineCapabilities capabilities() { return delegate.capabilities(); }
             @Override public EngineResult solve(NestingProblem candidate) {

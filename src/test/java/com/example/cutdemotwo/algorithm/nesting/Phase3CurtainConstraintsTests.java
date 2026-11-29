@@ -31,7 +31,6 @@ class Phase3CurtainConstraintsTests {
     private static SolverFactory solverFactory() {
         return new SolverFactory(List.of(
                 new DeepnestSolverEngine(),
-                new JavaIrregularSolverEngine(),
                 new JavaGuillotineSolverEngine(),
                 new CrossCutSolverService()
         ), true);
@@ -60,13 +59,13 @@ class Phase3CurtainConstraintsTests {
     // ==================== R1：疵点分级避让 ====================
 
     @Test
-    void r1_contourDeepnestAndJavaIrregular_auxiliaryPenetratesMildDefectButMainAvoids() {
+    void r1_contourDeepnest_auxiliaryPenetratesMildDefectButMainAvoids() {
         SolverFactory factory = solverFactory();
         // 轻微疵点铺满整个 500x300 区域的中段，使得 400x250 裁片无法避开
         Exclusion mildDefect = new Exclusion(1, 50, 50, Shape.rectangle(400, 200), 0, 1, null);
         Material mat = new Material("m-r1", Shape.rectangle(500, 300), List.of(mildDefect), false);
 
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             Part mainPart = new Part(1, "主帘身", Shape.rectangle(400, 250), 1, false, false,
                     new PartRule("MAIN", null, null, null));
             NestingResult mainRes = factory.solve(new NestingProblem("1", "mm", mat, List.of(mainPart), contourProcess(), engine, 5));
@@ -88,7 +87,7 @@ class Phase3CurtainConstraintsTests {
         Part auxPart = new Part(2, "绑带辅片", Shape.rectangle(400, 250), 1, false, false,
                 new PartRule("AUXILIARY", null, null, null));
 
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             NestingResult res = factory.solve(new NestingProblem("1", "mm", severeMat, List.of(auxPart), contourProcess(), engine, 5));
             assertEquals("NO_SOLUTION_FOUND", res.status(), engine + " 严重疵点(severity>=3)必须全员硬避让");
         }
@@ -99,10 +98,10 @@ class Phase3CurtainConstraintsTests {
         Part mainPart = new Part(1, "主帘身", Shape.rectangle(400, 250), 1, false, false,
                 new PartRule("MAIN", null, null, null));
 
-        NestingResult mainRes = factory.solve(new NestingProblem("1", "mm", sev2Mat, List.of(mainPart), contourProcess(), "javairregular", 5));
+        NestingResult mainRes = factory.solve(new NestingProblem("1", "mm", sev2Mat, List.of(mainPart), contourProcess(), "deepnest", 5));
         assertEquals("NO_SOLUTION_FOUND", mainRes.status());
 
-        NestingResult auxRes = factory.solve(new NestingProblem("1", "mm", sev2Mat, List.of(auxPart), contourProcess(), "javairregular", 5));
+        NestingResult auxRes = factory.solve(new NestingProblem("1", "mm", sev2Mat, List.of(auxPart), contourProcess(), "deepnest", 5));
         assertTrue(auxRes.feasible());
     }
 
@@ -115,7 +114,7 @@ class Phase3CurtainConstraintsTests {
         Part auxPart = new Part(1, "绑带辅片", Shape.rectangle(200, 150), 1, false, false,
                 new PartRule("AUXILIARY", null, null, null));
 
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             NestingResult res = factory.solve(new NestingProblem("1", "mm", mat, List.of(auxPart), contourProcess(), engine, 5));
             assertTrue(res.feasible(), engine + " 应成功排入");
             var p = res.placements().get(0);
@@ -160,7 +159,7 @@ class Phase3CurtainConstraintsTests {
 
         // 1. 合法主片（宽 900 <= 1000 - 30 - 20 = 950），在三个引擎下均落在 [30, 980] 内
         Part okPart = new Part(1, "主帘", Shape.rectangle(900, 300), 2, false);
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             NestingResult res = factory.solve(new NestingProblem("1", "mm", mat, List.of(okPart), contourProcess(), engine, 5));
             assertTrue(res.feasible(), engine + " 应成功排入：" + res.message());
             assertEquals(2, res.placements().size());
@@ -179,7 +178,7 @@ class Phase3CurtainConstraintsTests {
 
         // 2. 超幅宽预检拒绝：960 > 950（不可旋转）
         Part tooWide = new Part(2, "超宽主帘", Shape.rectangle(960, 300), 1, false);
-        NestingResult rejected = factory.solve(new NestingProblem("1", "mm", mat, List.of(tooWide), contourProcess(), "javairregular", 5));
+        NestingResult rejected = factory.solve(new NestingProblem("1", "mm", mat, List.of(tooWide), contourProcess(), "deepnest", 5));
         assertEquals("INVALID_INPUT", rejected.status());
         assertTrue(rejected.message().contains("布边"), "应明确提示扣除布边后幅宽不足：" + rejected.message());
     }
@@ -192,12 +191,12 @@ class Phase3CurtainConstraintsTests {
         // 辅片宽 980 > 920，但允许进布边 -> 阶段 1 放行并成功排入
         Part auxWide = new Part(1, "通幅包边条", Shape.rectangle(980, 100), 1, false, false,
                 new PartRule("AUXILIARY", null, null, null));
-        NestingResult res = factory.solve(new NestingProblem("1", "mm", mat, List.of(auxWide), contourProcess(), "javairregular", 5));
+        NestingResult res = factory.solve(new NestingProblem("1", "mm", mat, List.of(auxWide), contourProcess(), "deepnest", 5));
         assertTrue(res.feasible(), "允许辅片进布边时应成功排入：" + res.message());
 
         // 阶段 4 独立校验器应拦截主片落入布边的违规结果
         Part mainPart = new Part(1, "主帘", Shape.rectangle(500, 200), 1, false);
-        NestingProblem prob = new NestingProblem("1", "mm", mat, List.of(mainPart), contourProcess(), "javairregular", 5);
+        NestingProblem prob = new NestingProblem("1", "mm", mat, List.of(mainPart), contourProcess(), "deepnest", 5);
         EngineResult bad = new EngineResult();
         bad.setSuccess(true);
         bad.setPlacements(List.of(new NestingResult.Placement(1, 1, "主帘", 10.0, 0.0, Shape.rectangle(500, 200), 0)));
@@ -222,7 +221,7 @@ class Phase3CurtainConstraintsTests {
         Part freeAux = new Part(3, "绑带", Shape.rectangle(100, 500), 2, true, null,
                 new PartRule("AUXILIARY", null, null, null));
 
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             NestingResult res = factory.solve(new NestingProblem("1", "mm", mat,
                     List.of(strictGrain, halfTurnMain, freeAux), contourProcess(), engine, 5));
             assertTrue(res.feasible(), engine + " 应成功排入：" + res.message());
@@ -246,7 +245,7 @@ class Phase3CurtainConstraintsTests {
         // 对花主片：anchorY=10, tol=1.0 -> 合法 Y 满足 (y + 10 - 50) mod 400 == 0，即 y = 40, 440, 840, 1240...
         Part matchedContour = new Part(1, "提花主帘", Shape.rectangle(450, 300), 2, false, false,
                 new PartRule("MAIN", true, 10.0, 1.0));
-        for (String engine : List.of("deepnest", "javairregular")) {
+        for (String engine : List.of("deepnest")) {
             NestingProblem prob = new NestingProblem("1", "mm", mat, List.of(matchedContour), contourProcess(), engine, 5);
             NestingResult res = factory.solve(prob);
             assertTrue(res.feasible(), engine + " 对花排料应成功：" + res.message());
@@ -290,7 +289,7 @@ class Phase3CurtainConstraintsTests {
         // 阶段 1 预检：启用对花但未声明 repeatYMm -> INVALID_INPUT
         Material noRepeatMat = new Material("m-no-rep", Shape.rectangle(1000, 1000), List.of(), false);
         NestingResult missingRepeat = factory.solve(new NestingProblem("1", "mm", noRepeatMat,
-                List.of(matchedContour), contourProcess(), "javairregular", 5));
+                List.of(matchedContour), contourProcess(), "deepnest", 5));
         assertEquals("INVALID_INPUT", missingRepeat.status());
     }
 
