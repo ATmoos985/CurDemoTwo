@@ -5,6 +5,7 @@ import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingResult;
 import com.example.cutdemotwo.contracts.slitting.SlittingValidation;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit;
  * {@link SlittingValidation#validateResult} 独立验真。
  */
 @Service
-public class HighsSlittingSolverEngine implements ISlittingSolverEngine {
+public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(HighsSlittingSolverEngine.class);
     public static final String ENGINE_TYPE = "highs-1d";
 
@@ -63,6 +64,12 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine {
 
     String detectedBackend() {
         return bridge.detectBackend().label();
+    }
+
+    @Override
+    @PreDestroy
+    public void close() {
+        bridge.close();
     }
 
     @Override

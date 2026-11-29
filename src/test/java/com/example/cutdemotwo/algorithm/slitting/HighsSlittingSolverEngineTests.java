@@ -287,16 +287,81 @@ class HighsSlittingSolverEngineTests {
         assertEquals(5, trunc.patternCount());
 
         // 2. 物理刀架硬约束安全回退兜底并通过 SlittingValidation
-        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
-        SlittingProblem constrained = new SlittingProblem(
-                "1", "mm", 1220, 5, 5, 1180, 1210, 5, 10, "FAST",
-                List.of(order("A", 300, 2000L, 4, "素色"), order("B", 450, 2000L, 4, "素色")),
-                20,
-                null, null, null, null, null, null, null, null, null, null,
-                4, 200, null, null, 2, null);
-        var outcome = engine.solveWithDiagnostics(constrained);
-        assertValidContract(constrained, outcome.result());
-        assertEquals("FALLBACK_CONSTRAINED", outcome.diagnostics().channel());
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
+            SlittingProblem constrained = new SlittingProblem(
+                    "1", "mm", 1220, 5, 5, 1180, 1210, 5, 10, "FAST",
+                    List.of(order("A", 300, 2000L, 4, "素色"), order("B", 450, 2000L, 4, "素色")),
+                    20,
+                    null, null, null, null, null, null, null, null, null, null,
+                    4, 200, null, null, 2, null);
+            var outcome = engine.solveWithDiagnostics(constrained);
+            assertValidContract(constrained, outcome.result());
+            assertEquals("FALLBACK_CONSTRAINED", outcome.diagnostics().channel());
+        }
+    }
+
+    @Test
+    void unifiedSinglePassOvercapHandlesChannelAAndChannelBAndReusesWarmWorker() {
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
+            // 1. 通道 A 统一单遍自动超产测试（严格区间 [4200,4400] 内每车必切 3 卷，总需求 10 卷不可被 3 整除 -> 必超产 2 卷）
+            var strictChannelA = HighsPatternEnumerator.enumerate(
+                    new int[]{1400, 1420, 1440}, new int[]{4, 3, 3},
+                    4200, 4400, 10, 4, 0, false, 2000, 0L);
+            assertTrue(strictChannelA.patternCount() > 0 && strictChannelA.patternCount() <= 2000);
+            HighsProcessBridge warmBridge = new HighsProcessBridge();
+            try {
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+                var respA = HighsExactSlittingPlanner.solveGroup(
+                        strictChannelA, 4400, 10, "QUALITY", warmBridge,
+                        warmBridge.detectBackend(), deadline);
+                assertEquals("OPTIMAL", respA.status());
+                assertEquals("CHANNEL_A_OVERCAP", respA.channel());
+                assertEquals(2, respA.totalOverproduced(), "策略 A 通道 A 应自动用最小必需超产 2 卷一步直出");
+                assertEquals(4, respA.totalRolls());
+                assertTrue(respA.l2PatternsOptimalProven());
+            } finally {
+                warmBridge.close();
+            }
+
+            // 2. 通道 B 中大单端到端统一单遍自动超产（45 个宽幅 [1400..1488] 步长 2，每车严格 3 切且 >2000 列，总需求 91 卷 -> 必超产 2 卷）
+            List<SlittingProblem.Order> chBOrders = new java.util.ArrayList<>();
+            for (int i = 0; i < 45; i++) {
+                int w = 1400 + i * 2;
+                int qty = (i == 0) ? 3 : 2;
+                chBOrders.add(order("OV-" + i, w, 1_350_000L, qty, "不电晕/不涂布"));
+            }
+            SlittingProblem overCapChannelB = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 5, 10, "QUALITY", chBOrders, 60);
+            var outB1 = engine.solveWithDiagnostics(overCapChannelB);
+            var outB2 = engine.solveWithDiagnostics(overCapChannelB);
+            assertValidContract(overCapChannelB, outB1.result());
+            assertEquals("CHANNEL_B_OVERCAP", outB1.diagnostics().channel());
+            assertEquals(2, outB1.result().totalOverproduced(), "通道 B 必须一步直出最小超产 2 卷");
+            assertEquals(31, totalCars(outB1.result()));
+            assertEquals(outB1.result(), outB2.result(), "温热 Worker 连续调用必须 100% 确定性一致");
+
+            // 3. 验证温热 Worker 复用效果：第二次求解小单无需进程冷启动，耗时应远低于 1 秒
+            SlittingProblem smallFilm = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 30, "QUALITY",
+                    List.of(
+                            order("甲", 1250, 6_000_000L, 18, "单面处理"),
+                            order("乙", 1520, 6_000_000L, 14, "单面处理"),
+                            order("丙", 1630, 6_000_000L, 10, "单面处理"),
+                            order("丁", 1380, 6_000_000L, 12, "单面处理")
+                    ), 30);
+            long tWarm = System.nanoTime();
+            var warmOutcome = engine.solveWithDiagnostics(smallFilm);
+            long warmMs = (System.nanoTime() - tWarm) / 1_000_000L;
+            assertValidContract(smallFilm, warmOutcome.result());
+            assertEquals(18, totalCars(warmOutcome.result()));
+            assertEquals(0, warmOutcome.result().totalOverproduced());
+            assertTrue(warmMs < 1_000L, "温热复用后小单求解应 < 1000ms，实际=" + warmMs + "ms");
+            System.out.printf(Locale.ROOT,
+                    "Warm HiGHS small-film: %dms | ChannelB-overcap: ch=%s, cars=%d, over=%d, pats=%d, ms=%d%n",
+                    warmMs, outB1.diagnostics().channel(), totalCars(outB1.result()),
+                    outB1.result().totalOverproduced(), outB1.result().patterns().size(),
+                    outB1.diagnostics().elapsedMs());
+        }
     }
 
     @Test

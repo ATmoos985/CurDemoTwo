@@ -1,0 +1,539 @@
+package com.example.cutdemotwo.algorithm.slitting;
+
+/**
+ * 温热 SciPy HiGHS Worker Python 脚本（基于原生 C++ HiGHS）。
+ * <p>
+ * 协议：启动完成模块加载后输出 {@code READY}，随后循环从 stdin 读取
+ * {@code <req_json_path>\t<resp_json_path>}，单次求解完毕写出响应 JSON 并输出 {@code OK}，
+ * 每次求解均创建全新局部随机状态与局部数据结构，保证 100% 跨请求确定性与零状态串扰。
+ */
+final class HighsSciPyScript {
+    private HighsSciPyScript() {}
+
+    static final String WORKER_SCRIPT = """
+            import json
+            import math
+            import sys
+            import time
+            import traceback
+            import numpy as np
+            from scipy.sparse import csc_matrix, hstack, vstack, eye, diags
+            from scipy.optimize import linprog, milp, Bounds, LinearConstraint
+
+            def build_y_mip_constraints(A_s, U_s, d, z_star, over_star=0, strips_s=None):
+                m, ns = A_s.shape
+                zeros_my = csc_matrix((m, ns))
+                row_A = hstack([A_s, zeros_my], format='csc')
+                row_Z = hstack([csc_matrix(np.ones((1, ns))), csc_matrix((1, ns))], format='csc')
+                I_ns = eye(ns, format='csc')
+                row_ub = hstack([I_ns, -diags(U_s, format='csc')], format='csc')
+                row_lb = hstack([I_ns, -I_ns], format='csc')
+                A_bin = (A_s > 0).astype(np.float64)
+                row_cov = hstack([csc_matrix((m, ns)), A_bin], format='csc')
+                blocks = [row_A, row_Z, row_ub, row_lb, row_cov]
+                if over_star == 0:
+                    bl = [d, np.array([z_star]), np.full(ns, -np.inf), np.zeros(ns), np.ones(m)]
+                    bu = [d, np.array([z_star]), np.zeros(ns), np.full(ns, np.inf), np.full(m, np.inf)]
+                else:
+                    total_target = float(np.sum(d) + over_star)
+                    row_ov = hstack([csc_matrix(strips_s.reshape(1, -1)), csc_matrix((1, ns))], format='csc')
+                    blocks.append(row_ov)
+                    bl = [d, np.array([z_star]), np.full(ns, -np.inf), np.zeros(ns), np.ones(m), np.array([total_target])]
+                    bu = [np.full(m, np.inf), np.array([z_star]), np.zeros(ns), np.full(ns, np.inf), np.full(m, np.inf), np.array([total_target])]
+                M = vstack(blocks, format='csc')
+                return M, np.concatenate(bl), np.concatenate(bu)
+
+            def solve_y_mip(A_s, U_s, d, z_star, time_limit, over_star=0, strips_s=None, node_limit=None):
+                m, ns = A_s.shape
+                if ns == 0 or time_limit <= 0.05:
+                    return None, -1, -1, 0
+                M, bl, bu = build_y_mip_constraints(A_s, U_s, d, z_star, over_star, strips_s)
+                c_obj = np.concatenate([np.zeros(ns), np.ones(ns)])
+                lb_v = np.zeros(2 * ns)
+                ub_v = np.concatenate([U_s, np.ones(ns)])
+                integ = np.ones(2 * ns)
+                opts = {'time_limit': float(time_limit), 'mip_rel_gap': 0.0, 'presolve': True}
+                if node_limit is not None and node_limit > 0:
+                    opts['node_limit'] = int(node_limit)
+                res = milp(c=c_obj, integrality=integ, bounds=Bounds(lb_v, ub_v),
+                           constraints=LinearConstraint(M, bl, bu),
+                           options=opts)
+                if res.x is None:
+                    return None, -1, int(res.status), 0
+                x = np.rint(res.x[:ns]).astype(np.int64)
+                pats = int(np.sum(x > 0))
+                dual = int(math.ceil(res.mip_dual_bound - 1e-6)) if res.mip_dual_bound is not None and math.isfinite(res.mip_dual_bound) else 0
+                return x, pats, int(res.status), max(0, dual)
+
+            def run_irl1_family(A_ub, b_ub, A_eq, b_eq, bounds_lp, U, starts, anti_overlap_rounds, rng, n, deadline):
+                col_score = np.zeros(n, dtype=np.float64)
+                col_hits = np.zeros(n, dtype=np.int32)
+                final_supp = set()
+                all_supp = set()
+                rc_accum = np.full(n, np.inf)
+                lp_calls = 0
+                for w0, eps_list, pure_logsum in starts:
+                    if time.perf_counter() >= deadline:
+                        break
+                    w = w0.copy()
+                    prev_x = None
+                    for r_idx, eps in enumerate(eps_list):
+                        rem = deadline - time.perf_counter()
+                        if rem <= 0.1:
+                            break
+                        res = linprog(w, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
+                                      bounds=bounds_lp, method='highs',
+                                      options={'time_limit': min(3.0, rem)})
+                        lp_calls += 1
+                        if not res.success or res.x is None:
+                            break
+                        x = res.x
+                        supp = np.where(x > 1e-6)[0]
+                        is_last = (r_idx == len(eps_list) - 1)
+                        for idx in supp:
+                            ii = int(idx)
+                            all_supp.add(ii)
+                            col_hits[ii] += 1
+                            col_score[ii] += (3.0 if is_last else 1.0) + 2.0 * (x[ii] / U[ii])
+                        if is_last:
+                            for idx in supp:
+                                final_supp.add(int(idx))
+                        if hasattr(res, 'lower') and res.lower is not None and res.lower.marginals is not None:
+                            rc_accum = np.minimum(rc_accum, res.lower.marginals)
+                        if prev_x is not None and np.max(np.abs(x - prev_x)) < 1e-5:
+                            for idx in supp:
+                                final_supp.add(int(idx))
+                            break
+                        prev_x = x
+                        w = (1.0 / (x + eps)) if pure_logsum else (w0 / (x + eps))
+                for _ in range(anti_overlap_rounds):
+                    if time.perf_counter() >= deadline:
+                        break
+                    w_div = (1.0 / U) * (1.0 + 2.0 * col_hits) * (1.0 + rng.uniform(0.0, 0.25, size=n))
+                    for eps in (0.4, 0.08, 0.01):
+                        rem = deadline - time.perf_counter()
+                        if rem <= 0.1:
+                            break
+                        res = linprog(w_div, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
+                                      bounds=bounds_lp, method='highs',
+                                      options={'time_limit': min(3.0, rem)})
+                        lp_calls += 1
+                        if not res.success or res.x is None:
+                            break
+                        x = res.x
+                        supp = np.where(x > 1e-6)[0]
+                        for idx in supp:
+                            ii = int(idx)
+                            all_supp.add(ii)
+                            col_hits[ii] += 1
+                            col_score[ii] += 2.0 + (x[ii] / U[ii])
+                            final_supp.add(ii)
+                        w_div = 1.0 / (x + eps)
+                return final_supp, all_supp, col_score, rc_accum, lp_calls
+
+            def pick_pool(final_supp, all_supp, col_score, U, rem_rank, pool_limit, mandatory=()):
+                sel = []
+                sel_set = set()
+                for idx in sorted(mandatory):
+                    ii = int(idx)
+                    if ii not in sel_set:
+                        sel.append(ii)
+                        sel_set.add(ii)
+                cand = sorted(all_supp, key=lambda i: (-int(i in final_supp), -col_score[i], -U[i], i))
+                for i in cand:
+                    if len(sel) >= pool_limit:
+                        break
+                    if i not in sel_set:
+                        sel.append(i)
+                        sel_set.add(i)
+                if len(sel) < pool_limit:
+                    for idx in rem_rank:
+                        i = int(idx)
+                        if i not in sel_set:
+                            sel.append(i)
+                            sel_set.add(i)
+                            if len(sel) >= pool_limit:
+                                break
+                return np.array(sorted(sel), dtype=np.int64)
+
+            def compute_tight_ub_and_features(A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_star, over_star, total_w_demand):
+                n0 = len(piece_w)
+                S_total = max(0, z_star * max_w - total_w_demand)
+                U0 = np.zeros(n0, dtype=np.int64)
+                slacks0 = np.zeros(n0, dtype=np.int64)
+                exact_hits0 = np.zeros(n0, dtype=np.int64)
+                max_ratio0 = np.zeros(n0, dtype=np.float64)
+                for j in range(n0):
+                    sp = max_w - int(piece_w[j])
+                    slacks0[j] = sp
+                    s, e = col_ptr[j], col_ptr[j + 1]
+                    u_dem = z_star
+                    for k in range(s, e):
+                        c_ij = int(row_val[k])
+                        u_dem = min(u_dem, (int(demands[row_idx[k]]) + over_star) // c_ij)
+                    u_slk = (S_total // sp) if (over_star == 0 and sp > 0) else z_star
+                    u = min(u_dem, u_slk, z_star)
+                    U0[j] = u
+                    if u > 0:
+                        hits = 0
+                        ratio = 0.0
+                        for k in range(s, e):
+                            r_i = int(row_idx[k])
+                            c_ij = int(row_val[k])
+                            if demands[r_i] == c_ij * u:
+                                hits += 1
+                            ratio += (c_ij * u) / float(demands[r_i])
+                        exact_hits0[j] = hits
+                        max_ratio0[j] = ratio
+                return U0, slacks0, exact_hits0, max_ratio0, S_total
+
+            def run_channel_b(A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
+                              max_w, total_w_demand, z_star, over_star, z_lb, l1_proven_flag,
+                              is_fast, deadline, lp_calls, mandatory_orig=None):
+                m = len(demands)
+                U0, slacks0, exact_hits0, max_ratio0, S_total = compute_tight_ub_and_features(
+                    A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_star, over_star, total_w_demand)
+                keep = np.where(U0 >= 1)[0]
+                if len(keep) == 0:
+                    return None, lp_calls
+                mandatory_keep = ()
+                if mandatory_orig is not None and len(mandatory_orig) > 0:
+                    orig_to_keep = {int(orig): idx for idx, orig in enumerate(keep)}
+                    mandatory_keep = tuple(orig_to_keep[int(o)] for o in mandatory_orig if int(o) in orig_to_keep)
+                A = A0[:, keep]
+                U = U0[keep].astype(np.float64)
+                slacks = slacks0[keep].astype(np.float64)
+                distinct = distinct_c[keep].astype(np.float64)
+                exact_hits = exact_hits0[keep].astype(np.float64)
+                max_ratio = max_ratio0[keep]
+                strips_keep = total_strips[keep].astype(np.float64)
+                n = len(keep)
+
+                if over_star == 0:
+                    A_ub = None
+                    b_ub = None
+                    A_eq = vstack([A, csc_matrix(np.ones((1, n)))], format='csc')
+                    b_eq = np.append(d, float(z_star))
+                else:
+                    A_ub = -A
+                    b_ub = -d
+                    A_eq = vstack([csc_matrix(strips_keep.reshape(1, -1)), csc_matrix(np.ones((1, n)))], format='csc')
+                    b_eq = np.array([float(np.sum(d) + over_star), float(z_star)])
+
+                bounds_lp = list(zip(np.zeros(n), U))
+                rng = np.random.default_rng(20260417)
+                avg_slack = max(1.0, S_total / max(1, z_star))
+                slack_pen = 1.0 + slacks / (avg_slack * 4.0 + 10.0)
+
+                total_rem = max(1.0, deadline - time.perf_counter())
+                irl1_deadline = time.perf_counter() + min(total_rem * 0.40, 5.0 if is_fast else 15.0)
+
+                # Family A: unbiased log-sum IR-L1
+                starts_a = [
+                    (1.0 / U,                                                            (0.5, 0.1, 0.02), True),
+                    (slack_pen / U,                                                      (0.5, 0.1, 0.02), True),
+                    (1.0 / (U * (1.0 + 0.5 * distinct)),                                 (0.5, 0.1, 0.02), True),
+                    (1.0 / (U * (1.0 + 0.8 * max_ratio)),                                (0.5, 0.1, 0.02), True),
+                    (1.0 / (U * (1.0 + 0.6 * exact_hits + 0.3 * distinct)),              (0.5, 0.1, 0.02), True),
+                    (1.0 / (np.power(U, 0.7) * (1.0 + 0.4 * distinct)),                  (0.5, 0.1, 0.02), True),
+                    (1.0 / (U * (1.0 + rng.uniform(0.0, 0.35, size=n))),                 (0.4, 0.08, 0.01), True),
+                    (slack_pen / (U * (1.0 + 0.5 * distinct + rng.uniform(0.0, 0.3, n))),(0.4, 0.08, 0.01), True),
+                    (1.0 / (U * (1.0 + 0.5 * max_ratio + rng.uniform(0.0, 0.4, n))),     (0.4, 0.08, 0.01), True),
+                ]
+                if is_fast:
+                    starts_a = starts_a[:4]
+                anti_rounds = 0 if is_fast else 3
+                fin_a, all_a, sc_a, rc_a, calls_a = run_irl1_family(
+                    A_ub, b_ub, A_eq, b_eq, bounds_lp, U, starts_a, anti_rounds, rng, n, irl1_deadline)
+                lp_calls += calls_a
+
+                rem_rank_a = np.argsort(-((2.0 * exact_hits + max_ratio + 0.2 * distinct) / slack_pen))
+                pool_a = pick_pool(fin_a, all_a, sc_a, U, rem_rank_a, 220, mandatory=mandatory_keep)
+
+                # Family B: independent structure-weighted IR-L1 (QUALITY mode)
+                pool_b = None
+                if not is_fast and (deadline - time.perf_counter()) > 12.0:
+                    irl1_b_deadline = time.perf_counter() + min((deadline - time.perf_counter()) * 0.35, 12.0)
+                    starts_b = [
+                        (1.0 / (U * np.power(distinct, 1.5)),                                (1.0, 0.2, 0.05), False),
+                        (1.0 / U,                                                            (1.0, 0.5, 0.2, 0.1, 0.05), False),
+                        (1.0 / (U * (1.0 + 0.35 * distinct)),                                (1.0, 0.3, 0.1, 0.05), False),
+                        (1.0 / (U * (1.0 + 0.5 * exact_hits + 0.2 * distinct)),              (1.0, 0.3, 0.1, 0.05), False),
+                        ((1.0 + 0.005 * slacks) / U,                                         (1.0, 0.3, 0.1, 0.05), False),
+                        (1.0 / np.sqrt(U),                                                   (2.0, 0.5, 0.1, 0.02), False),
+                    ]
+                    fin_b, all_b, sc_b, rc_b, calls_b = run_irl1_family(
+                        A_ub, b_ub, A_eq, b_eq, bounds_lp, U, starts_b, 0, rng, n, irl1_b_deadline)
+                    lp_calls += calls_b
+                    if fin_b and time.perf_counter() < irl1_b_deadline:
+                        w_div = (1.0 / U).copy()
+                        for idx in fin_b:
+                            w_div[idx] *= 2.5
+                        for eps in (1.0, 0.2, 0.05):
+                            rem_d = irl1_b_deadline - time.perf_counter()
+                            if rem_d <= 0.1:
+                                break
+                            res = linprog(w_div, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
+                                          bounds=bounds_lp, method='highs',
+                                          options={'time_limit': min(3.0, rem_d)})
+                            lp_calls += 1
+                            if not res.success or res.x is None:
+                                break
+                            x = res.x
+                            for idx in np.where(x > 1e-6)[0]:
+                                ii = int(idx)
+                                all_b.add(ii)
+                                sc_b[ii] += 1.5
+                            w_div = (1.0 / U) / (x + eps)
+                    rem_rank_b = np.argsort(rc_b)
+                    pool_b = pick_pool(fin_b, all_b, sc_b, U, rem_rank_b, 320, mandatory=mandatory_keep)
+
+                best_x, best_pool, best_pats, best_dual = None, None, 10**9, 0
+                node_a = 80 if is_fast else 320
+                rem_mip = max(0.5, deadline - time.perf_counter() - 0.5)
+                t_a = min(8.0, rem_mip) if is_fast else (min(22.0, rem_mip * 0.65) if pool_b is not None else min(28.0, rem_mip))
+                xa, pa, sta, da = solve_y_mip(
+                    A[:, pool_a], U[pool_a], d, z_star, t_a,
+                    over_star=over_star, strips_s=strips_keep[pool_a], node_limit=node_a)
+                if xa is not None and pa > 0:
+                    best_x, best_pool, best_pats, best_dual = xa, pool_a, pa, da
+
+                if pool_b is not None:
+                    rem_b = max(0.0, deadline - time.perf_counter() - 0.5)
+                    t_b = min(18.0, rem_b)
+                    if t_b >= 2.0:
+                        xb, pb, stb, db = solve_y_mip(
+                            A[:, pool_b], U[pool_b], d, z_star, t_b,
+                            over_star=over_star, strips_s=strips_keep[pool_b], node_limit=60)
+                        if xb is not None and pb > 0 and pb < best_pats:
+                            best_x, best_pool, best_pats, best_dual = xb, pool_b, pb, max(best_dual, db)
+
+                if best_x is None:
+                    merged = np.array(sorted(set(pool_a.tolist()) | (set(pool_b.tolist()) if pool_b is not None else set())), dtype=np.int64)
+                    rem_fb = max(0.5, deadline - time.perf_counter() - 0.3)
+                    if over_star == 0:
+                        res_fb = milp(c=np.ones(len(merged)), integrality=np.ones(len(merged)),
+                                      bounds=Bounds(0, np.inf),
+                                      constraints=LinearConstraint(A[:, merged], d, d),
+                                      options={'time_limit': rem_fb, 'mip_rel_gap': 0.0, 'presolve': True})
+                    else:
+                        A_fb = vstack([A[:, merged], csc_matrix(strips_keep[merged].reshape(1, -1))], format='csc')
+                        bl_fb = np.append(d, float(np.sum(d) + over_star))
+                        bu_fb = np.append(np.full(m, np.inf), float(np.sum(d) + over_star))
+                        res_fb = milp(c=np.ones(len(merged)), integrality=np.ones(len(merged)),
+                                      bounds=Bounds(0, np.inf),
+                                      constraints=LinearConstraint(A_fb, bl_fb, bu_fb),
+                                      options={'time_limit': rem_fb, 'mip_rel_gap': 0.0, 'presolve': True})
+                    if res_fb.x is not None:
+                        xfb = np.rint(res_fb.x).astype(np.int64)
+                        best_x, best_pool, best_pats = xfb, merged, int(np.sum(xfb > 0))
+                        z_star = int(np.sum(xfb))
+
+                if best_x is None:
+                    return None, lp_calls
+
+                nz = np.where(best_x > 0)[0]
+                orig_idx = [int(keep[best_pool[i]]) for i in nz]
+                orig_rep = [int(best_x[i]) for i in nz]
+                tot_rolls = int(sum(orig_rep))
+                channel_tag = 'CHANNEL_B_OVERCAP' if over_star > 0 else 'CHANNEL_B'
+                return dict(
+                    status='FEASIBLE',
+                    channel=channel_tag,
+                    rollsLowerBound=z_lb,
+                    l1RollsOptimalProven=bool(l1_proven_flag and tot_rolls == z_lb),
+                    patternsLowerBound=int(max(1, best_dual)),
+                    l2PatternsOptimalProven=False,
+                    totalRolls=tot_rolls,
+                    totalOverproduced=int(over_star),
+                    lpCalls=lp_calls,
+                    poolSize=int(len(best_pool)),
+                    selectedIndices=orig_idx,
+                    selectedRepetitions=orig_rep
+                ), lp_calls
+
+            def solve_one(req):
+                t_start = time.perf_counter()
+                deadline = t_start + max(0.5, float(req['timeLimitSec']))
+
+                widths = np.array(req['widths'], dtype=np.int64)
+                demands = np.array(req['demands'], dtype=np.int64)
+                d = demands.astype(np.float64)
+                m = len(widths)
+                piece_w = np.array(req['pieceWidths'], dtype=np.int64)
+                distinct_c = np.array(req['distinctCounts'], dtype=np.int64)
+                total_strips = np.array(req['totalStrips'], dtype=np.int64)
+                col_ptr = np.array(req['colPtr'], dtype=np.int64)
+                row_idx = np.array(req['rowIdx'], dtype=np.int64)
+                row_val = np.array(req['rowVal'], dtype=np.float64)
+                n0 = len(piece_w)
+                max_w = int(req['maxWidthMm'])
+                over_cap = int(req['overCap'])
+                is_fast = (req.get('profile', 'QUALITY') == 'FAST')
+                ch_a_thresh = int(req.get('channelAThreshold', 2000))
+
+                infeasible_resp = dict(
+                    status='INFEASIBLE', channel='NONE', rollsLowerBound=0, l1RollsOptimalProven=False,
+                    patternsLowerBound=0, l2PatternsOptimalProven=False, totalRolls=0, totalOverproduced=0,
+                    lpCalls=0, poolSize=0, selectedIndices=[], selectedRepetitions=[]
+                )
+                if n0 == 0:
+                    return infeasible_resp
+
+                A0 = csc_matrix((row_val, row_idx, col_ptr), shape=(m, n0))
+                total_w_demand = int(np.sum(widths * demands))
+                total_d = float(np.sum(d))
+                strips_f = total_strips.astype(np.float64)
+                lp_calls = 0
+
+                # 统一单遍 L1 LP（策略 A：零超产绝对优先，仅当 over_cap > 0 且零超产不可行时自动使用最少超产）
+                zero_over_lp_feasible = False
+                ov_lp_feasible = False
+                z_lb = 0
+
+                if over_cap <= 0:
+                    lp_eq = linprog(np.ones(n0), A_eq=A0, b_eq=d, bounds=(0, None), method='highs',
+                                    options={'time_limit': max(0.2, deadline - time.perf_counter())})
+                    lp_calls += 1
+                    if lp_eq.success and lp_eq.fun is not None:
+                        zero_over_lp_feasible = True
+                        z_lb = int(math.ceil(lp_eq.fun - 1e-7))
+                else:
+                    M_ov = float(max(10000, int(total_d) * 10 + 1000))
+                    c_lex = M_ov * strips_f + 1.0
+                    A_ub_ov = vstack([-A0, csc_matrix(strips_f.reshape(1, -1))], format='csc')
+                    b_ub_ov = np.append(-d, total_d + over_cap)
+                    lp_ov = linprog(c_lex, A_ub=A_ub_ov, b_ub=b_ub_ov, bounds=(0, None), method='highs',
+                                    options={'time_limit': max(0.2, deadline - time.perf_counter())})
+                    lp_calls += 1
+                    if lp_ov.success and lp_ov.x is not None:
+                        ov_lp_feasible = True
+                        over_lp = float(strips_f @ lp_ov.x - total_d)
+                        if over_lp <= 1e-6:
+                            zero_over_lp_feasible = True
+                            z_lb = int(math.ceil(float(np.sum(lp_ov.x)) - 1e-7))
+
+                # 1. 零超产连续 LP 可行：优先按零超产一遍出解（不重算）
+                if zero_over_lp_feasible:
+                    if n0 <= ch_a_thresh:
+                        rem = max(0.2, deadline - time.perf_counter())
+                        res_z = milp(c=np.ones(n0), integrality=np.ones(n0), bounds=Bounds(0, np.inf),
+                                     constraints=LinearConstraint(A0, d, d),
+                                     options={'time_limit': min(rem * 0.35, 8.0), 'mip_rel_gap': 0.0, 'presolve': True})
+                        if res_z.x is not None:
+                            z_star = int(round(res_z.fun))
+                            l1_proven = (z_star == z_lb) or (res_z.status == 0)
+                            U0, _, _, _, _ = compute_tight_ub_and_features(
+                                A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_star, 0, total_w_demand)
+                            keep = np.where(U0 >= 1)[0]
+                            rem_y = max(0.2, deadline - time.perf_counter())
+                            x_y, pats_y, st_y, dual_y = solve_y_mip(A0[:, keep], U0[keep].astype(np.float64), d, z_star, rem_y)
+                            if x_y is not None:
+                                nz = np.where(x_y > 0)[0]
+                                orig_idx = [int(keep[i]) for i in nz]
+                                orig_rep = [int(x_y[i]) for i in nz]
+                                l2_proven = bool(l1_proven and st_y == 0)
+                                return dict(
+                                    status='OPTIMAL' if l2_proven else 'FEASIBLE', channel='CHANNEL_A',
+                                    rollsLowerBound=z_lb, l1RollsOptimalProven=bool(l1_proven),
+                                    patternsLowerBound=int(pats_y if l2_proven else max(1, dual_y)),
+                                    l2PatternsOptimalProven=l2_proven,
+                                    totalRolls=int(sum(orig_rep)), totalOverproduced=0,
+                                    lpCalls=lp_calls, poolSize=int(len(keep)),
+                                    selectedIndices=orig_idx, selectedRepetitions=orig_rep
+                                )
+                    else:
+                        out_b, lp_calls = run_channel_b(
+                            A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
+                            max_w, total_w_demand, z_lb, 0, z_lb, True, is_fast, deadline, lp_calls)
+                        if out_b is not None:
+                            return out_b
+
+                # 2. 必须超产或零超产整数不可行，且 over_cap > 0 时：统一覆盖模型求最小超产 (O*, Z*) 并压组
+                if over_cap > 0 and ov_lp_feasible:
+                    M_ov = float(max(10000, int(total_d) * 10 + 1000))
+                    c_lex = M_ov * strips_f + 1.0
+                    A_ov = vstack([A0, csc_matrix(strips_f.reshape(1, -1))], format='csc')
+                    bl_ov = np.append(d, total_d)
+                    bu_ov = np.append(np.full(m, np.inf), total_d + over_cap)
+                    rem = max(0.3, deadline - time.perf_counter())
+                    res_ov = milp(c=c_lex, integrality=np.ones(n0), bounds=Bounds(0, np.inf),
+                                  constraints=LinearConstraint(A_ov, bl_ov, bu_ov),
+                                  options={'time_limit': min(rem * 0.40, 8.0), 'mip_rel_gap': 0.0, 'presolve': True})
+                    if res_ov.x is not None:
+                        x_ov = np.rint(res_ov.x).astype(np.int64)
+                        z_star = int(np.sum(x_ov))
+                        over_star = int(np.rint(strips_f @ x_ov - total_d))
+                        l1_proven = (res_ov.status == 0)
+                        if n0 <= ch_a_thresh:
+                            U0, _, _, _, _ = compute_tight_ub_and_features(
+                                A0, col_ptr, row_idx, row_val, piece_w, demands, max_w, z_star, over_star, total_w_demand)
+                            keep = np.where(U0 >= 1)[0]
+                            rem_y = max(0.3, deadline - time.perf_counter())
+                            x_y, pats_y, st_y, dual_y = solve_y_mip(
+                                A0[:, keep], U0[keep].astype(np.float64), d, z_star, rem_y,
+                                over_star=over_star, strips_s=strips_f[keep])
+                            if x_y is not None:
+                                nz = np.where(x_y > 0)[0]
+                                orig_idx = [int(keep[i]) for i in nz]
+                                orig_rep = [int(x_y[i]) for i in nz]
+                                l2_proven = bool(l1_proven and st_y == 0)
+                                return dict(
+                                    status='OPTIMAL' if l2_proven else 'FEASIBLE', channel='CHANNEL_A_OVERCAP',
+                                    rollsLowerBound=z_star, l1RollsOptimalProven=bool(l1_proven),
+                                    patternsLowerBound=int(pats_y if l2_proven else max(1, dual_y)),
+                                    l2PatternsOptimalProven=l2_proven,
+                                    totalRolls=int(sum(orig_rep)), totalOverproduced=over_star,
+                                    lpCalls=lp_calls, poolSize=int(len(keep)),
+                                    selectedIndices=orig_idx, selectedRepetitions=orig_rep
+                                )
+                        else:
+                            mandatory_ov = np.where(x_ov > 0)[0]
+                            out_b, lp_calls = run_channel_b(
+                                A0, col_ptr, row_idx, row_val, piece_w, distinct_c, total_strips, demands, d,
+                                max_w, total_w_demand, z_star, over_star, z_star, l1_proven, is_fast, deadline, lp_calls,
+                                mandatory_orig=mandatory_ov)
+                            if out_b is not None:
+                                return out_b
+
+                infeasible_resp['lpCalls'] = lp_calls
+                return infeasible_resp
+
+            def main():
+                if len(sys.argv) >= 2 and sys.argv[1] == '--warm':
+                    print('READY', flush=True)
+                    while True:
+                        line = sys.stdin.readline()
+                        if not line:
+                            break
+                        cmd = line.strip()
+                        if not cmd:
+                            continue
+                        if cmd == '__QUIT__':
+                            break
+                        parts = cmd.split('\\t')
+                        if len(parts) != 2:
+                            print('ERR', flush=True)
+                            continue
+                        req_path, resp_path = parts
+                        try:
+                            with open(req_path, 'r', encoding='utf-8') as f:
+                                req = json.load(f)
+                            out = solve_one(req)
+                            with open(resp_path, 'w', encoding='utf-8') as f:
+                                json.dump(out, f)
+                            print('OK', flush=True)
+                        except Exception:
+                            traceback.print_exc()
+                            print('ERR', flush=True)
+                else:
+                    with open(sys.argv[1], 'r', encoding='utf-8') as f:
+                        req = json.load(f)
+                    out = solve_one(req)
+                    with open(sys.argv[2], 'w', encoding='utf-8') as f:
+                        json.dump(out, f)
+
+            if __name__ == '__main__':
+                main()
+            """;
+}

@@ -116,7 +116,7 @@ final class HighsExactSlittingPlanner {
                 wi++;
             }
 
-            // 1. 首选严格高利用率宽幅空间 [minWidthMm, maxWidthMm]，零超产过滤 a_{ip} <= d_i
+            // 1. 统一单遍枚举与自动超产模型（策略 A：零超产绝对优先，仅万不得已时同一进程内直接得出最少超产）
             var strictEnum = HighsPatternEnumerator.enumerate(
                     widths, demands,
                     problem.minWidthMm(), problem.maxWidthMm(), problem.widthStepMm(),
@@ -130,42 +130,27 @@ final class HighsExactSlittingPlanner {
             HighsPatternEnumerator.EnumeratedPatterns chosenEnum = strictEnum;
             HighsProcessBridge.GroupSolveResponse resp = null;
             if (strictEnum.patternCount() > 0) {
-                resp = solveGroup(strictEnum, problem.maxWidthMm(), 0, problem.profile(), bridge, backend, groupDeadline);
+                resp = solveGroup(
+                        strictEnum, problem.maxWidthMm(), remainingOverCap, problem.profile(), bridge, backend, groupDeadline);
             }
 
-            // 2. 若严格区间下零超产不可行（如 film/curtain/board 存在单车不足 minWidthMm 的精确收尾），
-            //    优先尝试允许低宽收尾的零超产全量空间（rollWidth 仍严格落在 [minWidthMm, maxWidthMm]）
-            boolean zeroOverFound = resp != null && isFeasibleStatus(resp.status()) && resp.totalOverproduced() == 0;
-            if (!zeroOverFound) {
+            // 2. 仅当严格区间无解，或中小规模下严格区间被迫产生超产（可通过合法低宽收尾实现 0 超产）时，
+            //    在温热进程上毫秒级补充低宽收尾空间（以及必要时的单列超产枚举）并按策略 A 词典序择优。
+            boolean needLowWidthCheck = resp == null || !isFeasibleStatus(resp.status())
+                    || (resp.totalOverproduced() > 0 && (m <= 16 || strictEnum.patternCount() <= CHANNEL_A_THRESHOLD));
+            if (needLowWidthCheck) {
+                int extraColCap = (resp == null || !isFeasibleStatus(resp.status())) ? remainingOverCap : 0;
                 var lowEnum = HighsPatternEnumerator.enumerate(
                         widths, demands,
                         problem.minWidthMm(), problem.maxWidthMm(), problem.widthStepMm(),
-                        maxDistinct, 0, true, LOW_WIDTH_FALLBACK_LIMIT, groupDeadline
+                        maxDistinct, extraColCap, true, LOW_WIDTH_FALLBACK_LIMIT, groupDeadline
                 );
                 if (!lowEnum.truncated() && !lowEnum.timedOut() && lowEnum.patternCount() > 0) {
                     var lowResp = solveGroup(
-                            lowEnum, problem.maxWidthMm(), 0, problem.profile(), bridge, backend, groupDeadline);
-                    if (lowResp != null && isFeasibleStatus(lowResp.status())) {
+                            lowEnum, problem.maxWidthMm(), remainingOverCap, problem.profile(), bridge, backend, groupDeadline);
+                    if (isBetterStrategyAResponse(lowResp, resp)) {
                         chosenEnum = lowEnum;
                         resp = lowResp;
-                        zeroOverFound = (lowResp.totalOverproduced() == 0);
-                    }
-                }
-            }
-
-            // 3. 若零超产仍不可行且允许 totalOverCap > 0，则在当前组预算内允许超产（按字典序最小化超产→车数→组数）
-            if (!zeroOverFound && remainingOverCap > 0) {
-                var overEnum = HighsPatternEnumerator.enumerate(
-                        widths, demands,
-                        problem.minWidthMm(), problem.maxWidthMm(), problem.widthStepMm(),
-                        maxDistinct, remainingOverCap, true, LOW_WIDTH_FALLBACK_LIMIT, groupDeadline
-                );
-                if (!overEnum.truncated() && !overEnum.timedOut() && overEnum.patternCount() > 0) {
-                    var overResp = solveGroup(
-                            overEnum, problem.maxWidthMm(), remainingOverCap, problem.profile(), bridge, backend, groupDeadline);
-                    if (overResp != null && isFeasibleStatus(overResp.status())) {
-                        chosenEnum = overEnum;
-                        resp = overResp;
                     }
                 }
             }
@@ -219,7 +204,26 @@ final class HighsExactSlittingPlanner {
         return "OPTIMAL".equals(status) || "FEASIBLE".equals(status);
     }
 
-    private static HighsProcessBridge.GroupSolveResponse solveGroup(
+    private static boolean isBetterStrategyAResponse(
+            HighsProcessBridge.GroupSolveResponse cand,
+            HighsProcessBridge.GroupSolveResponse best
+    ) {
+        if (cand == null || !isFeasibleStatus(cand.status()) || cand.selectedIndices().length == 0) {
+            return false;
+        }
+        if (best == null || !isFeasibleStatus(best.status()) || best.selectedIndices().length == 0) {
+            return true;
+        }
+        if (cand.totalOverproduced() != best.totalOverproduced()) {
+            return cand.totalOverproduced() < best.totalOverproduced();
+        }
+        if (cand.totalRolls() != best.totalRolls()) {
+            return cand.totalRolls() < best.totalRolls();
+        }
+        return cand.selectedIndices().length < best.selectedIndices().length;
+    }
+
+    static HighsProcessBridge.GroupSolveResponse solveGroup(
             HighsPatternEnumerator.EnumeratedPatterns ep,
             int maxWidthMm,
             int overCap,
@@ -254,7 +258,7 @@ final class HighsExactSlittingPlanner {
 
     /**
      * 独立原生 {@code highs} 二进制通道（零 Python 依赖，面向对象部署裸跑 Ubuntu）。
-     * 与 SciPy 通道保持数学同构：L1 精确 LP -> 通道 A 全量直接 {@code min sum(y)} / 通道 B IR-L1 稀疏发现 + 浓缩 MIP。
+     * 与 SciPy 通道保持数学同构：策略 A 单遍自动超产 L1 LP/MIP -> 通道 A 全量 {@code min sum(y)} / 通道 B IR-L1 稀疏发现。
      */
     private static HighsProcessBridge.GroupSolveResponse solveGroupViaNative(
             HighsPatternEnumerator.EnumeratedPatterns ep,
@@ -270,13 +274,14 @@ final class HighsExactSlittingPlanner {
             return infeasibleResponse(0);
         }
         long totalWidthDemand = 0L;
+        long totalDemandStrips = 0L;
         double[] d = new double[m];
         for (int i = 0; i < m; i++) {
             d[i] = ep.demands()[i];
+            totalDemandStrips += ep.demands()[i];
             totalWidthDemand += (long) ep.widths()[i] * ep.demands()[i];
         }
 
-        // 1. 零超产 L1 LP
         double[] ones = new double[n0];
         Arrays.fill(ones, 1.0);
         double[] zeros = new double[n0];
@@ -287,80 +292,236 @@ final class HighsExactSlittingPlanner {
         double[] rowValD = toDoubleArray(ep.rowVal());
 
         int lpCalls = 1;
-        var lpSol = bridge.solveMpsNative(new HighsProcessBridge.MpsModel(
-                "L1LP", n0, m, ones, zeros, infUb, null, eqSenses, d,
-                ep.colPtr(), ep.rowIdx(), rowValD, false), deadlineNanos);
+        boolean zeroOverLpFeasible = false;
+        boolean ovLpFeasible = false;
+        int zLb = 0;
+        double mOver = Math.max(10_000.0, totalDemandStrips * 10.0 + 1_000.0);
 
-        if (lpSol.feasible() && Double.isFinite(lpSol.objective())) {
-            int zLb = (int) Math.ceil(lpSol.objective() - 1e-7);
-            if (n0 <= CHANNEL_A_THRESHOLD) {
-                boolean[] allInt = new boolean[n0];
-                Arrays.fill(allInt, true);
-                var zSol = bridge.solveMpsNative(new HighsProcessBridge.MpsModel(
-                        "ZMIP", n0, m, ones, zeros, infUb, allInt, eqSenses, d,
-                        ep.colPtr(), ep.rowIdx(), rowValD, true), deadlineNanos);
-                if (zSol.feasible()) {
-                    int zStar = (int) Math.rint(zSol.objective());
-                    boolean l1Proven = (zStar == zLb) || zSol.optimal();
-                    int[] uAll = computeTightUpperBounds(ep, maxWidthMm, zStar, totalWidthDemand);
-                    int[] keep = positiveIndices(uAll);
-                    var ySol = solveNativeYMip(ep, keep, uAll, zStar, bridge, deadlineNanos);
-                    if (ySol != null && ySol.feasible()) {
-                        return buildNativeYResponse(keep, ySol, zLb, l1Proven, "CHANNEL_A", lpCalls, keep.length);
+        if (overCap <= 0) {
+            var lpSol = bridge.solveMpsNative(new HighsProcessBridge.MpsModel(
+                    "L1LP", n0, m, ones, zeros, infUb, null, eqSenses, d,
+                    ep.colPtr(), ep.rowIdx(), rowValD, false), deadlineNanos);
+            if (lpSol.feasible() && Double.isFinite(lpSol.objective())) {
+                zeroOverLpFeasible = true;
+                zLb = (int) Math.ceil(lpSol.objective() - 1e-7);
+            }
+        } else {
+            HighsProcessBridge.MpsModel ovLp = buildNativeOvercapModel(
+                    "L1OVLP", ep, d, totalDemandStrips, overCap, mOver, false);
+            var lpOv = bridge.solveMpsNative(ovLp, deadlineNanos);
+            if (lpOv.feasible()) {
+                ovLpFeasible = true;
+                double producedStrips = 0.0;
+                double sumX = 0.0;
+                for (int j = 0; j < n0; j++) {
+                    producedStrips += ep.totalStrips()[j] * lpOv.values()[j];
+                    sumX += lpOv.values()[j];
+                }
+                if (producedStrips - totalDemandStrips <= 1e-6) {
+                    zeroOverLpFeasible = true;
+                    zLb = (int) Math.ceil(sumX - 1e-7);
+                }
+            }
+        }
+
+        // 1. 零超产连续 LP 可行时优先走零超产通道 A / 通道 B
+        if (zeroOverLpFeasible) {
+            var zeroResp = solveNativeFixedOver(
+                    ep, maxWidthMm, totalWidthDemand, totalDemandStrips, d, ones, zeros, infUb, eqSenses, rowValD,
+                    zLb, 0, zLb, true, null, profile, bridge, deadlineNanos, lpCalls);
+            if (zeroResp != null && isFeasibleStatus(zeroResp.status())) {
+                return zeroResp;
+            }
+        }
+
+        // 2. 必须超产或零超产整数不可行时，自动用策略 A 覆盖整数规划求 (overStar, zStar) 并压组
+        if (overCap > 0 && ovLpFeasible) {
+            HighsProcessBridge.MpsModel ovMip = buildNativeOvercapModel(
+                    "OVMIP", ep, d, totalDemandStrips, overCap, mOver, true);
+            var resOv = bridge.solveMpsNative(ovMip, deadlineNanos);
+            if (resOv.feasible()) {
+                int zStar = 0;
+                long produced = 0L;
+                List<Integer> mandatoryCols = new ArrayList<>();
+                for (int j = 0; j < n0; j++) {
+                    int rep = (int) Math.rint(resOv.values()[j]);
+                    if (rep > 0) {
+                        zStar += rep;
+                        produced += (long) ep.totalStrips()[j] * rep;
+                        mandatoryCols.add(j);
                     }
                 }
-            } else {
-                // 通道 B 原生多起点 IR-L1 + 紧凑 MIP
-                int zStar = zLb;
-                int[] uAll = computeTightUpperBounds(ep, maxWidthMm, zStar, totalWidthDemand);
-                int[] keep = positiveIndices(uAll);
-                int nk = keep.length;
-                if (nk > 0) {
-                    Set<Integer> support = new LinkedHashSet<>();
-                    double[] uKeep = new double[nk];
-                    for (int k = 0; k < nk; k++) {
-                        uKeep[k] = uAll[keep[k]];
-                    }
-                    double[][] initWeights = new double[3][nk];
-                    for (int k = 0; k < nk; k++) {
-                        int orig = keep[k];
-                        initWeights[0][k] = 1.0 / uKeep[k];
-                        initWeights[1][k] = 1.0 / (uKeep[k] * (1.0 + 0.5 * ep.distinctCounts()[orig]));
-                        int slack = maxWidthMm - ep.pieceWidths()[orig];
-                        initWeights[2][k] = (1.0 + 0.005 * slack) / uKeep[k];
-                    }
-                    int rounds = "FAST".equals(profile) ? 2 : 3;
-                    double[] epsSeq = {0.5, 0.1, 0.02};
-                    for (double[] w0 : initWeights) {
-                        double[] w = w0.clone();
-                        for (int r = 0; r < rounds; r++) {
-                            var subSol = solveNativeIrL1Step(ep, keep, uKeep, w, zStar, bridge, deadlineNanos);
-                            lpCalls++;
-                            if (!subSol.feasible()) {
-                                break;
-                            }
-                            for (int k = 0; k < nk; k++) {
-                                if (subSol.values()[k] > 1e-6) {
-                                    support.add(keep[k]);
-                                }
-                            }
-                            double eps = epsSeq[Math.min(r, epsSeq.length - 1)];
-                            for (int k = 0; k < nk; k++) {
-                                w[k] = 1.0 / (subSol.values()[k] + eps);
-                            }
-                        }
-                    }
-                    int[] pool = support.stream().limit(240).mapToInt(Integer::intValue).toArray();
-                    if (pool.length > 0) {
-                        var ySol = solveNativeYMip(ep, pool, uAll, zStar, bridge, deadlineNanos);
-                        if (ySol != null && ySol.feasible()) {
-                            return buildNativeYResponse(pool, ySol, zLb, false, "CHANNEL_B", lpCalls, pool.length);
-                        }
-                    }
+                int overStar = (int) Math.max(0L, produced - totalDemandStrips);
+                var ovResp = solveNativeFixedOver(
+                        ep, maxWidthMm, totalWidthDemand, totalDemandStrips, d, ones, zeros, infUb, eqSenses, rowValD,
+                        zStar, overStar, zStar, resOv.optimal(), mandatoryCols, profile, bridge, deadlineNanos, lpCalls);
+                if (ovResp != null && isFeasibleStatus(ovResp.status())) {
+                    return ovResp;
                 }
             }
         }
         return infeasibleResponse(lpCalls);
+    }
+
+    private static HighsProcessBridge.GroupSolveResponse solveNativeFixedOver(
+            HighsPatternEnumerator.EnumeratedPatterns ep,
+            int maxWidthMm,
+            long totalWidthDemand,
+            long totalDemandStrips,
+            double[] d,
+            double[] ones,
+            double[] zeros,
+            double[] infUb,
+            HighsProcessBridge.MpsSense[] eqSenses,
+            double[] rowValD,
+            int zHintOrStar,
+            int overStar,
+            int zLb,
+            boolean l1ProvenHint,
+            List<Integer> mandatoryCols,
+            String profile,
+            HighsProcessBridge bridge,
+            long deadlineNanos,
+            int lpCalls
+    ) {
+        int n0 = ep.patternCount();
+        if (n0 <= CHANNEL_A_THRESHOLD) {
+            int zStar = zHintOrStar;
+            boolean l1Proven = l1ProvenHint;
+            if (overStar == 0) {
+                boolean[] allInt = new boolean[n0];
+                Arrays.fill(allInt, true);
+                var zSol = bridge.solveMpsNative(new HighsProcessBridge.MpsModel(
+                        "ZMIP", n0, ep.widthCount(), ones, zeros, infUb, allInt, eqSenses, d,
+                        ep.colPtr(), ep.rowIdx(), rowValD, true), deadlineNanos);
+                if (!zSol.feasible()) {
+                    return null;
+                }
+                zStar = (int) Math.rint(zSol.objective());
+                l1Proven = (zStar == zLb) || zSol.optimal();
+            }
+            int[] uAll = computeTightUpperBounds(ep, maxWidthMm, zStar, overStar, totalWidthDemand);
+            int[] keep = positiveIndices(uAll);
+            var ySol = solveNativeYMip(ep, keep, uAll, zStar, overStar, totalDemandStrips, bridge, deadlineNanos);
+            if (ySol != null && ySol.feasible()) {
+                return buildNativeYResponse(
+                        keep, ySol, zLb, l1Proven, overStar > 0 ? "CHANNEL_A_OVERCAP" : "CHANNEL_A",
+                        overStar, lpCalls, keep.length);
+            }
+            return null;
+        }
+
+        int zStar = zHintOrStar;
+        int[] uAll = computeTightUpperBounds(ep, maxWidthMm, zStar, overStar, totalWidthDemand);
+        int[] keep = positiveIndices(uAll);
+        int nk = keep.length;
+        if (nk == 0) {
+            return null;
+        }
+        Set<Integer> support = new LinkedHashSet<>();
+        if (mandatoryCols != null) {
+            for (int col : mandatoryCols) {
+                if (uAll[col] > 0) {
+                    support.add(col);
+                }
+            }
+        }
+        double[] uKeep = new double[nk];
+        for (int k = 0; k < nk; k++) {
+            uKeep[k] = uAll[keep[k]];
+        }
+        double[][] initWeights = new double[3][nk];
+        for (int k = 0; k < nk; k++) {
+            int orig = keep[k];
+            initWeights[0][k] = 1.0 / uKeep[k];
+            initWeights[1][k] = 1.0 / (uKeep[k] * (1.0 + 0.5 * ep.distinctCounts()[orig]));
+            int slack = maxWidthMm - ep.pieceWidths()[orig];
+            initWeights[2][k] = (1.0 + 0.005 * slack) / uKeep[k];
+        }
+        int rounds = "FAST".equals(profile) ? 2 : 3;
+        double[] epsSeq = {0.5, 0.1, 0.02};
+        for (double[] w0 : initWeights) {
+            double[] w = w0.clone();
+            for (int r = 0; r < rounds; r++) {
+                var subSol = solveNativeIrL1Step(
+                        ep, keep, uKeep, w, zStar, overStar, totalDemandStrips, bridge, deadlineNanos);
+                lpCalls++;
+                if (!subSol.feasible()) {
+                    break;
+                }
+                for (int k = 0; k < nk; k++) {
+                    if (subSol.values()[k] > 1e-6) {
+                        support.add(keep[k]);
+                    }
+                }
+                double eps = epsSeq[Math.min(r, epsSeq.length - 1)];
+                for (int k = 0; k < nk; k++) {
+                    w[k] = 1.0 / (subSol.values()[k] + eps);
+                }
+            }
+        }
+        int[] pool = support.stream().limit(240).mapToInt(Integer::intValue).toArray();
+        if (pool.length == 0) {
+            return null;
+        }
+        var ySol = solveNativeYMip(ep, pool, uAll, zStar, overStar, totalDemandStrips, bridge, deadlineNanos);
+        if (ySol != null && ySol.feasible()) {
+            return buildNativeYResponse(
+                    pool, ySol, zLb, l1ProvenHint, overStar > 0 ? "CHANNEL_B_OVERCAP" : "CHANNEL_B",
+                    overStar, lpCalls, pool.length);
+        }
+        return null;
+    }
+
+    private static HighsProcessBridge.MpsModel buildNativeOvercapModel(
+            String name,
+            HighsPatternEnumerator.EnumeratedPatterns ep,
+            double[] d,
+            long totalDemandStrips,
+            int overCap,
+            double mOver,
+            boolean mip
+    ) {
+        int m = ep.widthCount();
+        int n0 = ep.patternCount();
+        int numRows = m + 1;
+        double[] obj = new double[n0];
+        for (int j = 0; j < n0; j++) {
+            obj[j] = mOver * ep.totalStrips()[j] + 1.0;
+        }
+        double[] lb = new double[n0];
+        double[] ub = new double[n0];
+        Arrays.fill(ub, Double.POSITIVE_INFINITY);
+        boolean[] intVar = null;
+        if (mip) {
+            intVar = new boolean[n0];
+            Arrays.fill(intVar, true);
+        }
+        HighsProcessBridge.MpsSense[] senses = new HighsProcessBridge.MpsSense[numRows];
+        Arrays.fill(senses, 0, m, HighsProcessBridge.MpsSense.GE);
+        senses[m] = HighsProcessBridge.MpsSense.LE;
+        double[] rhs = new double[numRows];
+        System.arraycopy(d, 0, rhs, 0, m);
+        rhs[m] = (double) (totalDemandStrips + overCap);
+
+        int[] colPtr = new int[n0 + 1];
+        int nnz = ep.nnz() + n0;
+        int[] rowIdx = new int[nnz];
+        double[] rowVal = new double[nnz];
+        int pos = 0;
+        for (int j = 0; j < n0; j++) {
+            for (int e = ep.colPtr()[j]; e < ep.colPtr()[j + 1]; e++) {
+                rowIdx[pos] = ep.rowIdx()[e];
+                rowVal[pos] = ep.rowVal()[e];
+                pos++;
+            }
+            rowIdx[pos] = m;
+            rowVal[pos] = ep.totalStrips()[j];
+            pos++;
+            colPtr[j + 1] = pos;
+        }
+        return new HighsProcessBridge.MpsModel(
+                name, n0, numRows, obj, lb, ub, intVar, senses, rhs, colPtr, rowIdx, rowVal, mip);
     }
 
     private static HighsProcessBridge.NativeSolution solveNativeIrL1Step(
@@ -369,17 +530,20 @@ final class HighsExactSlittingPlanner {
             double[] uKeep,
             double[] weights,
             int zStar,
+            int overStar,
+            long totalDemandStrips,
             HighsProcessBridge bridge,
             long deadlineNanos
     ) {
         int m = ep.widthCount();
         int nk = keep.length;
-        int numRows = m + 1;
+        boolean hasOver = overStar > 0;
+        int numRows = m + 1 + (hasOver ? 1 : 0);
         int[] colPtr = new int[nk + 1];
         int totalNnz = 0;
         for (int k = 0; k < nk; k++) {
             int orig = keep[k];
-            totalNnz += (ep.colPtr()[orig + 1] - ep.colPtr()[orig]) + 1;
+            totalNnz += (ep.colPtr()[orig + 1] - ep.colPtr()[orig]) + (hasOver ? 2 : 1);
         }
         int[] rowIdx = new int[totalNnz];
         double[] rowVal = new double[totalNnz];
@@ -394,15 +558,27 @@ final class HighsExactSlittingPlanner {
             rowIdx[pos] = m;
             rowVal[pos] = 1.0;
             pos++;
+            if (hasOver) {
+                rowIdx[pos] = m + 1;
+                rowVal[pos] = ep.totalStrips()[orig];
+                pos++;
+            }
             colPtr[k + 1] = pos;
         }
         HighsProcessBridge.MpsSense[] senses = new HighsProcessBridge.MpsSense[numRows];
-        Arrays.fill(senses, HighsProcessBridge.MpsSense.EQ);
+        Arrays.fill(senses, 0, m, hasOver ? HighsProcessBridge.MpsSense.GE : HighsProcessBridge.MpsSense.EQ);
+        senses[m] = HighsProcessBridge.MpsSense.EQ;
+        if (hasOver) {
+            senses[m + 1] = HighsProcessBridge.MpsSense.EQ;
+        }
         double[] rhs = new double[numRows];
         for (int i = 0; i < m; i++) {
             rhs[i] = ep.demands()[i];
         }
         rhs[m] = zStar;
+        if (hasOver) {
+            rhs[m + 1] = (double) (totalDemandStrips + overStar);
+        }
         return bridge.solveMpsNative(new HighsProcessBridge.MpsModel(
                 "IRL1", nk, numRows, weights, new double[nk], uKeep, null, senses, rhs,
                 colPtr, rowIdx, rowVal, false), deadlineNanos);
@@ -413,6 +589,8 @@ final class HighsExactSlittingPlanner {
             int[] pool,
             int[] uAll,
             int zStar,
+            int overStar,
+            long totalDemandStrips,
             HighsProcessBridge bridge,
             long deadlineNanos
     ) {
@@ -421,8 +599,10 @@ final class HighsExactSlittingPlanner {
         if (ns == 0) {
             return null;
         }
+        boolean hasOver = overStar > 0;
         int numVars = 2 * ns;
-        int numRows = m + 1 + 2 * ns + m;
+        int baseRows = m + 1 + (hasOver ? 1 : 0);
+        int numRows = baseRows + 2 * ns + m;
         double[] obj = new double[numVars];
         double[] lb = new double[numVars];
         double[] ub = new double[numVars];
@@ -437,12 +617,16 @@ final class HighsExactSlittingPlanner {
         HighsProcessBridge.MpsSense[] senses = new HighsProcessBridge.MpsSense[numRows];
         double[] rhs = new double[numRows];
         for (int i = 0; i < m; i++) {
-            senses[i] = HighsProcessBridge.MpsSense.EQ;
+            senses[i] = hasOver ? HighsProcessBridge.MpsSense.GE : HighsProcessBridge.MpsSense.EQ;
             rhs[i] = ep.demands()[i];
         }
         senses[m] = HighsProcessBridge.MpsSense.EQ;
         rhs[m] = zStar;
-        int rowUbStart = m + 1;
+        if (hasOver) {
+            senses[m + 1] = HighsProcessBridge.MpsSense.EQ;
+            rhs[m + 1] = (double) (totalDemandStrips + overStar);
+        }
+        int rowUbStart = baseRows;
         int rowLbStart = rowUbStart + ns;
         int rowCovStart = rowLbStart + ns;
         for (int k = 0; k < ns; k++) {
@@ -457,7 +641,7 @@ final class HighsExactSlittingPlanner {
         int nnz = 0;
         for (int orig : pool) {
             int deg = ep.colPtr()[orig + 1] - ep.colPtr()[orig];
-            nnz += (deg + 3) + (deg + 2);
+            nnz += (deg + (hasOver ? 4 : 3)) + (deg + 2);
         }
         int[] colPtr = new int[numVars + 1];
         int[] rowIdx = new int[nnz];
@@ -473,6 +657,11 @@ final class HighsExactSlittingPlanner {
             rowIdx[pos] = m;
             rowVal[pos] = 1.0;
             pos++;
+            if (hasOver) {
+                rowIdx[pos] = m + 1;
+                rowVal[pos] = ep.totalStrips()[orig];
+                pos++;
+            }
             rowIdx[pos] = rowUbStart + k;
             rowVal[pos] = 1.0;
             pos++;
@@ -507,6 +696,7 @@ final class HighsExactSlittingPlanner {
             int zLb,
             boolean l1ProvenHint,
             String channel,
+            int overStar,
             int lpCalls,
             int poolSize
     ) {
@@ -523,7 +713,8 @@ final class HighsExactSlittingPlanner {
             }
         }
         boolean l1Proven = l1ProvenHint || (totalRolls == zLb);
-        boolean l2Proven = "CHANNEL_A".equals(channel) && l1Proven && ySol.optimal();
+        boolean l2Proven = ("CHANNEL_A".equals(channel) || "CHANNEL_A_OVERCAP".equals(channel))
+                && l1Proven && ySol.optimal();
         int patCount = idxList.size();
         return new HighsProcessBridge.GroupSolveResponse(
                 l2Proven ? "OPTIMAL" : "FEASIBLE",
@@ -533,7 +724,7 @@ final class HighsExactSlittingPlanner {
                 l2Proven ? patCount : 1,
                 l2Proven,
                 totalRolls,
-                0,
+                overStar,
                 lpCalls,
                 poolSize,
                 idxList.stream().mapToInt(Integer::intValue).toArray(),
@@ -545,6 +736,7 @@ final class HighsExactSlittingPlanner {
             HighsPatternEnumerator.EnumeratedPatterns ep,
             int maxWidthMm,
             int zStar,
+            int overStar,
             long totalWidthDemand
     ) {
         int n = ep.patternCount();
@@ -555,10 +747,10 @@ final class HighsExactSlittingPlanner {
             for (int e = ep.colPtr()[j]; e < ep.colPtr()[j + 1]; e++) {
                 int wIdx = ep.rowIdx()[e];
                 int cnt = ep.rowVal()[e];
-                uDem = Math.min(uDem, ep.demands()[wIdx] / cnt);
+                uDem = Math.min(uDem, (ep.demands()[wIdx] + overStar) / cnt);
             }
             int sp = maxWidthMm - ep.pieceWidths()[j];
-            int uSlack = sp > 0 ? (int) Math.min(zStar, sTotal / sp) : zStar;
+            int uSlack = (overStar == 0 && sp > 0) ? (int) Math.min(zStar, sTotal / sp) : zStar;
             u[j] = Math.max(0, Math.min(uDem, Math.min(uSlack, zStar)));
         }
         return u;
