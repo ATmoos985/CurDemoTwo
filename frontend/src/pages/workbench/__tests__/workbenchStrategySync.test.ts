@@ -7,16 +7,18 @@ import { WORKBENCH_STRATEGIES_2D } from '../../../store/studioSettings';
 import { buildSafeNestingRequest2D } from '../../../lib/domain/nesting-request-adapter.js';
 import { formatEngineDisplayName } from '../../../components/settings/settingsMeta';
 
-describe('工作台默认 4 路策略路由与引擎显示名同步', () => {
-  it('STRATEGIES_2D 与 WORKBENCH_STRATEGIES_2D 保持语义和标签对齐，且默认策略不锁死 deepnest', () => {
+describe('工作台默认 2 路策略路由与引擎显示名同步', () => {
+  it('STRATEGIES_2D 与 WORKBENCH_STRATEGIES_2D 保持语义和标签对齐，且默认策略收口为 2 路主策略', () => {
     expect(STRATEGIES_2D.map((s) => ({ id: s.id, name: s.name, badge: s.badge, shortTag: s.shortTag }))).toEqual(
       WORKBENCH_STRATEGIES_2D
     );
-    expect(DEFAULT_ENABLED_STRATEGIES).toEqual(['PS_FIXED', 'PS_ROT', 'DN_GA', 'JAVA_FAST']);
+    expect(DEFAULT_ENABLED_STRATEGIES).toEqual(['PS_FIXED', 'PS_ROT']);
 
     const defaultDefs = STRATEGIES_2D.filter((s) => DEFAULT_ENABLED_STRATEGIES.includes(s.id));
-    expect(defaultDefs).toHaveLength(4);
+    expect(defaultDefs).toHaveLength(2);
+    expect(defaultDefs.map((s) => s.id)).toEqual(['PS_FIXED', 'PS_ROT']);
     for (const def of defaultDefs) {
+      expect(def.enginePref).toBe('auto');
       expect(def.enginePref).not.toBe('deepnest');
     }
     expect(STRATEGIES_2D.find((s) => s.id === 'DN_GA')?.enginePref).toBe('auto');
@@ -24,7 +26,7 @@ describe('工作台默认 4 路策略路由与引擎显示名同步', () => {
     expect(STRATEGIES_2D.find((s) => s.id === 'JAVA_FAST')?.enginePref).toBe('java');
   });
 
-  it('CONTOUR 模式下默认 4 路策略各司其职且 JAVA_FAST 走 javairregular 快速基线', () => {
+  it('CONTOUR 模式下默认 2 路策略各司其职且 JAVA_FAST 路由至 deepnest 异形兜底基线', () => {
     const demands = [
       {
         id: 1,
@@ -77,15 +79,17 @@ describe('工作台默认 4 路策略路由与引擎显示名同步', () => {
     expect(byId.DN_FIXED.request.problem.engine).toBe('auto');
     expect(byId.DN_FIXED.request.problem.parts[0].allowHalfTurn).toBeUndefined();
 
-    expect(byId.JAVA_FAST.request.problem.engine).toBe('javairregular');
+    expect(byId.JAVA_FAST.request.problem.engine).toBe('deepnest');
     expect(byId.JAVA_FAST.request.strategy).toBeUndefined();
     expect(byId.JAVA_FAST.request.requireComplete).toBe(false);
   });
 
-  it('ENGINE_DISPLAY_NAMES 完整映射 highs-1d 与全部主备引擎', () => {
+  it('ENGINE_DISPLAY_NAMES 完整映射 highs-1d 与全部主备引擎并清理已退役 javairregular', () => {
     expect(formatEngineDisplayName('highs-1d')).toContain('HiGHS');
     expect(formatEngineDisplayName('highs-1d')).not.toBe('内置求解引擎');
-    expect(formatEngineDisplayName('javairregular')).not.toBe('内置求解引擎');
+    expect(formatEngineDisplayName('deepnest')).not.toBe('内置求解引擎');
+    expect(formatEngineDisplayName('javaguillotine')).not.toBe('内置求解引擎');
+    expect(formatEngineDisplayName('javairregular')).toBe('内置求解引擎');
     expect(formatEngineDisplayName('cutkernel-guillotine')).toContain('C++');
     expect(formatEngineDisplayName('cutkernel-irregular')).toContain('C++');
   });

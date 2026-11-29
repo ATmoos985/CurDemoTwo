@@ -76,7 +76,9 @@ export const CuttingWorkbenchPage: React.FC<{
         : DEFAULT_ENABLED_STRATEGIES;
     const normalized = new Set(rawList.map((id) => LEGACY_STRATEGY_ALIAS[id] || id));
     const matched = STRATEGIES_2D.filter((item) => normalized.has(item.id));
-    return matched.length > 0 ? matched : [STRATEGIES_2D[4]];
+    return matched.length > 0
+      ? matched
+      : STRATEGIES_2D.filter((item) => DEFAULT_ENABLED_STRATEGIES.includes(item.id));
   }, [extSettings.enabledStrategies2D, s.selectedStrategies2D]);
 
   const [demandSourceTab, setDemandSourceTab] = useState<'POOL' | 'TEMPLATE'>('TEMPLATE');

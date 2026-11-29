@@ -117,7 +117,7 @@ export const LEGACY_STRATEGY_ALIAS: Record<string, string> = {
   JAVA_HEURISTIC: 'JAVA_FAST'
 };
 
-export const DEFAULT_ENABLED_STRATEGIES = ['PS_FIXED', 'PS_ROT', 'DN_GA', 'JAVA_FAST'];
+export const DEFAULT_ENABLED_STRATEGIES = ['PS_FIXED', 'PS_ROT'];
 
 export const SCENARIOS_2D: { id: Scenario2DType; label: string; desc: string }[] = [
   { id: 'SHORTEN_KIT', label: '齐套最短', desc: '装入全部待排需求并压紧用料长度' },

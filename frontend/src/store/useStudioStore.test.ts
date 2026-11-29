@@ -379,7 +379,11 @@ describe('正交域切片联动与纯辅助逻辑回归验证', () => {
 
     try {
       storageMap.set('cutplan.studio.accentColor', 'invalid-tone');
-      expect(loadStudioSettings().accentColor).toBe('indigo');
+      storageMap.set('cutplan.studio.enabledStrategies2D', '{bad-json');
+      const loadedFallback = loadStudioSettings();
+      expect(loadedFallback.accentColor).toBe('indigo');
+      expect(loadedFallback.enabledStrategies2D).toEqual(['PS_FIXED', 'PS_ROT']);
+      expect(DEFAULT_STUDIO_SETTINGS.enabledStrategies2D).toEqual(['PS_FIXED', 'PS_ROT']);
 
       const saved = persistStudioSettings({
         ...DEFAULT_STUDIO_SETTINGS,

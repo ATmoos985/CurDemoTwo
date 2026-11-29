@@ -277,7 +277,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
 
   timeLimitSeconds: 5,
   allowFallback: true,
-  enabledStrategies2D: ['PS_FIXED', 'PS_ROT', 'DN_GA', 'JAVA_FAST'],
+  enabledStrategies2D: ['PS_FIXED', 'PS_ROT'],
   constraintPackId: 'none',
   stagnationMs: 0,
   ...DEFAULT_SLITTING_SOLVER_SETTINGS,
@@ -355,7 +355,7 @@ export function normalizeConstraintPackId(raw: unknown): ConstraintPackId {
 }
 
 function normalizeEnabledStrategies2D(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return ['JAVA_FAST'];
+  if (!Array.isArray(raw)) return [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D];
   const picked = new Set<string>();
   for (const item of raw) {
     if (typeof item === 'string' && VALID_STRATEGY_IDS.has(item)) {
@@ -363,7 +363,7 @@ function normalizeEnabledStrategies2D(raw: unknown): string[] {
     }
   }
   const ordered = WORKBENCH_STRATEGIES_2D.map((s) => s.id).filter((id) => picked.has(id));
-  return ordered.length > 0 ? ordered : ['JAVA_FAST'];
+  return ordered.length > 0 ? ordered : [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D];
 }
 
 function readEnabledStrategies2D(raw: string | null): string[] {
@@ -373,7 +373,7 @@ function readEnabledStrategies2D(raw: string | null): string[] {
   try {
     return normalizeEnabledStrategies2D(JSON.parse(raw));
   } catch {
-    return ['JAVA_FAST'];
+    return [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D];
   }
 }
 

@@ -290,7 +290,7 @@ test('带孔多边形归一化按外轮廓相同 minX/minY 平移并 0.1mm 量�
     ]);
 });
 
-test('CONTOUR 与 GUILLOTINE 下 enginePref 路由不倒挂：JAVA_FAST 走快速 Java 基线，cutkernel-irregular/auto/deepnest 各司其职', () => {
+test('CONTOUR 与 GUILLOTINE 下 enginePref 路由不倒挂：java 偏好在 CONTOUR 下走 deepnest 异形兜底，cutkernel-irregular/auto/deepnest 各司其职', () => {
     const polyDemand = [{
         id: 1,
         name: '三角裁片',
@@ -302,7 +302,7 @@ test('CONTOUR 与 GUILLOTINE 下 enginePref 路由不倒挂：JAVA_FAST 走快�
     }];
     const rectDemand = [{id: 1, name: '矩形裁片', width: 200, length: 300, quantity: 2, allowRotation: true}];
 
-    // 1. JAVA_FAST (enginePref === 'java') 在 CONTOUR 模式下必须路由到 javairregular（快速基线）且不启用 marker-shortening
+    // 1. JAVA_FAST (enginePref === 'java') 在 CONTOUR 模式下路由到 deepnest（纯 Java 异形兜底基线）且不启用 marker-shortening
     const javaFastContour = buildSafeNestingRequest2D({
         strategy: {id: 'JAVA_FAST', enginePref: 'java', shorten: false, timeLimit: 5},
         scenario: 'SHORTEN_KIT',
@@ -312,7 +312,7 @@ test('CONTOUR 与 GUILLOTINE 下 enginePref 路由不倒挂：JAVA_FAST 走快�
     });
     assert.equal(javaFastContour.error, null);
     assert.equal(javaFastContour.request.problem.process.mode, 'CONTOUR');
-    assert.equal(javaFastContour.request.problem.engine, 'javairregular');
+    assert.equal(javaFastContour.request.problem.engine, 'deepnest');
     assert.equal(javaFastContour.request.strategy, undefined);
     assert.equal(javaFastContour.request.requireComplete, false);
 
@@ -412,7 +412,11 @@ test('constraintPack 与 kitGroupId/kitRatio 可选透传且缺省保持完全�
         trimBottomMm: 5,
         commonEdgeBonus: 0.85,
         stagnationMs: 1600,
-        kitBindingEnabled: false
+        kitBindingEnabled: false,
+        leadInMm: 3,
+        thermalSpreadRadiusMm: 40,
+        enforceWoodGrain: false,
+        edgeBandingAllowanceMm: 0
     });
     assert.deepEqual(withPackAndKit.request.problem.parts[0].rule, {
         kitGroupId: 'DOOR-SET-A',
