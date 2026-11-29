@@ -127,7 +127,7 @@ export const INDUSTRIES = Object.freeze([
 export const CAPABILITIES = Object.freeze([
     {id: 'crosscut', dimension: '二维', name: '整幅横切', status: 'ready', engines: ['crosscut'], demo: 'CROSSCUT',
         text: '按需求顺序沿整幅一刀切到边，需求宽度等于材料宽度。'},
-    {id: 'guillotine', dimension: '二维', name: '矩形贯通套裁', status: 'ready', engines: ['javaguillotine', 'packingsolver'], demo: '4',
+    {id: 'guillotine', dimension: '二维', name: '矩形贯通套裁', status: 'ready', engines: ['cutkernel-guillotine', 'javaguillotine', 'packingsolver'], demo: '4',
         text: '多规格矩形混排，全刀直切并输出刀序，可逐件限定是否允许旋转 90°。'},
     {id: 'defect', dimension: '二维', name: '疵点 / 缺陷区避让', status: 'ready', engines: [], demo: 'GUILLOTINE',
         text: '疵点按安全距离外扩为禁入区，裁片不压疵，其余面积尽量排满。'},

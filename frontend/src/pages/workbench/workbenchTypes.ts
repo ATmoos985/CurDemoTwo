@@ -11,7 +11,7 @@ export interface SolverStrategyDef {
   lockZeroGrain?: boolean;
   shorten: boolean;
   gapFill: boolean;
-  enginePref: 'auto' | 'java' | 'deepnest';
+  enginePref: 'auto' | 'java' | 'deepnest' | 'cutkernel-irregular';
   timeLimit: number;
 }
 
@@ -47,37 +47,37 @@ export const STRATEGIES_2D: SolverStrategyDef[] = [
   {
     id: 'DN_GA',
     name: '异形进化',
-    shortTag: '凹凸嵌合 · 进化寻优',
+    shortTag: '自主优先 · 凹凸嵌合进化',
     badge: '异形',
-    description: '在需求允许方向内对异形裁片多轮搜索凹凸互补与共边压紧',
+    description: '优先调度自主异形内核单轮满预算搜索凹凸互补与共边嵌合，缺失时自动回退',
     halfTurn: true,
     forceRotateRect: false,
     lockZeroGrain: false,
-    shorten: true,
+    shorten: false,
     gapFill: false,
-    enginePref: 'deepnest',
+    enginePref: 'auto',
     timeLimit: 8
   },
   {
     id: 'DN_FIXED',
     name: '异形经向',
-    shortTag: '0° 保丝缕 · 凹凸嵌合',
+    shortTag: '0° 保丝缕 · 自主嵌合直排',
     badge: '异形',
-    description: '保持 0° 丝缕方向，针对异形轮廓精确凹凸嵌套直排',
+    description: '保持 0° 丝缕方向，优先调度自主内核针对异形轮廓精确凹凸嵌套直排',
     halfTurn: false,
     forceRotateRect: false,
     lockZeroGrain: true,
     shorten: false,
     gapFill: false,
-    enginePref: 'deepnest',
+    enginePref: 'auto',
     timeLimit: 5
   },
   {
     id: 'JAVA_FAST',
     name: '快速基线',
-    shortTag: '极速秒出对照',
+    shortTag: 'Java 极速秒出对照',
     badge: '极速',
-    description: '按需求自身方向约束快速启发式排料，用于多方案对照与兜底',
+    description: '按需求自身方向约束走 Java 快速启发式排料，用于多方案对照与极速兜底',
     halfTurn: false,
     forceRotateRect: false,
     lockZeroGrain: false,

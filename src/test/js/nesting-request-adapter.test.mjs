@@ -67,6 +67,7 @@ test('GUILLOTINE mode with pieceGap > 0 pads request cleanly and unpads returned
     });
     assert.equal(built.error, null);
     const p = built.request.problem;
+    assert.equal(p.engine, 'javaguillotine');
     assert.equal(p.process.mode, 'GUILLOTINE');
     assert.equal(p.process.pieceGap, 0);
     assert.equal(p.process.startCorner, 'right-top');
@@ -287,4 +288,76 @@ test('带孔多边形归一化按外轮廓相同 minX/minY 平移并 0.1mm 量�
         {x: 200, y: 200.1},
         {x: 100, y: 200.1}
     ]);
+});
+
+test('CONTOUR 与 GUILLOTINE 下 enginePref 路由不倒挂：JAVA_FAST 走快速 Java 基线，cutkernel-irregular/auto/deepnest 各司其职', () => {
+    const polyDemand = [{
+        id: 1,
+        name: '三角裁片',
+        width: 200,
+        length: 300,
+        quantity: 2,
+        allowHalfTurn: true,
+        shape: {type: 'POLYGON', width: 200, height: 300, vertices: [{x: 0, y: 0}, {x: 200, y: 0}, {x: 100, y: 300}]}
+    }];
+    const rectDemand = [{id: 1, name: '矩形裁片', width: 200, length: 300, quantity: 2, allowRotation: true}];
+
+    // 1. JAVA_FAST (enginePref === 'java') 在 CONTOUR 模式下必须路由到 javairregular（快速基线）且不启用 marker-shortening
+    const javaFastContour = buildSafeNestingRequest2D({
+        strategy: {id: 'JAVA_FAST', enginePref: 'java', shorten: false, timeLimit: 5},
+        scenario: 'SHORTEN_KIT',
+        widthMm: 1600,
+        lengthMm: 2000,
+        demands: polyDemand
+    });
+    assert.equal(javaFastContour.error, null);
+    assert.equal(javaFastContour.request.problem.process.mode, 'CONTOUR');
+    assert.equal(javaFastContour.request.problem.engine, 'javairregular');
+    assert.equal(javaFastContour.request.strategy, undefined);
+    assert.equal(javaFastContour.request.requireComplete, false);
+
+    // 2. auto（含默认 DN_GA / DN_FIXED / PS_FIXED / PS_ROT）在 CONTOUR 与 GUILLOTINE 下均为 auto
+    const autoContour = buildSafeNestingRequest2D({
+        strategy: {id: 'DN_GA', enginePref: 'auto', halfTurn: true, shorten: false, timeLimit: 8},
+        scenario: 'SHORTEN_KIT',
+        widthMm: 1600,
+        lengthMm: 2000,
+        demands: polyDemand
+    });
+    assert.equal(autoContour.error, null);
+    assert.equal(autoContour.request.problem.engine, 'auto');
+
+    // 3. 显式 enginePref === 'cutkernel-irregular'：CONTOUR 走 cutkernel-irregular，GUILLOTINE 安全回退 auto
+    const ckContour = buildSafeNestingRequest2D({
+        strategy: {id: 'DN_GA', enginePref: 'cutkernel-irregular', halfTurn: true, shorten: true, timeLimit: 8},
+        scenario: 'SHORTEN_KIT',
+        widthMm: 1600,
+        lengthMm: 2000,
+        demands: polyDemand
+    });
+    assert.equal(ckContour.error, null);
+    assert.equal(ckContour.request.problem.engine, 'cutkernel-irregular');
+    assert.equal(ckContour.request.strategy?.id, 'marker-shortening');
+
+    const ckRect = buildSafeNestingRequest2D({
+        strategy: {id: 'DN_GA', enginePref: 'cutkernel-irregular', halfTurn: true, shorten: false, timeLimit: 8},
+        scenario: 'SHORTEN_KIT',
+        widthMm: 1600,
+        lengthMm: 2000,
+        demands: rectDemand
+    });
+    assert.equal(ckRect.error, null);
+    assert.equal(ckRect.request.problem.process.mode, 'GUILLOTINE');
+    assert.equal(ckRect.request.problem.engine, 'auto');
+
+    // 4. 显式 enginePref === 'deepnest' 仍向后兼容
+    const dnContour = buildSafeNestingRequest2D({
+        strategy: {id: 'LEGACY_DN', enginePref: 'deepnest', halfTurn: true, shorten: false, timeLimit: 5},
+        scenario: 'SHORTEN_KIT',
+        widthMm: 1600,
+        lengthMm: 2000,
+        demands: polyDemand
+    });
+    assert.equal(dnContour.error, null);
+    assert.equal(dnContour.request.problem.engine, 'deepnest');
 });

@@ -197,8 +197,18 @@ function isEngineActiveCount(healthRaw: any, healthProp?: OverviewHealthInput): 
   contour2d: boolean;
   slitting1d: boolean;
 } {
-  const n2d = Boolean(healthRaw?.packingsolverAvailable ?? true);
-  const c2d = Boolean(healthRaw?.packingsolverIrregularAvailable ?? false);
+  const hasN2dFlag =
+    healthRaw?.cutkernelGuillotineAvailable !== undefined ||
+    healthRaw?.packingsolverAvailable !== undefined;
+  const n2d = hasN2dFlag
+    ? Boolean(healthRaw?.cutkernelGuillotineAvailable) || Boolean(healthRaw?.packingsolverAvailable)
+    : true;
+  const hasC2dFlag =
+    healthRaw?.cutkernelIrregularAvailable !== undefined ||
+    healthRaw?.packingsolverIrregularAvailable !== undefined;
+  const c2d = hasC2dFlag
+    ? Boolean(healthRaw?.cutkernelIrregularAvailable) || Boolean(healthRaw?.packingsolverIrregularAvailable)
+    : false;
   const s1d = Boolean(healthRaw?.slittingAvailable ?? true);
   const derivedCount = [n2d, c2d, s1d].filter(Boolean).length;
   const engineCount = healthProp?.engineCount ?? (healthRaw ? derivedCount : 0);

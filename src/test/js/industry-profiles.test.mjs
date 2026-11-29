@@ -31,6 +31,11 @@ test('every capability declares a valid status and target reference', () => {
         if (item.dimension === '二维') assert.ok(scenarioKeys.has(String(item.demo)), `${item.id} 的演示键 ${item.demo} 未登记`);
         else assert.ok(Boolean(item.link), `${item.id} 缺少链接`);
     }
+    const guillotine = CAPABILITIES.find(item => item.id === 'guillotine');
+    const contour = CAPABILITIES.find(item => item.id === 'contour');
+    assert.equal(guillotine.engines[0], 'cutkernel-guillotine');
+    assert.ok(guillotine.engines.includes('javaguillotine'));
+    assert.equal(contour.engines[0], 'cutkernel-irregular');
 });
 
 test('workbench presets carry valid integer field values', () => {

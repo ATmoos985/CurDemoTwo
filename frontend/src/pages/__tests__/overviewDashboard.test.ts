@@ -275,4 +275,50 @@ describe('OverviewDashboardPage 与总览数据聚合降级逻辑', () => {
     expect(html).toContain('#/ai-hub');
     expect(html).toContain('#/showcase');
   });
+
+  it('健康检查同时兼容 cutkernelGuillotineAvailable / cutkernelIrregularAvailable 与旧 packingsolver 字段，不误报离线', () => {
+    const cutkernelOnly = buildOverviewFromRawSources({
+      health: {
+        status: 'UP',
+        cutkernelGuillotineAvailable: true,
+        cutkernelIrregularAvailable: true,
+        slittingAvailable: true,
+        revision: 1
+      }
+    });
+    expect(cutkernelOnly.capabilities.nesting2d).toBe(true);
+    expect(cutkernelOnly.capabilities.contour2d).toBe(true);
+    expect(cutkernelOnly.capabilities.slitting1d).toBe(true);
+    expect(cutkernelOnly.kpis.engineOk).toBe(true);
+    expect(cutkernelOnly.kpis.engineCount).toBe(3);
+
+    const mixedWithLegacyFalse = buildOverviewFromRawSources({
+      health: {
+        status: 'UP',
+        cutkernelGuillotineAvailable: true,
+        cutkernelIrregularAvailable: true,
+        packingsolverAvailable: false,
+        packingsolverIrregularAvailable: false,
+        slittingAvailable: true
+      }
+    });
+    expect(mixedWithLegacyFalse.capabilities.nesting2d).toBe(true);
+    expect(mixedWithLegacyFalse.capabilities.contour2d).toBe(true);
+    expect(mixedWithLegacyFalse.kpis.engineCount).toBe(3);
+
+    const bothUnavailable = buildOverviewFromRawSources({
+      health: {
+        status: 'DEGRADED',
+        cutkernelGuillotineAvailable: false,
+        cutkernelIrregularAvailable: false,
+        packingsolverAvailable: false,
+        packingsolverIrregularAvailable: false,
+        slittingAvailable: false
+      }
+    });
+    expect(bothUnavailable.capabilities.nesting2d).toBe(false);
+    expect(bothUnavailable.capabilities.contour2d).toBe(false);
+    expect(bothUnavailable.capabilities.slitting1d).toBe(false);
+    expect(bothUnavailable.kpis.engineCount).toBe(0);
+  });
 });
