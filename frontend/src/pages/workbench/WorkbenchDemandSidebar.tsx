@@ -1,4 +1,4 @@
-import React, { Dispatch, RefObject, SetStateAction } from 'react';
+import React, { RefObject, useEffect, useRef } from 'react';
 import type {
   DemandCluster,
   DemandFamilySummary,
@@ -84,8 +84,16 @@ export interface WorkbenchDemandSidebarProps {
   overviewStats: OverviewStats;
   demandRowsView: DemandRowView[];
   activeHighlightKey: string | null;
+  pinnedDemandKey: string | null;
+  highlightedDemandKeys: Set<string>;
+  demandBadgeByKey: Map<string, string>;
+  isHighlightPinned: boolean;
+  highlightMode: 'NONE' | 'DEMAND' | 'STRIP_1D';
   setHoveredDemandKey: (key: string | null) => void;
-  setPinnedDemandKey: Dispatch<SetStateAction<string | null>>;
+  onTogglePinDemand: (key: string) => void;
+  onClearPinnedHighlight: () => void;
+  filterLinkedOrdersOnly: boolean;
+  onToggleFilterLinkedOrdersOnly: () => void;
   onOpenOverview: (tab: 'progress' | 'edit') => void;
   onAddBlankDemand: () => void;
 }
@@ -114,11 +122,46 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
   overviewStats,
   demandRowsView,
   activeHighlightKey,
+  pinnedDemandKey,
+  highlightedDemandKeys,
+  demandBadgeByKey,
+  isHighlightPinned,
+  highlightMode,
   setHoveredDemandKey,
-  setPinnedDemandKey,
+  onTogglePinDemand,
+  onClearPinnedHighlight,
+  filterLinkedOrdersOnly,
+  onToggleFilterLinkedOrdersOnly,
   onOpenOverview,
   onAddBlankDemand
 }) => {
+  const demandListRef = useRef<HTMLDivElement | null>(null);
+  const lastScrolledLinkedRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!isHighlightPinned || highlightMode !== 'STRIP_1D' || highlightedDemandKeys.size === 0) {
+      lastScrolledLinkedRef.current = '';
+      return;
+    }
+    const scrollKey = [...highlightedDemandKeys].join('|');
+    if (lastScrolledLinkedRef.current === scrollKey) return;
+    lastScrolledLinkedRef.current = scrollKey;
+
+    if (!demandListRef.current) return;
+    const rows = demandListRef.current.querySelectorAll<HTMLElement>('[data-demand-key]');
+    for (const el of rows) {
+      if (el.dataset.demandKey && highlightedDemandKeys.has(el.dataset.demandKey)) {
+        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        break;
+      }
+    }
+  }, [isHighlightPinned, highlightMode, highlightedDemandKeys]);
+
+  const visibleDemandRows =
+    isHighlightPinned && highlightMode === 'STRIP_1D' && filterLinkedOrdersOnly
+      ? demandRowsView.filter((r) => highlightedDemandKeys.has(r.key))
+      : demandRowsView;
+
   return (
     <section
       ref={leftPaneRef}
@@ -343,14 +386,42 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
           </div>
         </div>
 
+        {isHighlightPinned && highlightMode !== 'NONE' && (
+          <div className="wb-sidebar-pin-bar" role="status">
+            <span className="wb-sidebar-pin-text num">
+              {highlightMode === 'DEMAND' ? (
+                '已固定 1 项'
+              ) : (
+                <>
+                  已关联 <b>{highlightedDemandKeys.size}</b> 单
+                </>
+              )}
+            </span>
+            <span className="sp" />
+            {highlightMode === 'STRIP_1D' && (
+              <button
+                type="button"
+                className={`wb-tiny-ghost${filterLinkedOrdersOnly ? ' is-active' : ''}`}
+                aria-pressed={filterLinkedOrdersOnly}
+                onClick={onToggleFilterLinkedOrdersOnly}
+              >
+                仅看关联
+              </button>
+            )}
+            <button type="button" className="wb-tiny-ghost" onClick={onClearPinnedHighlight}>
+              取消
+            </button>
+          </div>
+        )}
+
         {/* Magpie Single-Card Flat Demand List */}
-        <div className="wb-demand-list" role="list" aria-label="逐项需求完成进度列表">
-          {demandRowsView.length === 0 ? (
+        <div ref={demandListRef} className="wb-demand-list" role="list" aria-label="逐项需求完成进度列表">
+          {visibleDemandRows.length === 0 ? (
             <div className="empty" style={{ padding: 20 }}>
-              暂无需求规格
+              {demandRowsView.length === 0 ? '暂无需求规格' : '当前无关联订单'}
             </div>
           ) : (
-            demandRowsView.map((row) => {
+            visibleDemandRows.map((row) => {
               const settledRow = row.done + row.planned;
               const donePct = Math.min(100, (row.done / row.ordered) * 100);
               const planPct = Math.min(100 - donePct, (row.planned / row.ordered) * 100);
@@ -359,19 +430,26 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
                 (row.cand / row.ordered) * 100
               );
               const isFinished = row.uncut === 0;
-              const isHighlighted = activeHighlightKey === row.key;
+              const isHighlighted = highlightedDemandKeys.has(row.key) || activeHighlightKey === row.key;
+              const isPinnedRow = isHighlightPinned && pinnedDemandKey === row.key;
+              const isDimmedRow = isHighlightPinned && !isHighlighted;
+              const badgeText = demandBadgeByKey.get(row.key);
               const displayFilled = settledRow + row.cand;
 
               return (
                 <div
                   key={row.key}
+                  data-demand-key={row.key}
                   role="listitem"
+                  aria-pressed={isPinnedRow}
                   className={`wb-demand-prog-row ${
                     isFinished ? 'is-done' : row.cand > 0 ? 'is-cand' : 'is-open'
-                  }${isHighlighted ? ' is-highlighted' : ''}`}
+                  }${isHighlighted ? ' is-highlighted' : ''}${isPinnedRow ? ' is-pinned' : ''}${
+                    isDimmedRow ? ' is-dimmed' : ''
+                  }`}
                   onMouseEnter={() => setHoveredDemandKey(row.key)}
                   onMouseLeave={() => setHoveredDemandKey(null)}
-                  onClick={() => setPinnedDemandKey((cur) => (cur === row.key ? null : row.key))}
+                  onClick={() => onTogglePinDemand(row.key)}
                 >
                   <div className="wb-row-main">
                     <DemandShapeThumb
@@ -400,6 +478,8 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
                             {row.sourceLineId != null ? ` #${row.sourceLineId}` : ''}
                           </span>
                         )}
+                        {isPinnedRow && <span className="wb-row-pin-tag">已固定</span>}
+                        {badgeText && <span className="wb-row-alloc-pill">{badgeText}</span>}
                       </span>
                     </div>
                     <span

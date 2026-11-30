@@ -415,8 +415,42 @@
   background: var(--cp-accent-soft);
 }
 
+.studio-2d-page.wb-v2 .wb-demand-prog-row.is-pinned {
+  background: color-mix(in srgb, var(--cp-accent-soft) 92%, var(--cp-surface));
+  box-shadow: inset 3px 0 0 var(--cp-accent);
+}
+
+.studio-2d-page.wb-v2 .wb-demand-prog-row.is-dimmed {
+  opacity: 0.5;
+}
+
 .studio-2d-page.wb-v2 .wb-demand-prog-row.is-done .wb-row-name {
   color: var(--cp-ink-2);
+}
+
+.studio-2d-page.wb-v2 .wb-sidebar-pin-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  border-radius: var(--cp-radius-ctrl, 6px);
+  background: var(--cp-accent-soft);
+  border: 1px solid var(--cp-accent-border);
+  font-size: 11px;
+  color: var(--cp-accent-ink);
+}
+
+.studio-2d-page.wb-v2 .wb-sidebar-pin-bar .wb-tiny-ghost.is-active {
+  background: var(--cp-accent);
+  color: #ffffff;
+  border-color: var(--cp-accent);
+}
+
+.studio-2d-page.wb-v2 .wb-sidebar-pin-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .studio-2d-page.wb-v2 .wb-row-main {
@@ -481,6 +515,30 @@
   color: var(--cp-accent-ink);
   font-size: 10px;
   font-weight: 500;
+}
+
+.studio-2d-page.wb-v2 .wb-row-pin-tag,
+.studio-2d-page.wb-v2 .wb-row-alloc-pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.studio-2d-page.wb-v2 .wb-row-pin-tag {
+  background: var(--cp-accent);
+  color: #ffffff;
+}
+
+.studio-2d-page.wb-v2 .wb-row-alloc-pill {
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
+  border: 1px solid var(--cp-accent-border);
 }
 
 .studio-2d-page.wb-v2 .wb-dirty-banner {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStudioStore } from '../store/useStudioStore';
 import type { DefaultDirectionMode, StudioSettings } from '../store/studioSettings';
 import type { WorkbenchBoardHandle } from '../components/canvas/canvasTypes';
@@ -45,6 +45,10 @@ import { useWorkbenchDataAndDeeplink } from './workbench/useWorkbenchDataAndDeep
 import { useWorkbenchGuardActions } from './workbench/useWorkbenchGuardActions';
 import { WorkbenchWorkspaceView } from './workbench/WorkbenchWorkspaceView';
 import type { WorkbenchFlowStep } from './workbench/WorkbenchTopBar';
+import {
+  resolveWorkbenchHighlight,
+  type StripHighlightTarget1D
+} from './workbench/workbenchHighlightUtils';
 
 export { SlittingStripBar } from './workbench/SlittingStripBar';
 export {
@@ -138,6 +142,10 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const [hoveredDemandKey, setHoveredDemandKey] = useState<string | null>(null);
   const [pinnedDemandKey, setPinnedDemandKey] = useState<string | null>(null);
+  const [hoveredStrip1D, setHoveredStrip1D] = useState<StripHighlightTarget1D | null>(null);
+  const [pinnedStrip1D, setPinnedStrip1D] = useState<StripHighlightTarget1D | null>(null);
+  const [filterMatchedOnly1D, setFilterMatchedOnly1D] = useState<boolean>(false);
+  const [filterLinkedOrdersOnly, setFilterLinkedOrdersOnly] = useState<boolean>(false);
   const [selectedPieceIndex, setSelectedPieceIndex] = useState<number | null>(null);
   const [selectedLeftoverId, setSelectedLeftoverId] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState<boolean>(false);
@@ -632,7 +640,125 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     ]
   );
 
-  const activeHighlightKey = hoveredDemandKey || pinnedDemandKey;
+  const clearPinnedHighlight = useCallback(() => {
+    setPinnedDemandKey(null);
+    setPinnedStrip1D(null);
+    setFilterMatchedOnly1D(false);
+    setFilterLinkedOrdersOnly(false);
+  }, []);
+
+  const handleTogglePinDemand = useCallback(
+    (key: string) => {
+      if (pinnedDemandKey === key) {
+        clearPinnedHighlight();
+        return;
+      }
+      setPinnedDemandKey(key);
+      setPinnedStrip1D(null);
+      setFilterLinkedOrdersOnly(false);
+    },
+    [pinnedDemandKey, clearPinnedHighlight]
+  );
+
+  const handleTogglePinStrip1D = useCallback(
+    (target: StripHighlightTarget1D) => {
+      const roundedW = Math.round(target.widthMm);
+      if (
+        pinnedStrip1D &&
+        pinnedStrip1D.patternId === target.patternId &&
+        Math.round(pinnedStrip1D.widthMm) === roundedW
+      ) {
+        clearPinnedHighlight();
+        return;
+      }
+      setPinnedStrip1D({ ...target, widthMm: roundedW });
+      setPinnedDemandKey(null);
+      setFilterMatchedOnly1D(false);
+    },
+    [pinnedStrip1D, clearPinnedHighlight]
+  );
+
+  const demandKeySet = useMemo(
+    () => new Set(demandRowsView.map((r) => r.key)),
+    [demandRowsView]
+  );
+
+  const highlightProjection = useMemo(
+    () =>
+      resolveWorkbenchHighlight({
+        is2D,
+        demandKeys: demandKeySet,
+        slitOrders: s.slitOrders,
+        activeScheme1D,
+        pinnedDemandKey,
+        hoveredDemandKey,
+        pinnedStrip1D,
+        hoveredStrip1D
+      }),
+    [
+      is2D,
+      demandKeySet,
+      s.slitOrders,
+      activeScheme1D,
+      pinnedDemandKey,
+      hoveredDemandKey,
+      pinnedStrip1D,
+      hoveredStrip1D
+    ]
+  );
+
+  useEffect(() => {
+    setPinnedDemandKey(null);
+    setHoveredDemandKey(null);
+    setPinnedStrip1D(null);
+    setHoveredStrip1D(null);
+    setFilterMatchedOnly1D(false);
+    setFilterLinkedOrdersOnly(false);
+  }, [is2D]);
+
+  useEffect(() => {
+    setPinnedStrip1D(null);
+    setHoveredStrip1D(null);
+    setFilterMatchedOnly1D(false);
+    setFilterLinkedOrdersOnly(false);
+  }, [activeScheme1D?.id]);
+
+  useEffect(() => {
+    if (!highlightProjection.isPinned) {
+      setFilterMatchedOnly1D(false);
+      setFilterLinkedOrdersOnly(false);
+    }
+  }, [highlightProjection.isPinned]);
+
+  useEffect(() => {
+    if (!highlightProjection.isPinned) return;
+    const onEscKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (overviewModalOpen || draftInbox.drawerOpen || guards.pendingConfirm) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      clearPinnedHighlight();
+    };
+    window.addEventListener('keydown', onEscKeyDown);
+    return () => window.removeEventListener('keydown', onEscKeyDown);
+  }, [
+    highlightProjection.isPinned,
+    overviewModalOpen,
+    draftInbox.drawerOpen,
+    guards.pendingConfirm,
+    clearPinnedHighlight
+  ]);
+
+  const activeHighlightKey = highlightProjection.activeDemandKey;
   const splitCls = ['studio-split', leftCollapsed ? 'is-left-collapsed' : '', rightCollapsed ? 'is-right-collapsed' : '']
     .filter(Boolean)
     .join(' ');
@@ -696,7 +822,17 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         quickCluster, quickCounts, setActiveClusterQuickId, setClusterCount: s.setClusterCount,
         loadClusterInto2D: guards.handleGuardedLoadCluster2D,
         loadClusterInto1D: guards.handleGuardedLoadCluster1D, overviewStats, demandRowsView,
-        activeHighlightKey, setHoveredDemandKey, setPinnedDemandKey,
+        activeHighlightKey,
+        pinnedDemandKey,
+        highlightedDemandKeys: highlightProjection.highlightedDemandKeys,
+        demandBadgeByKey: highlightProjection.demandBadgeByKey,
+        isHighlightPinned: highlightProjection.isPinned,
+        highlightMode: highlightProjection.mode,
+        setHoveredDemandKey,
+        onTogglePinDemand: handleTogglePinDemand,
+        onClearPinnedHighlight: clearPinnedHighlight,
+        filterLinkedOrdersOnly,
+        onToggleFilterLinkedOrdersOnly: () => setFilterLinkedOrdersOnly((v) => !v),
         onOpenOverview: (tab) => {
           setOverviewTab(tab);
           setOverviewModalOpen(true);
@@ -727,7 +863,15 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         clearSchemes2D: s.clearSchemes2D, effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm,
         trimStartMm: effectiveTrimStartMm, pieceGapMm: s.pieceGapMm, windowDefects2D,
         boardStagingDemands, boardPlacedPieces, boardLeftovers, boardCuts,
-        activeHighlightKey, setHoveredDemandKey, canUndo: boardEdit.canUndo, canRedo: boardEdit.canRedo,
+        activeHighlightKey,
+        setHoveredDemandKey,
+        highlightProjection,
+        onHoverStrip1D: setHoveredStrip1D,
+        onTogglePinStrip1D: handleTogglePinStrip1D,
+        onClearPinnedHighlight: clearPinnedHighlight,
+        filterMatchedOnly1D,
+        onToggleFilterMatchedOnly1D: () => setFilterMatchedOnly1D((v) => !v),
+        canUndo: boardEdit.canUndo, canRedo: boardEdit.canRedo,
         canRestoreOriginal: boardEdit.canRestoreOriginal, onUndo: boardEdit.handleUndoBoardEdit,
         onRedo: boardEdit.handleRedoBoardEdit, onRestoreOriginalPreview: boardEdit.handleRestoreOriginalPreview,
         onDropStagingPiece: boardEdit.handleDropStagingPiece, onMovePlacedPiece: boardEdit.handleMovePlacedPiece,

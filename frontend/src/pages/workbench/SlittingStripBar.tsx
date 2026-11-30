@@ -7,7 +7,10 @@ export interface SlittingStripBarProps {
   maxWidthMm?: number;
   highlightedWidthMm?: number | null;
   dimAll?: boolean;
+  isPinnedSource?: boolean;
+  isPinnedHighlight?: boolean;
   onHoverWidth?: (widthMm: number | null) => void;
+  onClickWidth?: (widthMm: number) => void;
 }
 
 /**
@@ -34,7 +37,10 @@ export function SlittingStripBar({
   maxWidthMm,
   highlightedWidthMm = null,
   dimAll = false,
-  onHoverWidth
+  isPinnedSource = false,
+  isPinnedHighlight = false,
+  onHoverWidth,
+  onClickWidth
 }: SlittingStripBarProps) {
   const strips = stations.flatMap((s) => Array(s.countPerRepetition).fill(s.widthMm));
   const usedWidth = strips.reduce((a, b) => a + b, 0);
@@ -64,17 +70,48 @@ export function SlittingStripBar({
       {strips.map((w, idx) => {
         const isHit = !dimAll && hasHighlight && Math.round(w) === Math.round(highlightedWidthMm);
         const isDimmed = dimAll || (hasHighlight && !isHit);
+        const isPinnedHit = isHit && isPinnedSource && isPinnedHighlight;
         const tone = stripToneByWidth(w, localMin, localMax);
         return (
           <div
             key={idx}
-            className={`slit-seg slit-strip${isHit ? ' is-hit' : ''}${isDimmed ? ' is-dim' : ''}`}
+            role={onClickWidth ? 'button' : undefined}
+            tabIndex={onClickWidth ? 0 : undefined}
+            aria-pressed={onClickWidth ? isPinnedHit : undefined}
+            className={`slit-seg slit-strip${onClickWidth ? ' is-clickable' : ''}${
+              isHit ? ' is-hit' : ''
+            }${isPinnedHit ? ' is-pinned' : ''}${isDimmed ? ' is-dim' : ''}`}
             style={{
               width: `${(w / motherWidthMm) * 100}%`,
               ...(isHit ? {} : { backgroundColor: tone.bg, color: tone.fg })
             }}
-            title={`幅宽 ${w} mm`}
+            title={
+              onClickWidth
+                ? isPinnedHit
+                  ? `幅宽 ${w} mm（点击取消固定）`
+                  : `幅宽 ${w} mm（点击固定关联关系）`
+                : `幅宽 ${w} mm`
+            }
             onMouseEnter={onHoverWidth ? () => onHoverWidth(w) : undefined}
+            onClick={
+              onClickWidth
+                ? (e) => {
+                    e.stopPropagation();
+                    onClickWidth(w);
+                  }
+                : undefined
+            }
+            onKeyDown={
+              onClickWidth
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onClickWidth(w);
+                    }
+                  }
+                : undefined
+            }
           >
             <span>{w}</span>
           </div>

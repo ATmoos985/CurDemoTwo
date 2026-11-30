@@ -1,4 +1,4 @@
-import React, { Dispatch, RefObject, SetStateAction, useEffect, useMemo, useState } from 'react';
+import React, { Dispatch, RefObject, SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CanvasMode2D,
   SavedScheme2D,
@@ -30,6 +30,10 @@ import {
   formatSlittingEngineShortLabel,
   resolveSlittingSequenceGroupSummary
 } from './slittingBatchRegUtils';
+import type {
+  StripHighlightTarget1D,
+  WorkbenchHighlightProjection
+} from './workbenchHighlightUtils';
 
 export interface WorkbenchCenterPanelProps {
   auth?: AuthSession | null;
@@ -85,6 +89,12 @@ export interface WorkbenchCenterPanelProps {
   boardCuts: BoardCutLine[];
   activeHighlightKey: string | null;
   setHoveredDemandKey: (key: string | null) => void;
+  highlightProjection: WorkbenchHighlightProjection;
+  onHoverStrip1D: (target: StripHighlightTarget1D | null) => void;
+  onTogglePinStrip1D: (target: StripHighlightTarget1D) => void;
+  onClearPinnedHighlight: () => void;
+  filterMatchedOnly1D: boolean;
+  onToggleFilterMatchedOnly1D: () => void;
   canUndo: boolean;
   canRedo: boolean;
   canRestoreOriginal: boolean;
@@ -193,16 +203,19 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
   activeScheme2D, schemes2D, bestUtil2D, setActiveScheme2D, removeScheme2D, clearSchemes2D,
   effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm, trimStartMm, pieceGapMm,
   windowDefects2D, boardStagingDemands, boardPlacedPieces, boardLeftovers, boardCuts,
-  activeHighlightKey, setHoveredDemandKey, canUndo, canRedo, canRestoreOriginal, onUndo, onRedo,
+  activeHighlightKey, setHoveredDemandKey, highlightProjection, onHoverStrip1D, onTogglePinStrip1D,
+  onClearPinnedHighlight, filterMatchedOnly1D, onToggleFilterMatchedOnly1D,
+  canUndo, canRedo, canRestoreOriginal, onUndo, onRedo,
   onRestoreOriginalPreview, onDropStagingPiece, onMovePlacedPiece, onNudgePlacedPiece,
   onRotatePlacedPiece, onRemovePlacedPiece, onDiscardLeftover, validatingLayout,
   onValidateAndRebuildLayout, slitSchemes, activeScheme1D, setActiveSlitScheme, solveElapsedMs,
   slitMaterialMode, slitMotherWidthMm, slitFixedLengthMm, currentRoll1D, slitOrders,
   totalRolls1D, defectSchedules1D, onRunSolve1D, onQuickExportExcel1D
 }) => {
-  const [hoveredStripWidth1D, setHoveredStripWidth1D] = useState<number | null>(null);
   const [contextMenu, setContextMenu] = useState<BoardContextMenuEvent | null>(null);
   const [simCutStep, setSimCutStep] = useState<number | null>(null);
+  const patternsListRef = useRef<HTMLDivElement | null>(null);
+  const lastScrolledPinRef = useRef<string>('');
 
   useEffect(() => {
     setSimCutStep(null);
@@ -240,12 +253,49 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
     return widths.length ? { min: Math.min(...widths), max: Math.max(...widths) } : { min: 0, max: 0 };
   }, [activeScheme1D]);
   const highlightedOrder1D = useMemo(
-    () => (!is2D && activeHighlightKey ? slitOrders.find((o) => String(o.id) === activeHighlightKey) || null : null),
-    [is2D, activeHighlightKey, slitOrders]
+    () =>
+      !is2D && highlightProjection.mode === 'DEMAND' && highlightProjection.activeDemandKey
+        ? slitOrders.find((o) => String(o.id) === highlightProjection.activeDemandKey) || null
+        : null,
+    [is2D, highlightProjection.mode, highlightProjection.activeDemandKey, slitOrders]
   );
-  const effectiveHighlightWidth1D = highlightedOrder1D
-    ? Math.round(highlightedOrder1D.widthMm)
-    : hoveredStripWidth1D;
+  const effectiveHighlightWidth1D = highlightProjection.effectiveWidthMm1D;
+
+  useEffect(() => {
+    if (
+      is2D ||
+      !highlightProjection.isPinned ||
+      highlightProjection.mode !== 'DEMAND' ||
+      !highlightProjection.activeDemandKey ||
+      !activeScheme1D ||
+      activeScheme1D.state !== 'SUCCEEDED'
+    ) {
+      lastScrolledPinRef.current = '';
+      return;
+    }
+    const pinKey = `${activeScheme1D.id}|${highlightProjection.activeDemandKey}`;
+    if (lastScrolledPinRef.current === pinKey) return;
+    lastScrolledPinRef.current = pinKey;
+
+    const firstMatchedPattern = activeScheme1D.patterns.find((p) =>
+      highlightProjection.matchedPatternIds1D.has(p.id)
+    );
+    if (!firstMatchedPattern || !patternsListRef.current) return;
+    const rows = patternsListRef.current.querySelectorAll<HTMLElement>('[data-pattern-id]');
+    for (const el of rows) {
+      if (el.dataset.patternId === firstMatchedPattern.id) {
+        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        break;
+      }
+    }
+  }, [
+    is2D,
+    activeScheme1D,
+    highlightProjection.isPinned,
+    highlightProjection.mode,
+    highlightProjection.activeDemandKey,
+    highlightProjection.matchedPatternIds1D
+  ]);
 
   const floatingFabLabel = useMemo(() => {
     if (runningSolve) return '计算中… · 展开结果栏';
@@ -722,47 +772,148 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                     </span>
                     <button type="button" className="btn sm" onClick={onQuickExportExcel1D}>导出 Excel</button>
                   </div>
-                  <div className="slit-patterns-list">
-                    {activeScheme1D.patterns.map((p, idx) => {
-                      const hasOrderHighlight = Boolean(highlightedOrder1D);
-                      const hasAlloc = Boolean(p.allocations && p.allocations.length > 0);
-                      const matchedAlloc =
-                        hasOrderHighlight && hasAlloc
-                          ? p.allocations!.find((a) => String(a.orderId) === String(highlightedOrder1D!.id) && a.quantity > 0)
-                          : null;
-                      const hasWidthInPattern =
-                        effectiveHighlightWidth1D != null &&
-                        p.stations.some((st) => Math.round(st.widthMm) === Math.round(effectiveHighlightWidth1D));
-                      const isRowMatched = hasOrderHighlight ? (hasAlloc ? Boolean(matchedAlloc) : hasWidthInPattern) : hasWidthInPattern;
-                      const isRowDimmed = (hasOrderHighlight || hoveredStripWidth1D != null) && !isRowMatched;
+                  {highlightProjection.isPinned && highlightProjection.mode !== 'NONE' && (
+                    <div className="wb-pin-bar" role="status" aria-live="polite">
+                      <span className="wb-pin-dot" aria-hidden="true" />
+                      <div className="wb-pin-bar-text num">
+                        {highlightProjection.mode === 'DEMAND' ? (
+                          <>
+                            已固定订单：
+                            <b>{highlightedOrder1D?.name || highlightProjection.activeDemandKey}</b>
+                            {effectiveHighlightWidth1D != null && ` · ${effectiveHighlightWidth1D} mm`}
+                            {` · 命中 ${highlightProjection.matchedPatternIds1D.size} 刀组`}
+                            {highlightProjection.totalMatchedQty1D != null &&
+                              ` · 共 ${highlightProjection.totalMatchedQty1D} 卷`}
+                          </>
+                        ) : (
+                          <>
+                            已固定块：
+                            <b>
+                              组 {highlightProjection.activeStrip1D?.patternIndex} ·{' '}
+                              {highlightProjection.activeStrip1D?.widthMm} mm
+                            </b>
+                            {highlightProjection.stripLinkedOrders1D.length === 0 ? (
+                              ' · 暂未匹配到同宽订单'
+                            ) : (
+                              <>
+                                {' · 关联 '}
+                                {highlightProjection.stripLinkedOrders1D
+                                  .slice(0, 3)
+                                  .map((o) => (o.quantity != null ? `${o.name}(${o.quantity}卷)` : o.name))
+                                  .join('、')}
+                                {highlightProjection.stripLinkedOrders1D.length > 3
+                                  ? ` 等 ${highlightProjection.stripLinkedOrders1D.length} 单`
+                                  : ''}
+                              </>
+                            )}
+                            {` · 含此宽 ${highlightProjection.matchedPatternIds1D.size} 刀组`}
+                          </>
+                        )}
+                      </div>
+                      <span className="sp" />
+                      <button
+                        type="button"
+                        className={`btn sm${filterMatchedOnly1D ? ' soft-accent' : ''}`}
+                        aria-pressed={filterMatchedOnly1D}
+                        onClick={onToggleFilterMatchedOnly1D}
+                      >
+                        {highlightProjection.mode === 'DEMAND' ? '仅看命中刀组' : '仅看同宽刀组'}
+                      </button>
+                      <button type="button" className="wb-tiny-ghost" onClick={onClearPinnedHighlight}>
+                        取消固定 (Esc)
+                      </button>
+                    </div>
+                  )}
 
-                      return (
-                        <div
-                          key={p.id}
-                          className={`slit-pattern-row${isRowMatched ? ' is-matched' : ''}${isRowDimmed ? ' is-dimmed' : ''}`}
-                        >
-                          <div className="slit-pattern-meta">
-                            <span className="tag kind">组 {idx + 1}</span>
-                            <b className="num">{p.repetitions} 车</b>
-                            <span className="num">{p.stations.map((st) => `${st.widthMm}×${st.countPerRepetition}`).join(' + ')}</span>
-                            {matchedAlloc && <span className="slit-alloc-pill num">本单 {matchedAlloc.quantity} 卷</span>}
-                            <span className="sp" />
-                            <span className="num muted">已切 {p.usedWidthMm} mm · 余 {p.spareWidthMm} mm</span>
+                  <div ref={patternsListRef} className="slit-patterns-list">
+                    {(() => {
+                      const hasHighlight1D = highlightProjection.mode !== 'NONE';
+                      const indexedPatterns = activeScheme1D.patterns.map((p, idx) => ({
+                        pattern: p,
+                        origIdx: idx
+                      }));
+                      const visiblePatterns =
+                        highlightProjection.isPinned && filterMatchedOnly1D
+                          ? indexedPatterns.filter((item) =>
+                              highlightProjection.matchedPatternIds1D.has(item.pattern.id)
+                            )
+                          : indexedPatterns;
+
+                      if (visiblePatterns.length === 0) {
+                        return (
+                          <div className="empty" style={{ padding: 16 }}>
+                            当前方案中没有命中该筛选条件的刀组
                           </div>
-                          <SlittingStripBar
-                            motherWidthMm={activeScheme1D.motherWidthMm}
-                            leftTrimMm={activeScheme1D.leftTrimMm}
-                            rightTrimMm={activeScheme1D.rightTrimMm}
-                            stations={p.stations}
-                            minWidthMm={widthBounds1D.min}
-                            maxWidthMm={widthBounds1D.max}
-                            highlightedWidthMm={isRowDimmed ? null : effectiveHighlightWidth1D}
-                            dimAll={isRowDimmed}
-                            onHoverWidth={setHoveredStripWidth1D}
-                          />
-                        </div>
-                      );
-                    })}
+                        );
+                      }
+
+                      return visiblePatterns.map(({ pattern: p, origIdx }) => {
+                        const isRowMatched =
+                          hasHighlight1D && highlightProjection.matchedPatternIds1D.has(p.id);
+                        const isRowDimmed = hasHighlight1D && !isRowMatched;
+                        const isPinnedSourceRow = Boolean(
+                          highlightProjection.isPinned &&
+                            highlightProjection.mode === 'STRIP_1D' &&
+                            highlightProjection.activeStrip1D?.patternId === p.id
+                        );
+                        const matchedAllocQty =
+                          highlightProjection.mode === 'DEMAND'
+                            ? highlightProjection.patternAllocQtyById1D.get(p.id) ?? null
+                            : null;
+
+                        return (
+                          <div
+                            key={p.id}
+                            data-pattern-id={p.id}
+                            className={`slit-pattern-row${isRowMatched ? ' is-matched' : ''}${
+                              isPinnedSourceRow ? ' is-pinned-source' : ''
+                            }${isRowDimmed ? ' is-dimmed' : ''}`}
+                          >
+                            <div className="slit-pattern-meta">
+                              <span className="tag kind">组 {origIdx + 1}</span>
+                              <b className="num">{p.repetitions} 车</b>
+                              <span className="num">
+                                {p.stations.map((st) => `${st.widthMm}×${st.countPerRepetition}`).join(' + ')}
+                              </span>
+                              {matchedAllocQty != null && matchedAllocQty > 0 && (
+                                <span className="slit-alloc-pill num">本单 {matchedAllocQty} 卷</span>
+                              )}
+                              {isPinnedSourceRow && (
+                                <span className="slit-alloc-pill num">已固定源</span>
+                              )}
+                              <span className="sp" />
+                              <span className="num muted">
+                                已切 {p.usedWidthMm} mm · 余 {p.spareWidthMm} mm
+                              </span>
+                            </div>
+                            <SlittingStripBar
+                              motherWidthMm={activeScheme1D.motherWidthMm}
+                              leftTrimMm={activeScheme1D.leftTrimMm}
+                              rightTrimMm={activeScheme1D.rightTrimMm}
+                              stations={p.stations}
+                              minWidthMm={widthBounds1D.min}
+                              maxWidthMm={widthBounds1D.max}
+                              highlightedWidthMm={isRowDimmed ? null : effectiveHighlightWidth1D}
+                              dimAll={isRowDimmed}
+                              isPinnedSource={isPinnedSourceRow}
+                              isPinnedHighlight={highlightProjection.isPinned}
+                              onHoverWidth={(w) =>
+                                onHoverStrip1D(
+                                  w == null ? null : { patternId: p.id, patternIndex: origIdx + 1, widthMm: w }
+                                )
+                              }
+                              onClickWidth={(w) =>
+                                onTogglePinStrip1D({
+                                  patternId: p.id,
+                                  patternIndex: origIdx + 1,
+                                  widthMm: w
+                                })
+                              }
+                            />
+                          </div>
+                        );
+                      });
+                    })()}
                   </div>
 
                   {defectSchedules1D.length > 0 && (

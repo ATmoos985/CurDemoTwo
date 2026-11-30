@@ -196,6 +196,17 @@
   background: var(--cp-accent-soft);
 }
 
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-demand-prog-row.is-pinned {
+  background: color-mix(in srgb, var(--cp-accent-soft) 88%, var(--cp-surface));
+  box-shadow: inset 3px 0 0 var(--cp-accent);
+}
+
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-sidebar-pin-bar {
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent-ink);
+}
+
 :root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-source-box,
 :root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-param-card,
 :root[data-theme="dark"] .studio-2d-page.wb-v2 .value-hero-panel,
@@ -730,6 +741,22 @@
 :root[data-theme="dark"] .slit-pattern-row {
   background: var(--cp-surface-subtle);
   border-color: var(--cp-border);
+  color: var(--cp-ink);
+}
+
+:root[data-theme="dark"] .slit-pattern-row.is-matched {
+  border-color: var(--cp-accent-border);
+  background: color-mix(in srgb, var(--cp-accent) 14%, var(--cp-surface));
+}
+
+:root[data-theme="dark"] .slit-pattern-row.is-pinned-source {
+  border-color: var(--cp-accent);
+  box-shadow: inset 3px 0 0 var(--cp-accent);
+}
+
+:root[data-theme="dark"] .wb-pin-bar {
+  background: color-mix(in srgb, var(--cp-accent-soft) 84%, var(--cp-surface));
+  border-bottom-color: var(--cp-accent-border);
   color: var(--cp-ink);
 }
 
