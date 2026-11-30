@@ -44,6 +44,7 @@ export function computeDemandRowsView(params: {
       const cand = Math.min(uncut, candCounts.get(d.id) || 0);
       const afterCandUncut = Math.max(0, uncut - cand);
       const isPoly = d.shape?.type === 'POLYGON';
+      const directionLabel = d.allowRotation ? '允许 90°' : d.allowHalfTurn ? '允许 180°' : '0° 单向';
       const areaM2 = ((isPoly ? shapeArea(d.shape) : d.width * d.length) * ordered) / 1_000_000;
       return {
         key: String(d.id),
@@ -57,10 +58,9 @@ export function computeDemandRowsView(params: {
         length: d.length,
         shape: d.shape,
         compactDim: `${fmtN(d.width, 0)}×${fmtN(d.length, 0)}`,
+        directionLabel,
         specText: `${fmtN(d.width, 0)} × ${fmtN(d.length, 0)} mm`,
-        kindText: isPoly
-          ? `异形轮廓${d.allowHalfTurn ? ' · 180°' : ' · 0°'}`
-          : `矩形件${d.allowRotation ? ' · 可90°旋' : ' · 固定向'}`,
+        kindText: isPoly ? `异形轮廓 · ${directionLabel}` : `矩形件 · ${directionLabel}`,
         ordered,
         done,
         planned,

@@ -67,7 +67,7 @@ public final class NestingValidation {
         long vertices = 0;
         for (var part : p.parts()) {
             require(part != null && ids.add(part.id()), "需求标识重复或为空");
-            supported(contour || !Boolean.TRUE.equals(part.allowHalfTurn()), "180° 掉头仅适用于轮廓排料");
+            // 允许直刀/横切矩形裁片携带 allowHalfTurn=true，表示经向 0°/180° 双向对倒（仍严格禁止 90° 旋转）
             if (part.rule() != null && part.rule().allowedAnglesDeg() != null) {
                 supported(contour, "自定义允许旋转角度集仅适用于轮廓排料");
                 var customAngles = part.rule().allowedAnglesDeg();

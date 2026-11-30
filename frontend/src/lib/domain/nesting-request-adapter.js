@@ -256,7 +256,7 @@ export function buildSafeNestingRequest2D({
                 : normalizePolygonShape01(null, w01, l01))
             : rectangle(w01, l01);
         const allowRot90 = !lockZeroGrain && Boolean(d.allowRotation);
-        const allowHalfTurn180 = mode === 'CONTOUR' && !lockZeroGrain && Boolean(d.allowHalfTurn);
+        const allowHalfTurn180 = !lockZeroGrain && Boolean(d.allowHalfTurn);
         const rawKitGroup = d.kitGroupId ?? d.rule?.kitGroupId;
         const kitGroupId = typeof rawKitGroup === 'string' && rawKitGroup.trim() ? rawKitGroup.trim() : null;
         const rawKitRatio = d.kitRatio ?? d.rule?.kitRatio;

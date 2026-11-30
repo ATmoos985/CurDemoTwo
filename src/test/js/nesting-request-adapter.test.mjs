@@ -154,12 +154,28 @@ test('求解策略绝不越权放开禁用旋转或禁用半转的裁片，且�
         lengthMm: 2000,
         demands: [
             {id: 1, name: '直纹窗帘禁转', width: 600, length: 800, quantity: 2, allowRotation: false},
-            {id: 2, name: '素色配件可转', width: 300, length: 500, quantity: 2, allowRotation: true}
+            {id: 2, name: '素色配件可转', width: 300, length: 500, quantity: 2, allowRotation: true},
+            {id: 3, name: '双面窗帘180对倒', width: 700, length: 900, quantity: 2, allowRotation: false, allowHalfTurn: true}
         ]
     });
     assert.equal(rectBuilt.error, null);
     assert.equal(rectBuilt.request.problem.parts[0].allowRotation, false);
+    assert.equal(rectBuilt.request.problem.parts[0].allowHalfTurn, undefined);
     assert.equal(rectBuilt.request.problem.parts[1].allowRotation, true);
+    assert.equal(rectBuilt.request.problem.parts[2].allowRotation, false);
+    assert.equal(rectBuilt.request.problem.parts[2].allowHalfTurn, true);
+
+    const rectFixedBuilt = buildSafeNestingRequest2D({
+        strategy: {id: 'PS_FIXED', enginePref: 'auto', lockZeroGrain: true, shorten: true, timeLimit: 10},
+        widthMm: 1600,
+        lengthMm: 2000,
+        demands: [
+            {id: 3, name: '双面窗帘180对倒', width: 700, length: 900, quantity: 2, allowRotation: false, allowHalfTurn: true}
+        ]
+    });
+    assert.equal(rectFixedBuilt.error, null);
+    assert.equal(rectFixedBuilt.request.problem.parts[0].allowRotation, false);
+    assert.equal(rectFixedBuilt.request.problem.parts[0].allowHalfTurn, undefined);
 
     const contourBuilt = buildSafeNestingRequest2D({
         strategy: {id: 'DN_GA', enginePref: 'deepnest', halfTurn: true, forceRotateRect: true, shorten: true, timeLimit: 8},

@@ -294,6 +294,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       defectMarginMm: Number(preset.values.defectMargin ?? 20),
       trimStartMm: Number(preset.values.trimStart ?? 0),
       defaultAllowRotation: Number(preset.values.allowRotation) === 1,
+      defaultDirectionMode: Number(preset.values.allowRotation) === 1 ? 'ROTATE_90' : 'FIXED',
       minRemnantWidthMm: Number(preset.values.minRemnantWidth ?? 200),
       minRemnantLengthMm: Number(preset.values.minRemnantLength ?? 300)
     });

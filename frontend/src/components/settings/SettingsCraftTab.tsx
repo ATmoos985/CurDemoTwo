@@ -1,7 +1,10 @@
 import React from 'react';
-import { FirstStageOrientation, StudioSettings } from '../../store/studioSettings';
 import {
-  BinarySegmented,
+  DefaultDirectionMode,
+  FirstStageOrientation,
+  StudioSettings
+} from '../../store/studioSettings';
+import {
   SegmentedPill,
   SettingsGroupCard,
   SettingsRow
@@ -229,13 +232,23 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
             <SettingsRow
               rowId="cfg-row-rotation"
               highlighted={highlightedRowId === 'cfg-row-rotation'}
-              label="新建需求默认允许旋转"
-              description="关闭时默认 0° 锁定经向丝缕，开启后允许旋转 90° 寻优"
+              label="新建需求默认方向规则"
+              description="控制窗帘/板材等新建裁片默认方向：0° 单向保经向、允许 180° 对倒，或允许 90° 自由旋转"
             >
-              <BinarySegmented
-                ariaLabel="默认允许旋转"
-                checked={draft.defaultAllowRotation}
-                onChange={(checked) => patchDraft({ defaultAllowRotation: checked })}
+              <SegmentedPill<DefaultDirectionMode>
+                ariaLabel="默认方向规则"
+                value={draft.defaultDirectionMode}
+                options={[
+                  { value: 'FIXED', label: '0° 单向' },
+                  { value: 'HALF_180', label: '允许 180°' },
+                  { value: 'ROTATE_90', label: '允许 90°' }
+                ]}
+                onChange={(mode) =>
+                  patchDraft({
+                    defaultDirectionMode: mode,
+                    defaultAllowRotation: mode === 'ROTATE_90'
+                  })
+                }
               />
             </SettingsRow>
           </SettingsGroupCard>

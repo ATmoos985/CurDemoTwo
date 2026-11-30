@@ -386,6 +386,11 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
                       </span>
                       <span className="wb-row-dim num">
                         {row.compactDim}
+                        {row.directionLabel && (
+                          <span className="muted" style={{ marginLeft: 4 }}>
+                            · {row.directionLabel}
+                          </span>
+                        )}
                         {row.sourceTaskName && (
                           <span
                             className="wb-source-badge"

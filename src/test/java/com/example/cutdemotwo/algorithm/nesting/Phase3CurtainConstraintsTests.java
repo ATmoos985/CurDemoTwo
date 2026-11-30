@@ -1,7 +1,9 @@
 package com.example.cutdemotwo.algorithm.nesting;
 
+import com.example.cutdemotwo.algorithm.geometry.NestingValidation;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
 import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
+import com.example.cutdemotwo.algorithm.nesting.constraints.GrainGroupRule;
 import com.example.cutdemotwo.algorithm.nesting.constraints.PatternRepeatRule;
 import com.example.cutdemotwo.business.cutting.FabricSolveAdapter;
 import com.example.cutdemotwo.business.model.PieceDemand;
@@ -416,5 +418,41 @@ class Phase3CurtainConstraintsTests {
         assertTrue(plainRect.feasible());
         assertEquals("packingsolver", plainRect.engine());
         assertEquals(1, nativeGuillotineCalls.get());
+    }
+
+    @Test
+    void guillotineAndCrosscutAllowHalfTurnWithout90DegreeRotation() {
+        SolverFactory factory = solverFactory();
+        Material mat = new Material("m-half-rect", Shape.rectangle(1000, 1200), List.of(), false);
+        Part halfCurtain = new Part(1, "允许180度窗帘", Shape.rectangle(450, 500), 2, false, true,
+                new PartRule("MAIN", null, null, null, null, null, "G-CURTAIN-HALF"));
+        Part strictCurtain = new Part(2, "严格单向窗帘", Shape.rectangle(450, 500), 1, false, false,
+                new PartRule("MAIN", null, null, null, null, null, "G-CURTAIN-STRICT"));
+
+        NestingProblem guillotineProb = new NestingProblem(
+                "1", "mm", mat, List.of(halfCurtain, strictCurtain), guillotineProcess(), "javaguillotine", 5);
+        assertDoesNotThrow(() -> NestingValidation.validate(guillotineProb));
+        NestingResult gRes = factory.solve(guillotineProb, true);
+        assertTrue(gRes.feasible(), gRes.message());
+        assertEquals(3, gRes.placements().size());
+        for (var p : gRes.placements()) {
+            assertTrue(p.rotationDegrees() == 0 || p.rotationDegrees() == 180,
+                    "直刀允许180°对倒矩形仅允许 0° 或 180°，实际：" + p.rotationDegrees());
+        }
+
+        Part halfFullWidth = new Part(1, "允许180度整幅帘", Shape.rectangle(1000, 300), 2, false, true,
+                new PartRule("MAIN", null, null, null, null, null, "G-CURTAIN-HALF"));
+        NestingProblem crossProb = new NestingProblem(
+                "1", "mm", mat, List.of(halfFullWidth), crosscutProcess(), "crosscut", 5);
+        assertDoesNotThrow(() -> NestingValidation.validate(crossProb));
+        NestingResult cRes = factory.solve(crossProb, true);
+        assertTrue(cRes.feasible(), cRes.message());
+        assertEquals(2, cRes.placements().size());
+        for (var p : cRes.placements()) {
+            assertTrue(p.rotationDegrees() == 0 || p.rotationDegrees() == 180);
+        }
+
+        assertEquals(List.of(0, 180), GrainGroupRule.allowedGroupAngles(guillotineProb, "G-CURTAIN-HALF"));
+        assertEquals(List.of(0), GrainGroupRule.allowedGroupAngles(guillotineProb, "G-CURTAIN-STRICT"));
     }
 }

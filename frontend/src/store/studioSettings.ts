@@ -13,6 +13,7 @@ export { DEFAULT_APPEARANCE, applyAppearanceToDocument };
 
 export type StartCornerType = 'left-top' | 'right-bottom' | 'right-top' | 'left-bottom';
 export type FirstStageOrientation = 'horizontal' | 'vertical';
+export type DefaultDirectionMode = 'FIXED' | 'HALF_180' | 'ROTATE_90';
 export type SettingsTabId =
   | 'general'
   | 'craft'
@@ -217,6 +218,7 @@ export interface StudioSettings {
   pieceGapMm: number;
   firstStageOrientation: FirstStageOrientation;
   defaultAllowRotation: boolean;
+  defaultDirectionMode: DefaultDirectionMode;
 
   // Tab 3: 料头与余料策略
   minRemnantWidthMm: number;
@@ -286,6 +288,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   pieceGapMm: 0,
   firstStageOrientation: 'horizontal',
   defaultAllowRotation: false,
+  defaultDirectionMode: 'FIXED',
 
   minRemnantWidthMm: 200,
   minRemnantLengthMm: 300,
@@ -405,6 +408,7 @@ export function loadStudioSettings(): StudioSettings {
     const rawCorner = localStorage.getItem('cam_origin') as StartCornerType | null;
     const rawFirstStage = localStorage.getItem('cam_first_stage');
     const rawRot = localStorage.getItem('cam_rot');
+    const rawDirMode = localStorage.getItem('cutplan.studio.defaultDirectionMode');
     const rawWorkflowGuide = localStorage.getItem('cutplan.studio.showWorkflowGuide');
     const rawFallback = localStorage.getItem('cutplan.studio.allowFallback');
     const rawEnabledStrategies2D = localStorage.getItem('cutplan.studio.enabledStrategies2D');
@@ -459,7 +463,21 @@ export function loadStudioSettings(): StudioSettings {
           ? rawFirstStage
           : DEFAULT_STUDIO_SETTINGS.firstStageOrientation,
       defaultAllowRotation:
-        rawRot === '1' ? true : rawRot === '0' ? false : DEFAULT_STUDIO_SETTINGS.defaultAllowRotation,
+        rawDirMode === 'ROTATE_90'
+          ? true
+          : rawDirMode === 'HALF_180' || rawDirMode === 'FIXED'
+          ? false
+          : rawRot === '1'
+          ? true
+          : rawRot === '0'
+          ? false
+          : DEFAULT_STUDIO_SETTINGS.defaultAllowRotation,
+      defaultDirectionMode:
+        rawDirMode === 'FIXED' || rawDirMode === 'HALF_180' || rawDirMode === 'ROTATE_90'
+          ? rawDirMode
+          : rawRot === '1'
+          ? 'ROTATE_90'
+          : DEFAULT_STUDIO_SETTINGS.defaultDirectionMode,
 
       minRemnantWidthMm: readNumber(localStorage.getItem('cam_min_rem_w'), DEFAULT_STUDIO_SETTINGS.minRemnantWidthMm, 50, 2000),
       minRemnantLengthMm: readNumber(localStorage.getItem('cam_min_rem_l'), DEFAULT_STUDIO_SETTINGS.minRemnantLengthMm, 50, 5000),
@@ -713,8 +731,23 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     resolveEffectiveTheme(rawAppearance.mode) !== nextTheme
       ? { ...rawAppearance, mode: nextTheme }
       : rawAppearance;
+  const rawDirMode = next.defaultDirectionMode;
+  const resolvedDirectionMode: DefaultDirectionMode =
+    rawDirMode === 'HALF_180'
+      ? next.defaultAllowRotation
+        ? 'ROTATE_90'
+        : 'HALF_180'
+      : rawDirMode === 'ROTATE_90'
+      ? next.defaultAllowRotation === false
+        ? 'FIXED'
+        : 'ROTATE_90'
+      : next.defaultAllowRotation
+      ? 'ROTATE_90'
+      : 'FIXED';
   const sanitized: StudioSettings = {
     ...next,
+    defaultDirectionMode: resolvedDirectionMode,
+    defaultAllowRotation: resolvedDirectionMode === 'ROTATE_90',
     theme: resolveEffectiveTheme(appearance.mode),
     accentColor: normalizeAccentColor(next.accentColor),
     appearance,
@@ -779,6 +812,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     localStorage.setItem('cutplan.studio.pieceGapMm', String(sanitized.pieceGapMm));
     localStorage.setItem('cam_first_stage', sanitized.firstStageOrientation);
     localStorage.setItem('cam_rot', sanitized.defaultAllowRotation ? '1' : '0');
+    localStorage.setItem('cutplan.studio.defaultDirectionMode', sanitized.defaultDirectionMode);
     localStorage.setItem('cam_min_rem_w', String(sanitized.minRemnantWidthMm));
     localStorage.setItem('cam_min_rem_l', String(sanitized.minRemnantLengthMm));
     localStorage.setItem('cam_timeout', String(sanitized.timeLimitSeconds));

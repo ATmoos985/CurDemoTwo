@@ -292,19 +292,63 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
                 marginBottom: 8
               }}
             >
               <span className="muted" style={{ fontSize: 12 }}>
-                调整待切余量、规格尺寸或新增部件（异形轮廓尺寸由 CAD 顶点锁定）
+                调整待切余量、规格尺寸、方向规则（0° 单向 / 180° 对倒 / 90°）或新增部件
               </span>
-              <button
-                type="button"
-                className="btn sm pri"
-                onClick={() => (is2D ? addBlankDemand2D() : addSlitOrder())}
-              >
-                {is2D ? '＋ 新增二维裁片规格' : '＋ 新增一维分条规格'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {is2D && activeDemands2D.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      title="将当前列表全部裁片设为严格 0° 单向"
+                      onClick={() =>
+                        activeDemands2D.forEach((d) =>
+                          updateDemand2D(d.id, { allowRotation: false, allowHalfTurn: false })
+                        )
+                      }
+                    >
+                      全部 0° 单向
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      title="将当前列表全部裁片设为允许 180° 对倒"
+                      onClick={() =>
+                        activeDemands2D.forEach((d) =>
+                          updateDemand2D(d.id, { allowRotation: false, allowHalfTurn: true })
+                        )
+                      }
+                    >
+                      全部允许 180°
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      title="将当前列表全部裁片设为允许 90° 旋转"
+                      onClick={() =>
+                        activeDemands2D.forEach((d) =>
+                          updateDemand2D(d.id, { allowRotation: true, allowHalfTurn: false })
+                        )
+                      }
+                    >
+                      全部允许 90°
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="btn sm pri"
+                  onClick={() => (is2D ? addBlankDemand2D() : addSlitOrder())}
+                >
+                  {is2D ? '＋ 新增二维裁片规格' : '＋ 新增一维分条规格'}
+                </button>
+              </div>
             </div>
             <div style={{ maxHeight: 420, overflowY: 'auto' }}>
               {is2D ? (
@@ -316,7 +360,7 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                       <th className="r">宽 mm</th>
                       <th className="r">长 mm</th>
                       <th className="r">待切数量</th>
-                      <th>允许 90° 旋转</th>
+                      <th>方向规则</th>
                       <th />
                     </tr>
                   </thead>
@@ -379,19 +423,29 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                             />
                           </td>
                           <td>
-                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                              <input
-                                type="checkbox"
-                                disabled={isPoly}
-                                checked={Boolean(d.allowRotation)}
-                                onChange={(e) =>
-                                  updateDemand2D(d.id, { allowRotation: e.target.checked })
-                                }
-                              />
-                              <span className="muted" style={{ fontSize: 12 }}>
-                                {isPoly ? '由算法策略控制倒顺' : '允许 90°'}
-                              </span>
-                            </label>
+                            <select
+                              className="field"
+                              style={{ minWidth: 112 }}
+                              aria-label={`${d.name || `规格 ${idx + 1}`} 方向规则`}
+                              value={
+                                d.allowRotation
+                                  ? 'ROTATE_90'
+                                  : d.allowHalfTurn
+                                  ? 'HALF_180'
+                                  : 'FIXED'
+                              }
+                              onChange={(e) => {
+                                const mode = e.target.value;
+                                updateDemand2D(d.id, {
+                                  allowRotation: mode === 'ROTATE_90',
+                                  allowHalfTurn: mode === 'HALF_180'
+                                });
+                              }}
+                            >
+                              <option value="FIXED">0° 单向</option>
+                              <option value="HALF_180">允许 180°</option>
+                              <option value="ROTATE_90">允许 90°</option>
+                            </select>
                           </td>
                           <td>
                             <button

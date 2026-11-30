@@ -138,6 +138,7 @@ export interface DemandRowView {
   length: number;
   shape: ShapeGeometry | undefined;
   compactDim: string;
+  directionLabel?: string;
   specText: string;
   kindText: string;
   ordered: number;

@@ -396,6 +396,23 @@ describe('正交域切片联动与纯辅助逻辑回归验证', () => {
 
       applyAccentToDocument('emerald');
       expect(fakeDoc.documentElement.dataset.accent).toBe('emerald');
+
+      // 三态默认方向：HALF_180 持久化、加载与新增二维空白裁片同步
+      const halfSaved = useStudioStore.getState().updateStudioSettings({
+        ...DEFAULT_STUDIO_SETTINGS,
+        defaultDirectionMode: 'HALF_180',
+        defaultAllowRotation: false
+      });
+      expect(halfSaved.defaultDirectionMode).toBe('HALF_180');
+      expect(halfSaved.defaultAllowRotation).toBe(false);
+      expect(storageMap.get('cutplan.studio.defaultDirectionMode')).toBe('HALF_180');
+      expect(loadStudioSettings().defaultDirectionMode).toBe('HALF_180');
+
+      const beforeCount = useStudioStore.getState().activeDemands2D.length;
+      useStudioStore.getState().addBlankDemand2D();
+      const added = useStudioStore.getState().activeDemands2D[beforeCount];
+      expect(added.allowRotation).toBe(false);
+      expect(added.allowHalfTurn).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

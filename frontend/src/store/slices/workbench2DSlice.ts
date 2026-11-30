@@ -55,7 +55,12 @@ export function createWorkbench2DSlice(
               width: 500,
               length: 800,
               quantity: 2,
-              allowRotation: Boolean(st.settings.defaultAllowRotation),
+              allowRotation:
+                st.settings.defaultDirectionMode === 'ROTATE_90' ||
+                Boolean(st.settings.defaultAllowRotation),
+              allowHalfTurn:
+                st.settings.defaultDirectionMode === 'HALF_180' &&
+                !st.settings.defaultAllowRotation,
               clusterName: '手动录入'
             }
           ]

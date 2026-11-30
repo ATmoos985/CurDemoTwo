@@ -38,7 +38,7 @@ public final class GrainGroupRule implements ProblemConstraintCheck, ResultConst
 
     /**
      * 计算指定 {@code grainGroupId} 在当前问题下允许的组共识经向角度集合（{@code [0]}、{@code [180]} 或 {@code [0, 180]}）。
-     * 矩形直刀/横切模式仅支持 {@code 0°}。
+     * 矩形直刀/横切模式同样严禁 90°/270° 纬向旋转，仅在全组成员均允许 180° 或旋转时返回 {@code [0, 180]}。
      */
     public static List<Integer> allowedGroupAngles(NestingProblem problem, String groupId) {
         if (problem == null || groupId == null || groupId.isBlank()) {
@@ -46,7 +46,7 @@ public final class GrainGroupRule implements ProblemConstraintCheck, ResultConst
         }
         boolean contour = "CONTOUR".equals(problem.process().mode());
         boolean can0 = true;
-        boolean can180 = contour;
+        boolean can180 = true;
         for (Part part : problem.parts()) {
             if (!groupId.equals(normalizedGroupId(part))) continue;
             if (contour) {
@@ -54,8 +54,10 @@ public final class GrainGroupRule implements ProblemConstraintCheck, ResultConst
                 if (!angles.contains(0)) can0 = false;
                 if (!angles.contains(180)) can180 = false;
             } else {
-                // 矩形工艺仅支持 0°（90° 属于纬向，违反倒顺毛经向一致约束）
-                can180 = false;
+                // 矩形工艺严禁 90°/270°；若存在严格 0° 单向成员则组内禁 180° 对倒
+                if (!part.allowRotation() && !Boolean.TRUE.equals(part.allowHalfTurn())) {
+                    can180 = false;
+                }
             }
         }
         List<Integer> result = new ArrayList<>(2);

@@ -244,9 +244,9 @@ export const DemandSpecResultPanel: React.FC<DemandSpecResultPanelProps> = ({
                               );
                             }}
                           >
-                            <option value="FIXED">0° 经向</option>
-                            <option value="ROTATE_90">允许 90°</option>
+                            <option value="FIXED">0° 单向</option>
                             <option value="HALF_180">允许 180°</option>
+                            <option value="ROTATE_90">允许 90°</option>
                           </select>
                         </td>
                       )}
