@@ -169,8 +169,18 @@ export const LINEAR_SCENARIOS = Object.freeze({
     film: {
         lengthUnit: 'm',
         input: {...defaults, motherWidth: 4600, leftTrim: 100, rightTrim: 100, minWidth: 4200, maxWidth: 4400, step: 10, totalOverCap: 30,
-            orderItems: [order('客户甲', 1250, 18, 6000, '单面处理'), order('客户乙', 1520, 14, 6000, '单面处理'),
-                order('客户丙', 1630, 10, 6000, '单面处理'), order('客户丁', 1380, 12, 6000, '单面处理')]}
+            orderItems: [
+                order('客户甲 · 光学扩散', 1250, 24, 6000, '单面处理'),
+                order('客户乙 · 增亮基材', 1520, 18, 6000, '单面处理'),
+                order('客户丙 · 棱镜膜', 1630, 14, 6000, '单面处理'),
+                order('客户丁 · 反射片', 1380, 16, 6000, '单面处理'),
+                order('客户戊 · 导光基材', 960, 22, 6000, '单面处理'),
+                order('客户己 · 窄条补料', 840, 20, 6000, '单面处理'),
+                order('客户庚 · 背光模组', 1120, 16, 6000, '单面处理'),
+                order('客户辛 · 车载显示', 780, 18, 6000, '单面处理'),
+                order('客户壬 · 工控屏幕', 1050, 12, 6000, '单面处理'),
+                order('客户癸 · 裁切备卷', 890, 8, 6000, '单面处理')
+            ]}
     },
     'film-t29-50': {
         lengthUnit: 'm',
@@ -190,13 +200,31 @@ export const LINEAR_SCENARIOS = Object.freeze({
     curtain: {
         lengthUnit: 'm',
         input: {...defaults, motherWidth: 2800, leftTrim: 20, rightTrim: 20, minWidth: 2660, maxWidth: 2760, step: 10, totalOverCap: 30,
-            orderItems: [order('A 户型', 900, 20, 50, '涂层'), order('B 户型', 1200, 16, 50, '涂层'),
-                order('C 户型', 1500, 12, 50, '涂层'), order('D 户型', 600, 30, 50, '涂层')]}
+            orderItems: [
+                order('A 户型 · 主卧', 900, 24, 50, '涂层'),
+                order('B 户型 · 客厅', 1200, 20, 50, '涂层'),
+                order('C 户型 · 落地窗', 1500, 16, 50, '涂层'),
+                order('D 户型 · 飘窗帘', 600, 32, 50, '涂层'),
+                order('E 户型 · 书房卷帘', 780, 26, 50, '涂层'),
+                order('F 户型 · 阳台遮阳', 1050, 18, 50, '涂层'),
+                order('G 户型 · 窄幅侧条', 480, 28, 50, '涂层'),
+                order('H 户型 · 办公隔断', 1320, 14, 50, '涂层'),
+                order('I 户型 · 门厅边帘', 540, 18, 50, '涂层')
+            ]}
     },
     board: {
         lengthUnit: 'mm',
         input: {...defaults, motherWidth: 1220, leftTrim: 5, rightTrim: 5, minWidth: 1180, maxWidth: 1210, step: 5, totalOverCap: 30,
-            orderItems: [order('抽屉侧条', 280, 30, 2440, '三聚氰胺'), order('隔板条', 420, 20, 2440, '三聚氰胺'),
-                order('门框条', 560, 14, 2440, '三聚氰胺'), order('踢脚条', 350, 24, 2440, '三聚氰胺')]}
+            orderItems: [
+                order('抽屉侧条', 280, 30, 2440, '三聚氰胺'),
+                order('隔板条', 420, 22, 2440, '三聚氰胺'),
+                order('门框条', 560, 18, 2440, '三聚氰胺'),
+                order('踢脚条', 350, 26, 2440, '三聚氰胺'),
+                order('立柜收口条', 180, 34, 2440, '三聚氰胺'),
+                order('层板加固条', 240, 28, 2440, '三聚氰胺'),
+                order('吊柜顶条', 310, 20, 2440, '三聚氰胺'),
+                order('岛台包边条', 480, 16, 2440, '三聚氰胺'),
+                order('背板档条', 210, 16, 2440, '三聚氰胺')
+            ]}
     }
 });

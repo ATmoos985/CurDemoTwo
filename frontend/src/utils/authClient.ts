@@ -28,7 +28,8 @@ export const ROLE_LABELS: Record<string, string> = {
   PLANNER: '排产计划员',
   OPERATOR: '裁床操作员',
   INSPECTOR: '质检员',
-  WAREHOUSE: '仓储管理员'
+  WAREHOUSE: '仓储管理员',
+  DEMO: '演示专员'
 };
 
 export const LOCAL_FALLBACK_SESSION: AuthSession = {

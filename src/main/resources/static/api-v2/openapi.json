@@ -11519,7 +11519,8 @@
               "PLANNER",
               "OPERATOR",
               "INSPECTOR",
-              "WAREHOUSE"
+              "WAREHOUSE",
+              "DEMO"
             ]
           },
           "expiresAt": {
@@ -11557,7 +11558,7 @@
         "properties": {
           "username": { "type": "string" },
           "displayName": { "type": "string" },
-          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE"] },
+          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] },
           "enabled": { "type": "boolean" },
           "tokenVersion": { "type": "integer", "format": "int64" },
           "createdAt": { "type": "integer", "format": "int64" },
@@ -11583,7 +11584,7 @@
         "properties": {
           "username": { "type": "string" },
           "displayName": { "type": "string" },
-          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE"] },
+          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] },
           "password": { "type": "string", "minLength": 6 }
         }
       },
@@ -11593,7 +11594,7 @@
         "required": ["role"],
         "properties": {
           "displayName": { "type": "string" },
-          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE"] }
+          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] }
         }
       },
       "UserStatusRequest": {

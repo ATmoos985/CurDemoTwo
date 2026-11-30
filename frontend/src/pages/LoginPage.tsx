@@ -8,6 +8,7 @@ import {
 import {
   ROLE_RESPONSIBILITIES,
   UserRoleCode,
+  isDemoShowcaseSession,
   normalizeUserRole
 } from '../utils/rbacPermissions';
 import { sanitizeRedirectHash } from '../utils/routeUtils';
@@ -25,7 +26,8 @@ const DEMO_USERNAME_BY_ROLE: Record<UserRoleCode, string> = {
   PLANNER: 'planner',
   OPERATOR: 'operator',
   INSPECTOR: 'inspector',
-  WAREHOUSE: 'warehouse'
+  WAREHOUSE: 'warehouse',
+  DEMO: 'demo'
 };
 
 export const LoginPage: React.FC<LoginPageProps> = ({
@@ -40,7 +42,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const targetHash = sanitizeRedirectHash(redirectHash);
+  const isDemoSelected = selectedRoleHint === 'DEMO';
+  const targetHash = isDemoSelected ? '#/overview' : sanitizeRedirectHash(redirectHash);
 
   const handleSelectRoleCard = (roleRaw: string) => {
     const role = normalizeUserRole(roleRaw);
@@ -68,6 +71,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     try {
       const res = await loginWithCredentials(username, password);
       setPassword('');
+      const isDemoUser = String(res.role || '').toUpperCase() === 'DEMO';
       onAuthenticated({
         enabled: true,
         authenticated: true,
@@ -80,7 +84,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         scopes: [],
         expiresAt: res.expiresAt
       });
-      window.location.replace(targetHash);
+      window.location.replace(isDemoUser ? '#/overview' : targetHash);
     } catch (err: any) {
       setErrorMsg(err?.message || '登录验证未通过，请核对账号与密码后重试');
     } finally {
@@ -205,13 +209,17 @@ CUTDEMO_AUTH_ENABLED=true CUTDEMO_AUTH_SECRET=<随机密钥>`}
                 <button
                   type="button"
                   className="btn pri sm"
-                  onClick={() => window.location.replace(targetHash)}
+                  onClick={() =>
+                    window.location.replace(isDemoShowcaseSession(auth) ? '#/overview' : targetHash)
+                  }
                 >
-                  前往目标页面
+                  {isDemoShowcaseSession(auth) ? '进入 CutPlan 演示主页' : '前往目标页面'}
                 </button>
-                <a className="btn sm" href="#/profile">
-                  个人中心
-                </a>
+                {!isDemoShowcaseSession(auth) && (
+                  <a className="btn sm" href="#/profile">
+                    个人中心
+                  </a>
+                )}
               </div>
             </div>
           ) : (

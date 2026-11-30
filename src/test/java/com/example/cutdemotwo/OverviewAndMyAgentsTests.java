@@ -232,6 +232,7 @@ class OverviewAndMyAgentsTests {
         String operatorToken = loginToken("operator", "operator123");
         String inspectorToken = loginToken("inspector", "inspector123");
         String warehouseToken = loginToken("warehouse", "warehouse123");
+        String demoToken = loginToken("demo", "demo123");
 
         // 创建第二位排产计划员，用于验证跨人隔离与跨人吊销 403
         var createPlanner2 = send("POST", "/api/v2/users", Map.of(
@@ -255,10 +256,10 @@ class OverviewAndMyAgentsTests {
         assertEquals(201, adminIssuedRes.statusCode(), adminIssuedRes.body());
         String adminAgentId = json.readTree(adminIssuedRes.body()).get("agent").get("agentId").asString();
 
-        // 2. 匿名 401；非 ADMIN/PLANNER（OPERATOR/INSPECTOR/WAREHOUSE）访问 /api/v2/auth/my-agents 全部返回 403
+        // 2. 匿名 401；非 ADMIN/PLANNER（OPERATOR/INSPECTOR/WAREHOUSE/DEMO）访问 /api/v2/auth/my-agents 全部返回 403
         assertEquals(401, send("GET", "/api/v2/auth/my-agents", null, null).statusCode());
         assertEquals(401, send("POST", "/api/v2/auth/my-agents", Map.of("name", "a", "scopes", List.of("DEMAND_READ")), null).statusCode());
-        for (String forbiddenToken : List.of(operatorToken, inspectorToken, warehouseToken)) {
+        for (String forbiddenToken : List.of(operatorToken, inspectorToken, warehouseToken, demoToken)) {
             assertEquals(403, send("GET", "/api/v2/auth/my-agents", null, forbiddenToken).statusCode());
             assertEquals(403, send("POST", "/api/v2/auth/my-agents",
                     Map.of("name", "越权Agent", "scopes", List.of("DEMAND_READ")), forbiddenToken).statusCode());

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AuthSession } from '../utils/authClient';
+import { isDemoShowcaseSession } from '../utils/rbacPermissions';
 import { ParsedRoute } from '../utils/routeUtils';
 
 export interface NavSubItem {
@@ -136,7 +137,25 @@ export function buildNavCategories(params: {
   clusterCount: number;
   auth?: AuthSession;
 }): NavCategory[] {
-  const { candidateCount, clusterCount } = params;
+  const { candidateCount, clusterCount, auth } = params;
+
+  if (isDemoShowcaseSession(auth)) {
+    return [
+      {
+        id: 'demo-showcase',
+        label: '演练中心',
+        items: [
+          {
+            id: 'showcase-all',
+            label: '示例沙盒',
+            href: '#/showcase',
+            icon: NAV_PAGE_ICONS.showcase,
+            isActive: (r) => r.page === 'showcase'
+          }
+        ]
+      }
+    ];
+  }
 
   const categories: NavCategory[] = [
     {

@@ -143,4 +143,22 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     const onlyPinned = closeAllClosableTabs(tabs);
     expect(onlyPinned.map((t) => t.id)).toEqual(['workbench']);
   });
+
+  it('DEMO 精简演示模式仅保留 CutPlan 概览与示例沙盒页签且固定首页为 overview', () => {
+    saveWorkspaceTabs([
+      { id: 'workbench', label: '搭切工作台', href: '#/workbench', pinned: true },
+      { id: 'inventory', label: '卷料台账', href: '#/inventory' },
+      { id: 'showcase', label: '示例沙盒', href: '#/showcase' }
+    ]);
+    const demoTabs = loadInitialWorkspaceTabs(parseHashRoute('#/overview'), false, '#/overview', true);
+    expect(demoTabs.map((t) => t.id)).toEqual(['overview', 'showcase']);
+    expect(demoTabs[0].pinned).toBe(true);
+    expect(demoTabs[0].label).toBe('CutPlan 概览');
+
+    const ignoredWorkbench = syncTabsWithRoute(demoTabs, parseHashRoute('#/workbench'), '#/workbench', false, true);
+    expect(ignoredWorkbench.map((t) => t.id)).toEqual(['overview', 'showcase']);
+
+    const onlyDemoHome = closeAllClosableTabs(demoTabs, true);
+    expect(onlyDemoHome.map((t) => t.id)).toEqual(['overview']);
+  });
 });

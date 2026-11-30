@@ -188,7 +188,10 @@ export const SHEET_METAL = Object.freeze({
         name: '钣金 · 激光下料',
         values: {defectMargin: 5, trimStart: 10, allowRotation: 1, allowLongitudinal: 1, minRemnantWidth: 200, minRemnantLength: 300}
     }],
-    scenarios: []
+    scenarios: [
+        scenario('SHEET_METAL_LASER', '钣金激光 · 带孔异形套料', '1500×2400 冷轧板四边留边，28 件带孔法兰/L形座/梯形肋板混排，开启 3mm 引入线与 40mm 热分散'),
+        scenario('SHEET_METAL_COEDGE', '钣金共边 · 机箱板材下料', '1500×3000 不锈钢板 32 件机箱面板、侧板与安装条共边直刀高密排料')
+    ]
 });
 
 export const INDUSTRIES = Object.freeze([
@@ -213,11 +216,11 @@ export const INDUSTRIES = Object.freeze([
             values: {defectMargin: 20, trimStart: 0, allowRotation: 0, allowLongitudinal: 1, minRemnantWidth: 200, minRemnantLength: 300}
         }],
         scenarios: [
-            scenario('CROSSCUT', '整幅横切', '三件整幅裁片按需求顺序横切到边'),
-            scenario('GUILLOTINE', '二维避疵', '幅面上有一处疵点，大件裁片绕开疵点区'),
-            scenario('3', '短料头复用', '在库短料头上套裁飘窗短帘、抱枕与挂带'),
-            scenario('4', '多规格套裁', '窗幔、平幔、绑带与抱枕同幅直刀套裁'),
-            scenario('6', '连续送料工位', '60 m 大卷按工位接续，展示接续边界')
+            scenario('CROSSCUT', '整幅横切', '7 件多规格定高整幅帘顺序横切到边，铺满 4500 mm 台面'),
+            scenario('GUILLOTINE', '二维避疵', '左下方存在疵点禁入区，7 类 24 件大件与长条/辅件高密套裁'),
+            scenario('3', '短料头复用', '在库 1.6m 短料头上混排 6 类 22 件短帘、抱枕与绑带'),
+            scenario('4', '多规格套裁', '窗幔、平幔、绑带与抱枕 74 件套同幅直刀连续套裁'),
+            scenario('6', '连续送料工位', '60 m 大卷 108 件套按工位接续，展示多工位连续套裁全貌')
         ]
     },
     {
@@ -239,11 +242,11 @@ export const INDUSTRIES = Object.freeze([
             values: {defectMargin: 10, trimStart: 50, allowRotation: 0, allowLongitudinal: 1, minRemnantWidth: 100, minRemnantLength: 100}
         }],
         scenarios: [
-            scenario('CONTOUR', '异形排料', 'L 形与三角形裁片，含一处禁入区'),
-            scenario('GARMENT_SHIRT', '上衣裁片', '衣身、袖片等多边形裁片'),
-            scenario('GARMENT_PANTS', '长裤裁片', '前后片、腰头等'),
-            scenario('GARMENT_SKIRT', '半裙裁片', '前后片、腰头等'),
-            scenario('GARMENT_FULL', '衣身袖片密排', '增加贴袋需求，求解约 10 秒')
+            scenario('CONTOUR', '异形排料', 'L 形材料含禁入区，5 类 30 件 L 形/梯形/三角/凹口件紧致嵌合'),
+            scenario('GARMENT_SHIRT', '上衣裁片', 'M/L 双码 36 件前后片、袖片、领片与袋布高密混排'),
+            scenario('GARMENT_PANTS', '长裤裁片', 'M/L 双码 36 件前后裤片、腰头、裤袋与门襟同场套裁'),
+            scenario('GARMENT_SKIRT', '半裙裁片', 'M/L 混码 28 件半裙裙片、贴袋与腰头交错密排'),
+            scenario('GARMENT_FULL', '衣身袖片密排', '多尺码 45 件衣身、袖片、领片与袋布 10 秒深度压紧')
         ]
     },
     {
@@ -268,8 +271,8 @@ export const INDUSTRIES = Object.freeze([
                 values: {defectMargin: 30, trimStart: 0, allowRotation: 0, allowLongitudinal: 1, minRemnantWidth: 300, minRemnantLength: 300}}
         ],
         scenarios: [
-            scenario('BOARD_GRAIN', '木纹板 · 禁止旋转', '同一批柜体裁片，裁片固定纹理方向'),
-            scenario('BOARD_PLAIN', '素色板 · 允许旋转', '同一批柜体裁片，允许 90° 旋转')
+            scenario('BOARD_GRAIN', '木纹板 · 禁止旋转', '9 类 16 块全屋定制柜体板件，严格 0° 锁定木纹方向'),
+            scenario('BOARD_PLAIN', '素色板 · 允许旋转', '同一批 9 类 16 块柜体板件，解锁 90° 旋转提升出板率')
         ]
     },
     {
@@ -288,12 +291,12 @@ export const INDUSTRIES = Object.freeze([
         ],
         presets: [],
         scenarios: [
-            scenario('film', '光学膜', '四个客户、同卷长，幅宽混搭'),
+            scenario('film', '光学膜', '10 家客户 168 卷、同卷长 6000m 幅宽混搭合卷分切'),
             scenario('film-t29-50', '反射膜 T29_DJY（50单·3111卷）', '188µm 反射膜 T29_DJY 50条真实客户委托（宽 730–1480 mm，卷长 1350 m），大批量合卷搭切'),
             scenario('film-t10-17', '反射膜 T10_ESY（17单·591卷）', '188µm 反射膜 T10_ESY 17条真实客户委托（宽 860–1480 mm，卷长 1350 m），中批量合卷搭切'),
             scenario('film-t29-85', '反射膜 T29_DJY 多客合单（85单·2501卷）', '188µm 反射膜 T29_DJY 85条多客户合单（宽 740–1480 mm，卷长 1350 m），高复杂度多客搭切'),
-            scenario('curtain', '卷帘面料', '涂层面料开条，条宽差异大'),
-            scenario('board', '板条开条', '1220 × 2440 整板开条，锯缝已含在条宽内')
+            scenario('curtain', '卷帘面料', '9 类规格 196 卷涂层面料开条，条宽跨度大组合搭切'),
+            scenario('board', '板条开条', '9 类规格 210 条 1220 × 2440 整板开条，锯缝已含在条宽内')
         ]
     },
     SHEET_METAL

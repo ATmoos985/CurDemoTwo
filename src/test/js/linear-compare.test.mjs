@@ -40,7 +40,7 @@ test('summary counts surplus and shortage per spec and leaves surplus out of the
 });
 
 test('scenario inputs are valid and their baselines match the figures checked against the real solver',()=>{
-    const expected={film:[22,'75.73'],curtain:[35,'74.69'],board:[33,'82.07']};
+    const expected={film:[55,'75.83'],curtain:[77,'78.67'],board:[68,'80.64']};
     for(const [key,[rolls,rate]] of Object.entries(expected)){
         const {input}=LINEAR_SCENARIOS[key];
         validateInput(input);

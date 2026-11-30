@@ -321,4 +321,43 @@ describe('OverviewDashboardPage 与总览数据聚合降级逻辑', () => {
     expect(bothUnavailable.capabilities.slitting1d).toBe(false);
     expect(bothUnavailable.kpis.engineCount).toBe(0);
   });
+
+  it('OverviewDashboardPage 默认展示 CutPlan 品牌宣传页，且严禁出现第三方求解器词；DEMO 角色不渲染运营驾驶舱与内部业务入口', () => {
+    const brandHtml = renderToStaticMarkup(
+      React.createElement(OverviewDashboardPage, {
+        auth: LOCAL_FALLBACK_SESSION,
+        health: { ok: true, workers: 6, engineCount: 3 }
+      })
+    );
+    expect(brandHtml).toContain('CutPlan 智能排样与下料优化平台');
+    expect(brandHtml).toContain('让每一毫米板材与卷料');
+    expect(brandHtml).toContain('overview-switch-dashboard-btn');
+    expect(brandHtml).toContain('#/showcase');
+    for (const forbidden of ['OR-Tools', 'HiGHS', 'PackingSolver', 'Deepnest', 'Gurobi', 'CPLEX', 'NewSolver']) {
+      expect(brandHtml).not.toContain(forbidden);
+    }
+
+    const demoHtml = renderToStaticMarkup(
+      React.createElement(OverviewDashboardPage, {
+        auth: {
+          enabled: true,
+          authenticated: true,
+          username: 'demo',
+          displayName: '演示专员',
+          role: 'DEMO',
+          roles: ['DEMO'],
+          actorType: 'USER',
+          agentId: null,
+          scopes: []
+        },
+        health: { ok: true, workers: 6, engineCount: 3 },
+        initialViewMode: 'dashboard'
+      })
+    );
+    expect(demoHtml).toContain('CutPlan 智能排样与下料优化平台');
+    expect(demoHtml).not.toContain('overview-switch-dashboard-btn');
+    expect(demoHtml).not.toContain('#/workbench');
+    expect(demoHtml).not.toContain('#/ai-hub');
+    expect(demoHtml).not.toContain('#/settings');
+  });
 });

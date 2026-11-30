@@ -738,6 +738,34 @@ class AuthSecurityFilterTests {
                 "非规范 Base64URL payload 即使签名匹配密钥也必须被拒收 (401)");
     }
 
+    @Test
+    void demoRoleAllowsReadAndStatelessComputeOnlyAndForbidsAllBusinessWrites() throws Exception {
+        InMemorySecurityCredentialStore store = new InMemorySecurityCredentialStore();
+        AuthService service = new AuthService(true, TEST_SECRET, "", 12, Clock.systemUTC(), store);
+        AuthSecurityFilter filter = new AuthSecurityFilter(service, 2_097_152L, 600, Clock.systemUTC());
+
+        String demoToken = "Bearer " + service.authenticate("demo", "demo123").orElseThrow().token();
+        assertEquals(200, invoke(filter, "GET", "/api/v2/capabilities", demoToken).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/optimization-jobs", demoToken).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/optimization-jobs/JOB-1/cancellations", demoToken).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/problem-validations", demoToken).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/nesting/solve", demoToken).getStatus());
+
+        for (String forbiddenPost : List.of(
+                "/api/v2/demand-pool",
+                "/api/v2/schemes/confirm",
+                "/api/v2/workbench/drafts",
+                "/api/v2/inventory-receipts",
+                "/api/v2/auth/my-agents",
+                "/api/v2/users",
+                "/api/v2/exports/batch-zip",
+                "/api/v2/mes/orders"
+        )) {
+            assertEquals(403, invoke(filter, "POST", forbiddenPost, demoToken).getStatus(),
+                    "DEMO 演示账号必须被严格拦截业务/安全写接口: " + forbiddenPost);
+        }
+    }
+
     private MockHttpServletResponse invoke(AuthSecurityFilter filter, String method, String uri, String authHeader) throws Exception {
         var req = new MockHttpServletRequest(method, uri);
         if (authHeader != null) {

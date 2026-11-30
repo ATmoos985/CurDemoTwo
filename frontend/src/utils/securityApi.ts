@@ -76,7 +76,8 @@ export const ROLE_OPTIONS: ReadonlyArray<{ value: string; label: string; summary
   { value: 'PLANNER', label: '排产计划员 (PLANNER)', summary: '需求池、模板、工作台试排、方案确认与冲销' },
   { value: 'OPERATOR', label: '裁床操作员 (OPERATOR)', summary: '执行单开工、车间报工与完工提交' },
   { value: 'INSPECTOR', label: '质检员 (INSPECTOR)', summary: '验布打标、来料放行与成品复检处置' },
-  { value: 'WAREHOUSE', label: '仓储管理员 (WAREHOUSE)', summary: '采购入库、领退料、移库、盘点与废料核销' }
+  { value: 'WAREHOUSE', label: '仓储管理员 (WAREHOUSE)', summary: '采购入库、领退料、移库、盘点与废料核销' },
+  { value: 'DEMO', label: '演示专员 (DEMO)', summary: '精简展示模式：仅保留 CutPlan 概览宣传页与示例沙盒' }
 ];
 
 export const AGENT_SCOPE_OPTIONS: ReadonlyArray<{

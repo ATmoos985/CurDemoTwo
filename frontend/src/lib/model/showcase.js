@@ -1,5 +1,5 @@
 // 演示数据与场景投影：复用正式计算契约和共享画布，不创建业务方案或库存。
-import {basicExample, scenarioExample, garmentExample, boardExample} from '../nesting/scenario-examples.js';
+import {basicExample, scenarioExample, garmentExample, boardExample, sheetMetalExample} from '../nesting/scenario-examples.js';
 import {markerExample, MARKER_STYLES} from '../nesting/marker-demo.js';
 import {DXF_GARMENT_STYLES, buildDxfStyleParts} from '../nesting/dxf-garment-samples.js';
 import {INDUSTRIES} from '../domain/industry-profiles.js';
@@ -15,10 +15,21 @@ export const SHOWCASE_CASES = [
     {id: 'board-2m', name: '板条 2000 mm · 整米对照', group: '卷材 · 薄膜', kind: 'slitting', note: '同一组条宽改为明确的 2000 mm 示例，比较逐规格分切与搭切。'},
     ...MARKER_STYLES.map(s => ({id: 'marker-' + s.id, name: s.name + ' M / L 齐套唛架', group: '服装齐套',
         note: s.description + '；逐轮缩短试排长度，核对每种衣片数量。', kind: 'marker'})),
-    {id: 'rotation-off', name: '旋转限制：未排入', group: '边界与异常', kind: 'nesting', note: '900×600 裁片在 800×1200 材料中禁止旋转，查看未排原因。'},
-    {id: 'rotation-on', name: '允许旋转：同尺寸对照', group: '边界与异常', kind: 'nesting', note: '仅开启 90° 旋转，对照上一用例的结果。'},
-    {id: 'gap', name: '异形裁片间距 10 mm', group: '边界与异常', kind: 'nesting', note: '衣片保留原轮廓，间隔固定为 10 mm。矩形间距请从业务工作台设置。'}
+    {id: 'rotation-off', name: '旋转限制：未排入', group: '边界与异常', kind: 'nesting', note: '9 块超门幅板件（1300–1380mm）在 1200×2800 板材中禁止旋转，校验全量诚实阻断防呆。'},
+    {id: 'rotation-on', name: '允许旋转：同尺寸对照', group: '边界与异常', kind: 'nesting', note: '同一批 9 块板件开启 90° 旋转后两行严丝并排铺满 97.1% 板面，对照上一用例。'},
+    {id: 'gap', name: '异形裁片间距 10 mm', group: '边界与异常', kind: 'nesting', note: '27 片 M/L 上衣裁片保留真实轮廓并强制保持 10 mm 固定过刀安全间距。'}
 ];
+
+const MARKER_BATCH_COUNTS = {
+    GARMENT_SHIRT: {M: 2, L: 2},
+    GARMENT_PANTS: {M: 2, L: 2},
+    GARMENT_SKIRT: {M: 2, L: 2},
+    GARMENT_TANK: {M: 3, L: 2},
+    GARMENT_SHORTS: {M: 2, L: 2},
+    GARMENT_APRON: {M: 3, L: 2},
+    GARMENT_GORED_SKIRT: {M: 3, L: 2},
+    GARMENT_GATHERED_SKIRT: {M: 3, L: 2}
+};
 
 export function showcaseRequest(id, profile = 'FAST') {
     const item = SHOWCASE_CASES.find(c => c.id === id);
@@ -35,35 +46,62 @@ export function showcaseRequest(id, profile = 'FAST') {
     }
     let problem;
     if (item.kind === 'marker') {
-        return markerRequest(id.replace('marker-', ''), 1500, undefined, envelope.clientRequestId);
+        const styleId = id.replace('marker-', '');
+        const counts = MARKER_BATCH_COUNTS[styleId] || {M: 2, L: 2};
+        const req = markerRequest(styleId, 1500, counts, envelope.clientRequestId);
+        req.problem.timeLimitSeconds = 8;
+        return req;
     }
     if (['CROSSCUT', 'GUILLOTINE', 'CONTOUR'].includes(id)) problem = basicExample(id);
-    else if (['GARMENT_SHIRT', 'GARMENT_PANTS'].includes(id)) {
-        problem = markerExample(1500, id);
-        problem.material.shape = rectangle(1500, id === 'GARMENT_SHIRT' ? 2400 : 3600);
-        problem.parts.forEach(p => { p.quantity *= 2; });
+    else if (id.startsWith('SHEET_METAL_')) problem = sheetMetalExample(id);
+    else if (['GARMENT_SHIRT', 'GARMENT_PANTS', 'GARMENT_SKIRT'].includes(id)) {
+        problem = markerExample(1500, id, {M: 2, L: 2});
+        problem.material.shape = rectangle(1500, id === 'GARMENT_SHIRT' ? 2500 : id === 'GARMENT_PANTS' ? 3600 : 3800);
+        problem.timeLimitSeconds = 8;
+    } else if (id === 'GARMENT_FULL') {
+        problem = markerExample(1500, 'GARMENT_SHIRT', {M: 3, L: 2});
+        problem.material.id = 'DEMO-GARMENT_FULL';
+        problem.material.shape = rectangle(1500, 3100);
         problem.timeLimitSeconds = 10;
     } else if (id.startsWith('GARMENT_')) problem = garmentExample(id);
     else if (id.startsWith('BOARD_')) problem = boardExample(id);
     else if (id.startsWith('rotation-')) {
-        problem = basicExample('GUILLOTINE'); problem.material = {id, shape: rectangle(800, 1200), exclusions: [], continuesAfterRegion: false};
-        problem.parts = [{id: 1, name: '旋转对照裁片', shape: rectangle(900, 600), quantity: 1, allowRotation: id === 'rotation-on'}];
+        problem = basicExample('GUILLOTINE');
+        problem.material = {id, shape: rectangle(1200, 2800), exclusions: [], continuesAfterRegion: false};
+        const allowRot = id === 'rotation-on';
+        problem.parts = [
+            {id: 1, name: '超门幅主面板', shape: rectangle(1380, 300), quantity: 4, allowRotation: allowRot},
+            {id: 2, name: '加宽侧柜门板', shape: rectangle(1360, 260), quantity: 3, allowRotation: allowRot},
+            {id: 3, name: '横纹装饰层板', shape: rectangle(1300, 210), quantity: 2, allowRotation: allowRot}
+        ];
     } else if (id === 'gap') {
-        problem = garmentExample('GARMENT_SHIRT'); problem.process.pieceGap = 10;
+        problem = markerExample(1500, 'GARMENT_SHIRT', {M: 2, L: 1});
+        problem.material.id = 'DEMO-GAP-10MM';
+        problem.material.shape = rectangle(1500, 2600);
+        problem.process.pieceGap = 10;
+        problem.timeLimitSeconds = 8;
     } else problem = scenarioExample(id);
     if (id === 'GUILLOTINE') {
         problem.process.startCorner = 'left-bottom';
         problem.parts = [
-            {id:1, name:'避疵主帘', shape:rectangle(1500,3000), quantity:1, allowRotation:false},
-            {id:2, name:'顶部通幅长条', shape:rectangle(2000,900), quantity:1, allowRotation:false},
-            {id:3, name:'侧边辅片', shape:rectangle(450,1300), quantity:2, allowRotation:false},
-            {id:4, name:'窄幅挂带', shape:rectangle(120,600), quantity:4, allowRotation:false}
+            {id:1, name:'避疵落地主帘', shape:rectangle(1500,2600), quantity:1, allowRotation:false},
+            {id:2, name:'顶部通幅长条', shape:rectangle(2000,720), quantity:1, allowRotation:false},
+            {id:3, name:'中幅标准短帘', shape:rectangle(750,1100), quantity:2, allowRotation:false},
+            {id:4, name:'侧边遮光辅片', shape:rectangle(400,1000), quantity:2, allowRotation:false},
+            {id:5, name:'同色抱枕方片', shape:rectangle(420,420), quantity:4, allowRotation:false},
+            {id:6, name:'窄幅造型挂带', shape:rectangle(120,560), quantity:6, allowRotation:false},
+            {id:7, name:'小件修边补条', shape:rectangle(140,320), quantity:8, allowRotation:false}
         ];
     }
     if (id === '3') {
-        problem.parts[1].quantity = 4;
-        problem.parts[2].quantity = 4;
-        problem.parts.push({id:4, name:'通幅窗幔长条', shape:rectangle(2000,300), quantity:1, allowRotation:false});
+        problem.parts = [
+            {id:1, name:'次卧飘窗短帘主片', shape:rectangle(1200,980), quantity:1, allowRotation:false},
+            {id:2, name:'通幅窗幔长条', shape:rectangle(2000,320), quantity:1, allowRotation:false},
+            {id:3, name:'同款沙发抱枕套片', shape:rectangle(420,420), quantity:4, allowRotation:false},
+            {id:4, name:'窗帘立体定型绑带', shape:rectangle(150,620), quantity:4, allowRotation:false},
+            {id:5, name:'飘窗侧边装饰条', shape:rectangle(260,520), quantity:4, allowRotation:false},
+            {id:6, name:'扣带固定小辅片', shape:rectangle(140,260), quantity:8, allowRotation:false}
+        ];
     }
     return {...envelope, problem};
 }

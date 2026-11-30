@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { CuttingWorkbenchPage } from './pages/CuttingWorkbenchPage';
 import { SettingsModal } from './components/SettingsModal';
-import { SettingsTabId, loadStudioSettings } from './store/studioSettings';
+import { SettingsTabId, applyThemeToDocument, loadStudioSettings } from './store/studioSettings';
 import { requestJSON, toast } from './lib/core/util.js';
 import { useStudioSettingsStore, useWorkspaceNavBadges } from './store/selectors';
 import {
@@ -21,6 +21,7 @@ import {
 import { NavCategory, buildNavCategories, getNavItemIconByPage } from './components/navCategories';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
 import { AccountMenuDrawer } from './components/AccountMenuDrawer';
+import { isDemoShowcaseSession } from './utils/rbacPermissions';
 import { canAccessAdminSecurity } from './utils/securityApi';
 import {
   WorkspaceTabItem,
@@ -205,7 +206,8 @@ export const App: React.FC = () => {
   };
 
   const { candidateCount, clusterCount, enabledAlgoCount } = useWorkspaceNavBadges();
-  const { settings: studioSettings } = useStudioSettingsStore();
+  const { settings: studioSettings, updateStudioSettings } = useStudioSettingsStore();
+  const isDemoMode = isDemoShowcaseSession(auth);
 
   useEffect(() => {
     setExpandedCats((prev) =>
@@ -228,6 +230,9 @@ export const App: React.FC = () => {
   });
 
   const openSettings = (tab: SettingsTabId = 'general') => {
+    if (isDemoShowcaseSession(auth)) {
+      return;
+    }
     setProfileOpen(false);
     if (location.hash === '#/profile') {
       const fallbackHash = `#/${lastContentRoute.rawKey || 'workbench'}`;
@@ -239,6 +244,9 @@ export const App: React.FC = () => {
   };
 
   const openProfileDrawer = () => {
+    if (isDemoShowcaseSession(auth)) {
+      return;
+    }
     setSettingsOpen(false);
     setProfileOpen(true);
     if (location.hash !== '#/profile') {
@@ -336,8 +344,16 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (authLoaded && auth.enabled && !auth.authenticated && route.page !== 'login') {
       window.location.replace(buildLoginHash(location.hash));
+      return;
     }
-  }, [authLoaded, auth.enabled, auth.authenticated, route.page]);
+    if (authLoaded && isDemoMode && route.page !== 'login') {
+      setSettingsOpen(false);
+      setProfileOpen(false);
+      if (route.page !== 'overview' && route.page !== 'showcase') {
+        window.location.replace('#/overview');
+      }
+    }
+  }, [authLoaded, auth.enabled, auth.authenticated, isDemoMode, route.page]);
 
   const handleRefreshAuth = async () => {
     const session = await fetchAuthMe();
@@ -345,10 +361,16 @@ export const App: React.FC = () => {
   };
 
   const handleAuthenticated = (session: AuthSession) => {
+    const demoSession = isDemoShowcaseSession(session);
     setAuth(session);
     setAuthLoaded(true);
     setAuthNotice('');
     setAuthReloadKey((k) => k + 1);
+    if (demoSession) {
+      setSettingsOpen(false);
+      setProfileOpen(false);
+      setExpandedCats((prev) => ({ ...prev, 'demo-showcase': true }));
+    }
     refreshHealth();
     toast(`欢迎回来，${session.displayName}（${roleDisplayName(session.role)}）`);
   };
@@ -395,16 +417,16 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!authLoaded) return;
     setWorkspaceTabs((prev) => {
-      const pruned = pruneUnauthorizedTabs(prev, adminVisible);
+      const pruned = pruneUnauthorizedTabs(prev, adminVisible, isDemoMode);
       const rawHash =
         isSettingsLikePage(route.page) || route.page === 'profile'
           ? `#/${effectiveRoute.rawKey || effectiveRoute.page}`
           : location.hash || `#/${effectiveRoute.rawKey || effectiveRoute.page}`;
-      const next = syncTabsWithRoute(pruned, effectiveRoute, rawHash, adminVisible);
+      const next = syncTabsWithRoute(pruned, effectiveRoute, rawHash, adminVisible, isDemoMode);
       saveWorkspaceTabs(next);
       return next;
     });
-  }, [authLoaded, adminVisible, effectiveRoute, route.page]);
+  }, [authLoaded, adminVisible, isDemoMode, effectiveRoute, route.page]);
 
   const handleSelectWorkspaceTab = (tab: WorkspaceTabItem) => {
     if (location.hash !== tab.href) {
@@ -418,7 +440,7 @@ export const App: React.FC = () => {
 
   const handleCloseWorkspaceTab = (tabId: string) => {
     setWorkspaceTabs((prev) => {
-      const { nextTabs, nextHref } = closeWorkspaceTab(prev, tabId, activeTabId);
+      const { nextTabs, nextHref } = closeWorkspaceTab(prev, tabId, activeTabId, isDemoMode);
       saveWorkspaceTabs(nextTabs);
       if (nextHref) {
         location.hash = nextHref;
@@ -429,7 +451,7 @@ export const App: React.FC = () => {
 
   const handleCloseOtherTabs = (keepId: string) => {
     setWorkspaceTabs((prev) => {
-      const next = closeOtherWorkspaceTabs(prev, keepId);
+      const next = closeOtherWorkspaceTabs(prev, keepId, isDemoMode);
       saveWorkspaceTabs(next);
       return next;
     });
@@ -437,10 +459,11 @@ export const App: React.FC = () => {
 
   const handleCloseAllTabs = () => {
     setWorkspaceTabs((prev) => {
-      const next = closeAllClosableTabs(prev);
+      const next = closeAllClosableTabs(prev, isDemoMode);
       saveWorkspaceTabs(next);
-      if (activeTabId !== 'workbench') {
-        location.hash = next[0]?.href || '#/workbench';
+      const pinnedTarget = isDemoMode ? 'overview' : 'workbench';
+      if (activeTabId !== pinnedTarget) {
+        location.hash = next[0]?.href || (isDemoMode ? '#/overview' : '#/workbench');
       }
       return next;
     });
@@ -461,6 +484,23 @@ export const App: React.FC = () => {
   };
 
   const renderMain = () => {
+    if (isDemoMode) {
+      if (effectiveRoute.page === 'showcase') {
+        return (
+          <ShowcasePage
+            params={effectiveRoute.params}
+            groupQuery={effectiveRoute.groupQuery}
+          />
+        );
+      }
+      return (
+        <OverviewDashboardPage
+          auth={auth}
+          health={health}
+          onRefreshHealth={refreshHealth}
+        />
+      );
+    }
     switch (effectiveRoute.page) {
       case 'overview':
         return (
@@ -628,84 +668,100 @@ export const App: React.FC = () => {
         </div>
 
         <div className="nav-foot">
-          <div className="mp-nav-foot-actions">
-            <a
-              href="#/settings"
-              className={`nav-settings-link mp-foot-action ${
-                isSettingsRoute || isModalVisible ? 'on' : ''
-              }`}
-              aria-current={
-                isSettingsRoute || route.page === 'users' || route.page === 'audit-logs'
-                  ? 'page'
-                  : undefined
-              }
-              aria-haspopup="dialog"
-              aria-expanded={isModalVisible}
-              title="系统与引擎设置"
-              onClick={(e) => {
-                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                  e.preventDefault();
-                  openSettings('general');
+          {!isDemoMode && (
+            <div className="mp-nav-foot-actions">
+              <a
+                href="#/settings"
+                className={`nav-settings-link mp-foot-action ${
+                  isSettingsRoute || isModalVisible ? 'on' : ''
+                }`}
+                aria-current={
+                  isSettingsRoute || route.page === 'users' || route.page === 'audit-logs'
+                    ? 'page'
+                    : undefined
                 }
-              }}
-            >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path
-                  d="M8 2.1 13.1 5v6L8 13.9 2.9 11V5L8 2.1Z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.35"
-                  strokeLinejoin="round"
-                />
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="2.1"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.35"
-                />
-              </svg>
-              <span className="mp-nav-label">设置</span>
-            </a>
+                aria-haspopup="dialog"
+                aria-expanded={isModalVisible}
+                title="系统与引擎设置"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    openSettings('general');
+                  }
+                }}
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M8 2.1 13.1 5v6L8 13.9 2.9 11V5L8 2.1Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinejoin="round"
+                  />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="2.1"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                  />
+                </svg>
+                <span className="mp-nav-label">设置</span>
+              </a>
 
+              <button
+                type="button"
+                className={`mp-foot-action mp-foot-refresh ${refreshingHealth ? 'is-spinning' : ''}`}
+                onClick={refreshHealth}
+                title="刷新引擎与服务状态"
+                aria-label="刷新引擎与服务状态"
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.8v2.6h-2.6"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="mp-nav-label">刷新</span>
+              </button>
+            </div>
+          )}
+
+          {isDemoMode ? (
+            <div
+              id="engine-status"
+              className="mp-engine-foot-btn"
+              style={{ cursor: 'default' }}
+              title={health.ok ? 'CutPlan 引擎集群在线' : '引擎连接中'}
+            >
+              <span className={`dot ${health.ok ? 'ok' : 'warn'}`} aria-hidden="true" />
+              <span className="mp-engine-label mp-nav-label num">
+                {health.ok ? '引擎在线 · 演示就绪' : '引擎连接中'}
+              </span>
+            </div>
+          ) : (
             <button
               type="button"
-              className={`mp-foot-action mp-foot-refresh ${refreshingHealth ? 'is-spinning' : ''}`}
-              onClick={refreshHealth}
-              title="刷新引擎与服务状态"
-              aria-label="刷新引擎与服务状态"
+              id="engine-status"
+              className="mp-engine-foot-btn"
+              onClick={() => openSettings('engines')}
+              title={`${health.ok ? '引擎就绪' : '引擎连接中'} · ${enabledAlgoCount}算法${
+                health.workers ? ` · ${health.workers}并发` : ''
+              }（点击管理并行排版算法与系统配额）`}
             >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path
-                  d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.8v2.6h-2.6"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span className="mp-nav-label">刷新</span>
+              <span className={`dot ${health.ok ? 'ok' : 'warn'}`} aria-hidden="true" />
+              <span className="mp-engine-label mp-nav-label num">
+                {health.ok ? '引擎就绪' : '引擎连接中'}
+                {` · ${enabledAlgoCount}算法`}
+                {health.workers ? ` · ${health.workers}并发` : ''}
+              </span>
             </button>
-          </div>
-
-          <button
-            type="button"
-            id="engine-status"
-            className="mp-engine-foot-btn"
-            onClick={() => openSettings('engines')}
-            title={`${health.ok ? '引擎就绪' : '引擎连接中'} · ${enabledAlgoCount}算法${
-              health.workers ? ` · ${health.workers}并发` : ''
-            }（点击管理并行排版算法与系统配额）`}
-          >
-            <span className={`dot ${health.ok ? 'ok' : 'warn'}`} aria-hidden="true" />
-            <span className="mp-engine-label mp-nav-label num">
-              {health.ok ? '引擎就绪' : '引擎连接中'}
-              {` · ${enabledAlgoCount}算法`}
-              {health.workers ? ` · ${health.workers}并发` : ''}
-            </span>
-          </button>
+          )}
         </div>
       </nav>
 
@@ -722,7 +778,7 @@ export const App: React.FC = () => {
             onCloseAll={handleCloseAllTabs}
             renderIcon={getNavItemIconByPage}
           />
-          {studioSettings.developerMode && (
+          {!isDemoMode && studioSettings.developerMode && (
             <button
               type="button"
               className="mp-topbar-dev-pill num"
@@ -734,7 +790,14 @@ export const App: React.FC = () => {
           )}
           <AccountMenuDrawer
             auth={auth}
-            drawerOpen={isProfileVisible}
+            drawerOpen={!isDemoMode && isProfileVisible}
+            demoOnly={isDemoMode}
+            theme={studioSettings.theme === 'dark' ? 'dark' : 'light'}
+            onToggleTheme={() => {
+              const nextTheme = studioSettings.theme === 'dark' ? 'light' : 'dark';
+              updateStudioSettings({ ...studioSettings, theme: nextTheme });
+              applyThemeToDocument(nextTheme);
+            }}
             onOpenDrawer={openProfileDrawer}
             onCloseDrawer={handleProfileClose}
             onRefreshAuth={handleRefreshAuth}
@@ -749,13 +812,15 @@ export const App: React.FC = () => {
         </div>
       </main>
 
-      <SettingsModal
-        open={isModalVisible}
-        initialTab={settingsTab}
-        auth={auth}
-        onClose={handleSettingsClose}
-        onCapabilitiesLoaded={(summary) => setHealth(summary)}
-      />
+      {!isDemoMode && (
+        <SettingsModal
+          open={isModalVisible}
+          initialTab={settingsTab}
+          auth={auth}
+          onClose={handleSettingsClose}
+          onCapabilitiesLoaded={(summary) => setHealth(summary)}
+        />
+      )}
     </div>
   );
 };

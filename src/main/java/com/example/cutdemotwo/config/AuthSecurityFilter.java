@@ -253,6 +253,24 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         if (isAdminOnlySecurityPath(path)) {
             return false;
         }
+        if (AuthContext.ROLE_DEMO.equals(role)) {
+            if (isMyAgentsPath(path)) {
+                return false;
+            }
+            if (("POST".equals(method) && "/api/v2/auth/logout".equals(path))
+                    || ("PUT".equals(method) && "/api/v2/auth/password".equals(path))) {
+                return true;
+            }
+            if ("GET".equals(method) || "HEAD".equals(method)) {
+                return true;
+            }
+            return "POST".equals(method) && (
+                    path.equals("/api/v2/optimization-jobs")
+                            || path.matches("^/api/v2/optimization-jobs/[^/]+/cancellations$")
+                            || path.equals("/api/v2/problem-validations")
+                            || path.equals("/api/v2/nesting/solve")
+            );
+        }
         if (isMyAgentsPath(path)) {
             boolean allowedMethod = "GET".equals(method) || "HEAD".equals(method) || "POST".equals(method);
             return allowedMethod && (AuthContext.ROLE_ADMIN.equals(role) || AuthContext.ROLE_PLANNER.equals(role));

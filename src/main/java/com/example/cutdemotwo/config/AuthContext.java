@@ -13,6 +13,7 @@ public final class AuthContext {
     public static final String ROLE_OPERATOR = "OPERATOR";
     public static final String ROLE_INSPECTOR = "INSPECTOR";
     public static final String ROLE_WAREHOUSE = "WAREHOUSE";
+    public static final String ROLE_DEMO = "DEMO";
     public static final String ROLE_AGENT = "AGENT";
 
     public static final String ACTOR_USER = "USER";
@@ -25,7 +26,7 @@ public final class AuthContext {
     public static final String SCOPE_DRAFT_WRITE = "DRAFT_WRITE";
 
     public static final Set<String> ALL_ROLES = Set.of(
-            ROLE_ADMIN, ROLE_PLANNER, ROLE_OPERATOR, ROLE_INSPECTOR, ROLE_WAREHOUSE
+            ROLE_ADMIN, ROLE_PLANNER, ROLE_OPERATOR, ROLE_INSPECTOR, ROLE_WAREHOUSE, ROLE_DEMO
     );
 
     public static final Set<String> AGENT_ALLOWED_SCOPES = Set.of(

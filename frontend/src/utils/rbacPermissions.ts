@@ -9,7 +9,7 @@ export type CapabilityDomain =
   | 'WAREHOUSE_WRITE'
   | 'ADMIN_SECURITY';
 
-export type UserRoleCode = 'ADMIN' | 'PLANNER' | 'OPERATOR' | 'INSPECTOR' | 'WAREHOUSE';
+export type UserRoleCode = 'ADMIN' | 'PLANNER' | 'OPERATOR' | 'INSPECTOR' | 'WAREHOUSE' | 'DEMO';
 
 export type AgentScopeCode =
   | 'DEMAND_READ'
@@ -46,7 +46,8 @@ export const ALL_USER_ROLES: readonly UserRoleCode[] = [
   'PLANNER',
   'OPERATOR',
   'INSPECTOR',
-  'WAREHOUSE'
+  'WAREHOUSE',
+  'DEMO'
 ];
 
 export const ROLE_RESPONSIBILITIES: Readonly<Record<UserRoleCode, string>> = {
@@ -54,7 +55,8 @@ export const ROLE_RESPONSIBILITIES: Readonly<Record<UserRoleCode, string>> = {
   PLANNER: '排产核心岗位：新建/编辑需求、纸样模板、工作台试排确认落库、方案冲销与工单开工',
   OPERATOR: '现场裁床岗位：执行单开工、车间裁切报工与完工反馈',
   INSPECTOR: '质量管控岗位：验布打标、来料放行/拒收、成品复检判废与瑕疵批量导入',
-  WAREHOUSE: '仓储物流岗位：采购入库、领退料、移库、盘点、卷料/料头批量导入与报废核销'
+  WAREHOUSE: '仓储物流岗位：采购入库、领退料、移库、盘点、卷料/料头批量导入与报废核销',
+  DEMO: '现场演示岗位：精简展示模式，仅呈现 CutPlan 品牌宣传页与示例沙盒真机试算'
 };
 
 /**
@@ -66,7 +68,7 @@ export const CAPABILITY_DEFINITIONS: readonly CapabilityDefinition[] = [
     label: '全站只读浏览与导出',
     summary: '查看需求池、排料工作台、方案工单、库存台账、质检报告与批量导出 ZIP',
     endpointsHint: 'GET/HEAD /api/v2/*、POST /api/v2/exports/batch-zip',
-    allowedRoles: ['ADMIN', 'PLANNER', 'OPERATOR', 'INSPECTOR', 'WAREHOUSE']
+    allowedRoles: ['ADMIN', 'PLANNER', 'OPERATOR', 'INSPECTOR', 'WAREHOUSE', 'DEMO']
   },
   {
     domain: 'PLAN_WRITE',
@@ -123,6 +125,13 @@ export function isAgentSession(auth?: AuthSession | null): boolean {
 
 export function isLocalSandboxSession(auth?: AuthSession | null): boolean {
   return !auth || !auth.enabled;
+}
+
+export function isDemoShowcaseSession(auth?: AuthSession | null): boolean {
+  if (!auth?.enabled || !auth.authenticated || isAgentSession(auth)) {
+    return false;
+  }
+  return normalizeUserRole(auth.role) === 'DEMO';
 }
 
 export function canAgentUseScope(auth: AuthSession | null | undefined, scope: AgentScopeCode): boolean {

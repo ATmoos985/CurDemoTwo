@@ -164,8 +164,29 @@ export const CASE_META: Record<string, CaseMeta> = {
     thumb: 'grain-free',
     algorithm: '2D 板材定长开料 · 允许 90° 旋转优化',
     scenario: '密度板、素色颗粒板等无纹理方向要求的家具板材开料',
-    why: '与「木纹板·禁止旋转」使用相同订单，放开 90° 旋转以提升排入率与利用率。',
+    why: '与「木纹板·禁止旋转」使用相同 9 类 16 块订单，放开 90° 旋转以提升排入率与利用率。',
     verifyRule: '同输入下利用 90° 旋转排入更多板件或获得更高板材利用率。'
+  },
+  SHEET_METAL_LASER: {
+    capGroup: '2d-contour',
+    capLabel: '异形与密排',
+    featureTag: '激光引入线·内孔',
+    thumb: 'contour',
+    algorithm: '2D 激光钣金异形带孔套料 · 引入线与热分散约束',
+    scenario: '1500×2400 冷轧板四边留边 5mm，含局部禁入区与 28 件带孔法兰/L形座/梯形肋板',
+    why: '综合展示激光引入线 3mm 避障校验、40mm 热影响区分散与多内孔异形几何高密嵌套能力。',
+    verifyRule: '所有带孔与异形构件无干涉排入，满足四边留边及激光穿孔安全要求。',
+    smoke: true
+  },
+  SHEET_METAL_COEDGE: {
+    capGroup: '2d-guillotine',
+    capLabel: '二维套裁与避疵',
+    featureTag: '钣金共边直切',
+    thumb: 'guillotine',
+    algorithm: '2D 钣金机箱构件共边直刀高密套裁',
+    scenario: '1500×3000 不锈钢板四边安全留边 5mm，32 件机箱面板、侧板与安装条共边下料',
+    why: '通过高共边激励与贯通刀序优化减少激光穿孔与空走刀次数，提升整板综合利用率。',
+    verifyRule: '全部 32 件机箱板件紧凑排入，满足四边 5mm 夹持安全留边。'
   },
   film: {
     capGroup: '1d-slitting',
@@ -325,22 +346,23 @@ export const CASE_META: Record<string, CaseMeta> = {
     featureTag: '越界防呆阻断',
     thumb: 'block',
     algorithm: '几何可行性前置校验 · 0° 旋转禁令阻断',
-    scenario: '800×1200 mm 材料排入 900×600 mm 裁片（禁止旋转）',
-    why: '裁片宽 900 mm 超过材料幅宽 800 mm 且禁止旋转时，引擎绝不越界强排，诚实返回「未排入」及原因。',
-    verifyRule: '预期排入 0 件、缺口 1 件，并明确返回尺寸超限/禁止旋转原因（正向防呆阻断）。',
+    scenario: '1200×2800 mm 材料排入 9 块 1300–1380 mm 超幅宽板件（禁止旋转）',
+    why: '全部裁片宽均超过材料幅宽 1200 mm 且禁止旋转时，引擎绝不越界强排，诚实返回 0 排入与完整阻断原因。',
+    verifyRule: '预期排入 0 件、缺口 9 件，并明确返回尺寸超限/禁止旋转原因（正向防呆阻断）。',
     smoke: true,
     expectUnplaced: true
   },
   'rotation-on': {
     capGroup: 'boundary',
     capLabel: '边界对照',
-    featureTag: '90° 解锁排入',
+    featureTag: '90° 解锁铺满',
     thumb: 'rotate-ok',
-    algorithm: '几何可行性对照 · 开启 90° 旋转解锁排入',
-    scenario: '800×1200 mm 材料排入 900×600 mm 裁片（允许 90° 旋转）',
-    why: '与「旋转限制：未排入」成对对照：仅开启 90° 旋转开关，旋转为 600×900 后即可合法排入。',
-    verifyRule: '预期排入 1 件（旋转 90° 后尺寸 600×900 mm），需求 100% 齐套。',
-    smoke: true
+    algorithm: '几何可行性对照 · 开启 90° 旋转解锁全量铺满',
+    scenario: '1200×2800 mm 材料排入同一批 9 块超幅宽板件（允许 90° 旋转）',
+    why: '与「旋转限制：未排入」成对对照：仅开启 90° 旋转开关，9 块超宽长板全部转正并排铺满 97.1% 板面。',
+    verifyRule: '预期排入 9 件，需求 100% 齐套且利用率 ≥ 90%。',
+    smoke: true,
+    minUtilization: 90
   },
   gap: {
     capGroup: 'boundary',
@@ -348,9 +370,9 @@ export const CASE_META: Record<string, CaseMeta> = {
     featureTag: '10mm 刀缝间距',
     thumb: 'gap',
     algorithm: '2D 异形轮廓 10mm 固定刀缝安全间距膨胀校验',
-    scenario: '自动裁床电刀/激光切割需预留 10mm 过刀安全间距的异形衣片排料',
-    why: '检验工艺参数 pieceGap = 10 mm 在异形轮廓上的真实生效情况，保证任意两片净距 ≥ 10 mm。',
-    verifyRule: '生成带 10 mm 固定刀缝间隔的异形排料方案，无任何裁片间距小于 10 mm。'
+    scenario: '27 片 M/L 上衣裁片预留 10mm 过刀安全间距的异形排料',
+    why: '检验工艺参数 pieceGap = 10 mm 在大批量异形轮廓上的真实生效情况，保证任意两片净距 ≥ 10 mm。',
+    verifyRule: '27 片全部生成带 10 mm 固定刀缝间隔的异形排料方案，无任何裁片间距小于 10 mm。'
   }
 };
 
@@ -376,8 +398,14 @@ export const SCENARIO_DOMAINS = [
   {
     id: '卷材 · 薄膜',
     title: '卷材 · 薄膜与板条分切',
-    tags: ['1D 列生成搭切', '独立分切基线对比', '快/精双档求解'],
+    tags: ['1D 合卷搭切', '独立分切基线对比', '快/精双档求解'],
     groups: ['卷材 · 薄膜']
+  },
+  {
+    id: '钣金 · 激光下料',
+    title: '钣金 · 激光下料',
+    tags: ['3mm 激光引入线', '40mm 热分散', '带内孔与共边'],
+    groups: ['钣金 · 激光下料']
   },
   {
     id: '边界与异常',

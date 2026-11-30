@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fmtN } from '../lib/core/util.js';
+import { SHOWCASE_CASES } from '../lib/model/showcase.js';
 import { useStudioSettingsStore } from '../store/selectors';
 import { applyThemeToDocument } from '../store/studioSettings';
 import { AuthSession, LOCAL_FALLBACK_SESSION, roleDisplayName } from '../utils/authClient';
+import { isDemoShowcaseSession } from '../utils/rbacPermissions';
 import {
   OverviewHealthInput,
   OverviewSummaryData,
@@ -10,13 +12,16 @@ import {
   getReconciliationDisplay,
   loadOverviewDashboardData
 } from './overview/overviewDashboardUtils';
+import { CutPlanBrandShowcase } from './overview/CutPlanBrandShowcase';
 import { OverviewTodoSection } from './overview/OverviewTodoSection';
 import '../styles/theme-overview.css';
+import '../styles/theme-brand-showcase.css';
 
 export interface OverviewDashboardPageProps {
   auth?: AuthSession;
   health?: OverviewHealthInput;
   initialSummary?: OverviewSummaryData | null;
+  initialViewMode?: 'brand' | 'dashboard';
   onRefreshHealth?: () => void;
 }
 
@@ -26,9 +31,16 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
   auth = LOCAL_FALLBACK_SESSION,
   health,
   initialSummary = null,
+  initialViewMode,
   onRefreshHealth
 }) => {
   const { settings, updateStudioSettings } = useStudioSettingsStore();
+  const isDemoMode = isDemoShowcaseSession(auth);
+  const [viewMode, setViewMode] = useState<'brand' | 'dashboard'>(() => {
+    if (isDemoMode) return 'brand';
+    if (initialViewMode) return initialViewMode;
+    return initialSummary ? 'dashboard' : 'brand';
+  });
   const [data, setData] = useState<OverviewSummaryData>(() => initialSummary || EMPTY_SUMMARY);
   const [loading, setLoading] = useState<boolean>(!initialSummary);
 
@@ -54,11 +66,17 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
   );
 
   useEffect(() => {
-    if (initialSummary) return;
+    if (isDemoMode && viewMode !== 'brand') {
+      setViewMode('brand');
+    }
+  }, [isDemoMode, viewMode]);
+
+  useEffect(() => {
+    if (initialSummary || isDemoMode || viewMode !== 'dashboard') return;
     const ctrl = new AbortController();
     loadSummary(ctrl.signal);
     return () => ctrl.abort();
-  }, [initialSummary, loadSummary]);
+  }, [initialSummary, isDemoMode, viewMode, loadSummary]);
 
   const toggleTheme = () => {
     const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
@@ -71,9 +89,23 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
     loadSummary();
   };
 
+  const effectiveViewMode = isDemoMode ? 'brand' : viewMode;
+  const engineReady = health ? health.ok : data.kpis.engineOk;
+  if (effectiveViewMode === 'brand') {
+    return (
+      <CutPlanBrandShowcase
+        demoOnly={isDemoMode}
+        engineReady={engineReady}
+        theme={settings.theme === 'dark' ? 'dark' : 'light'}
+        totalCaseCount={SHOWCASE_CASES.length}
+        onToggleTheme={toggleTheme}
+        onSwitchToDashboard={isDemoMode ? undefined : () => setViewMode('dashboard')}
+      />
+    );
+  }
+
   const { kpis, workflowCounts } = data;
   const reconView = getReconciliationDisplay(kpis.reconciliationStatus);
-  const engineReady = health ? health.ok : kpis.engineOk;
   const engineCount = health?.engineCount ?? kpis.engineCount;
   const workers = health?.workers ?? kpis.workersCount;
 
@@ -141,6 +173,15 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
           <a className="cp-ov-pill cp-ov-pill-btn" href="#/ai-hub">
             AI 协作中心
           </a>
+
+          <button
+            type="button"
+            className="cp-ov-pill cp-ov-pill-btn"
+            data-testid="overview-switch-brand-btn"
+            onClick={() => setViewMode('brand')}
+          >
+            产品全景
+          </button>
 
           <button
             type="button"

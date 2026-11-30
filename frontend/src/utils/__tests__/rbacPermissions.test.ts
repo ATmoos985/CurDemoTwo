@@ -11,7 +11,8 @@ import {
   canManageMyAgents,
   canPerformAction,
   describeCapabilityGuard,
-  getRoleCapabilityMatrix
+  getRoleCapabilityMatrix,
+  isDemoShowcaseSession
 } from '../rbacPermissions';
 import { issueMyAgent, listMyAgents, revokeMyAgent } from '../securityApi';
 
@@ -99,6 +100,14 @@ describe('rbacPermissions 权限单一事实源（对齐 AuthSecurityFilter.java
         QUALITY_WRITE: false,
         WAREHOUSE_WRITE: true,
         ADMIN_SECURITY: false
+      },
+      DEMO: {
+        READ_ONLY: true,
+        PLAN_WRITE: false,
+        EXECUTION_WRITE: false,
+        QUALITY_WRITE: false,
+        WAREHOUSE_WRITE: false,
+        ADMIN_SECURITY: false
       }
     };
 
@@ -146,6 +155,10 @@ describe('rbacPermissions 权限单一事实源（对齐 AuthSecurityFilter.java
     expect(canManageMyAgents(makeSession({ role: 'OPERATOR' }))).toBe(false);
     expect(canManageMyAgents(makeSession({ role: 'INSPECTOR' }))).toBe(false);
     expect(canManageMyAgents(makeSession({ role: 'WAREHOUSE' }))).toBe(false);
+    expect(canManageMyAgents(makeSession({ role: 'DEMO' }))).toBe(false);
+    expect(isDemoShowcaseSession(makeSession({ role: 'DEMO' }))).toBe(true);
+    expect(isDemoShowcaseSession(makeSession({ role: 'PLANNER' }))).toBe(false);
+    expect(isDemoShowcaseSession(makeSession({ enabled: false, authenticated: false, role: 'DEMO' }))).toBe(false);
   });
 
   it('describeCapabilityGuard 与 RoleGuardedButton / RoleReadOnlyBanner 输出准确的权限说明', () => {

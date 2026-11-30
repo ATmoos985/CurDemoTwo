@@ -110,11 +110,11 @@ export function normalizeTabPageId(page: string): string {
   return page;
 }
 
-function getDefaultPinnedTab(): WorkspaceTabItem {
-  const meta = TAB_PAGE_META.workbench;
+function getDefaultPinnedTab(demoOnly = false): WorkspaceTabItem {
+  const meta = demoOnly ? TAB_PAGE_META.overview : TAB_PAGE_META.workbench;
   return {
     id: meta.id,
-    label: meta.label,
+    label: demoOnly ? 'CutPlan 概览' : meta.label,
     href: meta.defaultHref,
     pinned: true
   };
@@ -130,32 +130,36 @@ function normalizeHref(rawHash: string | undefined, fallbackHref: string): strin
 
 export function pruneUnauthorizedTabs(
   tabs: WorkspaceTabItem[],
-  isAdminVisible: boolean
+  isAdminVisible: boolean,
+  demoOnly = false
 ): WorkspaceTabItem[] {
   const filtered = tabs.filter((tab) => {
     if (NON_TAB_PAGES.has(tab.id)) return false;
+    if (demoOnly && tab.id !== 'overview' && tab.id !== 'showcase') return false;
     const meta = TAB_PAGE_META[tab.id];
     if (!meta) return false;
     if (meta.adminOnly && !isAdminVisible) return false;
     return true;
   });
-  return ensurePinnedWorkbenchFirst(filtered);
+  return ensurePinnedFirst(filtered, demoOnly);
 }
 
-function ensurePinnedWorkbenchFirst(tabs: WorkspaceTabItem[]): WorkspaceTabItem[] {
+function ensurePinnedFirst(tabs: WorkspaceTabItem[], demoOnly = false): WorkspaceTabItem[] {
   const seen = new Set<string>();
-  let workbenchTab: WorkspaceTabItem | null = null;
+  const pinnedKey = demoOnly ? 'overview' : 'workbench';
+  let pinnedTab: WorkspaceTabItem | null = null;
   const others: WorkspaceTabItem[] = [];
 
   for (const item of tabs) {
     if (!item || typeof item.id !== 'string' || seen.has(item.id)) continue;
+    if (demoOnly && item.id !== 'overview' && item.id !== 'showcase') continue;
     const meta = TAB_PAGE_META[item.id];
     if (!meta) continue;
     seen.add(item.id);
-    if (item.id === 'workbench') {
-      workbenchTab = {
-        id: 'workbench',
-        label: meta.label,
+    if (item.id === pinnedKey) {
+      pinnedTab = {
+        id: pinnedKey,
+        label: demoOnly ? 'CutPlan 概览' : meta.label,
         href: item.href || meta.defaultHref,
         pinned: true
       };
@@ -168,37 +172,43 @@ function ensurePinnedWorkbenchFirst(tabs: WorkspaceTabItem[]): WorkspaceTabItem[
     }
   }
 
-  return [workbenchTab || getDefaultPinnedTab(), ...others];
+  return [pinnedTab || getDefaultPinnedTab(demoOnly), ...others];
 }
 
 export function syncTabsWithRoute(
   tabs: WorkspaceTabItem[],
   route: ParsedRoute,
   rawHash: string,
-  isAdminVisible: boolean
+  isAdminVisible: boolean,
+  demoOnly = false
 ): WorkspaceTabItem[] {
-  const base = pruneUnauthorizedTabs(tabs, isAdminVisible);
+  const base = pruneUnauthorizedTabs(tabs, isAdminVisible, demoOnly);
   if (NON_TAB_PAGES.has(route.page)) {
     return base;
   }
   const tabId = normalizeTabPageId(route.page);
+  if (demoOnly && tabId !== 'overview' && tabId !== 'showcase') {
+    return base;
+  }
   const meta = TAB_PAGE_META[tabId];
   if (!meta) return base;
   if (meta.adminOnly && !isAdminVisible) return base;
 
+  const isPinned = demoOnly ? tabId === 'overview' : Boolean(meta.pinned);
+  const resolvedLabel = demoOnly && tabId === 'overview' ? 'CutPlan 概览' : meta.label;
   const nextHref = normalizeHref(rawHash, meta.defaultHref);
   const existingIdx = base.findIndex((t) => t.id === tabId);
   if (existingIdx >= 0) {
     const existing = base[existingIdx];
-    if (existing.href === nextHref && existing.label === meta.label) {
+    if (existing.href === nextHref && existing.label === resolvedLabel) {
       return base;
     }
     const next = [...base];
     next[existingIdx] = {
       ...existing,
-      label: meta.label,
+      label: resolvedLabel,
       href: nextHref,
-      ...(meta.pinned ? { pinned: true } : {})
+      ...(isPinned ? { pinned: true } : {})
     };
     return next;
   }
@@ -207,9 +217,9 @@ export function syncTabsWithRoute(
     ...base,
     {
       id: meta.id,
-      label: meta.label,
+      label: resolvedLabel,
       href: nextHref,
-      ...(meta.pinned ? { pinned: true } : {})
+      ...(isPinned ? { pinned: true } : {})
     }
   ];
 }
@@ -217,12 +227,14 @@ export function syncTabsWithRoute(
 export function closeWorkspaceTab(
   tabs: WorkspaceTabItem[],
   targetId: string,
-  activePageId: string
+  activePageId: string,
+  demoOnly = false
 ): { nextTabs: WorkspaceTabItem[]; nextHref: string | null } {
   const idx = tabs.findIndex((t) => t.id === targetId);
   if (idx < 0) return { nextTabs: tabs, nextHref: null };
   const target = tabs[idx];
-  if (target.pinned || TAB_PAGE_META[target.id]?.pinned) {
+  const targetPinned = demoOnly ? target.id === 'overview' : Boolean(target.pinned || TAB_PAGE_META[target.id]?.pinned);
+  if (targetPinned) {
     return { nextTabs: tabs, nextHref: null };
   }
 
@@ -232,7 +244,7 @@ export function closeWorkspaceTab(
     return { nextTabs, nextHref: null };
   }
 
-  const fallback = nextTabs[Math.max(0, idx - 1)] || nextTabs[0] || getDefaultPinnedTab();
+  const fallback = nextTabs[Math.max(0, idx - 1)] || nextTabs[0] || getDefaultPinnedTab(demoOnly);
   return {
     nextTabs,
     nextHref: fallback.href
@@ -241,24 +253,28 @@ export function closeWorkspaceTab(
 
 export function closeOtherWorkspaceTabs(
   tabs: WorkspaceTabItem[],
-  keepId: string
+  keepId: string,
+  demoOnly = false
 ): WorkspaceTabItem[] {
   const normalizedKeep = normalizeTabPageId(keepId);
-  const kept = tabs.filter((t) => t.pinned || t.id === 'workbench' || t.id === normalizedKeep);
-  return ensurePinnedWorkbenchFirst(kept);
+  const pinnedKey = demoOnly ? 'overview' : 'workbench';
+  const kept = tabs.filter((t) => t.pinned || t.id === pinnedKey || t.id === normalizedKeep);
+  return ensurePinnedFirst(kept, demoOnly);
 }
 
-export function closeAllClosableTabs(tabs: WorkspaceTabItem[]): WorkspaceTabItem[] {
-  const pinnedOnly = tabs.filter((t) => t.pinned || t.id === 'workbench');
-  return ensurePinnedWorkbenchFirst(pinnedOnly);
+export function closeAllClosableTabs(tabs: WorkspaceTabItem[], demoOnly = false): WorkspaceTabItem[] {
+  const pinnedKey = demoOnly ? 'overview' : 'workbench';
+  const pinnedOnly = tabs.filter((t) => t.pinned || t.id === pinnedKey);
+  return ensurePinnedFirst(pinnedOnly, demoOnly);
 }
 
 export function loadInitialWorkspaceTabs(
   initialRoute: ParsedRoute,
   isAdminVisible: boolean,
-  rawHash?: string
+  rawHash?: string,
+  demoOnly = false
 ): WorkspaceTabItem[] {
-  let restored: WorkspaceTabItem[] = [getDefaultPinnedTab()];
+  let restored: WorkspaceTabItem[] = [getDefaultPinnedTab(demoOnly)];
   try {
     if (typeof sessionStorage !== 'undefined') {
       const raw = sessionStorage.getItem(WORKSPACE_TABS_STORAGE_KEY);
@@ -273,14 +289,14 @@ export function loadInitialWorkspaceTabs(
       }
     }
   } catch {
-    restored = [getDefaultPinnedTab()];
+    restored = [getDefaultPinnedTab(demoOnly)];
   }
 
-  const sanitized = pruneUnauthorizedTabs(restored, isAdminVisible);
+  const sanitized = pruneUnauthorizedTabs(restored, isAdminVisible, demoOnly);
   const hashToSync =
     rawHash ??
     (initialRoute.rawKey ? `#/${initialRoute.rawKey}` : `#/${initialRoute.page}`);
-  return syncTabsWithRoute(sanitized, initialRoute, hashToSync, isAdminVisible);
+  return syncTabsWithRoute(sanitized, initialRoute, hashToSync, isAdminVisible, demoOnly);
 }
 
 export function saveWorkspaceTabs(tabs: WorkspaceTabItem[]): void {

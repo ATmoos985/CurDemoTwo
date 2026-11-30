@@ -10,7 +10,7 @@ routes:
 
 ## Sub-features
 
-- `HUB-01`：`#/overview` 总览大屏。无论左侧栏处于展开或收起态，点击左上角黑色 `CutPlan` 徽标均直接跳转 `#/overview`（`[aria-current="page"]` 唯一落在 `.mp-nav-brand`），正常加载 5 张 KPI、4 步生产流程与 3 态待办列表，支持浅/暗主题切换与 `1366×768` 零横向溢出；默认首页（`/app/` 与 `#/`）仍保持为 `#/workbench`。
+- `HUB-01`：`#/overview` CutPlan 产品全景宣传页与总览大屏切换。无论左侧栏处于展开或收起态，点击左上角黑色 `CutPlan` 徽标均直接跳转 `#/overview`（`[aria-current="page"]` 唯一落在 `.mp-nav-brand`），默认呈现基于 Stitch 设计的 CutPlan 产品全景与自研算法实测宣传页（含 4 项极限基准 KPI、6 行压测表、五大行业方案、六大核心优势与 32 套算例入口，零第三方求解器词），非 `DEMO` 账号可通过页头「运营驾驶舱」按钮切换至 5 张 KPI / 4 步流程 / 3 态待办驾驶舱（`1366×768` 零横向溢出）；默认首页（`/app/` 与 `#/`）仍保持为 `#/workbench`。`DEMO` 演示专员（`demo / demo123`）登录后锁定精简展示模式，仅可见左上角 `CutPlan`（`#/overview`）与左侧 `示例沙盒`（`#/showcase`），隐藏设置入口与后台业务页。
 - `HUB-02`：`#/ai-hub` AI 协作与 MCP 接入中心。展示安全红线横幅（服务端 403 硬拦截 AI 锁库/报工/质检）、4 步向导（含 `Codex CLI` / `Claude Desktop` / `Cursor` / `Pi` 配置生成、脱敏与回环校验）、25 工具与 2 Resources / 3 Prompts 目录、4 套实战提示词及待审 AI 草案列表；工作台草案收件箱空态提供直达 `#/ai-hub` 引导按钮。
 - `HUB-03`：全站业务页面 RBAC 权限显性化。开启 `--auth` 后，`CuttingWorkbenchPage`（`PLAN_WRITE`）、`ResultsDetailPanel`（`EXECUTION_WRITE` / `PLAN_WRITE`）、`InventoryPage`（`WAREHOUSE_WRITE` / `QUALITY_WRITE`）、`InspectionPage`（`QUALITY_WRITE`）、`DocumentsPage`（`WAREHOUSE_WRITE`）、`ReconciliationPage`（`QUALITY_WRITE` / `PLAN_WRITE`）、`DemandCreatePage` / `DemandLibraryPage` / `ClusterCenterPage`（`PLAN_WRITE`）、`GarmentCutPlanPanel`（`PLAN_WRITE`）对无权角色保持全页面可读浏览与导出，同时展示可折叠 `RoleReadOnlyBanner` 并将越权写按钮置灰禁用（附带所需角色 `title` 提示）。
 

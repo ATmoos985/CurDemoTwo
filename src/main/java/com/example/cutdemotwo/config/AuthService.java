@@ -41,7 +41,8 @@ public class AuthService {
             "planner:planner123:PLANNER:排程计划员",
             "operator:operator123:OPERATOR:裁床操作员",
             "inspector:inspector123:INSPECTOR:质检员",
-            "warehouse:warehouse123:WAREHOUSE:仓管员"
+            "warehouse:warehouse123:WAREHOUSE:仓管员",
+            "demo:demo123:DEMO:演示专员"
     );
     private static final byte[] JWT_HEADER_BYTES =
             "{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8);
@@ -410,6 +411,21 @@ public class AuthService {
 
     private void seedInitialUsersIfEmpty(String usersConfig) {
         if (credentialStore.countUsers() > 0) {
+            if ((usersConfig == null || usersConfig.isBlank()) && credentialStore.findUser("demo").isEmpty()) {
+                long nowMs = clock.millis();
+                credentialStore.createUserIfAbsent(new SecurityCredentialStore.UserRecord(
+                        "demo",
+                        "演示专员",
+                        AuthContext.ROLE_DEMO,
+                        PasswordHasher.hash("demo123"),
+                        true,
+                        1L,
+                        nowMs,
+                        nowMs,
+                        null,
+                        nowMs
+                ));
+            }
             return;
         }
         long nowMs = clock.millis();

@@ -70,12 +70,13 @@ Write-Host "  API 文档   : http://${BindAddress}:${Port}/api-v2/openapi.json"
 Write-Host "  健康探针   : http://${BindAddress}:${Port}/api/v2/health"
 Write-Host '  认证模式   : cutdemo.auth.enabled=true (HMAC-SHA256 + PBKDF2)'
 Write-Host ''
-Write-Host '  预置 5 角色演示账号（仅首次空库自动播种；已改密则以库内为准）：' -ForegroundColor Green
+Write-Host '  预置 6 角色演示账号（仅首次空库自动播种；已改密则以库内为准）：' -ForegroundColor Green
 Write-Host '    1. admin     / admin123      -> ADMIN     (系统管理员：全权限 + 用户/全站Agent/审计)'
 Write-Host '    2. planner   / planner123    -> PLANNER   (排程计划员：建单/排产/选定/个人Agent自助)'
 Write-Host '    3. operator  / operator123   -> OPERATOR  (裁床操作员：只读 + 开工/完工报工)'
 Write-Host '    4. inspector / inspector123  -> INSPECTOR (质检员：只读 + 验布打标/放行/复检处置)'
 Write-Host '    5. warehouse / warehouse123  -> WAREHOUSE (仓管员：只读 + 入库/领退/移库/盘点/报废)'
+Write-Host '    6. demo      / demo123       -> DEMO      (演示专员：精简展示模式，仅显示宣传页与示例沙盒)'
 Write-Host '====================================================================' -ForegroundColor Cyan
 Write-Host ''
 

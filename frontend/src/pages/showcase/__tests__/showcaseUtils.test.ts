@@ -145,6 +145,13 @@ describe('ShowcasePage 元数据、算例评估与对比表', () => {
 
     const unknownMarker = getCaseMeta({ id: 'unknown-m', kind: 'marker', group: '服装齐套', name: '新款式', note: '说明' });
     expect(unknownMarker.capGroup).toBe('2d-marker');
+
+    const laserMeta = getCaseMeta({ id: 'SHEET_METAL_LASER' });
+    expect(laserMeta.capGroup).toBe('2d-contour');
+    expect(laserMeta.featureTag).toContain('激光');
+    const laserReq: any = showcaseRequest('SHEET_METAL_LASER');
+    expect(laserReq.problem.constraintPack?.packId).toBe('sheet-metal');
+    expect(laserReq.problem.parts.some((pt: any) => Array.isArray(pt.shape?.holes) && pt.shape.holes.length > 0)).toBe(true);
   });
 
   it('summarizeCaseInput 覆盖 1D、2D 异形与无效 ID 降级', () => {

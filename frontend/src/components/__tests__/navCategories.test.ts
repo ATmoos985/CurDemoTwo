@@ -59,5 +59,21 @@ describe('buildNavCategories 左侧生产业务导航结构', () => {
     expect(plannerCats).toHaveLength(3);
     expect(plannerCats.reduce((sum, c) => sum + c.items.length, 0)).toBe(11);
     expect(plannerCats.find((c) => c.id === 'security')).toBeUndefined();
+
+    const demoCats = buildNavCategories({
+      candidateCount: 9,
+      clusterCount: 8,
+      auth: {
+        enabled: true,
+        authenticated: true,
+        username: 'demo',
+        displayName: '演示专员',
+        role: 'DEMO',
+        roles: ['DEMO']
+      }
+    });
+    expect(demoCats).toHaveLength(1);
+    expect(demoCats[0].items).toHaveLength(1);
+    expect(demoCats[0].items[0].href).toBe('#/showcase');
   });
 });

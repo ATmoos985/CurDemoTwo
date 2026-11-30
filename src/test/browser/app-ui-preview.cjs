@@ -6,7 +6,7 @@ assert.ok(base && ['localhost', '127.0.0.1'].includes(new URL(base).hostname));
 assert.ok(new URL(base).port && new URL(base).port !== '8080', 'isolated service required');
 
 const MODERN_ROUTES = [
-  ['overview', 'CutPlan 总览大屏'],
+  ['overview', 'CutPlan 智能排样与下料优化平台'],
   ['demands', '需求管理'],
   ['demand-library', '需求库'],
   ['clusters', '需求模板库'],
@@ -79,19 +79,19 @@ const LEGACY_REDIRECTS = [
       assert.equal(await page.locator('#nav-sub-inventory').isHidden(), true);
       assert.equal(await page.locator('#nav-sub-analytics').isHidden(), true);
 
-      // 点击左上角 CutPlan 徽标（展开态）直达总览大屏
+      // 点击左上角 CutPlan 徽标（展开态）直达产品全景概览
       await page.locator('.mp-nav-brand').click();
       await page.waitForFunction(() => location.hash === '#/overview');
-      await page.getByRole('heading', { name: 'CutPlan 总览大屏', exact: true, level: 1 }).waitFor();
+      await page.getByRole('heading', { name: 'CutPlan 智能排样与下料优化平台', exact: true, level: 1 }).waitFor();
       assert.equal(await page.locator('.mp-nav-brand').getAttribute('aria-current'), 'page');
 
-      // 切回工作台并收起侧栏后，再次点击左上角 CutPlan 徽标仍直达总览大屏
+      // 切回工作台并收起侧栏后，再次点击左上角 CutPlan 徽标仍直达产品全景概览
       await page.goto(base + '/app/#/workbench');
       await page.getByTestId('topbar-nav-toggle').click();
       await page.locator('.app.nav-collapsed').waitFor();
       await page.locator('.mp-nav-brand').click();
       await page.waitForFunction(() => location.hash === '#/overview');
-      await page.getByRole('heading', { name: 'CutPlan 总览大屏', exact: true, level: 1 }).waitFor();
+      await page.getByRole('heading', { name: 'CutPlan 智能排样与下料优化平台', exact: true, level: 1 }).waitFor();
       await page.getByTestId('topbar-nav-toggle').click();
       assert.deepEqual(errors, []);
     });
