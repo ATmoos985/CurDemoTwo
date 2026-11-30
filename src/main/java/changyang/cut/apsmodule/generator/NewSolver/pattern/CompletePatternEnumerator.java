@@ -23,7 +23,7 @@ public final class CompletePatternEnumerator {
 
     private static final Logger log = LoggerFactory.getLogger(CompletePatternEnumerator.class);
 
-    public static final int DEFAULT_MAX_PATTERNS_LIMIT = 50_000;
+    public static final int DEFAULT_MAX_PATTERNS_LIMIT = 100_000;
 
     private final SolverParameters params;
     private final int maxDistinctWidths;

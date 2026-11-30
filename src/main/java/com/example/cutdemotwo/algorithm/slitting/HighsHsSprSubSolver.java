@@ -14,8 +14,13 @@ final class HighsHsSprSubSolver implements HsSprSubSolver {
 
     @Override
     public LpResult solveLp(LpModel model, long deadlineNanos) {
-        long remMs = Math.max(100L, Math.min(15_000L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())));
-        double sec = Math.max(0.1, remMs / 1000.0);
+        long remMs = remainingBudgetMs(deadlineNanos);
+        if (remMs <= 80L) {
+            return new LpResult(false, false, Double.NaN, new double[model.numVars()]);
+        }
+        long ipcMarginMs = Math.min(350L, Math.max(60L, remMs / 6));
+        long solverMs = Math.max(40L, Math.min(15_000L, remMs - ipcMarginMs));
+        double sec = Math.max(0.05, solverMs / 1000.0);
         HighsProcessBridge.GenericSolveRequest req = new HighsProcessBridge.GenericSolveRequest(
                 false,
                 model.numVars(),
@@ -38,9 +43,14 @@ final class HighsHsSprSubSolver implements HsSprSubSolver {
 
     @Override
     public MipResult solveMip(MipModel model, long deadlineNanos) {
-        long remMs = Math.max(100L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
-        long targetMs = model.timeLimitMs() > 0 ? Math.min(model.timeLimitMs(), remMs) : remMs;
-        double sec = Math.max(0.1, targetMs / 1000.0);
+        long remMs = remainingBudgetMs(deadlineNanos);
+        if (remMs <= 80L) {
+            return new MipResult(false, false, Double.NaN, new double[model.numVars()]);
+        }
+        long ipcMarginMs = Math.min(350L, Math.max(60L, remMs / 6));
+        long maxSafeMs = Math.max(40L, remMs - ipcMarginMs);
+        long targetMs = model.timeLimitMs() > 0 ? Math.min(model.timeLimitMs(), maxSafeMs) : maxSafeMs;
+        double sec = Math.max(0.05, targetMs / 1000.0);
         HighsProcessBridge.GenericSolveRequest req = new HighsProcessBridge.GenericSolveRequest(
                 true,
                 model.numVars(),
@@ -59,6 +69,13 @@ final class HighsHsSprSubSolver implements HsSprSubSolver {
         );
         HighsProcessBridge.NativeSolution sol = bridge.solveGeneric(req, deadlineNanos);
         return new MipResult(sol.optimal(), sol.feasible(), sol.objective(), sol.values());
+    }
+
+    private static long remainingBudgetMs(long deadlineNanos) {
+        if (deadlineNanos <= 0L) {
+            return 20_000L;
+        }
+        return TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
     }
 
     private static HighsProcessBridge.MpsSense[] toMpsSense(RowSense[] senses) {

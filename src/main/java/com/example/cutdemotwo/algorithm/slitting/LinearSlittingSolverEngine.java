@@ -48,17 +48,9 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
-    public LinearSlittingSolverEngine() {
-        this(DEFAULT_CHILD_XMX, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS);
-    }
-
-    public LinearSlittingSolverEngine(String childXmx) {
-        this(childXmx, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS);
-    }
-
-    public LinearSlittingSolverEngine(String childXmx, int childThreads) {
-        this(childXmx, childThreads, DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS);
-    }
+    public LinearSlittingSolverEngine() { this(DEFAULT_CHILD_XMX, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS); }
+    public LinearSlittingSolverEngine(String childXmx) { this(childXmx, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS); }
+    public LinearSlittingSolverEngine(String childXmx, int childThreads) { this(childXmx, childThreads, DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS); }
 
     public LinearSlittingSolverEngine(String childXmx, int childThreads, int maxIdleWorkers, long idleTtlSeconds, int maxActiveWorkers) {
         this.childXmx = normalizeChildXmx(childXmx);
@@ -72,19 +64,12 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         registerShutdownCleanup(this);
     }
 
-    public LinearSlittingSolverEngine(
-            String childXmx,
-            String childThreads,
-            int maxIdleWorkers,
-            long idleTtlSeconds,
-            int maxActiveWorkers) {
+    public LinearSlittingSolverEngine(String childXmx, String childThreads, int maxIdleWorkers, long idleTtlSeconds, int maxActiveWorkers) {
         this(childXmx, normalizeChildThreads(childThreads), maxIdleWorkers, idleTtlSeconds, maxActiveWorkers);
     }
 
     private ScheduledExecutorService createIdleReaper(int maxIdle, long ttlSeconds) {
-        if (maxIdle <= 0) {
-            return null;
-        }
+        if (maxIdle <= 0) return null;
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "slitting-idle-reaper");
             t.setDaemon(true);
@@ -96,94 +81,65 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     }
 
     static int normalizeMaxIdleWorkers(int raw) {
-        if (raw < 0 || raw > MAX_WORKERS_LIMIT) {
-            throw new IllegalArgumentException("无效的一维空闲子进程上限配置 cutdemo.slitting.max-idle-workers: " + raw);
-        }
+        if (raw < 0 || raw > MAX_WORKERS_LIMIT) throw new IllegalArgumentException("无效的一维空闲子进程上限配置 cutdemo.slitting.max-idle-workers: " + raw);
         return raw;
     }
 
     static long normalizeIdleTtlSeconds(long raw) {
-        if (raw < 1L || raw > 86_400L) {
-            throw new IllegalArgumentException("无效的一维空闲子进程存活时间配置 cutdemo.slitting.idle-ttl-seconds: " + raw);
-        }
+        if (raw < 1L || raw > 86_400L) throw new IllegalArgumentException("无效的一维空闲子进程存活时间配置 cutdemo.slitting.idle-ttl-seconds: " + raw);
         return raw;
     }
 
     static int normalizeMaxActiveWorkers(int raw) {
-        if (raw < 1 || raw > MAX_WORKERS_LIMIT) {
-            throw new IllegalArgumentException("无效的一维并发活跃子进程上限配置 cutdemo.slitting.max-active-workers: " + raw);
-        }
+        if (raw < 1 || raw > MAX_WORKERS_LIMIT) throw new IllegalArgumentException("无效的一维并发活跃子进程上限配置 cutdemo.slitting.max-active-workers: " + raw);
         return raw;
     }
 
     int maxIdleWorkers() { return maxIdleWorkers; }
     long idleTtlSeconds() { return idleTtlSeconds; }
     int maxActiveWorkers() { return maxActiveWorkers; }
-
-    static int defaultChildThreads() {
-        return defaultChildThreads(Runtime.getRuntime().availableProcessors());
-    }
-
-    static int defaultChildThreads(int availableProcessors) {
-        return Math.max(1, Math.min(3, Math.max(1, availableProcessors) / 2));
-    }
+    static int defaultChildThreads() { return defaultChildThreads(Runtime.getRuntime().availableProcessors()); }
+    static int defaultChildThreads(int availableProcessors) { return Math.max(1, Math.min(3, Math.max(1, availableProcessors) / 2)); }
 
     static int normalizeChildThreads(String raw) {
         String value = raw == null ? "" : raw.trim();
-        if (value.isEmpty() || "auto".equalsIgnoreCase(value)) {
-            return defaultChildThreads();
-        }
-        int parsed;
+        if (value.isEmpty() || "auto".equalsIgnoreCase(value)) return defaultChildThreads();
         try {
-            parsed = Integer.parseInt(value);
+            return normalizeChildThreads(Integer.parseInt(value));
         } catch (NumberFormatException error) {
             throw new IllegalArgumentException("无效的一维子进程线程上限配置 cutdemo.slitting.child-threads: " + raw, error);
         }
-        return normalizeChildThreads(parsed);
     }
 
     static int normalizeChildThreads(int raw) {
-        if (raw < 1 || raw > MAX_CHILD_THREADS) {
-            throw new IllegalArgumentException("无效的一维子进程线程上限配置 cutdemo.slitting.child-threads: " + raw);
-        }
+        if (raw < 1 || raw > MAX_CHILD_THREADS) throw new IllegalArgumentException("无效的一维子进程线程上限配置 cutdemo.slitting.child-threads: " + raw);
         return raw;
     }
 
     static int resolveKernelParallelThreads() {
         String configured = System.getProperty("cutting.parallel.globalThreads");
         if (configured != null && !configured.isBlank()) {
-            try {
-                return Math.max(1, Math.min(MAX_CHILD_THREADS, Integer.parseInt(configured.trim())));
-            } catch (NumberFormatException ignored) {
-                // ignore malformed override and fall back to adaptive default
-            }
+            try { return Math.max(1, Math.min(MAX_CHILD_THREADS, Integer.parseInt(configured.trim()))); }
+            catch (NumberFormatException ignored) {}
         }
         return defaultChildThreads();
     }
 
-    int childThreads() {
-        return childThreads;
-    }
+    int childThreads() { return childThreads; }
 
     private static void registerShutdownCleanup(LinearSlittingSolverEngine engine) {
         WeakReference<LinearSlittingSolverEngine> ref = new WeakReference<>(engine);
         try {
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 LinearSlittingSolverEngine target = ref.get();
-                if (target != null) {
-                    target.close();
-                }
+                if (target != null) target.close();
             }, "slitting-worker-pool-shutdown"));
-        } catch (IllegalStateException ignored) {
-            // JVM already shutting down
-        }
+        } catch (IllegalStateException ignored) {}
     }
 
     static String normalizeChildXmx(String raw) {
         String value = raw == null ? "" : raw.trim();
-        if (!value.matches("([1-9][0-9]{1,4}[mM]|[1-9][0-9]{0,1}[gG])")) {
-            throw new IllegalArgumentException("无效的一维子进程堆上限配置 cutdemo.slitting.child-xmx: " + raw);
-        }
+        if (!value.matches("([1-9][0-9]{1,4}[mM]|[1-9][0-9]{0,1}[gG])")) throw new IllegalArgumentException("无效的一维子进程堆上限配置 cutdemo.slitting.child-xmx: " + raw);
         return value;
     }
 
@@ -252,7 +208,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
 
             long totalTimeoutNanos = TimeUnit.SECONDS.toNanos(Math.max(1, problem.timeLimitSeconds()));
             long deadlineNanos = System.nanoTime() + totalTimeoutNanos;
-            String response = executeOnWarmWorker(input, output, problem.timeLimitSeconds(), deadlineNanos);
+            String response = executeOnWarmWorker(input, output, deadlineNanos);
 
             if ("INVALID".equals(response)) {
                 throw new SlittingValidation.ValidationException("INVALID_RESULT", "内核候选结果未通过独立验收，未发布结果");
@@ -273,7 +229,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         }
     }
 
-    private String executeOnWarmWorker(Path input, Path output, int timeLimitSeconds, long deadlineNanos) throws IOException {
+    private String executeOnWarmWorker(Path input, Path output, long deadlineNanos) throws IOException {
         acquireActivePermit(deadlineNanos);
         try {
             for (int attempt = 0; attempt < 2; attempt++) {
@@ -289,7 +245,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                 boolean abnormalExit = false;
                 String response = null;
                 try {
-                    response = worker.solve(input, output, timeLimitSeconds, deadlineNanos);
+                    response = worker.solve(input, output, deadlineNanos);
                     keepWarm = ("OK".equals(response) || "INVALID".equals(response)) && worker.isAlive() && !closed.get();
                     if (!keepWarm && !"OK".equals(response) && !"INVALID".equals(response)) {
                         abnormalExit = true;
@@ -555,12 +511,14 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                 }
                 Path inputPath = Path.of(new String(decoder.decode(parts[1]), StandardCharsets.UTF_8));
                 Path outputPath = Path.of(new String(decoder.decode(parts[2]), StandardCharsets.UTF_8));
-                int timeLimitSeconds = Integer.parseInt(parts[3]);
-                requestDeadlineNanos.set(System.nanoTime() + TimeUnit.SECONDS.toNanos(Math.max(1, timeLimitSeconds)));
+                long workerBudgetMs = parseWorkerBudgetMs(parts[3]);
+                long watchdogMs = workerBudgetMs + 350L;
+                long internalBudgetOverrideMs = Math.max(150L, workerBudgetMs - 150L);
+                requestDeadlineNanos.set(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(watchdogMs));
                 try {
                     SlittingProblem problem = SlittingInternalJson.readProblem(Files.readAllBytes(inputPath));
                     SlittingValidation.validateProblem(problem);
-                    var detailed = solveKernelWithDiagnostics(problem);
+                    var detailed = solveKernelWithDiagnostics(problem, internalBudgetOverrideMs);
                     Files.write(outputPath, SlittingInternalJson.writeResult(detailed.result()));
                     Files.write(outputPath.resolveSibling("diagnostics.json"),
                             SlittingInternalJson.writeDiagnostics(detailed.diagnostics()));
@@ -686,15 +644,21 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
             return process.isAlive();
         }
 
-        String solve(Path input, Path output, int timeLimitSeconds, long deadlineNanos) throws IOException {
+        String solve(Path input, Path output, long deadlineNanos) throws IOException {
             stderrBuffer.reset();
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+            if (remainingMs <= 0L) {
+                throw new ComputationTimeout();
+            }
+            long ioAndValidationMarginMs = computeIoAndValidationMarginMs(remainingMs);
+            long workerBudgetMs = Math.max(250L, remainingMs - ioAndValidationMarginMs);
             var encoder = Base64.getEncoder();
             String commandLine = "SOLVE "
                     + encoder.encodeToString(input.toString().getBytes(StandardCharsets.UTF_8))
                     + " "
                     + encoder.encodeToString(output.toString().getBytes(StandardCharsets.UTF_8))
                     + " "
-                    + timeLimitSeconds;
+                    + workerBudgetMs + "ms";
             stdin.write(commandLine);
             stdin.newLine();
             stdin.flush();
@@ -786,19 +750,34 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
             }
         }
     }
-    static SlittingResult solveKernel(SlittingProblem p) {
-        return solveKernelWithDiagnostics(p).result();
+    private static long computeIoAndValidationMarginMs(long remainingMs) {
+        return remainingMs <= 600L ? Math.max(80L, remainingMs / 4) : Math.min(1_200L, Math.max(400L, remainingMs / 15));
     }
 
-    static OrToolsSlittingDiagnostics.DetailedResult solveKernelWithDiagnostics(SlittingProblem p) {
+    private static long parseWorkerBudgetMs(String rawBudget) {
+        String trimmed = rawBudget == null ? "" : rawBudget.trim();
+        return trimmed.endsWith("ms")
+                ? Math.max(150L, Long.parseLong(trimmed.substring(0, trimmed.length() - 2)))
+                : Math.max(1L, Long.parseLong(trimmed)) * 1000L;
+    }
+
+    static SlittingResult solveKernel(SlittingProblem p) { return solveKernelWithDiagnostics(p, -1L).result(); }
+    static OrToolsSlittingDiagnostics.DetailedResult solveKernelWithDiagnostics(SlittingProblem p) { return solveKernelWithDiagnostics(p, -1L); }
+
+    static OrToolsSlittingDiagnostics.DetailedResult solveKernelWithDiagnostics(SlittingProblem p, long overrideBudgetMs) {
         long kernelStartedAt = System.currentTimeMillis();
         SlittingValidation.validateProblem(p);
-        long totalMs = p.timeLimitSeconds() * 1000L;
-        boolean warmWorker = Boolean.getBoolean(WARM_WORKER_PROP);
-        long startupMarginMs = warmWorker
-                ? Math.min(3_000L, Math.max(1_000L, totalMs / 15))
-                : Math.min(4_500L, Math.max(1_500L, totalMs / 4));
-        long internalBudgetMs = Math.max(500L, totalMs - startupMarginMs);
+        long internalBudgetMs;
+        if (overrideBudgetMs > 0L) {
+            internalBudgetMs = Math.max(250L, overrideBudgetMs);
+        } else {
+            long totalMs = p.timeLimitSeconds() * 1000L;
+            boolean warmWorker = Boolean.getBoolean(WARM_WORKER_PROP);
+            long startupMarginMs = warmWorker
+                    ? Math.min(3_000L, Math.max(1_000L, totalMs / 15))
+                    : Math.min(4_500L, Math.max(1_500L, totalMs / 4));
+            internalBudgetMs = Math.max(500L, totalMs - startupMarginMs);
+        }
 
         // 当启用单车刀数上限、危险细边禁区、切缝损耗或多宽母卷池时，切换至严格物理约束与多宽联合求解器；
         // 未启用时完整保留原有高性能列生成 + v2 全空间增强内核，并在输出端统一执行换刀 TSP 排序。
@@ -820,7 +799,17 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         String batchRegFallbackReason = null;
         if (fast && p.isBatchRegularizationEnabled()) {
             batchRegFallbackReason = "快捷预览模式已跳过批量规整，专注验证能否搭切与是否需超产；请使用精确解执行最终优化";
-        } else if (!fast && !evenHalfspaceMode) {
+        }
+        if (fast) {
+            OrToolsBatchRegularizationAdapter.AttemptOutcome fastOutcome =
+                    OrToolsBatchRegularizationAdapter.trySolveFastPreview(
+                            p, internalBudgetMs, kernelStartedAt, batchRegFallbackReason);
+            if (fastOutcome.detailed() != null) {
+                return fastOutcome.detailed();
+            }
+            long elapsedAfterFast = System.currentTimeMillis() - kernelStartedAt;
+            internalBudgetMs = Math.max(500L, internalBudgetMs - elapsedAfterFast);
+        } else if (!evenHalfspaceMode) {
             OrToolsBatchRegularizationAdapter.AttemptOutcome hsOutcome =
                     OrToolsBatchRegularizationAdapter.trySolveHsSpr(p, internalBudgetMs, kernelStartedAt);
             if (hsOutcome.detailed() != null) {
