@@ -66,6 +66,31 @@ void addDiverseSeed(std::vector<SolutionState>& seeds, const SolutionState& cand
     if (seeds.size() > maxSeeds) seeds.resize(maxSeeds);
 }
 
+bool detectMultiOriWithZero(const PreparedContext& ctx, std::vector<int>& outZeroOriIdx, bool& outAllZeroIsIdx0) {
+    outZeroOriIdx.assign(ctx.itemTypes.size(), -1);
+    outAllZeroIsIdx0 = true;
+    bool hasMulti = false;
+    for (size_t ti = 0; ti < ctx.itemTypes.size(); ++ti) {
+        const auto& os = ctx.itemTypes[ti].orientations;
+        if (os.size() > 1) hasMulti = true;
+        int zIdx = -1;
+        for (int oi = 0; oi < static_cast<int>(os.size()); ++oi) {
+            if (normAngleDeg(os[oi].angleDeg) == 0) {
+                zIdx = oi;
+                break;
+            }
+        }
+        if (zIdx < 0) {
+            outZeroOriIdx.clear();
+            outAllZeroIsIdx0 = false;
+            return false;
+        }
+        if (zIdx != 0) outAllZeroIsIdx0 = false;
+        outZeroOriIdx[ti] = zIdx;
+    }
+    return hasMulti;
+}
+
 } // namespace
 
 int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
@@ -101,6 +126,15 @@ int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
             pushSeed(7, PlacementMode::COMPACT_GRAVITY, true);     pushSeed(5, PlacementMode::MIN_BBOX, true);
             pushSeed(8, PlacementMode::LEFT_BOTTOM, false);        pushSeed(12, PlacementMode::LEFT_BOTTOM, false);
             pushSeed(10, PlacementMode::LEFT_BOTTOM, false);       pushSeed(11, PlacementMode::COMPACT_GRAVITY, true);
+        }
+        std::vector<int> zeroOriIdx;
+        bool allZeroIdx0 = false;
+        if (detectMultiOriWithZero(ctx, zeroOriIdx, allZeroIdx0)) {
+            pushSeed(19, PlacementMode::MAX_CONTACT_LOCAL, false);
+            pushSeed(19, PlacementMode::BOTTOM_LEFT, false);
+            pushSeed(19, PlacementMode::COMPACT_GRAVITY, false);
+            pushSeed(20, PlacementMode::MAX_CONTACT_LOCAL, false);
+            pushSeed(21, PlacementMode::BOTTOM_LEFT, false);
         }
     } else {
         pushSeed(0, PlacementMode::COMPACT_GRAVITY, false); pushSeed(0, PlacementMode::MAX_CONTACT_LOCAL, true);
@@ -493,13 +527,21 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
     auto refineDeadline = ctx.deadline - std::chrono::milliseconds(std::min<int64_t>(220, std::max<int64_t>(50, req.timeLimitMs / 12)));
 
     SolutionState bestSol; std::vector<SolutionState> stripSeeds;
-    bool usePeriodicPre = ctx.isStripMode && ctx.isRectMaterial && ctx.totalRequested >= 28 &&
+    bool usePeriodicPre = ctx.isStripMode && ctx.isRectMaterial && ctx.totalRequested >= 16 &&
                           ctx.totalRequested <= 80 && !laserModel.active &&
                           ctx.exclusions.empty() && ctx.numOrientGroups == 0;
     if (usePeriodicPre && !ctx.shouldStopAt(refineDeadline)) {
-        auto periodicDead = std::min(refineDeadline, ctx.startTime + totalBudget * 44 / 100);
+        auto periodicDur = (ctx.totalRequested < 28)
+            ? std::min(totalBudget * 18 / 100, std::chrono::duration_cast<decltype(totalBudget)>(std::chrono::milliseconds(900)))
+            : (totalBudget * 44 / 100);
+        auto periodicDead = std::min(refineDeadline, ctx.startTime + periodicDur);
         if (buildPeriodicStripSeeds(ctx, nfp, workers, periodicDead, bestSol, stripSeeds) && bestSol.complete) {
-            gaDeadline = std::min(refineDeadline, std::chrono::steady_clock::now() + totalBudget * 8 / 100);
+            if (ctx.totalRequested < 28) {
+                auto smallGaDur = std::min(totalBudget * 18 / 100, std::chrono::duration_cast<decltype(totalBudget)>(std::chrono::milliseconds(900)));
+                gaDeadline = std::min(refineDeadline, std::chrono::steady_clock::now() + smallGaDur);
+            } else {
+                gaDeadline = std::min(refineDeadline, std::chrono::steady_clock::now() + totalBudget * 8 / 100);
+            }
         }
     }
     int maxGen = bestSol.complete ? 4 : ((ctx.totalRequested >= 80) ? 14 : 32);
@@ -533,6 +575,11 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                 }
             }
 
+            std::vector<int> zeroOriIdx;
+            bool allZeroIsIdx0 = false;
+            const bool multiOriWithZero = (ctx.isStripMode && !laserModel.active &&
+                                           detectMultiOriWithZero(ctx, zeroOriIdx, allZeroIsIdx0));
+
             if (workers > 1 && (stripSeeds.size() > 1 || ctx.isStripMode) && nfp.isConcurrentSafe() && !ctx.shouldStopAt(refineDeadline)) {
                 size_t nThr = ctx.isStripMode ? targetParallel : std::min<size_t>(targetParallel, stripSeeds.size());
                 SharedBestStrip sharedBest;
@@ -541,12 +588,91 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                 std::atomic<int64_t> parExplored{0};
                 std::vector<std::thread> threads;
                 threads.reserve(nThr);
+                const bool useZeroWorker = (multiOriWithZero && nThr >= 3);
                 for (size_t si = 0; si < nThr; ++si) {
                     threads.emplace_back([&, si]() {
                         NfpCache localNfp(ctx, &nfp, true);
+                        if (useZeroWorker && si == nThr - 1) {
+                            PreparedContext zeroCtx = ctx;
+                            zeroCtx.progress = nullptr;
+                            zeroCtx.req.stagnationMs = 0;
+                            zeroCtx.deadline = refineDeadline;
+                            for (size_t ti = 0; ti < zeroCtx.itemTypes.size(); ++ti) {
+                                PreparedOri zOri = ctx.itemTypes[ti].orientations[zeroOriIdx[ti]];
+                                zOri.oriIdx = 0;
+                                zeroCtx.itemTypes[ti].orientations.clear();
+                                zeroCtx.itemTypes[ti].orientations.push_back(std::move(zOri));
+                            }
+                            NfpCache zeroNfp(zeroCtx, allZeroIsIdx0 ? &nfp : nullptr, allZeroIsIdx0);
+                            if (!allZeroIsIdx0 && zeroCtx.totalRequested <= 40) {
+                                zeroNfp.prewarmAll(hasSoftDefects, 1);
+                            }
+
+                            SolutionState zBest;
+                            std::vector<SolutionState> zSeeds;
+                            int64_t lastPromotedZeroLen = std::numeric_limits<int64_t>::max();
+                            auto promoteZeroSol = [&](const SolutionState& zSol) {
+                                if (!zSol.complete || zSol.placements.empty()) return;
+                                SolutionState lifted = zSol;
+                                for (auto& p : lifted.placements) {
+                                    p.oriIdx = zeroOriIdx[p.typeIdx];
+                                    updatePlacementBox(ctx, p);
+                                }
+                                compactDirectional(ctx, lifted.placements, ctx.maxY64,
+                                                   std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(25)));
+                                lifted.usedLength64 = computeUsedLength64(ctx, lifted.placements);
+                                nfpSlideDownPass(ctx, lifted.placements, lifted.usedLength64, localNfp,
+                                                 std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(40)));
+                                lifted.usedLength64 = computeUsedLength64(ctx, lifted.placements);
+                                orientFlipCompactionPass(ctx, lifted.placements, lifted.usedLength64, localNfp,
+                                                         std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(50)));
+                                lifted.usedLength64 = computeUsedLength64(ctx, lifted.placements);
+                                lifted.placedCount = static_cast<int>(lifted.placements.size());
+                                lifted.placedAreaMm2 = computeSolutionArea(ctx, lifted.placements);
+                                lifted.complete = (lifted.placedCount == ctx.totalRequested);
+                                if (lifted.complete &&
+                                    lifted.usedLength64 < sharedBest.bestLen64.load(std::memory_order_relaxed) &&
+                                    validateSolutionExact(ctx, lifted.placements)) {
+                                    publishSharedBest(&sharedBest, lifted);
+                                    reportIrregularProgress(ctx, lifted);
+                                    parExplored.fetch_add(1, std::memory_order_relaxed);
+                                }
+                            };
+
+                            auto slice1End = std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(350));
+                            gaEngineLoop(zeroCtx, zeroNfp, zBest, &zSeeds, 919191ULL, 14, false, slice1End, 1, nullptr);
+                            if (zBest.complete && validateSolutionExact(zeroCtx, zBest.placements)) {
+                                lastPromotedZeroLen = zBest.usedLength64;
+                                promoteZeroSol(zBest);
+                            }
+                            if (zSeeds.empty() && zBest.complete) zSeeds.push_back(zBest);
+
+                            int sliceIdx = 0;
+                            while (!ctx.shouldStopAt(refineDeadline) && zBest.complete) {
+                                auto sliceEnd = std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(300));
+                                zeroCtx.deadline = sliceEnd;
+                                if ((sliceIdx % 2) == 0) {
+                                    glsCompactStrip(zeroCtx, zeroNfp, zBest, sliceEnd, 919201ULL + sliceIdx * 101ULL, nullptr, nullptr);
+                                } else {
+                                    SolutionState ilsSol = (zSeeds.size() > 1 && sliceIdx == 1) ? zSeeds[1] : zBest;
+                                    bool zChg = stripOrderIls(zeroCtx, zeroNfp, ilsSol, sliceEnd, 919301ULL + sliceIdx * 101ULL, nullptr, nullptr);
+                                    if (zChg && ilsSol.usedLength64 < zBest.usedLength64 && validateSolutionExact(zeroCtx, ilsSol.placements)) {
+                                        zBest = std::move(ilsSol);
+                                    }
+                                }
+                                if (sliceIdx == 0 || zBest.usedLength64 < lastPromotedZeroLen) {
+                                    lastPromotedZeroLen = zBest.usedLength64;
+                                    promoteZeroSol(zBest);
+                                }
+                                ++sliceIdx;
+                            }
+                            return;
+                        }
+
                         SolutionState localSol = (si == 0 || si >= stripSeeds.size()) ? bestSol : stripSeeds[si];
                         bool chg = false;
-                        if (ctx.isStripMode && ctx.totalRequested <= 140 && si == 1) {
+                        if (ctx.isStripMode && ctx.totalRequested <= 140 &&
+                            (si == 1 || (useZeroWorker && nThr >= 4 && si == 2))) {
                             chg = stripOrderIls(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest, &laserModel);
                         } else {
                             chg = glsCompactStrip(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest, &laserModel);
@@ -575,6 +701,20 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                     }
                 }
             }
+        }
+    }
+
+    if (!laserModel.active && bestSol.complete && bestSol.placements.size() <= 48 &&
+        !ctx.shouldStopAt(ctx.deadline - std::chrono::milliseconds(40))) {
+        SolutionState polished = bestSol;
+        if (orientFlipCompactionPass(ctx, polished.placements, polished.usedLength64, nfp,
+                                     std::min(ctx.deadline - std::chrono::milliseconds(20),
+                                              std::chrono::steady_clock::now() + std::chrono::milliseconds(80))) &&
+            validateSolutionExact(ctx, polished.placements)) {
+            bestSol = std::move(polished);
+            bestSol.placedCount = static_cast<int>(bestSol.placements.size());
+            bestSol.placedAreaMm2 = computeSolutionArea(ctx, bestSol.placements);
+            reportIrregularProgress(ctx, bestSol);
         }
     }
 

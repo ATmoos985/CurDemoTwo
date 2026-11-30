@@ -117,6 +117,110 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
     }
 }
 
+bool orientFlipCompactionPass(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                              int64_t& ioUsedLen64, NfpCache& nfp,
+                              std::chrono::steady_clock::time_point deadline) {
+    if (!ctx.isStripMode || ps.empty() || ps.size() > 48 || ctx.numOrientGroups > 0 || ctx.shouldStopAt(deadline)) {
+        return false;
+    }
+    bool anyMultiOri = false;
+    for (const auto& p : ps) {
+        if (ctx.itemTypes[p.typeIdx].orientations.size() > 1) { anyMultiOri = true; break; }
+    }
+    if (!anyMultiOri) return false;
+
+    bool overallImproved = false;
+    for (int pass = 0; pass < 3 && !ctx.shouldStopAt(deadline); ++pass) {
+        bool passImproved = false;
+        std::vector<size_t> order(ps.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return ps[a].exactBbox.maxY > ps[b].exactBbox.maxY;
+        });
+        size_t limit = std::min<size_t>(order.size(), 12);
+        for (size_t k = 0; k < limit && !ctx.shouldStopAt(deadline); ++k) {
+            size_t idx = order[k];
+            const auto& item = ctx.itemTypes[ps[idx].typeIdx];
+            int numOri = static_cast<int>(item.orientations.size());
+            if (numOri <= 1) continue;
+            const int origOri = ps[idx].oriIdx;
+            const IRect targetBox = ps[idx].exactBbox;
+
+            std::vector<size_t> liftAbove;
+            for (size_t j = 0; j < ps.size(); ++j) {
+                if (j == idx) continue;
+                const auto& jb = ps[j].exactBbox;
+                if (jb.minY >= targetBox.minY && jb.maxX > targetBox.minX - 200 && jb.minX < targetBox.maxX + 200 &&
+                    jb.maxY >= targetBox.maxY - 2000) {
+                    liftAbove.push_back(j);
+                }
+            }
+            std::sort(liftAbove.begin(), liftAbove.end(), [&](size_t a, size_t b) {
+                return ps[a].exactBbox.maxY > ps[b].exactBbox.maxY;
+            });
+            if (liftAbove.size() > 2) liftAbove.resize(2);
+
+            for (int variant = 0; variant < (liftAbove.empty() ? 1 : 2) && !ctx.shouldStopAt(deadline); ++variant) {
+                std::vector<uint8_t> dropped(ps.size(), 0);
+                dropped[idx] = 1;
+                std::vector<PieceOrderEntry> upperTail;
+                if (variant == 1) {
+                    for (size_t lj : liftAbove) {
+                        dropped[lj] = 1;
+                        upperTail.push_back({ps[lj].typeIdx, ps[lj].oriIdx});
+                    }
+                    std::sort(upperTail.begin(), upperTail.end(), [&](const PieceOrderEntry& a, const PieceOrderEntry& b) {
+                        return ctx.itemTypes[a.typeIdx].netArea > ctx.itemTypes[b.typeIdx].netArea;
+                    });
+                }
+                std::vector<PlacementState> prefix;
+                prefix.reserve(ps.size());
+                for (size_t j = 0; j < ps.size(); ++j) {
+                    if (!dropped[j]) {
+                        prefix.push_back(ps[j]);
+                        prefix.back().instId = static_cast<int>(prefix.size()) - 1;
+                    }
+                }
+
+                for (int oi = 0; oi < numOri && !ctx.shouldStopAt(deadline); ++oi) {
+                    if (oi == origOri) continue;
+                    auto tryDead = std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(25));
+                    auto step1 = constructNfpPartial(ctx, nfp, prefix, {{ps[idx].typeIdx, oi}},
+                                                     PlacementMode::MAX_CONTACT_LOCAL, false, true, tryDead, 0ULL, nullptr, nullptr);
+                    if (step1.placements.size() != prefix.size() + 1) continue;
+                    SolutionState candSol = std::move(step1);
+                    if (!upperTail.empty()) {
+                        auto tryDead2 = std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(25));
+                        candSol = constructNfpPartial(ctx, nfp, candSol.placements, upperTail,
+                                                      PlacementMode::MAX_CONTACT_LOCAL, true, true, tryDead2, 0ULL, nullptr, nullptr);
+                    }
+                    if (candSol.placements.size() != ps.size()) continue;
+                    compactDirectional(ctx, candSol.placements, ctx.maxY64,
+                                       std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(15)));
+                    int64_t tmpLen = computeUsedLength64(ctx, candSol.placements);
+                    nfpSlideDownPass(ctx, candSol.placements, tmpLen, nfp,
+                                     std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(20)));
+                    int64_t newLen = computeUsedLength64(ctx, candSol.placements);
+                    if (newLen < ioUsedLen64 && validateSolutionExact(ctx, candSol.placements)) {
+                        for (size_t pi = 0; pi < candSol.placements.size(); ++pi) {
+                            candSol.placements[pi].instId = static_cast<int>(pi);
+                        }
+                        ps = std::move(candSol.placements);
+                        ioUsedLen64 = newLen;
+                        passImproved = true;
+                        overallImproved = true;
+                        break;
+                    }
+                }
+                if (passImproved) break;
+            }
+            if (passImproved) break;
+        }
+        if (!passImproved) break;
+    }
+    return overallImproved;
+}
+
 void publishSharedBest(SharedBestStrip* sharedBest, const SolutionState& candSol) {
     if (!sharedBest) return;
     int64_t cur = sharedBest->bestLen64.load(std::memory_order_relaxed);
@@ -331,6 +435,11 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
         compactDirectional(ctx, cand0, bestSol.usedLength64, std::chrono::steady_clock::now() + std::chrono::milliseconds(60));
         nfpSlideDownPass(ctx, cand0, bestSol.usedLength64, nfp, std::chrono::steady_clock::now() + std::chrono::milliseconds(80));
         int64_t len0 = computeUsedLength64(ctx, cand0);
+        if (!laserActive && cand0.size() <= 48 && !ctx.shouldStopAt(deadline - std::chrono::milliseconds(80))) {
+            orientFlipCompactionPass(ctx, cand0, len0, nfp,
+                std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(55)));
+            len0 = computeUsedLength64(ctx, cand0);
+        }
         if (len0 < bestSol.usedLength64 && validateSolutionExact(ctx, cand0)) {
             bestSol.placements = std::move(cand0); bestSol.usedLength64 = len0; improved = true;
             publishSharedBest(sharedBest, bestSol);

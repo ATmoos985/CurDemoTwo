@@ -352,7 +352,7 @@ bool tryAssembleZipperNfp(const PreparedContext& ctx, NfpCache& nfp,
 bool buildPeriodicStripSeeds(const PreparedContext& ctx, NfpCache& nfp, int workers,
                              std::chrono::steady_clock::time_point phaseDeadline,
                              SolutionState& ioBest, std::vector<SolutionState>& ioSeeds) {
-    if (!ctx.isStripMode || !ctx.isRectMaterial || ctx.totalRequested < 28 ||
+    if (!ctx.isStripMode || !ctx.isRectMaterial || ctx.totalRequested < 16 ||
         ctx.totalRequested > 80 || !ctx.exclusions.empty() || ctx.numOrientGroups > 0 ||
         ctx.shouldStopAt(phaseDeadline)) {
         return false;
@@ -371,7 +371,10 @@ bool buildPeriodicStripSeeds(const PreparedContext& ctx, NfpCache& nfp, int work
     auto rem = phaseDeadline - now;
     if (rem < std::chrono::milliseconds(350)) return false;
 
-    auto subDead = now + rem * 78 / 100;
+    auto subDur = (ctx.totalRequested < 28)
+        ? std::min(rem * 72 / 100, std::chrono::duration_cast<decltype(rem)>(std::chrono::milliseconds(650)))
+        : (rem * 78 / 100);
+    auto subDead = now + subDur;
     SolutionState sub;
     if (!solveSubBlock(ctx, nfp, workers, blockQtys[0], subDead, phaseDeadline, 717171ULL, sub)) {
         return false;
@@ -398,10 +401,11 @@ bool buildPeriodicStripSeeds(const PreparedContext& ctx, NfpCache& nfp, int work
         SolutionState cand;
         if (tryAssembleChain(ctx, nfp, solvedBlocks, flip180, phaseDeadline, cand)) pushCand(cand);
     }
-    for (int zi = 0; zi < 2 && !ctx.shouldStopAt(phaseDeadline); ++zi) {
+    for (int zi = 0; zi < 3 && !ctx.shouldStopAt(phaseDeadline); ++zi) {
         SolutionState cand;
-        PlacementMode pm = (zi == 0) ? PlacementMode::MAX_CONTACT_LOCAL : PlacementMode::COMPACT_GRAVITY;
-        if (tryAssembleZipperNfp(ctx, nfp, solvedBlocks, zi == 1, pm, phaseDeadline, cand)) pushCand(cand);
+        bool flip = (zi != 0);
+        PlacementMode pm = (zi <= 1) ? PlacementMode::MAX_CONTACT_LOCAL : PlacementMode::COMPACT_GRAVITY;
+        if (tryAssembleZipperNfp(ctx, nfp, solvedBlocks, flip, pm, phaseDeadline, cand)) pushCand(cand);
     }
     return anyAdded;
 }
@@ -543,6 +547,25 @@ std::vector<PieceOrderEntry> buildStrategyOrder(const PreparedContext& ctx, int 
             }
             if (!any) break;
         }
+    } else if (strat >= 19 && strat <= 21) {
+        if (strat == 20) {
+            std::sort(list.begin(), list.end(), [&](const auto& a, const auto& b) {
+                int o0a = findOri(a.typeIdx, 0), o0b = findOri(b.typeIdx, 0);
+                double ha = ctx.itemTypes[a.typeIdx].orientations[o0a].heightMm;
+                double hb = ctx.itemTypes[b.typeIdx].orientations[o0b].heightMm;
+                return std::abs(ha - hb) > 1e-3 ? ha > hb : byAreaDesc(a, b);
+            });
+        } else if (strat == 21) {
+            std::sort(list.begin(), list.end(), [&](const auto& a, const auto& b) {
+                int o0a = findOri(a.typeIdx, 0), o0b = findOri(b.typeIdx, 0);
+                double wa = ctx.itemTypes[a.typeIdx].orientations[o0a].widthMm;
+                double wb = ctx.itemTypes[b.typeIdx].orientations[o0b].widthMm;
+                return std::abs(wa - wb) > 1e-3 ? wa > wb : byAreaDesc(a, b);
+            });
+        } else {
+            std::sort(list.begin(), list.end(), byAreaDesc);
+        }
+        for (auto& e : list) e.preferredOri = findOri(e.typeIdx, 0);
     } else {
         std::sort(list.begin(), list.end(), byAreaDesc);
         for (size_t i = 0; i < list.size(); ++i) {

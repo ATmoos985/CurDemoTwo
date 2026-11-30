@@ -599,6 +599,51 @@ void testGarment120Strip() {
     REQUIRE(markerUtil >= 75.0);
 }
 
+void testGarment16Rot180Monotonicity() {
+    std::vector<Point2D> front120 = {{0,512},{28,330},{56,170},{96,0},{182,36},{268,0},{308,170},{336,330},{364,512},{182,492}};
+    std::vector<Point2D> back120  = {{0,496},{22,320},{46,160},{82,0},{170,22},{258,0},{294,160},{318,320},{340,496},{170,484}};
+    std::vector<Point2D> slvL120  = {{0,130},{34,54},{94,10},{152,0},{210,12},{266,58},{296,130},{254,480},{152,496},{48,480}};
+    std::vector<Point2D> slvR120  = {{0,130},{30,58},{86,12},{144,0},{202,10},{262,54},{296,130},{248,480},{144,496},{42,480}};
+    std::vector<Point2D> front140 = {{0,564},{30,362},{62,188},{106,0},{200,40},{294,0},{338,188},{370,362},{400,564},{200,542}};
+    std::vector<Point2D> back140  = {{0,546},{24,352},{50,176},{90,0},{186,24},{282,0},{322,176},{348,352},{372,546},{186,532}};
+    std::vector<Point2D> slvL140  = {{0,142},{38,60},{102,12},{166,0},{230,14},{292,64},{324,142},{278,528},{166,544},{52,528}};
+    std::vector<Point2D> slvR140  = {{0,142},{32,64},{94,14},{158,0},{222,12},{286,60},{324,142},{272,528},{158,544},{46,528}};
+
+    const std::vector<std::vector<Point2D>> polys = {
+        front120, back120, slvL120, slvR120, front140, back140, slvL140, slvR140
+    };
+    double totalArea = 0.0;
+    for (const auto& p : polys) totalArea += 2.0 * polyArea(p);
+
+    auto runCase = [&](const std::vector<int>& angles, const char* tag) {
+        IrregularRequest req;
+        req.mode = "STRIP_COMPACT";
+        req.timeLimitMs = 6000;
+        req.stagnationMs = 1800;
+        req.materialWidth = 1780;
+        req.materialHeight = 5000;
+        req.pieceGap = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            req.itemTypes.push_back(makeItem(i + 1, 2, polys[i], {}, angles, 1780));
+        }
+        auto res = solve(req);
+        assertStrictValid(req, res, tag);
+        REQUIRE(res.placements.size() == 16);
+        return res;
+    };
+
+    auto fixedRes = runCase({0}, "garment-16-fixed0");
+    auto rot180Res = runCase({0, 180}, "garment-16-rot0180");
+
+    double fixedUtil = totalArea / (1780.0 * fixedRes.usedLengthMm) * 100.0;
+    double rotUtil = totalArea / (1780.0 * rot180Res.usedLengthMm) * 100.0;
+    std::cout << "[garment-16-rot180-mono] fixed0 len=" << std::fixed << std::setprecision(1) << fixedRes.usedLengthMm
+              << "mm (" << std::setprecision(2) << fixedUtil << "%) time=" << fixedRes.elapsedMs << "ms"
+              << " | rot0180 len=" << std::setprecision(1) << rot180Res.usedLengthMm
+              << "mm (" << std::setprecision(2) << rotUtil << "%) time=" << rot180Res.elapsedMs << "ms" << std::endl;
+    REQUIRE(rot180Res.usedLengthMm <= fixedRes.usedLengthMm + 0.5);
+}
+
 } // namespace
 
 int main() {
@@ -613,6 +658,7 @@ int main() {
     testNativePrimitivesAndStagnation();
     testLaserLeadinAndThermal();
     testGarment120Strip();
+    testGarment16Rot180Monotonicity();
     if (g_failures > 0) {
         std::cerr << "TOTAL FAILURES: " << g_failures << std::endl;
         return 1;

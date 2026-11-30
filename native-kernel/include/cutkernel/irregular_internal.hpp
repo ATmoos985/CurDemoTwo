@@ -523,6 +523,9 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& ps,
                       int64_t maxLen64, NfpCache& nfp,
                       std::chrono::steady_clock::time_point deadline);
+bool orientFlipCompactionPass(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                              int64_t& ioUsedLen64, NfpCache& nfp,
+                              std::chrono::steady_clock::time_point deadline);
 void publishSharedBest(SharedBestStrip* sharedBest, const SolutionState& candSol);
 void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest);
 bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
