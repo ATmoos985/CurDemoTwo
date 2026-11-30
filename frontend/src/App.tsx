@@ -579,29 +579,7 @@ export const App: React.FC = () => {
               </svg>
             </span>
             <span className="mp-nav-label">CutPlan</span>
-            <span
-              className="mp-brand-home-hint mp-nav-label"
-              style={{
-                marginLeft: 'auto',
-                fontSize: 10.5,
-                fontWeight: 600,
-                lineHeight: 1.3,
-                padding: '1px 6px',
-                borderRadius: 999,
-                border:
-                  route.page === 'overview'
-                    ? '1px solid var(--cp-accent-border, var(--cp-accent))'
-                    : '1px solid var(--cp-border)',
-                background:
-                  route.page === 'overview'
-                    ? 'var(--cp-accent-soft)'
-                    : 'var(--cp-surface-subtle)',
-                color:
-                  route.page === 'overview' ? 'var(--cp-accent-ink)' : 'var(--cp-ink-3)'
-              }}
-            >
-              总览
-            </span>
+            <span className="mp-brand-home-hint mp-nav-label">总览</span>
           </a>
         </div>
 

@@ -2099,22 +2099,23 @@
   font-size: 11.5px;
 }
 
-/* 窄屏 (<960px) 右栏折叠时浮于画布右下角的主操作呼出浮钮（错开底部缩放胶囊） */
+/* 右栏折叠时浮于画布右上角的主操作呼出浮钮（紧贴 .ctool 下方，与底部缩放胶囊和空态卡 100% 永不重叠） */
 .wb-floating-right-fab {
   position: absolute;
+  top: 44px;
   right: 14px;
-  bottom: 48px;
+  bottom: auto;
   z-index: 15;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  height: 34px;
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--cp-accent);
   background: var(--cp-accent);
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -2144,13 +2145,11 @@
 
 @media (max-width: 960px) {
   .wb-floating-right-fab {
+    top: 42px;
     right: 12px;
-    bottom: 46px;
-    height: 38px;
-    padding: 0 15px;
+    bottom: auto;
+    height: 36px;
+    padding: 0 14px;
     touch-action: manipulation;
-  }
-  .wb-empty-guide {
-    bottom: 52px;
   }
 }

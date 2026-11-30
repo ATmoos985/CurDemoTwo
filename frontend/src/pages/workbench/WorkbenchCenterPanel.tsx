@@ -157,10 +157,10 @@ const PaneEdgeHandles: React.FC<{
 
 const FloatingRightFab: React.FC<{
   label: string;
-  bottomPx: number;
+  bottomPx?: number;
   runningSolve: boolean;
   onExpandRightPane: () => void;
-}> = ({ label, bottomPx, runningSolve, onExpandRightPane }) => (
+}> = ({ label, runningSolve, onExpandRightPane }) => (
   <button
     type="button"
     className={`btn pri wb-floating-right-fab${runningSolve ? '' : ' cp-cta-guide'}`}
@@ -168,21 +168,7 @@ const FloatingRightFab: React.FC<{
     title="展开右侧方案与主操作栏 (Alt+])"
     data-testid="wb-floating-right-fab"
     onClick={onExpandRightPane}
-    style={{
-      position: 'absolute',
-      right: 14,
-      bottom: bottomPx,
-      zIndex: 13,
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: 6,
-      height: 34,
-      padding: '0 13px',
-      borderRadius: 999,
-      fontSize: 12,
-      fontWeight: 600,
-      boxShadow: '0 6px 18px color-mix(in srgb, var(--cp-accent, #5b61f6) 34%, transparent)'
-    }}
+    style={{ position: 'absolute', top: 44, right: 14, bottom: 'auto', width: 'auto' }}
   >
     {runningSolve && (
       <i
@@ -572,7 +558,13 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
               <span className="slit-empty-sep" aria-hidden="true" />
               <span>{slitOrders.length} 规格 · {totalRolls1D} 卷</span>
             </div>
-            <button type="button" className="btn pri" onClick={onRunSolve1D}>开始排版</button>
+            <button
+              type="button"
+              className={rightCollapsed ? 'btn pri' : 'btn soft-accent'}
+              onClick={onRunSolve1D}
+            >
+              开始排版
+            </button>
           </div>
         ) : (
           <>

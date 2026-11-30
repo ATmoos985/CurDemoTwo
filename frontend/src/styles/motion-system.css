@@ -92,6 +92,10 @@
   overflow: visible;
 }
 
+.cp-cta-guide.wb-floating-right-fab {
+  position: absolute;
+}
+
 .cp-cta-guide::after {
   content: "";
   position: absolute;

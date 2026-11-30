@@ -493,6 +493,14 @@
     min-height: 122px;
     padding: 9px 10px;
   }
+  .cp-ov-flow-top {
+    gap: 4px;
+  }
+  .cp-ov-flow-step {
+    font-size: 10.5px;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 1180px) {

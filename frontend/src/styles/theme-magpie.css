@@ -2304,7 +2304,10 @@ dialog.settings-center-dialog {
   opacity: 0;
   transform: translateX(-6px);
   max-width: 0;
-  padding-inline: 0;
+  width: 0;
+  margin-left: 0;
+  padding: 0;
+  border-width: 0;
   border-color: transparent;
   pointer-events: none;
   transition-delay: 0ms;

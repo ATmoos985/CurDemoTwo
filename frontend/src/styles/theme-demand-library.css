@@ -163,4 +163,26 @@
   .dl-toolbar .mp-search-input {
     width: 195px;
   }
+  .dl-table-scroll .t th,
+  .dl-table-scroll .t td {
+    padding-inline: 8px;
+  }
+  .dl-col-name {
+    min-width: 150px;
+    max-width: 240px;
+  }
+}
+
+.dl-table-scroll .t th:last-child,
+.dl-table-scroll .t td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--cp-surface);
+  box-shadow: -6px 0 12px -8px rgba(15, 23, 42, 0.16);
+}
+
+.dl-table-scroll .t th:last-child {
+  z-index: 4;
+  background: var(--cp-surface-subtle);
 }

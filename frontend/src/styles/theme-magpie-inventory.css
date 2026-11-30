@@ -1611,6 +1611,37 @@ button.mp-kpi:focus-visible {
   .mp-doc-main.has-drawer {
     grid-template-columns: minmax(0, 1fr) 340px;
   }
+
+  .mp-insp-board-table th,
+  .mp-insp-board-table td {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  .mp-insp-board-table td:nth-child(11) {
+    max-width: 148px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* 验布母卷表最右「操作」列粘性吸右，保障 1366px 视口永远一键可见 */
+.mp-insp-board-table th:last-child,
+.mp-insp-board-table td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--cp-surface);
+  box-shadow: -6px 0 12px -8px rgba(15, 23, 42, 0.16);
+}
+
+.mp-insp-board-table th:last-child {
+  z-index: 4;
+  background: var(--cp-surface-subtle);
+}
+
+.mp-insp-board-table tbody tr:hover td:last-child {
+  background: var(--cp-surface-hover);
 }
 
 /* Wide desktop (>= 2200 CSS px): slightly larger reading sizes for data pages */
