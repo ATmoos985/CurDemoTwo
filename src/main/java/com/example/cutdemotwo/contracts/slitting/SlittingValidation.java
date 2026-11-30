@@ -277,6 +277,10 @@ public final class SlittingValidation {
                 totalStrips = Math.addExact(totalStrips, station.countPerRepetition());
                 expected.put(station.widthMm(), Math.multiplyExact((long) station.countPerRepetition(), pattern.repetitions()));
             }
+            if (p.maxDistinctWidths() != null) {
+                check(pattern.stations().size() <= p.maxDistinctWidths(),
+                        "单车规格品种数 " + pattern.stations().size() + " 超过上限 " + p.maxDistinctWidths());
+            }
             if (p.maxKnives() != null) {
                 check(totalStrips <= p.maxKnives(),
                         "单车切条/刀数 " + totalStrips + " 超过机台最大刀数上限 " + p.maxKnives());
@@ -297,15 +301,47 @@ public final class SlittingValidation {
 
             var actual = new HashMap<Integer, Long>();
             var allocatedIds = new HashSet<String>();
+            var patternAllocCounts = new HashMap<String, Integer>();
             for (var a : pattern.allocations()) {
                 var order = orders.get(a.orderId());
                 check(order != null && a.quantity() > 0 && allocatedIds.add(a.orderId()), "订单分配无效、重复或未知");
                 check(order.lengthMm() == pattern.lengthMm() && Objects.equals(order.surfaceTreatment(), pattern.surfaceTreatment()),
                         "订单卷长/表面处理与实际排刀不一致");
                 actual.merge(order.widthMm(), (long) a.quantity(), Math::addExact);
+                patternAllocCounts.merge(order.id(), a.quantity(), Math::addExact);
                 counts.merge(order.id(), a.quantity(), Math::addExact);
             }
             check(actual.equals(expected), "逐幅宽产出与订单分配不一致");
+            if (pattern.sequenceBlocks() != null && !pattern.sequenceBlocks().isEmpty()) {
+                var stationPerRoll = new HashMap<Integer, Integer>();
+                for (var st : pattern.stations()) {
+                    stationPerRoll.put(st.widthMm(), st.countPerRepetition());
+                }
+                int blockRepsSum = 0;
+                var blockAllocTotal = new HashMap<String, Integer>();
+                for (var block : pattern.sequenceBlocks()) {
+                    check(block.repetitions() > 0, "序号块重复车数必须为正");
+                    check(block.perRollAllocations() != null && !block.perRollAllocations().isEmpty(),
+                            "序号块单车订单分配不能为空");
+                    blockRepsSum = Math.addExact(blockRepsSum, block.repetitions());
+                    var blockPerRollWidth = new HashMap<Integer, Integer>();
+                    var blockSeenOrders = new HashSet<String>();
+                    for (var ba : block.perRollAllocations()) {
+                        var order = orders.get(ba.orderId());
+                        check(order != null && ba.quantity() > 0 && blockSeenOrders.add(ba.orderId()),
+                                "序号块订单分配无效、重复或未知");
+                        check(order.lengthMm() == pattern.lengthMm()
+                                && Objects.equals(order.surfaceTreatment(), pattern.surfaceTreatment()),
+                                "序号块订单卷长或表面处理与刀型不一致");
+                        blockPerRollWidth.merge(order.widthMm(), ba.quantity(), Math::addExact);
+                        int qtySum = Math.multiplyExact(block.repetitions(), ba.quantity());
+                        blockAllocTotal.merge(order.id(), qtySum, Math::addExact);
+                    }
+                    check(blockPerRollWidth.equals(stationPerRoll), "序号块单车各幅宽条数与刀型工位不一致");
+                }
+                check(blockRepsSum == pattern.repetitions(), "序号块车数之和与刀型总重复车数不一致");
+                check(blockAllocTotal.equals(patternAllocCounts), "序号块累计订单产出与刀型分配不一致");
+            }
             for (long n : expected.values()) totalProduced = Math.addExact(totalProduced, n);
             check(totalProduced <= 100_000, "结果超过产出资源限制");
 
@@ -347,10 +383,19 @@ public final class SlittingValidation {
             int actualSmall = 0;
             int actualMinReps = Integer.MAX_VALUE;
             for (var pattern : r.patterns()) {
-                int reps = pattern.repetitions();
-                if ((reps & 1) != 0) actualOdd++;
-                if (reps < threshold) actualSmall++;
-                if (reps < actualMinReps) actualMinReps = reps;
+                if (pattern.sequenceBlocks() != null && !pattern.sequenceBlocks().isEmpty()) {
+                    for (var block : pattern.sequenceBlocks()) {
+                        int reps = block.repetitions();
+                        if ((reps & 1) != 0) actualOdd++;
+                        if (reps < threshold) actualSmall++;
+                        if (reps < actualMinReps) actualMinReps = reps;
+                    }
+                } else {
+                    int reps = pattern.repetitions();
+                    if ((reps & 1) != 0) actualOdd++;
+                    if (reps < threshold) actualSmall++;
+                    if (reps < actualMinReps) actualMinReps = reps;
+                }
             }
             if (r.patterns().isEmpty()) {
                 actualMinReps = 0;

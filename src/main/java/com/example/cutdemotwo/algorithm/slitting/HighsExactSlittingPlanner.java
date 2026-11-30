@@ -45,11 +45,12 @@ final class HighsExactSlittingPlanner {
         }
     }
 
-    /** 单组内部求解产物（统一表达标准精确解与批量规整解）。 */
+    /** 单组内部求解产物（统一表达标准精确解、批量规整解与无损序号块解）。 */
     private record SolvedGroup(
             GroupKey key,
             List<SlittingProblem.Order> orders,
-            List<SlittingBatchRegularizationPlanner.PatternUsage> patterns
+            List<SlittingBatchRegularizationPlanner.PatternUsage> patterns,
+            List<SlittingResult.Pattern> explicitPatterns
     ) {}
 
     /** 求解结果封装（null result 表示需由上层安全回退兜底求解器）。 */
@@ -135,7 +136,31 @@ final class HighsExactSlittingPlanner {
                         "全量花型数超过安全上限 " + MAX_ENUMERATED_PATTERNS + " 或枚举超时");
             }
 
-            // 若启用可配置批量规整（仅精确解执行，FAST 快捷解跳过）：前置共享调度器尝试模式 1/2
+            boolean isEvenHalfspaceMode = effectiveRegEnabled
+                    && SlittingProblem.BATCH_REG_EVEN_HALFSPACE.equals(problem.effectiveBatchRegularizationMode());
+
+            // 精确解非微超产（OFF / ZERO_OVER_EVEN）：优先尝试双引擎共享的 HS-SPR v4（订单级 GF(2) + 半空间序号组优化）
+            if (!fastProfile && !isEvenHalfspaceMode && strictEnum.patternCount() > 0
+                    && groupOrders.size() >= 2 && HighsProcessBridge.remainingMillis(groupDeadline) >= 3_000L) {
+                HsSprSequenceOptimizer.GroupOutcome hsOut = HsSprSequenceOptimizer.optimizeGroup(
+                        problem, gk.lengthMm(), gk.surfaceTreatment(), groupOrders,
+                        strictEnum, new HighsHsSprSubSolver(bridge), groupDeadline);
+                if (hsOut.feasible() && !hsOut.patterns().isEmpty()) {
+                    anyRegApplied |= effectiveRegEnabled;
+                    totalOrigRollsLb += hsOut.rollsLowerBound();
+                    totalRollsLb += hsOut.rollsLowerBound();
+                    allL1Proven &= hsOut.l1Proven();
+                    totalPatternsLb += hsOut.patterns().size();
+                    allL2Proven = false;
+                    totalEnumerated += hsOut.enumeratedPatterns();
+                    totalLpCalls++;
+                    usedChannels.add(hsOut.channel());
+                    solvedGroups.add(new SolvedGroup(gk, groupOrders, List.of(), hsOut.patterns()));
+                    continue;
+                }
+            }
+
+            // 若启用可配置批量规整（EVEN_HALFSPACE 或 ZERO_OVER_EVEN 回退兜底；仅精确解执行，FAST 快捷解跳过）
             if (effectiveRegEnabled && strictEnum.patternCount() > 0) {
                 int origRollsLb = estimateGroupL1LowerBound(
                         strictEnum, problem.maxWidthMm(), remainingOverCap, problem.profile(), bridge, backend, groupDeadline);
@@ -160,7 +185,7 @@ final class HighsExactSlittingPlanner {
                     allL2Proven &= regOut.l2Proven();
                     totalEnumerated += regOut.enumeratedPatterns();
                     usedChannels.add(regOut.channel());
-                    solvedGroups.add(new SolvedGroup(gk, groupOrders, regOut.patterns()));
+                    solvedGroups.add(new SolvedGroup(gk, groupOrders, regOut.patterns(), null));
                     continue;
                 }
                 anyRegFallback = true;
@@ -219,7 +244,7 @@ final class HighsExactSlittingPlanner {
             totalEnumerated += chosenEnum.patternCount();
             totalLpCalls += resp.lpCalls();
             usedChannels.add(resp.channel());
-            solvedGroups.add(new SolvedGroup(gk, groupOrders, extractPatternUsages(chosenEnum, resp)));
+            solvedGroups.add(new SolvedGroup(gk, groupOrders, extractPatternUsages(chosenEnum, resp), null));
         }
 
         String appliedRegMode = !regEnabled ? SlittingProblem.BATCH_REG_OFF
@@ -410,6 +435,22 @@ final class HighsExactSlittingPlanner {
         int usableWidth = motherWidth - problem.leftTrimMm() - problem.rightTrimMm();
 
         for (SolvedGroup sg : solvedGroups) {
+            if (sg.explicitPatterns() != null && !sg.explicitPatterns().isEmpty()) {
+                for (SlittingResult.Pattern epPat : sg.explicitPatterns()) {
+                    int reps = epPat.repetitions();
+                    if (reps <= 0) continue;
+                    rawPatterns.add(epPat);
+                    for (SlittingResult.Allocation alloc : epPat.allocations()) {
+                        producedByOrderId.merge(alloc.orderId(), alloc.quantity(), Math::addExact);
+                        remainingByOrderId.computeIfPresent(alloc.orderId(), (k, rem) -> Math.max(0, rem - alloc.quantity()));
+                    }
+                    long repeatedLength = Math.multiplyExact(epPat.lengthMm(), reps);
+                    pieceArea = Math.addExact(pieceArea, Math.multiplyExact((long) epPat.patternWidthMm(), repeatedLength));
+                    motherArea = Math.addExact(motherArea, Math.multiplyExact((long) motherWidth, repeatedLength));
+                    usableArea = Math.addExact(usableArea, Math.multiplyExact((long) usableWidth, repeatedLength));
+                }
+                continue;
+            }
             Map<Integer, List<SlittingProblem.Order>> ordersByWidth = new LinkedHashMap<>();
             for (SlittingProblem.Order o : sg.orders()) {
                 ordersByWidth.computeIfAbsent(o.widthMm(), k -> new ArrayList<>()).add(o);

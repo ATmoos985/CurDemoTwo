@@ -87,4 +87,35 @@ class SlittingSequenceGroupTests {
             assertEquals(2, res.sequenceGroupSummary().distinctOrderCount());
         }
     }
+
+    @Test
+    void explicitSequenceBlocksPreserveOptimalSplitWithoutGreedyDegradation() {
+        SlittingProblem problem = new SlittingProblem(
+                "1", "mm", 1040, 20, 20, 1000, 1000, 10, 0, "QUALITY",
+                List.of(
+                        new SlittingProblem.Order("ORD-1", 500, 2000L, 6, "素色"),
+                        new SlittingProblem.Order("ORD-2", 500, 2000L, 4, "素色")
+                ),
+                15);
+        List<SlittingResult.Pattern> patterns = List.of(new SlittingResult.Pattern(
+                "PAT-1", 1000, 1000, 2000L, "素色", 5,
+                List.of(new SlittingResult.Station(500, 2)),
+                List.of(new SlittingResult.Allocation("ORD-1", 6), new SlittingResult.Allocation("ORD-2", 4)),
+                null,
+                List.of(
+                        new SlittingResult.SequenceBlock(3, List.of(new SlittingResult.Allocation("ORD-1", 2))),
+                        new SlittingResult.SequenceBlock(2, List.of(new SlittingResult.Allocation("ORD-2", 2)))
+                )));
+        List<SlittingResult.Fulfillment> fulfillment = List.of(
+                new SlittingResult.Fulfillment("ORD-1", 6, 6, 0, 0),
+                new SlittingResult.Fulfillment("ORD-2", 4, 4, 0, 0));
+
+        SlittingResult.SequenceGroupSummary sg =
+                SlittingSequenceGroupSupport.computeSummary(problem, patterns, fulfillment);
+        assertEquals(2, sg.totalSequenceGroups());
+        assertEquals(2, sg.distinctOrderCount());
+        assertEquals(1, sg.oddCarGroups());
+        assertEquals(0, sg.oneCarGroups(), "显式 sequenceBlocks 不得被 BATCH_FIRST 退化出 1 车");
+        assertEquals(2, sg.smallCarGroups());
+    }
 }

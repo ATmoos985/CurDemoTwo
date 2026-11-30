@@ -69,14 +69,24 @@ class SlittingBatchRegularizationTests {
         assertFalse(res1.batchRegularization().fallbackTriggered(),
                 "模式 1 不应回退，reason=" + res1.batchRegularization().fallbackReason());
         assertEquals(0, res1.totalOverproduced(), "模式 1 必须严格 0 超产");
-        assertTrue(totalCars(res1) <= 586, "模式 1 总车数应 <= 586，实际=" + totalCars(res1));
+        assertEquals(585, totalCars(res1), "模式 1 在 HS-SPR v4 下必须保持最优 585 车最高利用率");
         assertEquals(0, countRepEquals(res1, 1), "模式 1 必须 0 个 1 车");
         assertEquals(0, countRepEquals(res1, 3), "模式 1 必须 0 个 3 车");
-        assertTrue(countRepEquals(res1, 2) <= 1, "模式 1 最多 1 个 2 车收尾，实际=" + countRepEquals(res1, 2));
+        assertNotNull(res1.sequenceGroupSummary());
+        assertEquals(0, res1.sequenceGroupSummary().oneCarGroups(), "模式 1 不得产生 1 车序号组");
+        assertTrue(res1.sequenceGroupSummary().totalSequenceGroups() <= 58,
+                "模式 1 序号组应 <= 58，实际=" + res1.sequenceGroupSummary().totalSequenceGroups());
         assertTrue(res1.batchRegularization().oddPatternCount() <= 3,
                 "模式 1 奇数车应 <= 3 组，实际=" + res1.batchRegularization().oddPatternCount());
         for (SlittingResult.Pattern p : res1.patterns()) {
-            if ((p.repetitions() & 1) != 0) {
+            if (p.sequenceBlocks() != null && !p.sequenceBlocks().isEmpty()) {
+                for (SlittingResult.SequenceBlock blk : p.sequenceBlocks()) {
+                    if ((blk.repetitions() & 1) != 0) {
+                        assertTrue(blk.repetitions() >= 5,
+                                "模式 1 奇数序号块必须为 >=5 车大批量，实际=" + blk.repetitions());
+                    }
+                }
+            } else if ((p.repetitions() & 1) != 0) {
                 assertTrue(p.repetitions() >= 5,
                         "模式 1 奇数车必须为 >=5 车大批量，实际=" + p.repetitions());
             }
@@ -199,12 +209,22 @@ class SlittingBatchRegularizationTests {
             assertFalse(res1.batchRegularization().fallbackTriggered(),
                     "OR-Tools 模式 1 不应回退，reason=" + res1.batchRegularization().fallbackReason());
             assertEquals(0, res1.totalOverproduced(), "OR-Tools 模式 1 必须严格 0 超产");
-            assertTrue(totalCars(res1) <= 589, "OR-Tools 模式 1 总车数应 <= 589，实际=" + totalCars(res1));
+            assertEquals(585, totalCars(res1), "OR-Tools 模式 1 必须严格保持 585 车最优利用率");
             assertEquals(0, countRepEquals(res1, 1), "OR-Tools 模式 1 必须 0 个 1 车");
             assertEquals(0, countRepEquals(res1, 3), "OR-Tools 模式 1 必须 0 个 3 车");
-            assertTrue(countRepEquals(res1, 2) <= 1, "OR-Tools 模式 1 最多 1 个 2 车收尾，实际=" + countRepEquals(res1, 2));
+            assertNotNull(res1.sequenceGroupSummary());
+            assertEquals(0, res1.sequenceGroupSummary().oneCarGroups(), "OR-Tools 模式 1 不得产生 1 车序号组");
+            assertTrue(res1.sequenceGroupSummary().totalSequenceGroups() <= 58,
+                    "OR-Tools 模式 1 序号组应 <= 58，实际=" + res1.sequenceGroupSummary().totalSequenceGroups());
             for (SlittingResult.Pattern p : res1.patterns()) {
-                if ((p.repetitions() & 1) != 0) {
+                if (p.sequenceBlocks() != null && !p.sequenceBlocks().isEmpty()) {
+                    for (SlittingResult.SequenceBlock blk : p.sequenceBlocks()) {
+                        if ((blk.repetitions() & 1) != 0) {
+                            assertTrue(blk.repetitions() >= 5,
+                                    "OR-Tools 模式 1 奇数序号块必须为 >=5 车大批量，实际=" + blk.repetitions());
+                        }
+                    }
+                } else if ((p.repetitions() & 1) != 0) {
                     assertTrue(p.repetitions() >= 5,
                             "OR-Tools 模式 1 奇数车必须为 >=5 车大批量，实际=" + p.repetitions());
                 }

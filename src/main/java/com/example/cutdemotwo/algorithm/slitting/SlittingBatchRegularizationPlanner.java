@@ -161,11 +161,20 @@ public final class SlittingBatchRegularizationPlanner {
         int minObserved = Integer.MAX_VALUE;
         int totalRolls = 0;
         for (SlittingResult.Pattern p : patterns) {
-            int reps = p.repetitions();
-            totalRolls += reps;
-            if ((reps & 1) != 0) oddCount++;
-            if (reps < threshold) smallCount++;
-            if (reps < minObserved) minObserved = reps;
+            totalRolls += p.repetitions();
+            if (p.sequenceBlocks() != null && !p.sequenceBlocks().isEmpty()) {
+                for (SlittingResult.SequenceBlock blk : p.sequenceBlocks()) {
+                    int reps = blk.repetitions();
+                    if ((reps & 1) != 0) oddCount++;
+                    if (reps < threshold) smallCount++;
+                    if (reps < minObserved) minObserved = reps;
+                }
+            } else {
+                int reps = p.repetitions();
+                if ((reps & 1) != 0) oddCount++;
+                if (reps < threshold) smallCount++;
+                if (reps < minObserved) minObserved = reps;
+            }
         }
         if (patterns.isEmpty()) {
             minObserved = 0;

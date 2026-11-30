@@ -815,20 +815,39 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         }
 
         boolean fast = "FAST".equals(p.profile());
+        boolean evenHalfspaceMode = p.isBatchRegularizationEnabled()
+                && SlittingProblem.BATCH_REG_EVEN_HALFSPACE.equals(p.effectiveBatchRegularizationMode());
         String batchRegFallbackReason = null;
-        if (p.isBatchRegularizationEnabled()) {
-            if (fast) {
-                batchRegFallbackReason = "快捷预览模式已跳过批量规整，专注验证能否搭切与是否需超产；请使用精确解执行最终优化";
-            } else {
+        if (fast && p.isBatchRegularizationEnabled()) {
+            batchRegFallbackReason = "快捷预览模式已跳过批量规整，专注验证能否搭切与是否需超产；请使用精确解执行最终优化";
+        } else if (!fast && !evenHalfspaceMode) {
+            OrToolsBatchRegularizationAdapter.AttemptOutcome hsOutcome =
+                    OrToolsBatchRegularizationAdapter.trySolveHsSpr(p, internalBudgetMs, kernelStartedAt);
+            if (hsOutcome.detailed() != null) {
+                return hsOutcome.detailed();
+            }
+            if (p.isBatchRegularizationEnabled()) {
+                long elapsedAfterHs = System.currentTimeMillis() - kernelStartedAt;
+                long remBudget = Math.max(1_000L, internalBudgetMs - elapsedAfterHs);
                 OrToolsBatchRegularizationAdapter.AttemptOutcome regOutcome =
-                        OrToolsBatchRegularizationAdapter.trySolve(p, internalBudgetMs, kernelStartedAt);
+                        OrToolsBatchRegularizationAdapter.trySolve(p, remBudget, kernelStartedAt);
                 if (regOutcome.detailed() != null) {
                     return regOutcome.detailed();
                 }
-                batchRegFallbackReason = regOutcome.fallbackReason();
-                long elapsedSoFar = System.currentTimeMillis() - kernelStartedAt;
-                internalBudgetMs = Math.max(1_000L, internalBudgetMs - elapsedSoFar);
+                batchRegFallbackReason = regOutcome.fallbackReason() != null
+                        ? regOutcome.fallbackReason() : hsOutcome.fallbackReason();
             }
+            long elapsedSoFar = System.currentTimeMillis() - kernelStartedAt;
+            internalBudgetMs = Math.max(1_000L, internalBudgetMs - elapsedSoFar);
+        } else if (evenHalfspaceMode) {
+            OrToolsBatchRegularizationAdapter.AttemptOutcome regOutcome =
+                    OrToolsBatchRegularizationAdapter.trySolve(p, internalBudgetMs, kernelStartedAt);
+            if (regOutcome.detailed() != null) {
+                return regOutcome.detailed();
+            }
+            batchRegFallbackReason = regOutcome.fallbackReason();
+            long elapsedSoFar = System.currentTimeMillis() - kernelStartedAt;
+            internalBudgetMs = Math.max(1_000L, internalBudgetMs - elapsedSoFar);
         }
 
         var config = new SolverConfig(p.minWidthMm(), p.maxWidthMm(), p.widthStepMm(), p.motherWidthMm());
@@ -907,21 +926,44 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     static SlittingResult convert(SlittingProblem p,List<CuttingInstruction> instructions) {
         var orders=new LinkedHashMap<String,SlittingProblem.Order>();p.orders().forEach(o->orders.put(o.id(),o));
         record MergedKey(int rollWidth,long length,String surface,List<SlittingResult.Station> stations){}
-        record MergedAcc(int rollWidth,int width,long length,String surface,List<SlittingResult.Station> stations,int[] reps,LinkedHashMap<String,Integer> allocations){}
+        record MergedAcc(int rollWidth,int width,long length,String surface,List<SlittingResult.Station> stations,int[] reps,LinkedHashMap<String,Integer> allocations,List<SlittingResult.SequenceBlock> sequenceBlocks,boolean[] blocksValid){}
         var merged=new LinkedHashMap<MergedKey,MergedAcc>();var counts=new HashMap<String,Integer>();
         long mother=0,usable=0,piece=0;long lengthUnit=lengthUnitMm(p);
         for(var i:instructions) {
             var stations=i.getSubRolls().entrySet().stream().sorted(Map.Entry.comparingByKey())
                     .map(e->new SlittingResult.Station(e.getKey(),e.getValue())).toList();
             int width=Math.toIntExact(stations.stream().mapToLong(s->Math.multiplyExact((long)s.widthMm(),s.countPerRepetition())).sum());
+            int stripsPerRoll=stations.stream().mapToInt(SlittingResult.Station::countPerRepetition).sum();
             long length=Math.multiplyExact((long)i.getLength(),lengthUnit);
             var key=new MergedKey(i.getRollWidth(),length,i.getSurfaceTreatment(),stations);
-            var acc=merged.computeIfAbsent(key,k->new MergedAcc(k.rollWidth(),width,k.length(),k.surface(),k.stations(),new int[]{0},new LinkedHashMap<>()));
+            var acc=merged.computeIfAbsent(key,k->new MergedAcc(k.rollWidth(),width,k.length(),k.surface(),k.stations(),new int[]{0},new LinkedHashMap<>(),new ArrayList<>(),new boolean[]{true}));
             acc.reps()[0]=Math.addExact(acc.reps()[0],i.getUsageCount());
             for(var a:i.getStationAssignments()) {
                 var o=orders.get(a.getMessageText());
                 if(o==null || a.getWidth()!=o.widthMm())throw new SlittingValidation.ValidationException("INVALID_RESULT","内核订单身份或工位宽度不匹配");
                 acc.allocations().merge(o.id(),1,Math::addExact);counts.merge(o.id(),1,Math::addExact);
+            }
+            if(acc.blocksValid()[0] && i.getUsageCount()>0 && stripsPerRoll>0
+                    && i.getStationAssignments().size()==Math.multiplyExact(i.getUsageCount(),stripsPerRoll)) {
+                var assigns=i.getStationAssignments();
+                for(int r=0;r<i.getUsageCount();r++) {
+                    var perRoll=new TreeMap<String,Integer>();
+                    int base=r*stripsPerRoll;
+                    for(int k=0;k<stripsPerRoll;k++) {
+                        perRoll.merge(assigns.get(base+k).getMessageText(),1,Math::addExact);
+                    }
+                    var perRollList=perRoll.entrySet().stream()
+                            .map(e->new SlittingResult.Allocation(e.getKey(),e.getValue())).toList();
+                    var seq=acc.sequenceBlocks();
+                    if(!seq.isEmpty() && seq.get(seq.size()-1).perRollAllocations().equals(perRollList)) {
+                        var last=seq.remove(seq.size()-1);
+                        seq.add(new SlittingResult.SequenceBlock(last.repetitions()+1,perRollList));
+                    } else {
+                        seq.add(new SlittingResult.SequenceBlock(1,perRollList));
+                    }
+                }
+            } else {
+                acc.blocksValid()[0]=false;
             }
             long repeated=Math.multiplyExact(length,i.getUsageCount());
             mother=Math.addExact(mother,Math.multiplyExact((long)p.motherWidthMm(),repeated));
@@ -930,8 +972,11 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         }
         var patterns=new ArrayList<SlittingResult.Pattern>(merged.size());
         for(var acc:merged.values()) {
+            List<SlittingResult.SequenceBlock> explicitBlocks=acc.blocksValid()[0] && !acc.sequenceBlocks().isEmpty()
+                    ? List.copyOf(acc.sequenceBlocks()) : null;
             patterns.add(new SlittingResult.Pattern("PAT-"+(patterns.size()+1),acc.rollWidth(),acc.width(),acc.length(),acc.surface(),acc.reps()[0],acc.stations(),
-                    acc.allocations().entrySet().stream().map(e->new SlittingResult.Allocation(e.getKey(),e.getValue())).toList()));
+                    acc.allocations().entrySet().stream().map(e->new SlittingResult.Allocation(e.getKey(),e.getValue())).toList(),
+                    null,explicitBlocks));
         }
         var knifeOptimized = KnifeSetupSequenceOptimizer.optimize(patterns, p.leftTrimMm(), p.effectiveKerfMm());
         var orderedPatterns = ConstrainedSlittingSolver.renumberPatterns(knifeOptimized.orderedPatterns());

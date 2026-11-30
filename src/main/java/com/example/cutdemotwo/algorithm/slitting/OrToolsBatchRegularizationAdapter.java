@@ -46,8 +46,95 @@ final class OrToolsBatchRegularizationAdapter {
     private record SolvedGroup(
             GroupKey key,
             List<SlittingProblem.Order> orders,
-            List<SlittingBatchRegularizationPlanner.PatternUsage> patterns
+            List<SlittingBatchRegularizationPlanner.PatternUsage> patterns,
+            List<SlittingResult.Pattern> explicitPatterns
     ) {}
+
+    /**
+     * 精确解路径调度共享 {@link HsSprSequenceOptimizer}（GLOP + SCIP 9.10 单线程节点受限确定性子求解器）。
+     * 任一工艺组无严格 0 超产可行解或超出安全枚举上限时，返回带原因的空结果由主引擎回退至 CuttingSolver。
+     */
+    static AttemptOutcome trySolveHsSpr(SlittingProblem problem, long internalBudgetMs, long kernelStartedAt) {
+        if (problem.orders().size() < 2 || internalBudgetMs < 3_000L) {
+            return new AttemptOutcome(null, null);
+        }
+        ComputationCancellation.check();
+
+        TreeMap<GroupKey, List<SlittingProblem.Order>> groups = new TreeMap<>();
+        for (SlittingProblem.Order order : problem.orders()) {
+            groups.computeIfAbsent(new GroupKey(order.lengthMm(), order.surfaceTreatment()), k -> new ArrayList<>())
+                    .add(order);
+        }
+        int maxDistinct = problem.maxDistinctWidths() != null
+                ? problem.maxDistinctWidths() : DEFAULT_MAX_DISTINCT_WIDTHS;
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(internalBudgetMs);
+        OrToolsHsSprSubSolver subSolver = new OrToolsHsSprSubSolver();
+
+        List<SolvedGroup> solvedGroups = new ArrayList<>(groups.size());
+        int totalOrigRollsLb = 0;
+        int totalRollsLb = 0;
+        int totalPatternsLb = 0;
+        int totalEnumerated = 0;
+        boolean allL1Proven = true;
+        int remainingGroups = groups.size();
+
+        for (Map.Entry<GroupKey, List<SlittingProblem.Order>> entry : groups.entrySet()) {
+            ComputationCancellation.check();
+            GroupKey gk = entry.getKey();
+            List<SlittingProblem.Order> groupOrders = entry.getValue();
+            long remMs = Math.max(500L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
+            long groupBudgetMs = Math.max(1_000L, remMs / Math.max(1, remainingGroups));
+            long groupDeadline = Math.min(deadlineNanos, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(groupBudgetMs));
+            remainingGroups--;
+
+            if (groupOrders.size() < 2) {
+                return new AttemptOutcome(null, "存在单订单工艺组，转由标准精确求解器处理");
+            }
+            TreeMap<Integer, Integer> demandByWidth = new TreeMap<>();
+            for (SlittingProblem.Order o : groupOrders) {
+                demandByWidth.merge(o.widthMm(), o.quantity(), Integer::sum);
+            }
+            int m = demandByWidth.size();
+            int[] widths = new int[m];
+            int[] demands = new int[m];
+            int wi = 0;
+            for (Map.Entry<Integer, Integer> de : demandByWidth.entrySet()) {
+                widths[wi] = de.getKey();
+                demands[wi] = de.getValue();
+                wi++;
+            }
+
+            HighsPatternEnumerator.EnumeratedPatterns strictEnum = HighsPatternEnumerator.enumerate(
+                    widths, demands,
+                    problem.minWidthMm(), problem.maxWidthMm(), problem.widthStepMm(),
+                    maxDistinct, 0, false, HighsPatternEnumerator.DEFAULT_MAX_PATTERNS, groupDeadline);
+            if (strictEnum.truncated() || strictEnum.timedOut() || strictEnum.patternCount() == 0) {
+                return new AttemptOutcome(null, "严格区间物理枚举为空或超过安全上限");
+            }
+
+            HsSprSequenceOptimizer.GroupOutcome hsOut = HsSprSequenceOptimizer.optimizeGroup(
+                    problem, gk.lengthMm(), gk.surfaceTreatment(), groupOrders, strictEnum, subSolver, groupDeadline);
+            if (!hsOut.feasible() || hsOut.patterns().isEmpty()) {
+                return new AttemptOutcome(null, hsOut.fallbackReason());
+            }
+            totalOrigRollsLb += hsOut.rollsLowerBound();
+            totalRollsLb += hsOut.rollsLowerBound();
+            totalPatternsLb += hsOut.patterns().size();
+            totalEnumerated += hsOut.enumeratedPatterns();
+            allL1Proven &= hsOut.l1Proven();
+            solvedGroups.add(new SolvedGroup(gk, groupOrders, List.of(), hsOut.patterns()));
+        }
+
+        String appliedMode = problem.isBatchRegularizationEnabled()
+                ? problem.effectiveBatchRegularizationMode()
+                : SlittingProblem.BATCH_REG_OFF;
+        SlittingResult result = assembleVerifiedResult(problem, solvedGroups, totalOrigRollsLb, appliedMode);
+        long elapsedMs = System.currentTimeMillis() - kernelStartedAt;
+        OrToolsSlittingDiagnostics diag = new OrToolsSlittingDiagnostics(
+                totalRollsLb, allL1Proven, totalPatternsLb, false,
+                "HS_SPR_V4", "GLOP+SCIP", totalEnumerated, true, elapsedMs);
+        return new AttemptOutcome(new OrToolsSlittingDiagnostics.DetailedResult(result, diag), null);
+    }
 
     static AttemptOutcome trySolve(SlittingProblem problem, long internalBudgetMs, long kernelStartedAt) {
         if (!problem.isBatchRegularizationEnabled()) {
@@ -125,7 +212,7 @@ final class OrToolsBatchRegularizationAdapter {
             allL1Proven &= regOut.l1Proven();
             allL2Proven &= regOut.l2Proven();
             usedChannels.add(regOut.channel());
-            solvedGroups.add(new SolvedGroup(gk, groupOrders, regOut.patterns()));
+            solvedGroups.add(new SolvedGroup(gk, groupOrders, regOut.patterns(), null));
         }
 
         SlittingResult result = assembleVerifiedResult(
@@ -288,6 +375,22 @@ final class OrToolsBatchRegularizationAdapter {
         int usableWidth = motherWidth - problem.leftTrimMm() - problem.rightTrimMm();
 
         for (SolvedGroup sg : solvedGroups) {
+            if (sg.explicitPatterns() != null && !sg.explicitPatterns().isEmpty()) {
+                for (SlittingResult.Pattern epPat : sg.explicitPatterns()) {
+                    int reps = epPat.repetitions();
+                    if (reps <= 0) continue;
+                    rawPatterns.add(epPat);
+                    for (SlittingResult.Allocation alloc : epPat.allocations()) {
+                        producedByOrderId.merge(alloc.orderId(), alloc.quantity(), Math::addExact);
+                        remainingByOrderId.computeIfPresent(alloc.orderId(), (k, rem) -> Math.max(0, rem - alloc.quantity()));
+                    }
+                    long repeatedLength = Math.multiplyExact(epPat.lengthMm(), reps);
+                    pieceArea = Math.addExact(pieceArea, Math.multiplyExact((long) epPat.patternWidthMm(), repeatedLength));
+                    motherArea = Math.addExact(motherArea, Math.multiplyExact((long) motherWidth, repeatedLength));
+                    usableArea = Math.addExact(usableArea, Math.multiplyExact((long) usableWidth, repeatedLength));
+                }
+                continue;
+            }
             Map<Integer, List<SlittingProblem.Order>> ordersByWidth = new LinkedHashMap<>();
             for (SlittingProblem.Order o : sg.orders()) {
                 ordersByWidth.computeIfAbsent(o.widthMm(), k -> new ArrayList<>()).add(o);

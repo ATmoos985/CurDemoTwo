@@ -32,14 +32,6 @@ public final class DeterministicPlanSelector {
         if (comparison != 0) {
             return comparison;
         }
-        comparison = Integer.compare(left.totalWaste(), right.totalWaste());
-        if (comparison != 0) {
-            return comparison;
-        }
-        comparison = Integer.compare(left.patternCount(), right.patternCount());
-        if (comparison != 0) {
-            return comparison;
-        }
         comparison = Integer.compare(left.sequenceGroups(), right.sequenceGroups());
         if (comparison != 0) {
             return comparison;
@@ -53,6 +45,14 @@ public final class DeterministicPlanSelector {
             return comparison;
         }
         comparison = Integer.compare(left.smallCarGroups(), right.smallCarGroups());
+        if (comparison != 0) {
+            return comparison;
+        }
+        comparison = Integer.compare(left.patternCount(), right.patternCount());
+        if (comparison != 0) {
+            return comparison;
+        }
+        comparison = Integer.compare(left.totalWaste(), right.totalWaste());
         if (comparison != 0) {
             return comparison;
         }

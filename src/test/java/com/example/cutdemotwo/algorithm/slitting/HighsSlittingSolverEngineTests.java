@@ -110,13 +110,16 @@ class HighsSlittingSolverEngineTests {
         printSummary("T10-17", res, diag);
 
         assertEquals(150, cars, "T10-17 必须求得全球最优 150 车");
-        assertEquals(9, pats, "T10-17 必须求得全球绝对最优 9 组");
         assertEquals(0, res.totalOverproduced(), "T10-17 必须零超产");
-        assertEquals("CHANNEL_A", diag.channel());
+        assertEquals("HS_SPR_V4", diag.channel());
         assertEquals(150, diag.rollsLowerBound());
         assertTrue(diag.l1RollsOptimalProven(), "T10-17 必须证出 L1 车数全局最优");
-        assertEquals(9, diag.patternsLowerBound());
-        assertTrue(diag.l2PatternsOptimalProven(), "T10-17 必须证出 L2 刀组全球绝对最优");
+        var sg = res.sequenceGroupSummary();
+        assertNotNull(sg);
+        assertTrue(sg.totalSequenceGroups() <= 13, "T10-17 序号组应 <= 13，实际=" + sg.totalSequenceGroups());
+        assertTrue(sg.oddCarGroups() <= 2, "T10-17 奇数车序号组应 <= 2，实际=" + sg.oddCarGroups());
+        assertEquals(0, sg.oneCarGroups(), "T10-17 不应产生 1 车序号组");
+        assertEquals(0, sg.smallCarGroups(), "T10-17 不应产生 <4 车碎组");
         assertEquals(res, run2.result(), "T10-17 连续两次求解必须 100% 确定一致");
     }
 

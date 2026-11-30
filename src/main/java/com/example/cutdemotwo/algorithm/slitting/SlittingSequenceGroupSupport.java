@@ -52,6 +52,17 @@ final class SlittingSequenceGroupSupport {
             if (reps <= 0 || pat.stations().isEmpty()) {
                 continue;
             }
+            if (pat.sequenceBlocks() != null && !pat.sequenceBlocks().isEmpty()) {
+                for (SlittingResult.SequenceBlock block : pat.sequenceBlocks()) {
+                    if (block.repetitions() <= 0 || block.perRollAllocations().isEmpty()) {
+                        continue;
+                    }
+                    String[] blockKeys = buildBlockRollKeys(pat, block, orderWidthById);
+                    acc.pushRun(blockKeys, block.repetitions());
+                }
+                continue;
+            }
+
             Map<Integer, List<SlittingResult.Allocation>> byWidth = groupAllocationsByWidth(pat, orderWidthById);
             boolean hasMultiOrderSameWidth = byWidth.values().stream().anyMatch(list -> list.size() > 1);
 
@@ -110,6 +121,35 @@ final class SlittingSequenceGroupSupport {
             String orderId = (list != null && !list.isEmpty()) ? list.get(0).orderId() : ("W" + st.widthMm());
             String key = st.widthMm() + "|" + orderId;
             for (int c = 0; c < st.countPerRepetition(); c++) {
+                keys[idx++] = key;
+            }
+        }
+        if (keys.length > 1) {
+            Arrays.sort(keys);
+        }
+        return keys;
+    }
+
+    private static String[] buildBlockRollKeys(
+            SlittingResult.Pattern pat,
+            SlittingResult.SequenceBlock block,
+            Map<String, Integer> orderWidthById
+    ) {
+        int fallbackWidth = pat.stations().size() == 1 ? pat.stations().get(0).widthMm() : 0;
+        int totalStrips = 0;
+        for (SlittingResult.Allocation alloc : block.perRollAllocations()) {
+            totalStrips += Math.max(0, alloc.quantity());
+        }
+        String[] keys = new String[totalStrips];
+        int idx = 0;
+        for (SlittingResult.Allocation alloc : block.perRollAllocations()) {
+            if (alloc.quantity() <= 0) {
+                continue;
+            }
+            Integer width = orderWidthById.get(alloc.orderId());
+            int resolvedWidth = width != null ? width : fallbackWidth;
+            String key = resolvedWidth + "|" + alloc.orderId();
+            for (int c = 0; c < alloc.quantity(); c++) {
                 keys[idx++] = key;
             }
         }

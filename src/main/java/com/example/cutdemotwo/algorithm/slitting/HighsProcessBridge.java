@@ -166,6 +166,24 @@ final class HighsProcessBridge implements AutoCloseable {
             int[] selectedRepetitions
     ) {}
 
+    /** 通用稀疏 LP / 节点受限 MIP 请求（用于双引擎共享 HS-SPR v4 后端）。 */
+    record GenericSolveRequest(
+            boolean mip,
+            int numVars,
+            int numRows,
+            double[] obj,
+            double[] lb,
+            double[] ub,
+            boolean[] integerVar,
+            MpsSense[] rowSense,
+            double[] rhs,
+            int[] colPtr,
+            int[] rowIdx,
+            double[] rowVal,
+            int nodeLimit,
+            double timeLimitSec
+    ) {}
+
     private static final class WarmWorker {
         final Process process;
         final Path workDir;
@@ -705,6 +723,117 @@ final class HighsProcessBridge implements AutoCloseable {
         } finally {
             IsolatedProcessRunner.deleteTempDirectory(reqDir);
             workerLock.unlock();
+        }
+    }
+
+    /** 通用稀疏 LP / 节点受限 MIP 求解：优先走原生 highs 二进制，否则复用温热 SciPy Worker。 */
+    NativeSolution solveGeneric(GenericSolveRequest request, long deadlineNanos) {
+        Backend backend = detectBackend();
+        if (backend == Backend.NATIVE_HIGHS) {
+            return solveGenericNative(request, deadlineNanos);
+        }
+        if (backend != Backend.SCIPY_HIGHS) {
+            throw new IllegalStateException("未检测到可用 HiGHS 后端");
+        }
+        if (closed.get()) {
+            throw new IllegalStateException("HiGHS 桥接器已关闭");
+        }
+        String pythonCmd = resolvePythonExecutable()
+                .orElseThrow(() -> new IllegalStateException("未检测到可用的 Python + SciPy(HiGHS) 运行环境"));
+        ComputationCancellation.check();
+        long remLockMs = remainingMillis(deadlineNanos);
+        boolean locked;
+        try {
+            locked = workerLock.tryLock(remLockMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("计算收到停止请求");
+        }
+        if (!locked) {
+            throw new ComputationTimeout();
+        }
+        Path reqDir = null;
+        try {
+            ComputationCancellation.check();
+            WarmWorker worker = ensureWarmWorker(pythonCmd, deadlineNanos);
+            reqDir = Files.createTempDirectory("cutdemo-highs-gen-");
+            Path reqFile = reqDir.resolve("request.json");
+            Path respFile = reqDir.resolve("response.json");
+            Files.write(reqFile, SlittingInternalJson.writeGenericHighsRequest(request));
+
+            worker.writer.write(reqFile.toAbsolutePath() + "\t" + respFile.toAbsolutePath() + "\n");
+            worker.writer.flush();
+
+            String ack = awaitLineWithDeadline(worker.reader, deadlineNanos);
+            if (!"OK".equals(ack) || !Files.isRegularFile(respFile)) {
+                String errTail = readTail(worker.logFile);
+                evictWarmWorker(true);
+                throw new IllegalStateException("SciPy HiGHS 通用求解失败 ack=" + ack + ", log=" + errTail);
+            }
+            worker.lastUsedNanos = System.nanoTime();
+            return SlittingInternalJson.readGenericHighsResponse(Files.readAllBytes(respFile), request.numVars());
+        } catch (CancellationException | ComputationTimeout e) {
+            evictWarmWorker(true);
+            throw e;
+        } catch (IOException error) {
+            evictWarmWorker(true);
+            throw new IllegalStateException("SciPy HiGHS 温热桥接进程通信失败", error);
+        } finally {
+            IsolatedProcessRunner.deleteTempDirectory(reqDir);
+            workerLock.unlock();
+        }
+    }
+
+    private NativeSolution solveGenericNative(GenericSolveRequest request, long deadlineNanos) {
+        Path binary = resolveNativeBinary()
+                .orElseThrow(() -> new IllegalStateException("未检测到可用的原生 highs 可执行文件"));
+        ComputationCancellation.check();
+        long remainingMs = remainingMillis(deadlineNanos);
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("cutdemo-highs-native-gen-");
+            Path mps = dir.resolve("model.mps");
+            Path sol = dir.resolve("model.sol");
+            MpsModel model = new MpsModel(
+                    "HS_SPR",
+                    request.numVars(),
+                    request.numRows(),
+                    request.obj(),
+                    request.lb(),
+                    request.ub(),
+                    request.integerVar(),
+                    request.rowSense(),
+                    request.rhs(),
+                    request.colPtr(),
+                    request.rowIdx(),
+                    request.rowVal(),
+                    request.mip()
+            );
+            writeMps(mps, model);
+            double solverSec = Math.max(0.05, Math.min(request.timeLimitSec(), remainingMs / 1000.0));
+            List<String> cmd = new ArrayList<>(buildNativeCommand(binary, mps, sol, solverSec, request.mip()));
+            if (request.mip() && request.nodeLimit() > 0) {
+                Path optFile = dir.resolve("highs.opt");
+                Files.writeString(optFile, "mip_max_nodes = " + request.nodeLimit() + "\n", StandardCharsets.UTF_8);
+                cmd.add("--options_file");
+                cmd.add(optFile.toString());
+            }
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.directory(dir.toFile());
+            pb.redirectErrorStream(true);
+            pb.redirectOutput(dir.resolve("highs.log").toFile());
+            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, remainingMs + KILL_GRACE_MS, 50L, true);
+            if (run.timedOut()) {
+                throw new ComputationTimeout();
+            }
+            if (!Files.isRegularFile(sol)) {
+                return new NativeSolution("ERROR", false, false, Double.NaN, new double[request.numVars()]);
+            }
+            return parseHighsSolution(Files.readString(sol, StandardCharsets.UTF_8), request.numVars());
+        } catch (IOException error) {
+            throw new IllegalStateException("原生 HiGHS 通用调用或读写失败", error);
+        } finally {
+            IsolatedProcessRunner.deleteTempDirectory(dir);
         }
     }
 

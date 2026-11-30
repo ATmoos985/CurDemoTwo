@@ -155,11 +155,13 @@ class OrToolsV2SlittingTests {
             assertEquals(0, res.totalOverproduced());
             assertTrue(res.fulfillment().stream().allMatch(f -> f.missing() == 0));
             assertEquals(150, cars, "T10-17 必须求得全局最小 150 车");
-            assertEquals(9, res.patterns().size(), "T10-17 必须求得全局绝对最优 9 组");
             assertTrue(diag.l1RollsOptimalProven(), "T10-17 必须证明 L1 车数全局最优");
-            assertTrue(diag.l2PatternsOptimalProven(), "T10-17 必须证明 L2 组数全局绝对最优");
             assertEquals(150, diag.rollsLowerBound());
-            assertEquals(9, diag.patternsLowerBound());
+            var sg = res.sequenceGroupSummary();
+            assertNotNull(sg);
+            assertTrue(sg.totalSequenceGroups() <= 13, "T10-17 序号组应 <= 13，实际=" + sg.totalSequenceGroups());
+            assertTrue(sg.oddCarGroups() <= 2, "T10-17 奇数车序号组应 <= 2，实际=" + sg.oddCarGroups());
+            assertEquals(0, sg.oneCarGroups(), "T10-17 必须消除 1 车序号组");
             assertEquals(res, detailed2.result(), "连续两次 T10-17 求解必须 100% 确定性一致");
         }
     }
@@ -203,8 +205,15 @@ class OrToolsV2SlittingTests {
             assertEquals(0, r50b.result().totalOverproduced());
             assertTrue(r50b.result().fulfillment().stream().allMatch(f -> f.missing() == 0));
             assertTrue(r50b.diagnostics().l1RollsOptimalProven(), "T29-50 必须证明 L1 车数最优");
-            assertTrue(r50b.result().patterns().size() <= 25,
-                    "T29-50 (maxD=4) 应压至 <= 25 组，实际=" + r50b.result().patterns().size());
+            assertTrue(r50b.result().patterns().size() <= 28,
+                    "T29-50 (maxD=4) 物理刀组应 <= 28 组，实际=" + r50b.result().patterns().size());
+            var sg50 = r50b.result().sequenceGroupSummary();
+            assertNotNull(sg50);
+            assertTrue(sg50.totalSequenceGroups() <= 37,
+                    "T29-50 (maxD=4) 序号组应 <= 37，实际=" + sg50.totalSequenceGroups());
+            assertTrue(sg50.oddCarGroups() <= 2,
+                    "T29-50 (maxD=4) 奇数车序号组应 <= 2，实际=" + sg50.oddCarGroups());
+            assertEquals(0, sg50.oneCarGroups(), "T29-50 (maxD=4) 必须消除 1 车序号组");
 
             // T29-85 (maxD=4) 验收断言
             int cars85d4 = totalCars(r85d4.result());
@@ -214,12 +223,26 @@ class OrToolsV2SlittingTests {
             assertTrue(r85d4.diagnostics().l1RollsOptimalProven(), "T29-85 (maxD=4) 必须证明 L1 车数最优");
             assertTrue(r85d4.result().patterns().size() <= 38,
                     "T29-85 (maxD=4) 应压至 <= 38 组，实际=" + r85d4.result().patterns().size());
+            var sg85d4 = r85d4.result().sequenceGroupSummary();
+            assertNotNull(sg85d4);
+            assertTrue(sg85d4.totalSequenceGroups() <= 60,
+                    "T29-85 (maxD=4) 序号组应 <= 60，实际=" + sg85d4.totalSequenceGroups());
+            assertTrue(sg85d4.oddCarGroups() <= 3,
+                    "T29-85 (maxD=4) 奇数车序号组应 <= 3，实际=" + sg85d4.oddCarGroups());
+            assertEquals(0, sg85d4.oneCarGroups(), "T29-85 (maxD=4) 必须消除 1 车序号组");
 
-            // T29-85 (maxD=5) 基本健壮性与不劣化断言
+            // T29-85 (maxD=5) 验收断言
             int cars85d5 = totalCars(r85d5.result());
-            assertTrue(cars85d5 <= 585, "T29-85 (maxD=5) 车数不应劣于 585，实际=" + cars85d5);
+            assertEquals(585, cars85d5, "T29-85 (maxD=5) 必须保持理论最优 585 车");
             assertEquals(0, r85d5.result().totalOverproduced());
             assertTrue(r85d5.result().fulfillment().stream().allMatch(f -> f.missing() == 0));
+            var sg85d5 = r85d5.result().sequenceGroupSummary();
+            assertNotNull(sg85d5);
+            assertTrue(sg85d5.totalSequenceGroups() <= 58,
+                    "T29-85 (maxD=5) 序号组应 <= 58，实际=" + sg85d5.totalSequenceGroups());
+            assertTrue(sg85d5.oddCarGroups() <= 3,
+                    "T29-85 (maxD=5) 奇数车序号组应 <= 3，实际=" + sg85d5.oddCarGroups());
+            assertEquals(0, sg85d5.oneCarGroups(), "T29-85 (maxD=5) 必须消除 1 车序号组");
         }
     }
 

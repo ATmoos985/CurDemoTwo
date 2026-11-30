@@ -280,6 +280,9 @@ class SlittingQualityBenchmarkTest {
      * 在 SlittingResult 中每条 Pattern 代表一个已排好顺序的指令块（序号组）。
      */
     static int countSequenceGroups(SlittingResult result) {
+        if (result.sequenceGroupSummary() != null) {
+            return result.sequenceGroupSummary().totalSequenceGroups();
+        }
         int groups = 0;
         String prevSig = null;
         for (SlittingResult.Pattern p : result.patterns()) {

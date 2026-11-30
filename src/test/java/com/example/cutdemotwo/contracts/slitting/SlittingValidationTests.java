@@ -232,4 +232,51 @@ class SlittingValidationTests {
                         baseRes.pieceAreaMm2(), baseRes.motherAreaMm2(), baseRes.usableAreaMm2(), baseRes.totalOverproduced(),
                         null, null, null, new SlittingResult.SequenceGroupSummary(1, 2, 0, 1, 1))));
     }
+
+    @Test void maxDistinctWidthsAndSequenceBlocksAreStrictlyValidated() {
+        var base = validProblem();
+        var oneWidthLimit = new SlittingProblem(
+                base.schemaVersion(), base.unit(), base.motherWidthMm(), base.leftTrimMm(), base.rightTrimMm(),
+                base.minWidthMm(), base.maxWidthMm(), base.widthStepMm(), base.totalOverCap(), base.profile(),
+                base.orders(), base.timeLimitSeconds(),
+                null, null, null, 1, null, null, null, null, null, null);
+        var tooManyWidths = validResult(oneWidthLimit);
+        assertThrows(SlittingValidation.ValidationException.class,
+                () -> SlittingValidation.validateResult(oneWidthLimit, tooManyWidths));
+
+        var sameWidthProblem = new SlittingProblem(
+                "1", "mm", 1040, 20, 20, 1000, 1000, 10, 0, "QUALITY",
+                List.of(
+                        new SlittingProblem.Order("ORD-1", 500, 2000L, 6, "素色"),
+                        new SlittingProblem.Order("ORD-2", 500, 2000L, 4, "素色")
+                ), 15);
+        var stations = List.of(new SlittingResult.Station(500, 2));
+        var allocs = List.of(new SlittingResult.Allocation("ORD-1", 6), new SlittingResult.Allocation("ORD-2", 4));
+        var validBlocks = List.of(
+                new SlittingResult.SequenceBlock(3, List.of(new SlittingResult.Allocation("ORD-1", 2))),
+                new SlittingResult.SequenceBlock(2, List.of(new SlittingResult.Allocation("ORD-2", 2)))
+        );
+        var validWithBlocks = new SlittingResult(
+                "1", "mm", "ortools-1d", "1", "FEASIBLE", false,
+                List.of(new SlittingResult.Pattern("PAT-1", 1000, 1000, 2000L, "素色", 5, stations, allocs, null, validBlocks)),
+                List.of(
+                        new SlittingResult.Fulfillment("ORD-1", 6, 6, 0, 0),
+                        new SlittingResult.Fulfillment("ORD-2", 4, 4, 0, 0)
+                ),
+                1000L * 2000 * 5, 1040L * 2000 * 5, 1000L * 2000 * 5, 0);
+        assertDoesNotThrow(() -> SlittingValidation.validateResult(sameWidthProblem, validWithBlocks));
+
+        // 块车数之和与刀型不一致 -> 拒收
+        var wrongRepsBlocks = List.of(
+                new SlittingResult.SequenceBlock(2, List.of(new SlittingResult.Allocation("ORD-1", 2))),
+                new SlittingResult.SequenceBlock(2, List.of(new SlittingResult.Allocation("ORD-2", 2)))
+        );
+        assertThrows(SlittingValidation.ValidationException.class, () -> SlittingValidation.validateResult(
+                sameWidthProblem,
+                new SlittingResult(
+                        "1", "mm", "ortools-1d", "1", "FEASIBLE", false,
+                        List.of(new SlittingResult.Pattern("PAT-1", 1000, 1000, 2000L, "素色", 5, stations, allocs, null, wrongRepsBlocks)),
+                        validWithBlocks.fulfillment(),
+                        validWithBlocks.pieceAreaMm2(), validWithBlocks.motherAreaMm2(), validWithBlocks.usableAreaMm2(), 0)));
+    }
 }

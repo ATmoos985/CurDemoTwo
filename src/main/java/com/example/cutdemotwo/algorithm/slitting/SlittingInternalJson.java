@@ -153,6 +153,24 @@ final class SlittingInternalJson {
             }
             sb.append(']');
             fieldOptInt(sb, "motherWidthMm", p.motherWidthMm());
+            if (p.sequenceBlocks() != null) {
+                sb.append(",\"sequenceBlocks\":[");
+                for (int j = 0; j < p.sequenceBlocks().size(); j++) {
+                    if (j > 0) sb.append(',');
+                    SlittingResult.SequenceBlock blk = p.sequenceBlocks().get(j);
+                    sb.append("{\"repetitions\":").append(blk.repetitions()).append(",\"perRollAllocations\":[");
+                    for (int k = 0; k < blk.perRollAllocations().size(); k++) {
+                        if (k > 0) sb.append(',');
+                        SlittingResult.Allocation a = blk.perRollAllocations().get(k);
+                        sb.append('{');
+                        field(sb, "orderId", a.orderId(), true);
+                        fieldInt(sb, "quantity", a.quantity());
+                        sb.append('}');
+                    }
+                    sb.append("]}");
+                }
+                sb.append(']');
+            }
             sb.append('}');
         }
         sb.append("],\"fulfillment\":[");
@@ -216,10 +234,23 @@ final class SlittingInternalJson {
                 Map<String, Object> a = asObj(ai);
                 allocations.add(new SlittingResult.Allocation(asStr(a.get("orderId")), asInt(a.get("quantity"))));
             }
+            List<SlittingResult.SequenceBlock> sequenceBlocks = null;
+            if (p.get("sequenceBlocks") != null) {
+                sequenceBlocks = new ArrayList<>();
+                for (Object bi : asList(p.get("sequenceBlocks"))) {
+                    Map<String, Object> blk = asObj(bi);
+                    List<SlittingResult.Allocation> perRoll = new ArrayList<>();
+                    for (Object ai : asList(blk.get("perRollAllocations"))) {
+                        Map<String, Object> a = asObj(ai);
+                        perRoll.add(new SlittingResult.Allocation(asStr(a.get("orderId")), asInt(a.get("quantity"))));
+                    }
+                    sequenceBlocks.add(new SlittingResult.SequenceBlock(asInt(blk.get("repetitions")), perRoll));
+                }
+            }
             patterns.add(new SlittingResult.Pattern(
                     asStr(p.get("id")), asInt(p.get("rollWidthMm")), asInt(p.get("patternWidthMm")),
                     asLong(p.get("lengthMm")), asStr(p.get("surfaceTreatment")), asInt(p.get("repetitions")),
-                    stations, allocations, asOptInt(p.get("motherWidthMm"))));
+                    stations, allocations, asOptInt(p.get("motherWidthMm")), sequenceBlocks));
         }
         List<SlittingResult.Fulfillment> fulfillment = new ArrayList<>();
         for (Object item : asList(m.get("fulfillment"))) {
@@ -317,6 +348,50 @@ final class SlittingInternalJson {
                 asIntArray(m.get("selectedIndices")), asIntArray(m.get("selectedRepetitions")));
     }
 
+    static byte[] writeGenericHighsRequest(HighsProcessBridge.GenericSolveRequest r) {
+        int approx = 512 + (r.rowVal() == null ? 0 : r.rowVal().length * 10);
+        StringBuilder sb = new StringBuilder(approx);
+        sb.append("{\"op\":\"generic_solve\"");
+        fieldBool(sb, "mip", r.mip());
+        fieldInt(sb, "numVars", r.numVars());
+        fieldInt(sb, "numRows", r.numRows());
+        fieldDoubleArray(sb, "obj", r.obj());
+        fieldDoubleArrayNullableInf(sb, "lb", r.lb());
+        fieldDoubleArrayNullableInf(sb, "ub", r.ub());
+        fieldBoolArray(sb, "integerVar", r.integerVar());
+        sb.append(",\"rowSense\":[");
+        for (int i = 0; i < r.rowSense().length; i++) {
+            if (i > 0) sb.append(',');
+            appendString(sb, r.rowSense()[i].code);
+        }
+        sb.append(']');
+        fieldDoubleArray(sb, "rhs", r.rhs());
+        fieldIntArray(sb, "colPtr", r.colPtr(), false);
+        fieldIntArray(sb, "rowIdx", r.rowIdx(), false);
+        fieldDoubleArray(sb, "rowVal", r.rowVal());
+        fieldInt(sb, "nodeLimit", r.nodeLimit());
+        sb.append(",\"timeLimitSec\":").append(r.timeLimitSec());
+        sb.append('}');
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    static HighsProcessBridge.NativeSolution readGenericHighsResponse(byte[] utf8, int numVars) {
+        Map<String, Object> m = asObj(parse(utf8));
+        String status = asStr(m.get("status"));
+        boolean optimal = asBool(m.get("optimal"));
+        boolean feasible = asBool(m.get("feasible"));
+        Object objRaw = m.get("objective");
+        double objective = (objRaw instanceof Number num) ? num.doubleValue() : Double.NaN;
+        List<Object> valsRaw = asList(m.get("values"));
+        double[] values = new double[numVars];
+        for (int i = 0; i < Math.min(numVars, valsRaw.size()); i++) {
+            if (valsRaw.get(i) instanceof Number num) {
+                values[i] = num.doubleValue();
+            }
+        }
+        return new HighsProcessBridge.NativeSolution(status, optimal, feasible, objective, values);
+    }
+
     private static void field(StringBuilder sb, String key, String val, boolean first) {
         if (!first) sb.append(',');
         appendString(sb, key);
@@ -356,6 +431,51 @@ final class SlittingInternalJson {
     private static void fieldIntArray(StringBuilder sb, String key, int[] arr, boolean first) {
         if (!first) sb.append(',');
         sb.append('"').append(key).append("\":[");
+        if (arr != null) {
+            for (int i = 0; i < arr.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(arr[i]);
+            }
+        }
+        sb.append(']');
+    }
+
+    private static void fieldDoubleArray(StringBuilder sb, String key, double[] arr) {
+        sb.append(",\"").append(key).append("\":[");
+        if (arr != null) {
+            for (int i = 0; i < arr.length; i++) {
+                if (i > 0) sb.append(',');
+                double v = arr[i];
+                if (v == Math.rint(v) && Math.abs(v) < 1e15) {
+                    sb.append((long) v);
+                } else {
+                    sb.append(v);
+                }
+            }
+        }
+        sb.append(']');
+    }
+
+    private static void fieldDoubleArrayNullableInf(StringBuilder sb, String key, double[] arr) {
+        sb.append(",\"").append(key).append("\":[");
+        if (arr != null) {
+            for (int i = 0; i < arr.length; i++) {
+                if (i > 0) sb.append(',');
+                double v = arr[i];
+                if (!Double.isFinite(v)) {
+                    sb.append("null");
+                } else if (v == Math.rint(v) && Math.abs(v) < 1e15) {
+                    sb.append((long) v);
+                } else {
+                    sb.append(v);
+                }
+            }
+        }
+        sb.append(']');
+    }
+
+    private static void fieldBoolArray(StringBuilder sb, String key, boolean[] arr) {
+        sb.append(",\"").append(key).append("\":[");
         if (arr != null) {
             for (int i = 0; i < arr.length; i++) {
                 if (i > 0) sb.append(',');

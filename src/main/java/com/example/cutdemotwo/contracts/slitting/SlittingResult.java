@@ -113,6 +113,15 @@ public record SlittingResult(
             @JsonInclude(JsonInclude.Include.NON_NULL) String fallbackReason
     ) {}
 
+    public record SequenceBlock(
+            int repetitions,
+            List<Allocation> perRollAllocations
+    ) {
+        public SequenceBlock {
+            perRollAllocations = List.copyOf(perRollAllocations);
+        }
+    }
+
     public record Pattern(
             String id,
             int rollWidthMm,
@@ -122,14 +131,16 @@ public record SlittingResult(
             int repetitions,
             List<Station> stations,
             List<Allocation> allocations,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Integer motherWidthMm
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer motherWidthMm,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<SequenceBlock> sequenceBlocks
     ) {
         public Pattern {
             stations = List.copyOf(stations);
             allocations = List.copyOf(allocations);
+            sequenceBlocks = sequenceBlocks == null ? null : List.copyOf(sequenceBlocks);
         }
 
-        /** 向后兼容 8 参构造器：单幅宽母卷场景下不输出额外 motherWidthMm 字段。 */
+        /** 向后兼容 8 参构造器：单幅宽母卷场景下不输出额外 motherWidthMm 与 sequenceBlocks 字段。 */
         public Pattern(
                 String id,
                 int rollWidthMm,
@@ -140,7 +151,22 @@ public record SlittingResult(
                 List<Station> stations,
                 List<Allocation> allocations
         ) {
-            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, null);
+            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, null, null);
+        }
+
+        /** 向后兼容 9 参构造器：保留显式母卷宽调用方，未传入显式序号块时为 null。 */
+        public Pattern(
+                String id,
+                int rollWidthMm,
+                int patternWidthMm,
+                long lengthMm,
+                String surfaceTreatment,
+                int repetitions,
+                List<Station> stations,
+                List<Allocation> allocations,
+                Integer motherWidthMm
+        ) {
+            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, motherWidthMm, null);
         }
     }
 

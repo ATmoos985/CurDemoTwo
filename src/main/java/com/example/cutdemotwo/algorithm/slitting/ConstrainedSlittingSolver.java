@@ -713,7 +713,8 @@ final class ConstrainedSlittingSolver {
                     pat.repetitions(),
                     pat.stations(),
                     pat.allocations(),
-                    pat.motherWidthMm()
+                    pat.motherWidthMm(),
+                    pat.sequenceBlocks()
             ));
         }
         return out;
