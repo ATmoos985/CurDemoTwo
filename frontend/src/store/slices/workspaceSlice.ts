@@ -21,17 +21,29 @@ export function createWorkspaceSlice(
 
     updateStudioSettings: (next) => {
       const saved = persistStudioSettings(next);
-      set((st) => ({
-        settings: saved,
-        selectedStrategies2D: [...saved.enabledStrategies2D],
-        slitProfile: saved.slitProfile,
-        ...(st.loadedTaskId
-          ? {}
-          : {
-              pieceGapMm: saved.pieceGapMm,
-              trimStartMm: saved.trimStartMm
-            })
-      }));
+      set((st) => {
+        const dirChanged = saved.defaultDirectionMode !== st.settings.defaultDirectionMode;
+        return {
+          settings: saved,
+          selectedStrategies2D: [...saved.enabledStrategies2D],
+          slitProfile: saved.slitProfile,
+          ...(dirChanged
+            ? {
+                activeDemands2D: st.activeDemands2D.map((d) => ({
+                  ...d,
+                  allowRotation: saved.defaultDirectionMode === 'ROTATE_90',
+                  allowHalfTurn: saved.defaultDirectionMode === 'HALF_180'
+                }))
+              }
+            : {}),
+          ...(st.loadedTaskId
+            ? {}
+            : {
+                pieceGapMm: saved.pieceGapMm,
+                trimStartMm: saved.trimStartMm
+              })
+        };
+      });
       return saved;
     }
   });

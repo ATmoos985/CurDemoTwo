@@ -33,6 +33,23 @@ export function createWorkbench2DSlice(
 
     setActiveDemands2D: (demands) => set({ activeDemands2D: demands }),
 
+    applyDirectionMode2D: (mode) =>
+      set((st) => {
+        const saved = persistStudioSettings({
+          ...st.settings,
+          defaultDirectionMode: mode,
+          defaultAllowRotation: mode === 'ROTATE_90'
+        });
+        return {
+          settings: saved,
+          activeDemands2D: st.activeDemands2D.map((d) => ({
+            ...d,
+            allowRotation: mode === 'ROTATE_90',
+            allowHalfTurn: mode === 'HALF_180'
+          }))
+        };
+      }),
+
     updateDemand2D: (id, patch) =>
       set((st) => ({
         activeDemands2D: st.activeDemands2D.map((d) => (d.id === id ? { ...d, ...patch } : d))

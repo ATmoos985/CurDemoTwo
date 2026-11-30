@@ -1,6 +1,7 @@
 import React, { RefObject } from 'react';
 import type {
   CanvasMode2D,
+  DemandItem,
   MultiMaterialRunSummary,
   SavedScheme2D,
   Scenario1DType,
@@ -10,7 +11,12 @@ import type {
   SlittingSchemeRun,
   StrategyJobRun
 } from '../../store/studioTypes';
-import type { SlittingProfile, SlittingWidthMode, StudioSettings } from '../../store/studioSettings';
+import type {
+  DefaultDirectionMode,
+  SlittingProfile,
+  SlittingWidthMode,
+  StudioSettings
+} from '../../store/studioSettings';
 import { fmtN } from '../../lib/core/util.js';
 import {
   ConstraintPackId,
@@ -119,6 +125,8 @@ export interface WorkbenchRightPanelProps {
   setSlitSpec: (spec: Record<string, any>) => void;
   settings: StudioSettings;
   updateStudioSettings: (next: StudioSettings) => void;
+  activeDemands2D?: DemandItem[];
+  onApplyDirectionMode2D?: (mode: DefaultDirectionMode) => void;
   activeSchemeExecutionSummary?: {
     reportCount: number;
     netQualifiedCount: number;
@@ -141,8 +149,74 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
   slitWidthStepMm, slitOverCap, slitMaxKnives, slitMinBladeSpacingMm, slitKerfMm,
   slitForbiddenNarrowEdgeMinMm, slitForbiddenNarrowEdgeMaxMm, slitBatchRegularizationMode,
   slitMinRepetitionsPerPattern, slitMaxExtraRolls, slitOrders, slitFixedLengthMm, currentRoll1D,
-  setSlitSpec, settings, updateStudioSettings, activeSchemeExecutionSummary, activeTaskId = null
+  setSlitSpec, settings, updateStudioSettings, activeDemands2D = [], onApplyDirectionMode2D, activeSchemeExecutionSummary, activeTaskId = null
 }) => {
+  const workbenchDirState: DefaultDirectionMode | 'MIXED' = (() => {
+    if (!activeDemands2D.length) return settings.defaultDirectionMode;
+    let first: DefaultDirectionMode | null = null;
+    for (const d of activeDemands2D) {
+      const cur: DefaultDirectionMode = d.allowRotation
+        ? 'ROTATE_90'
+        : d.allowHalfTurn
+        ? 'HALF_180'
+        : 'FIXED';
+      if (first === null) first = cur;
+      else if (first !== cur) return 'MIXED';
+    }
+    return first ?? settings.defaultDirectionMode;
+  })();
+
+  const handleSelectWorkbenchDir = (mode: DefaultDirectionMode) => {
+    if (onApplyDirectionMode2D) {
+      onApplyDirectionMode2D(mode);
+    } else {
+      updateStudioSettings({
+        ...settings,
+        defaultDirectionMode: mode,
+        defaultAllowRotation: mode === 'ROTATE_90'
+      });
+    }
+  };
+
+  const renderDirectionControl = (topMargin = 10) => (
+    <>
+      <div className="wb-param-head" style={{ marginTop: topMargin }}>
+        <span>裁切方向</span>
+        <span className="wb-param-badge">
+          {workbenchDirState === 'MIXED'
+            ? '按件混排'
+            : workbenchDirState === 'HALF_180'
+            ? '允许 180°'
+            : workbenchDirState === 'ROTATE_90'
+            ? '允许 90°'
+            : '0° 单向'}
+        </span>
+      </div>
+      <div className="seg" role="radiogroup" aria-label="工作台裁切方向" style={{ width: '100%' }}>
+        {([
+          { value: 'FIXED', label: '0° 单向', tip: '严格保持 0° 经向单向裁切' },
+          { value: 'HALF_180', label: '允许 180°', tip: '允许 0°/180° 经向对倒套裁，禁止 90° 横转' },
+          { value: 'ROTATE_90', label: '允许 90°', tip: '允许 90° 自由旋转寻求更高利用率' }
+        ] as const).map((opt) => {
+          const checked = workbenchDirState === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              title={opt.tip}
+              style={{ flex: 1, justifyContent: 'center' }}
+              className={checked ? 'on' : ''}
+              onClick={() => handleSelectWorkbenchDir(opt.value)}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
   const multiSchemes2D = is2D ? schemes2D.filter((s) => Boolean(s.multiMaterialRole)) : [];
   const showMultiMaterialPanel = is2D && (Boolean(multiMaterialSummary) || multiSchemes2D.length > 0);
   const activeConfirmedId = is2D
@@ -457,6 +531,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 <span>落库方式</span>
                 <b>逐料预览 · 点选落库</b>
               </div>
+              {renderDirectionControl(6)}
             </div>
           ) : (
             <div className="wb-param-card">
@@ -529,6 +604,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                   {settings.stagnationMs > 0 ? '极速早停 ✓' : '极速早停'}
                 </button>
               </div>
+              {renderDirectionControl(10)}
             </div>
           )
         ) : (

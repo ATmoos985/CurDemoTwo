@@ -413,6 +413,27 @@ describe('正交域切片联动与纯辅助逻辑回归验证', () => {
       const added = useStudioStore.getState().activeDemands2D[beforeCount];
       expect(added.allowRotation).toBe(false);
       expect(added.allowHalfTurn).toBe(true);
+
+      // 工作台即时切换裁切方向：立即更新全部 activeDemands2D 并持久化
+      useStudioStore.getState().applyDirectionMode2D('HALF_180');
+      expect(useStudioStore.getState().activeDemands2D.every((d) => !d.allowRotation && d.allowHalfTurn)).toBe(true);
+      expect(useStudioStore.getState().settings.defaultDirectionMode).toBe('HALF_180');
+
+      // 手动改单件形成混排后，仅修改刀缝不覆盖工作台单件方向；改默认方向才全表同步
+      const firstId = useStudioStore.getState().activeDemands2D[0].id;
+      useStudioStore.getState().updateDemand2D(firstId, { allowRotation: true, allowHalfTurn: false });
+      useStudioStore.getState().updateStudioSettings({
+        ...useStudioStore.getState().settings,
+        pieceGapMm: 6
+      });
+      expect(useStudioStore.getState().activeDemands2D[0].allowRotation).toBe(true);
+
+      useStudioStore.getState().updateStudioSettings({
+        ...useStudioStore.getState().settings,
+        defaultDirectionMode: 'FIXED',
+        defaultAllowRotation: false
+      });
+      expect(useStudioStore.getState().activeDemands2D.every((d) => !d.allowRotation && !d.allowHalfTurn)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

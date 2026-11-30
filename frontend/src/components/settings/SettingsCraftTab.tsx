@@ -232,8 +232,8 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
             <SettingsRow
               rowId="cfg-row-rotation"
               highlighted={highlightedRowId === 'cfg-row-rotation'}
-              label="新建需求默认方向规则"
-              description="控制窗帘/板材等新建裁片默认方向：0° 单向保经向、允许 180° 对倒，或允许 90° 自由旋转"
+              label="裁切方向规则"
+              description="切换保存后立即同步当前搭切工作台裁片，并作为新建裁片默认方向：0° 单向保经向、允许 180° 对倒，或允许 90° 自由旋转"
             >
               <SegmentedPill<DefaultDirectionMode>
                 ariaLabel="默认方向规则"

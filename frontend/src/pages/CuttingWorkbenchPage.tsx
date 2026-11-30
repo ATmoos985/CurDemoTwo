@@ -764,6 +764,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern, slitMaxExtraRolls: s.slitMaxExtraRolls,
         slitOrders: s.slitOrders, slitFixedLengthMm: s.slitFixedLengthMm, currentRoll1D,
         setSlitSpec: s.setSlitSpec, settings: s.settings, updateStudioSettings: s.updateStudioSettings,
+        activeDemands2D: s.activeDemands2D, onApplyDirectionMode2D: s.applyDirectionMode2D,
         activeSchemeExecutionSummary: activeSchemeExecution, activeTaskId
       }}
       overviewModalProps={{

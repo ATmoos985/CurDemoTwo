@@ -1,5 +1,10 @@
 import type { StateCreator } from 'zustand';
-import type { SlittingProfile, SlittingWidthMode, StudioSettings } from '../studioSettings';
+import type {
+  DefaultDirectionMode,
+  SlittingProfile,
+  SlittingWidthMode,
+  StudioSettings
+} from '../studioSettings';
 import type {
   CanvasMode2D,
   CanvasSpecPatch,
@@ -78,6 +83,7 @@ export interface Workbench2DSlice {
 
   setCanvasSpec: (spec: CanvasSpecPatch) => void;
   setActiveDemands2D: (demands: DemandItem[]) => void;
+  applyDirectionMode2D: (mode: DefaultDirectionMode) => void;
   updateDemand2D: (id: number, patch: Partial<DemandItem>) => void;
   removeDemand2D: (id: number) => void;
   addBlankDemand2D: () => void;

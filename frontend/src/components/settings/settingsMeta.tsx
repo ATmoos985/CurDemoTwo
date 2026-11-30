@@ -288,7 +288,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-trim', title: '卷头修边切头', keywords: '卷头 修边 切头 trim' },
   { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-gap', title: '裁片安全刀缝', keywords: '刀缝 间距 片距 kerf gap' },
   { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-first-stage', title: '首阶段直刀方向', keywords: '首刀 直刀 横切 纵切 方向' },
-  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-rotation', title: '默认方向规则', keywords: '旋转 90度 180度 对倒 单向 双向 经向 丝缕' },
+  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-rotation', title: '裁切方向规则', keywords: '旋转 90度 180度 对倒 单向 双向 经向 丝缕 工作台' },
 
   { tabId: 'remnant', tabLabel: '料头与余料策略', rowId: 'cfg-row-remnant-quick', title: '常用余料回收门槛档位', keywords: '余料 料头 门槛 快捷档 回收' },
   { tabId: 'remnant', tabLabel: '料头与余料策略', rowId: 'cfg-row-remnant-w', title: '最小回收宽度 W', keywords: '余料 宽度 最小 入库' },
