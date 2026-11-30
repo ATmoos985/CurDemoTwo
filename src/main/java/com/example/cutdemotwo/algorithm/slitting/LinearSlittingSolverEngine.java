@@ -862,7 +862,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         config.setNewSolverTopK(p.topK() != null ? p.topK() : 3);
         config.setMaxIterations(p.maxIterations() != null ? p.maxIterations() : 300);
         config.setNewSolverMaxPatterns(p.maxPatterns() != null ? p.maxPatterns() : 800);
-        int requestedDistinct = p.maxDistinctWidths() != null ? p.maxDistinctWidths() : 4;
+        int requestedDistinct = p.maxDistinctWidths() != null ? p.maxDistinctWidths() : 6;
         // 保持 QUALITY 与 FAST 相同的列生成规格上限，避免擅自放大组合空间导致短时限内 SCIP 收敛劣化。
         config.setNewSolverMaxDistinctWidths(requestedDistinct);
         if (p.useOptimizedAssignment() != null) {

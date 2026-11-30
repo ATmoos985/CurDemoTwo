@@ -170,14 +170,14 @@ class HsSprPerfAndQualityTests {
         );
     }
 
-    private static SlittingProblem build27Problem(String profile, int maxD, int timeLimitSec) {
+    private static SlittingProblem build27Problem(String profile, Integer maxD, int timeLimitSec) {
         return new SlittingProblem(
                 "1", "mm", 3580, 100, 100, 3300, 3380, 10, 30, profile,
                 t61Est150Orders27(), timeLimitSec,
                 null, null, null, maxD, null, null, null, null, null, null);
     }
 
-    private static SlittingProblem build110Problem(String profile, int maxD, int timeLimitSec) {
+    private static SlittingProblem build110Problem(String profile, Integer maxD, int timeLimitSec) {
         return new SlittingProblem(
                 "1", "mm", 4600, 100, 100, 4300, 4400, 10, 30, profile,
                 t29Djy188Orders110(), timeLimitSec,
@@ -227,6 +227,49 @@ class HsSprPerfAndQualityTests {
             assertTrue(sg.oddCarGroups() <= 2);
             assertTrue(sg.oneCarGroups() <= 1);
             assertTrue(sg.totalSequenceGroups() <= 16);
+        }
+    }
+
+    @Test
+    void defaultMaxDistinctWidths6WorksForBothHighsAndOrTools() {
+        SlittingProblem p27Default = build27Problem("QUALITY", null, 60);
+        assertNull(p27Default.maxDistinctWidths());
+
+        try (HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine()) {
+            if (highs.isAvailable()) {
+                var h1 = highs.solveWithDiagnostics(p27Default);
+                var h2 = highs.solveWithDiagnostics(p27Default);
+                SlittingResult r1 = h1.result();
+                SlittingValidation.validateResult(p27Default, r1);
+                assertEquals(r1, h2.result(), "HiGHS 默认配置(6工位) 27 单必须 100% 确定性一致");
+                int cars = r1.patterns().stream().mapToInt(SlittingResult.Pattern::repetitions).sum();
+                var sg = r1.sequenceGroupSummary();
+                assertNotNull(sg);
+                assertEquals(80, cars);
+                assertEquals(0, r1.totalOverproduced());
+                assertTrue(sg.oddCarGroups() <= 2);
+                assertTrue(sg.oneCarGroups() <= 1);
+                assertTrue(sg.totalSequenceGroups() <= 15, "HiGHS 默认 6 工位 27 单应达到 <=15 组，实际=" + sg.totalSequenceGroups());
+            }
+        }
+
+        try (LinearSlittingSolverEngine ortools = new LinearSlittingSolverEngine()) {
+            if (ortools.isAvailable()) {
+                var o1 = ortools.solveWithDiagnostics(p27Default);
+                var o2 = ortools.solveWithDiagnostics(p27Default);
+                SlittingResult r1 = o1.result();
+                SlittingValidation.validateResult(p27Default, r1);
+                assertEquals(r1, o2.result(), "OR-Tools 默认配置(6工位) 27 单必须 100% 确定性一致");
+                assertEquals("HS_SPR_V4", o1.diagnostics().channel());
+                int cars = r1.patterns().stream().mapToInt(SlittingResult.Pattern::repetitions).sum();
+                var sg = r1.sequenceGroupSummary();
+                assertNotNull(sg);
+                assertEquals(80, cars);
+                assertEquals(0, r1.totalOverproduced());
+                assertTrue(sg.oddCarGroups() <= 2);
+                assertTrue(sg.oneCarGroups() <= 1);
+                assertTrue(sg.totalSequenceGroups() <= 17, "OR-Tools 默认 6 工位 27 单应达到 <=17 组，实际=" + sg.totalSequenceGroups());
+            }
         }
     }
 

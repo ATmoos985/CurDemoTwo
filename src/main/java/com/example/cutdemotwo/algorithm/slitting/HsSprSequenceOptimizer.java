@@ -185,7 +185,8 @@ final class HsSprSequenceOptimizer {
             int[] halfDemands,
             int halfCars,
             Map<SeqKey, Integer> halfSeq,
-            Set<SeqKey> archive
+            Set<SeqKey> archive,
+            boolean useLe4Pool
     ) {}
 
     static GroupOutcome optimizeGroup(
@@ -262,7 +263,16 @@ final class HsSprSequenceOptimizer {
             emitProfile("3.初筛候选总计", tInit, "feasible=false");
             return GroupOutcome.fallback("半空间奇偶中和方案不可行，已回退标准精确解", ep.patternCount());
         }
-        emitProfile("3.初筛候选总计", tInit, "initScore=" + bestInit.rankScore() + ",oddUses=" + bestInit.oddUses().size());
+        emitProfile("3.初筛候选总计", tInit, "initScore=" + bestInit.rankScore()
+                + ",oddUses=" + bestInit.oddUses().size() + ",useLe4Pool=" + bestInit.useLe4Pool());
+
+        List<PhysPat> lnsPhysPool = physSorted;
+        if (bestInit.useLe4Pool()) {
+            List<PhysPat> filteredLe4 = physSorted.stream().filter(p -> p.wIdx.length <= 4).toList();
+            if (!filteredLe4.isEmpty()) {
+                lnsPhysPool = filteredLe4;
+            }
+        }
 
         // 4. 固定步数确定性 2-var / 3-var 半空间微邻域 LNS（持有了合法 incumbent，任何子阶段超时绝不丢失解）
         int[] roundsCfg = resolveDeterministicRounds(nOrd, problem.timeLimitSeconds(), subSolver.roundScale());
@@ -359,7 +369,7 @@ final class HsSprSequenceOptimizer {
             long tBuild = System.nanoTime();
             List<SeqKey> localCands = buildLocalCandidates(
                     subItems, subDemand, subDemByW, orderWidths, orderWIdx, m, bitWords,
-                    physSorted, archive, oddKeySet, problem.minWidthMm(), maxLocalCols);
+                    lnsPhysPool, archive, oddKeySet, problem.minWidthMm(), maxLocalCols);
             lnsBuildMs += (System.nanoTime() - tBuild) / 1_000_000L;
 
             Set<String> outsidePhys = new HashSet<>();
@@ -441,7 +451,7 @@ final class HsSprSequenceOptimizer {
             OddLnsStepResult stepRes = runOddInclusiveNeighborhood(
                     curFull, curScore, ornd, kTarget, smallSymmetric ? 210 : 160,
                     smallSymmetric ? 12 : 8, smallSymmetric ? 5_000L : 7_000L, orderWidths, orderWIdx, m, bitWords,
-                    physSorted, archive, oddKeySet, problem.minWidthMm(),
+                    lnsPhysPool, archive, oddKeySet, problem.minWidthMm(),
                     subSolver, deadlineNanos, rng);
             if (stepRes.timedOut()) {
                 break;
@@ -499,7 +509,7 @@ final class HsSprSequenceOptimizer {
                         OddLnsStepResult polRes = runSmallScaleTailOddPolish(
                                 curFull, curScore, 260, 18, 2_200L,
                                 orderWidths, orderWIdx, m, bitWords,
-                                physSorted, archive, oddKeySet, problem.minWidthMm(),
+                                lnsPhysPool, archive, oddKeySet, problem.minWidthMm(),
                                 subSolver, deadlineNanos);
                         polishPoolSize = Math.max(polishPoolSize, polRes.poolSize());
                         if (polRes.improved()) {
@@ -542,7 +552,7 @@ final class HsSprSequenceOptimizer {
                     }
                     List<SeqKey> localCands = buildLocalCandidates(
                             subItems, subDemand, subDemByW, orderWidths, orderWIdx, m, bitWords,
-                            physSorted, archive, oddKeySet, problem.minWidthMm(), 160);
+                            lnsPhysPool, archive, oddKeySet, problem.minWidthMm(), 160);
                     polishPoolSize = Math.max(polishPoolSize, localCands.size());
                     Set<String> outsidePhys = new HashSet<>();
                     for (int i = 0; i < curList.size(); i++) {
@@ -642,7 +652,7 @@ final class HsSprSequenceOptimizer {
                     }
                     List<SeqKey> localCands = buildLocalCandidates(
                             subItems, subDemand, subDemByW, orderWidths, orderWIdx, m, bitWords,
-                            physSorted, archive, oddKeySet, problem.minWidthMm(), 155);
+                            lnsPhysPool, archive, oddKeySet, problem.minWidthMm(), 155);
                     polishPoolSize = Math.max(polishPoolSize, localCands.size());
                     Set<String> outsidePhys = new HashSet<>();
                     for (int i = 0; i < curList.size(); i++) {
@@ -1305,7 +1315,7 @@ final class HsSprSequenceOptimizer {
         if (allowZeroOddBase) {
             InitCandidate zeroCand = buildSingleBaseCandidate(
                     List.of(), nOrd, orderWidths, orderDemands, orderWIdx, widths,
-                    physPool, zLb, maxWidthMm, 0, subSolver, deadlineNanos);
+                    physPool, zLb, maxWidthMm, 0, true, subSolver, deadlineNanos);
             if (zeroCand != null) {
                 candidates.add(zeroCand);
             }
@@ -1360,7 +1370,7 @@ final class HsSprSequenceOptimizer {
                     try {
                         cand = buildSingleBaseCandidate(
                                 oddUses, nOrd, orderWidths, orderDemands, orderWIdx, widths,
-                                physPool, zLb, maxWidthMm, totOddCars, subSolver, subDl);
+                                physPool, zLb, maxWidthMm, totOddCars, candidates.isEmpty(), subSolver, subDl);
                     } catch (RuntimeException ex) {
                         ComputationCancellation.check();
                         if (!candidates.isEmpty() && isTimeoutOrBudgetExhausted(ex, deadlineNanos, 1_800L)) {
@@ -1391,6 +1401,7 @@ final class HsSprSequenceOptimizer {
             int zLb,
             int maxWidthMm,
             int totOddCars,
+            boolean tryCompactLe4Seed,
             HsSprSubSolver subSolver,
             long deadlineNanos
     ) {
@@ -1429,6 +1440,71 @@ final class HsSprSequenceOptimizer {
         }
         if (halfPhys.isEmpty()) return null;
 
+        InitCandidate fullCand = solveCandidateForHalfPhys(
+                oddUses, nOrd, orderWidths, orderDemands, orderWIdx, widths,
+                halfDemands, halfDemByW, halfCars, halfPhys, false, subSolver, deadlineNanos);
+        if (fullCand == null) {
+            return null;
+        }
+        boolean skipLe4OnLargeFastHint = subSolver.roundScale() < 0.99 && nOrd > 28;
+        if (!tryCompactLe4Seed || skipLe4OnLargeFastHint
+                || remainingMs(deadlineNanos) <= SAFE_FINALIZE_RESERVE_MS + 5_000L) {
+            return fullCand;
+        }
+
+        List<PhysPat> halfPhysLe4 = new ArrayList<>(halfPhys.size());
+        for (PhysPat p : halfPhys) {
+            if (p.wIdx.length <= 4) {
+                halfPhysLe4.add(p);
+            }
+        }
+        if (halfPhysLe4.isEmpty() || halfPhysLe4.size() == halfPhys.size()) {
+            return fullCand;
+        }
+
+        long tPkStart = System.nanoTime();
+        long le4Dl = subDeadline(deadlineNanos, SAFE_FINALIZE_RESERVE_MS + 1_500L, 12_000L);
+        InitCandidate le4Cand = null;
+        try {
+            le4Cand = solveCandidateForHalfPhys(
+                    oddUses, nOrd, orderWidths, orderDemands, orderWIdx, widths,
+                    halfDemands, halfDemByW, halfCars, halfPhysLe4, true, subSolver, le4Dl);
+        } catch (RuntimeException ex) {
+            ComputationCancellation.check();
+            if (!isTimeoutOrBudgetExhausted(ex, le4Dl, 0L)
+                    && !isTimeoutOrBudgetExhausted(ex, deadlineNanos, SAFE_FINALIZE_RESERVE_MS + 350L)) {
+                throw ex;
+            }
+        }
+        if (le4Cand == null) {
+            emitProfile("3d.简洁子池融合PK", tPkStart, "le4=infeasible_or_timeout,winner=full");
+            return fullCand;
+        }
+
+        boolean pickLe4 = le4Cand.rankScore().compareTo(fullCand.rankScore()) <= 0;
+        InitCandidate winner = pickLe4 ? le4Cand : fullCand;
+        emitProfile("3d.简洁子池分池PK", tPkStart,
+                "fullScore=" + fullCand.rankScore() + ",le4Score=" + le4Cand.rankScore()
+                        + ",winner=" + (pickLe4 ? "le4" : "full") + ",cands=" + winner.archive().size());
+        return winner;
+    }
+
+    private static InitCandidate solveCandidateForHalfPhys(
+            List<SeqUse> oddUses,
+            int nOrd,
+            int[] orderWidths,
+            int[] orderDemands,
+            int[] orderWIdx,
+            int[] widths,
+            int[] halfDemands,
+            int[] halfDemByW,
+            int halfCars,
+            List<PhysPat> halfPhys,
+            boolean useLe4Pool,
+            HsSprSubSolver subSolver,
+            long deadlineNanos
+    ) {
+        int m = widths.length;
         long tCandStart = System.nanoTime();
         // 解紧凑物理种子 MIP
         Map<PhysPat, Integer> physSeedSol = solveHalfSpacePhysSeed(
@@ -1503,7 +1579,7 @@ final class HsSprSequenceOptimizer {
         ScoreTuple score = evaluateLifted(oddUses, chosenHalf);
         emitProfile("3c.初始候选生成", tInitGen, "greedyGrp=" + halfGreedy.size() + ",cands=" + candList.size()
                 + ",mipGrp=" + (half2Var == null ? -1 : half2Var.size()) + ",score=" + score + ",candTotalMs=" + ((System.nanoTime() - tCandStart) / 1_000_000L));
-        return new InitCandidate(score, oddUses, halfDemands, halfCars, chosenHalf, cands);
+        return new InitCandidate(score, oddUses, halfDemands, halfCars, chosenHalf, cands, useLe4Pool);
     }
 
     private static Map<PhysPat, Integer> solveHalfSpacePhysSeed(
@@ -1670,9 +1746,12 @@ final class HsSprSequenceOptimizer {
         double[] mUb = new double[nVars];
         boolean[] mInteg = new boolean[nVars];
         Arrays.fill(mInteg, true);
+        double tieStep = (subSolver.roundScale() < 0.99 && ma >= 25 && ma < 35 && k > 0)
+                ? Math.min(5e-6, 0.25 / (Math.max(1.0, Math.min(halfCars, 80)) * k))
+                : 0.0;
         for (int j = 0; j < k; j++) {
             mUb[j] = caps[poolIndices.get(j)];
-            mObj[k + j] = 1.0;
+            mObj[k + j] = 1.0 + j * tieStep;
             mUb[k + j] = 1.0;
         }
 

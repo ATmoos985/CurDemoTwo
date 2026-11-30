@@ -33,7 +33,7 @@ final class HighsExactSlittingPlanner {
     static final int CHANNEL_A_THRESHOLD = 2_000;
     static final int MAX_ENUMERATED_PATTERNS = HighsPatternEnumerator.DEFAULT_MAX_PATTERNS;
     static final int LOW_WIDTH_FALLBACK_LIMIT = 50_000;
-    static final int DEFAULT_MAX_DISTINCT_WIDTHS = 4;
+    static final int DEFAULT_MAX_DISTINCT_WIDTHS = 6;
 
     private HighsExactSlittingPlanner() {}
 

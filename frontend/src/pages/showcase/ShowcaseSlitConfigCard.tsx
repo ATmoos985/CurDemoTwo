@@ -224,7 +224,7 @@ export const ShowcaseSlitConfigCard: React.FC<ShowcaseSlitConfigCardProps> = ({
             <NumberInput
               min={1}
               max={20}
-              fallback={4}
+              fallback={6}
               integer
               className="field num"
               value={slitDraft.maxDistinctWidths}

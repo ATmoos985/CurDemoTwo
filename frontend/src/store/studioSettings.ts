@@ -262,7 +262,7 @@ export const DEFAULT_SLITTING_SOLVER_SETTINGS = {
   slitTopK: 3,
   slitMaxIterations: 300,
   slitMaxPatterns: 800,
-  slitMaxDistinctWidths: 4,
+  slitMaxDistinctWidths: 6,
   slitStageTimeLimitMs: 120000,
   slitUseOptimizedAssignment: true,
   slitUnderPenalty: 1000000,

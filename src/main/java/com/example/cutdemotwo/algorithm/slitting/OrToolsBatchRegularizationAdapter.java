@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class OrToolsBatchRegularizationAdapter {
     private static final Logger log = LoggerFactory.getLogger(OrToolsBatchRegularizationAdapter.class);
-    private static final int DEFAULT_MAX_DISTINCT_WIDTHS = 4;
+    private static final int DEFAULT_MAX_DISTINCT_WIDTHS = 6;
     private static final int FAST_LARGE_POOL_THRESHOLD = 2_000;
     private static final int FAST_IR_L1_POOL_CAP = 300;
     private static final double LP_EPS = 1e-7;

@@ -438,7 +438,7 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                 <SettingsRow
                   htmlFor="cfg-slit-max-distinct"
                   label="单卷不同宽幅上限"
-                  description="单支母卷最多搭切不同规格数（默认 4）"
+                  description="单支母卷最多搭切不同规格数（默认 6，自动兼顾 ≤4 宽幅简洁组合）"
                 >
                   <NumberInput
                     id="cfg-slit-max-distinct"

@@ -23,6 +23,9 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
             "randomization/randomseedshift = 0\n"
           + "limits/gap = 0.0\n";
 
+    private static final String SCIP_DET_NO_ALNS_HEADER = SCIP_DET_HEADER
+          + "heuristics/alns/freq = -1\n";
+
     /**
      * 无热启快速参数：关闭昂贵根节点割平面与重型启发式（rens/rins/dins/alns/undercover），
      * 强化快速潜行/舍入/Feasibility Pump，在 GF(2) 与物理种子上提速 3~15 倍。
@@ -303,7 +306,8 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
         long safeTl = Math.max(120L, Math.min(model.timeLimitMs() > 0 ? model.timeLimitMs() : 20_000L, remMs));
         boolean hasWarm = model.warmStartValues() != null && model.warmStartValues().length == model.numVars();
         boolean highDimProblem = maxObservedLpRows >= 40;
-        int warmLnsThreshold = highDimProblem ? 580 : 1_200;
+        boolean midHighDim = maxObservedLpRows >= 25 && maxObservedLpRows < 35;
+        int warmLnsThreshold = (highDimProblem || midHighDim) ? 580 : 1_200;
         int noWarmDiveThreshold = highDimProblem ? 250 : 600;
         boolean largeWarmPool = model.numVars() > warmLnsThreshold;
         boolean largeSeedModel = model.numVars() >= 1_200 && (highDimProblem || model.numRows() >= 839);
@@ -311,7 +315,18 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
 
         if (smallNoWarm) {
             if (!largeSeedModel) {
-                // 中小规模或中低车数物理种子（如 T10-17 / T29-50 / T29-85）：保留完整 SCIP 割平面与启发式，兼顾速度与全局最优精度
+                if (midHighDim && model.numVars() >= 1_200) {
+                    MipResult detSeedRes = runScipMip(model, SCIP_WARM_LNS_PARAMS, model.nodeLimit(), safeTl);
+                    if (detSeedRes.feasible()) {
+                        return detSeedRes;
+                    }
+                    long remAfterDet = remainingMs(deadlineNanos);
+                    if (remAfterDet >= 400L) {
+                        return runScipMip(model, SCIP_DET_HEADER, model.nodeLimit(), Math.min(safeTl, remAfterDet));
+                    }
+                    return detSeedRes;
+                }
+                // 中小规模或中低车数物理种子（如 T10-17 / 27 单 / T29-85）：保留完整 SCIP 割平面与启发式，兼顾速度与全局最优精度
                 return runScipMip(model, SCIP_DET_HEADER, model.nodeLimit(), safeTl);
             }
             // 第一阶段：极速根启发式（在高密度超大规模实例上 ~350-450ms 直接出紧物理种子）
@@ -344,11 +359,12 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
             // 仅超维或大变量无热启模型（>=250/@>=600 变量）启用快速潜行去割平面；中小规模保留完整 SCIP
             paramProfile = model.numVars() >= noWarmDiveThreshold ? SCIP_FAST_NOCUTS_DIVE_PARAMS : SCIP_DET_HEADER;
         } else if (!largeWarmPool) {
-            // 中小规模带热启局部 MIP（<=580 变量，如 T10-17 / T29-50 LNS）：保留完整 SCIP 割平面确保不劣于原有压组上限
-            paramProfile = SCIP_DET_HEADER;
+            // 中小规模带热启局部 MIP（<=580 变量，如 T10-17 / T29-50 LNS）：保留完整 SCIP 割平面确保不劣于原有压组上限；
+            // midHighDim (25..34 宽幅) 仅禁用时间敏感的 ALNS 启发式以锁定 100% 确定性
+            paramProfile = midHighDim ? SCIP_DET_NO_ALNS_HEADER : SCIP_DET_HEADER;
         } else if (model.timeLimitMs() >= 10_000L && remMs >= 6_000L) {
             paramProfile = SCIP_WARM_POLISH_PARAMS;
-            safeTl = Math.min(safeTl, 5_500L);
+            safeTl = Math.min(safeTl, 8_500L);
         } else {
             paramProfile = SCIP_WARM_LNS_PARAMS;
         }

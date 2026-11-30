@@ -365,8 +365,8 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
               {activeCount > 0 ? ` · 已设 ${activeCount} 项` : '（可选）'}
             </summary>
             <div className="wb-param-grid-2" style={{ marginTop: 7 }}>
-              <label className="wb-field" title="单车同时分切最大刀数/条数，0 表示不限制（1–100）">
-                <span>最大刀数</span>
+              <label className="wb-field" title="单车同时分切最大工位数/刀数（切条总数），0 表示不限制（1–100）">
+                <span>最大工位（刀数）</span>
                 <div className="wb-input-unit">
                   <NumberInput
                     min={0}
@@ -477,12 +477,12 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
               onValueChange={(v) => updateStudioSettings({ ...settings, slitTopK: v })}
             />
           </label>
-          <label className="wb-field">
+          <label className="wb-field" title="单车最多搭切的不同宽幅种数（默认 6，对齐 6 工位并自动兼顾 ≤4 宽幅简洁组合）">
             <span>宽幅上限</span>
             <NumberInput
               min={1}
               max={20}
-              fallback={4}
+              fallback={6}
               integer
               className="field num"
               value={settings.slitMaxDistinctWidths}

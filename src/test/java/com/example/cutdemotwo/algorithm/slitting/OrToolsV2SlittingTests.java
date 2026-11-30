@@ -170,10 +170,12 @@ class OrToolsV2SlittingTests {
     void mediumLargePoolIrL1CompressesT2950AndT2985WithZeroDegradationAndDeterminism() {
         var t2950 = new SlittingProblem(
                 "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
-                SlittingQualityBenchmarkTest.t2950Orders(), 60);
+                SlittingQualityBenchmarkTest.t2950Orders(), 60,
+                null, null, null, 4, null, null, null, null, null, null);
         var t2985d4 = new SlittingProblem(
                 "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
-                SlittingQualityBenchmarkTest.t2985Orders(), 60);
+                SlittingQualityBenchmarkTest.t2985Orders(), 60,
+                null, null, null, 4, null, null, null, null, null, null);
         var t2985d5 = new SlittingProblem(
                 "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
                 SlittingQualityBenchmarkTest.t2985Orders(), 60,

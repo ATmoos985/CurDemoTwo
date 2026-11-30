@@ -74,7 +74,7 @@ export function applySlitDraftToRequest(baseReq: any, draft: ShowcaseSlitDraft, 
     180,
     Math.max(1, profile === 'QUALITY' ? Math.max(rawTime, orderCount >= 40 ? 180 : 60) : rawTime)
   );
-  const rawDistinct = Math.min(20, Math.max(1, Math.floor(Number(draft.maxDistinctWidths) || 4)));
+  const rawDistinct = Math.min(20, Math.max(1, Math.floor(Number(draft.maxDistinctWidths) || 6)));
 
   return {
     ...baseReq,
