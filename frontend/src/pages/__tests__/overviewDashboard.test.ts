@@ -15,7 +15,7 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-describe('OverviewDashboardPage 与总览数据聚合降级逻辑', () => {
+describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -203,77 +203,16 @@ describe('OverviewDashboardPage 与总览数据聚合降级逻辑', () => {
       ])
     );
 
-    // 排序：加急单排在第一位
     expect(data.todos.openTasks[0].id).toBe('TASK-URGENT');
     expect(data.kpis.openOrderCount).toBe(2);
     expect(data.kpis.openPieceCount).toBe(16);
     expect(data.kpis.urgentOrderCount).toBe(1);
-    // 空库存标识
     expect(data.kpis.inventoryIsEmpty).toBe(true);
-    // 过滤作废方案，只按有效方案计算利用率，且无报工时不虚构实切回收
     expect(data.kpis.avgUtilizationPct).toBe(88.2);
     expect(data.kpis.hasPostedReports).toBe(false);
     expect(data.kpis.recoveredRemnantAreaM2).toBeNull();
-    // 草案待复核统计
     expect(data.kpis.pendingDraftCount).toBe(1);
     expect(data.kpis.draftNeedsReviewCount).toBe(1);
-  });
-
-  it('OverviewDashboardPage SSR 渲染 5 张 KPI、4 步引导、3 态待办与右栏 2 张快捷卡', () => {
-    const mockSummary = buildOverviewFromRawSources({
-      demandPool: [
-        {
-          id: 'T-01',
-          name: '春季窗帘加急单',
-          materialModel: 'TC-2026',
-          dimension: 'RECT_2D',
-          priority: 'URGENT',
-          dueDate: '2026-12-01',
-          orderedTotal: 20,
-          plannedTotal: 5,
-          completedTotal: 0,
-          openTotal: 15,
-          status: 'PARTIAL_PLANNED'
-        }
-      ],
-      schemeEntries: [],
-      draftPage: { items: [], pendingCount: 0 },
-      rolls: [],
-      remnants: [],
-      health: { status: 'UP', packingsolverAvailable: true, slittingAvailable: true, revision: 0 },
-      reconciliation: { status: 'BALANCED', revision: 0 },
-      costSummary: { summary: { totalReports: 0 } },
-      healthProp: { ok: true, workers: 4, engineCount: 2 }
-    });
-
-    const html = renderToStaticMarkup(
-      React.createElement(OverviewDashboardPage, {
-        auth: LOCAL_FALLBACK_SESSION,
-        health: { ok: true, workers: 4, engineCount: 2 },
-        initialSummary: mockSummary
-      })
-    );
-
-    expect(html).toContain('<h1>CutPlan 总览大屏</h1>');
-    expect(html).toContain('data-testid="ov-kpi-orders"');
-    expect(html).toContain('data-testid="ov-kpi-materials"');
-    expect(html).toContain('data-testid="ov-kpi-drafts"');
-    expect(html).toContain('data-testid="ov-kpi-utilization"');
-    expect(html).toContain('data-testid="ov-kpi-reconciliation"');
-    expect(html).toContain('可直接用虚拟新母卷排料，无需先建库存');
-    expect(html).toContain('暂无已过账实切');
-    expect(html).toContain('BALANCED 平衡');
-    expect(html).toContain('从 0 到 1 生产主流程');
-    expect(html).toContain('STEP 1 · 建需求 / 导单');
-    expect(html).toContain('STEP 2 · 选料排产');
-    expect(html).toContain('STEP 3 · 确认落库 / 导出机台');
-    expect(html).toContain('STEP 4 · 报工复检 / 看成本');
-    expect(html).toContain('近期待办工作台');
-    expect(html).toContain('春季窗帘加急单');
-    expect(html).toContain('data-testid="ov-zero-stock-lane"');
-    expect(html).toContain('data-testid="ov-capabilities-card"');
-    expect(html).toContain('#/ai-hub');
-    expect(html).toContain('#/showcase');
   });
 
   it('健康检查同时兼容 cutkernelGuillotineAvailable / cutkernelIrregularAvailable 与旧 packingsolver 字段，不误报离线', () => {
@@ -322,17 +261,30 @@ describe('OverviewDashboardPage 与总览数据聚合降级逻辑', () => {
     expect(bothUnavailable.kpis.engineCount).toBe(0);
   });
 
-  it('OverviewDashboardPage 默认展示 CutPlan 品牌宣传页，且严禁出现第三方求解器词；DEMO 角色不渲染运营驾驶舱与内部业务入口', () => {
+  it('OverviewDashboardPage 渲染动效品牌宣传页，彻底移除运营驾驶舱与压测表，严禁出现第三方求解器词且隔离 DEMO 角色', () => {
     const brandHtml = renderToStaticMarkup(
       React.createElement(OverviewDashboardPage, {
         auth: LOCAL_FALLBACK_SESSION,
         health: { ok: true, workers: 6, engineCount: 3 }
       })
     );
-    expect(brandHtml).toContain('CutPlan 智能排样与下料优化平台');
-    expect(brandHtml).toContain('让每一毫米板材与卷料');
-    expect(brandHtml).toContain('overview-switch-dashboard-btn');
+
+    expect(brandHtml).toContain('<h1 class="cp-hero-title">CutPlan 智能排样与下料优化平台</h1>');
+    expect(brandHtml).toContain('让每一毫米材料，向零浪费收敛');
+    expect(brandHtml).toContain('data-testid="hero-kinetic-stage"');
+    expect(brandHtml).toContain('data-testid="engine-stage-guillotine"');
+    expect(brandHtml).toContain('data-testid="brand-bento-drag-guard"');
+    expect(brandHtml).toContain('data-testid="brand-bento-remnant-relay"');
+    expect(brandHtml).toContain('data-testid="brand-bento-dual-track"');
+    expect(brandHtml).toContain('data-testid="brand-bento-cam-export"');
+    expect(brandHtml).toContain('data-testid="brand-industry-detail"');
     expect(brandHtml).toContain('#/showcase');
+    expect(brandHtml).toContain('#/workbench');
+
+    // 彻底不存在运营驾驶舱、旧总览大屏与压测表格数据
+    expect(brandHtml).not.toContain('overview-switch-dashboard-btn');
+    expect(brandHtml).not.toContain('运营驾驶舱');
+    expect(brandHtml).not.toContain('CutPlan 总览大屏');
     for (const forbidden of ['OR-Tools', 'HiGHS', 'PackingSolver', 'Deepnest', 'Gurobi', 'CPLEX', 'NewSolver']) {
       expect(brandHtml).not.toContain(forbidden);
     }
@@ -355,6 +307,7 @@ describe('OverviewDashboardPage 与总览数据聚合降级逻辑', () => {
       })
     );
     expect(demoHtml).toContain('CutPlan 智能排样与下料优化平台');
+    expect(demoHtml).toContain('#/showcase');
     expect(demoHtml).not.toContain('overview-switch-dashboard-btn');
     expect(demoHtml).not.toContain('#/workbench');
     expect(demoHtml).not.toContain('#/ai-hub');

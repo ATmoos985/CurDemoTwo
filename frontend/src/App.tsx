@@ -606,9 +606,9 @@ export const App: React.FC = () => {
           <a
             className={`mp-nav-brand ${route.page === 'overview' ? 'on' : ''}`}
             href="#/overview"
-            aria-label="CutPlan 总览大屏"
+            aria-label="CutPlan 产品介绍"
             aria-current={route.page === 'overview' ? 'page' : undefined}
-            title="回到 CutPlan 总览大屏（全局流程与待办）"
+            title="回到 CutPlan 品牌能力宣传页"
           >
             <span className="mp-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 16 16" width="14" height="14">
