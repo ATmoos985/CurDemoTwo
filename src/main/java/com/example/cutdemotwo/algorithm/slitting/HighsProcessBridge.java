@@ -19,15 +19,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 跨平台 HiGHS 双通道求解适配器。
@@ -150,6 +154,13 @@ final class HighsProcessBridge implements AutoCloseable {
                     colPtr, rowIdx, rowVal, maxWidthMm, overCap, profile, channelAThreshold, timeLimitSec,
                     1, 0, 0, false);
         }
+
+        GroupSolveRequest withTimeLimitSec(double effectiveSec) {
+            return new GroupSolveRequest(
+                    widths, demands, rollWidths, pieceWidths, distinctCounts, totalStrips,
+                    colPtr, rowIdx, rowVal, maxWidthMm, overCap, profile, channelAThreshold, effectiveSec,
+                    minRepetitions, maxExtraRolls, maxTotalRollsCap, lpOnly);
+        }
     }
 
     /** 单工艺组求解响应。 */
@@ -184,7 +195,13 @@ final class HighsProcessBridge implements AutoCloseable {
             double[] rowVal,
             int nodeLimit,
             double timeLimitSec
-    ) {}
+    ) {
+        GenericSolveRequest withTimeLimitSec(double effectiveSec) {
+            return new GenericSolveRequest(
+                    mip, numVars, numRows, obj, lb, ub, integerVar, rowSense, rhs,
+                    colPtr, rowIdx, rowVal, nodeLimit, effectiveSec);
+        }
+    }
 
     private static final class WarmWorker {
         final Process process;
@@ -269,19 +286,23 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
+    private static final int MAX_ACTIVE_WORKERS = 2;
+
     private final String explicitHighsPath;
     private final String explicitPythonPath;
     private final boolean allowPythonFallback;
-    private final ReentrantLock workerLock = new ReentrantLock(true);
+    private final Semaphore workerPermits = new Semaphore(MAX_ACTIVE_WORKERS, true);
+    private final ConcurrentLinkedDeque<WarmWorker> idleWorkers = new ConcurrentLinkedDeque<>();
+    private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean closed = new AtomicBoolean(false);
-    private final ExecutorService readExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "highs-warm-reader");
+    private final AtomicInteger readerThreadSeq = new AtomicInteger(0);
+    private final ExecutorService readExecutor = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "highs-warm-reader-" + readerThreadSeq.incrementAndGet());
         t.setDaemon(true);
         return t;
     });
     private final Thread shutdownHook;
 
-    private volatile WarmWorker warmWorker;
     private volatile String cachedPythonCmd;
     private volatile boolean pythonProbed;
 
@@ -325,7 +346,7 @@ final class HighsProcessBridge implements AutoCloseable {
                 // JVM already shutting down
             }
         }
-        evictWarmWorker(false);
+        evictAllWorkers();
         readExecutor.shutdownNow();
     }
 
@@ -734,58 +755,18 @@ final class HighsProcessBridge implements AutoCloseable {
         return optFile;
     }
 
-    /** 通过温热常驻 SciPy HiGHS Worker 进程完成单个工艺组求解（支持硬超时强杀与确定性隔离）。 */
+    /** 通过双并发温热常驻 SciPy HiGHS Worker 池完成单个工艺组求解（支持硬超时强杀与动态预算刷新）。 */
     GroupSolveResponse solveGroupViaSciPy(GroupSolveRequest request, long deadlineNanos) {
-        if (closed.get()) {
-            throw new IllegalStateException("HiGHS 桥接器已关闭");
-        }
-        String pythonCmd = resolvePythonExecutable()
-                .orElseThrow(() -> new IllegalStateException("未检测到可用的 Python + SciPy(HiGHS) 运行环境"));
-        ComputationCancellation.check();
-        long remLockMs = remainingMillis(deadlineNanos);
-        boolean locked = false;
-        try {
-            locked = workerLock.tryLock(remLockMs, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new CancellationException("计算收到停止请求");
-        }
-        if (!locked) {
-            throw new ComputationTimeout();
-        }
-        Path reqDir = null;
-        try {
-            ComputationCancellation.check();
-            WarmWorker worker = ensureWarmWorker(pythonCmd, deadlineNanos);
-            reqDir = Files.createTempDirectory("cutdemo-highs-req-");
-            Path reqFile = reqDir.resolve("request.json");
-            Path respFile = reqDir.resolve("response.json");
-            Files.write(reqFile, SlittingInternalJson.writeHighsRequest(request));
-
-            worker.writer.write(reqFile.toAbsolutePath() + "\t" + respFile.toAbsolutePath() + "\n");
-            worker.writer.flush();
-
-            String ack = awaitLineWithDeadline(worker.reader, deadlineNanos);
-            if (!"OK".equals(ack) || !Files.isRegularFile(respFile)) {
-                String errTail = readTail(worker.logFile);
-                evictWarmWorker(true);
-                throw new IllegalStateException("SciPy HiGHS 温热求解失败 ack=" + ack + ", log=" + errTail);
-            }
-            worker.lastUsedNanos = System.nanoTime();
-            return SlittingInternalJson.readHighsResponse(Files.readAllBytes(respFile));
-        } catch (CancellationException | ComputationTimeout e) {
-            evictWarmWorker(true);
-            throw e;
-        } catch (IOException error) {
-            evictWarmWorker(true);
-            throw new IllegalStateException("SciPy HiGHS 温热桥接进程通信失败", error);
-        } finally {
-            IsolatedProcessRunner.deleteTempDirectory(reqDir);
-            workerLock.unlock();
-        }
+        return executeWithWarmWorker(deadlineNanos, "cutdemo-highs-req-", (reqFile, remAfterAcquireMs) -> {
+            long safetyMarginMs = Math.min(2_500L, remAfterAcquireMs / 6);
+            double effectiveSec = Math.min(
+                    request.timeLimitSec(),
+                    Math.max(0.5, (remAfterAcquireMs - safetyMarginMs) / 1000.0));
+            Files.write(reqFile, SlittingInternalJson.writeHighsRequest(request.withTimeLimitSec(effectiveSec)));
+        }, respFile -> SlittingInternalJson.readHighsResponse(Files.readAllBytes(respFile)), "SciPy HiGHS 温热求解失败");
     }
 
-    /** 通用稀疏 LP / 节点受限 MIP 求解：优先走原生 highs 二进制，否则复用温热 SciPy Worker。 */
+    /** 通用稀疏 LP / 节点受限 MIP 求解：优先走原生 highs 二进制，否则复用双并发温热 SciPy Worker 池。 */
     NativeSolution solveGeneric(GenericSolveRequest request, long deadlineNanos) {
         Backend backend = detectBackend();
         if (backend == Backend.NATIVE_HIGHS) {
@@ -794,31 +775,62 @@ final class HighsProcessBridge implements AutoCloseable {
         if (backend != Backend.SCIPY_HIGHS) {
             throw new IllegalStateException("未检测到可用 HiGHS 后端");
         }
+        return executeWithWarmWorker(deadlineNanos, "cutdemo-highs-gen-", (reqFile, remAfterAcquireMs) -> {
+            double effectiveSec = Math.min(
+                    request.timeLimitSec(),
+                    Math.max(0.05, remAfterAcquireMs / 1000.0));
+            Files.write(reqFile, SlittingInternalJson.writeGenericHighsRequest(request.withTimeLimitSec(effectiveSec)));
+        }, respFile -> SlittingInternalJson.readGenericHighsResponse(Files.readAllBytes(respFile), request.numVars()), "SciPy HiGHS 通用求解失败");
+    }
+
+    @FunctionalInterface
+    private interface WarmRequestWriter {
+        void write(Path reqFile, long remAfterAcquireMs) throws IOException;
+    }
+
+    @FunctionalInterface
+    private interface WarmResponseReader<T> {
+        T read(Path respFile) throws IOException;
+    }
+
+    private <T> T executeWithWarmWorker(
+            long deadlineNanos,
+            String tempPrefix,
+            WarmRequestWriter reqWriter,
+            WarmResponseReader<T> respReader,
+            String failurePrefix
+    ) {
         if (closed.get()) {
             throw new IllegalStateException("HiGHS 桥接器已关闭");
         }
         String pythonCmd = resolvePythonExecutable()
                 .orElseThrow(() -> new IllegalStateException("未检测到可用的 Python + SciPy(HiGHS) 运行环境"));
         ComputationCancellation.check();
-        long remLockMs = remainingMillis(deadlineNanos);
-        boolean locked;
+        long remWaitMs = remainingMillis(deadlineNanos);
+        boolean acquired;
         try {
-            locked = workerLock.tryLock(remLockMs, TimeUnit.MILLISECONDS);
+            acquired = workerPermits.tryAcquire(remWaitMs, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CancellationException("计算收到停止请求");
         }
-        if (!locked) {
+        if (!acquired) {
             throw new ComputationTimeout();
         }
         Path reqDir = null;
+        WarmWorker worker = null;
+        boolean healthy = false;
         try {
             ComputationCancellation.check();
-            WarmWorker worker = ensureWarmWorker(pythonCmd, deadlineNanos);
-            reqDir = Files.createTempDirectory("cutdemo-highs-gen-");
+            if (closed.get()) {
+                throw new IllegalStateException("HiGHS 桥接器已关闭");
+            }
+            worker = acquireWarmWorker(pythonCmd, deadlineNanos);
+            long remAfterAcquireMs = remainingMillis(deadlineNanos);
+            reqDir = Files.createTempDirectory(tempPrefix);
             Path reqFile = reqDir.resolve("request.json");
             Path respFile = reqDir.resolve("response.json");
-            Files.write(reqFile, SlittingInternalJson.writeGenericHighsRequest(request));
+            reqWriter.write(reqFile, remAfterAcquireMs);
 
             worker.writer.write(reqFile.toAbsolutePath() + "\t" + respFile.toAbsolutePath() + "\n");
             worker.writer.flush();
@@ -826,20 +838,18 @@ final class HighsProcessBridge implements AutoCloseable {
             String ack = awaitLineWithDeadline(worker.reader, deadlineNanos);
             if (!"OK".equals(ack) || !Files.isRegularFile(respFile)) {
                 String errTail = readTail(worker.logFile);
-                evictWarmWorker(true);
-                throw new IllegalStateException("SciPy HiGHS 通用求解失败 ack=" + ack + ", log=" + errTail);
+                throw new IllegalStateException(failurePrefix + " ack=" + ack + ", log=" + errTail);
             }
             worker.lastUsedNanos = System.nanoTime();
-            return SlittingInternalJson.readGenericHighsResponse(Files.readAllBytes(respFile), request.numVars());
-        } catch (CancellationException | ComputationTimeout e) {
-            evictWarmWorker(true);
-            throw e;
+            T result = respReader.read(respFile);
+            healthy = true;
+            return result;
         } catch (IOException error) {
-            evictWarmWorker(true);
             throw new IllegalStateException("SciPy HiGHS 温热桥接进程通信失败", error);
         } finally {
             IsolatedProcessRunner.deleteTempDirectory(reqDir);
-            workerLock.unlock();
+            releaseWarmWorker(worker, healthy);
+            workerPermits.release();
         }
     }
 
@@ -894,14 +904,41 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
-    private WarmWorker ensureWarmWorker(String pythonCmd, long deadlineNanos) throws IOException {
+    private WarmWorker acquireWarmWorker(String pythonCmd, long deadlineNanos) throws IOException {
         long now = System.nanoTime();
-        WarmWorker current = warmWorker;
-        if (current != null && current.isAliveAndFresh(now)) {
-            return current;
+        WarmWorker idle;
+        while ((idle = idleWorkers.pollFirst()) != null) {
+            if (idle.isAliveAndFresh(now)) {
+                activeWorkers.add(idle);
+                return idle;
+            }
+            idle.destroyQuietly(false);
         }
-        evictWarmWorker(false);
+        WarmWorker spawned = spawnWarmWorker(pythonCmd, deadlineNanos);
+        activeWorkers.add(spawned);
+        return spawned;
+    }
 
+    private void releaseWarmWorker(WarmWorker worker, boolean healthy) {
+        if (worker == null) {
+            return;
+        }
+        activeWorkers.remove(worker);
+        if (!healthy || closed.get() || !worker.isAliveAndFresh(System.nanoTime())
+                || idleWorkers.size() >= MAX_ACTIVE_WORKERS) {
+            worker.destroyQuietly(!healthy);
+            return;
+        }
+        idleWorkers.offerFirst(worker);
+        if (closed.get()) {
+            WarmWorker drained;
+            while ((drained = idleWorkers.pollFirst()) != null) {
+                drained.destroyQuietly(false);
+            }
+        }
+    }
+
+    private WarmWorker spawnWarmWorker(String pythonCmd, long deadlineNanos) throws IOException {
         Path dir = Files.createTempDirectory("cutdemo-highs-warm-");
         Path script = dir.resolve("highs_worker.py");
         Path errLog = dir.resolve("worker.err.log");
@@ -930,7 +967,6 @@ final class HighsProcessBridge implements AutoCloseable {
                 candidate.destroyQuietly(true);
                 throw new IllegalStateException("HiGHS 桥接器已关闭");
             }
-            warmWorker = candidate;
             return candidate;
         } catch (RuntimeException ex) {
             candidate.destroyQuietly(true);
@@ -938,12 +974,15 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
-    private void evictWarmWorker(boolean force) {
-        WarmWorker worker = warmWorker;
-        warmWorker = null;
-        if (worker != null) {
-            worker.destroyQuietly(force);
+    private void evictAllWorkers() {
+        WarmWorker idle;
+        while ((idle = idleWorkers.pollFirst()) != null) {
+            idle.destroyQuietly(false);
         }
+        for (WarmWorker active : List.copyOf(activeWorkers)) {
+            active.destroyQuietly(true);
+        }
+        activeWorkers.clear();
     }
 
     private String awaitLineWithDeadline(BufferedReader reader, long deadlineNanos) {

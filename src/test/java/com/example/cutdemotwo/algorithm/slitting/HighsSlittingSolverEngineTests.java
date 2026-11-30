@@ -428,6 +428,86 @@ class HighsSlittingSolverEngineTests {
     }
 
     @Test
+    void fastPreviewNeverFalseOverproducesAndRunsConcurrentlyWithQuality() throws Exception {
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
+            // 先用微小算例预热温热 Worker，排除进程冷启动后检验真实 FAST 墙钟时间与双并发互不阻塞
+            SlittingProblem warmup = new SlittingProblem(
+                    "1", "mm", 1200, 10, 10, 1000, 1180, 10, 0, "FAST",
+                    List.of(order("W1", 500, 3000L, 2, "素色"), order("W2", 600, 3000L, 2, "素色")), 10);
+            assertValidContract(warmup, engine.solveWithDiagnostics(warmup).result());
+
+            // 1. T29-85(d4) 与 T29-85(d5) 在 overCap=50、短预算(6s/10s) 下 FAST 必须稳出 585 车 / 0 超产且确定性一致
+            for (int maxD : new int[]{4, 5}) {
+                for (int tl : new int[]{6, 10}) {
+                    SlittingProblem fastProb = new SlittingProblem(
+                            "1", "mm", 4600, 100, 100, 4200, 4400, 10, 50, "FAST",
+                            SlittingQualityBenchmarkTest.t2985Orders(), tl,
+                            null, null, null, maxD, null, null, null, null, null, null);
+                    var f1 = engine.solveWithDiagnostics(fastProb);
+                    var f2 = engine.solveWithDiagnostics(fastProb);
+                    assertValidContract(fastProb, f1.result());
+                    assertEquals(585, totalCars(f1.result()),
+                            "T29-85(d" + maxD + ", tl=" + tl + "s) FAST 必须达到理论最优 585 车");
+                    assertEquals(0, f1.result().totalOverproduced(),
+                            "T29-85(d" + maxD + ", tl=" + tl + "s) FAST 绝不可误报超产");
+                    assertEquals(f1.result(), f2.result(), "FAST 连续两次求解必须确定性一致");
+                }
+            }
+
+            // 2. 真实必超产算例（45 个宽幅总需求 91 卷必超 2 卷）下 FAST 必须同样精准报出最少超产 2 卷、31 车
+            List<SlittingProblem.Order> mustOverOrders = new java.util.ArrayList<>();
+            for (int i = 0; i < 45; i++) {
+                int w = 1400 + i * 2;
+                int qty = (i == 0) ? 3 : 2;
+                mustOverOrders.add(order("FAST-OV-" + i, w, 1_350_000L, qty, "不电晕/不涂布"));
+            }
+            SlittingProblem mustOverFast = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 5, 10, "FAST", mustOverOrders, 10);
+            var mustOut = engine.solveWithDiagnostics(mustOverFast);
+            assertValidContract(mustOverFast, mustOut.result());
+            assertEquals(2, mustOut.result().totalOverproduced(), "真实必超产算例 FAST 应精准报出最少超产 2 卷");
+            assertEquals(31, totalCars(mustOut.result()));
+
+            // 3. 双档并发（QUALITY 180s 先发，随后并发 FAST 10s）：验证双 Worker 并发池互不阻塞，FAST 不超时且 0 超产
+            SlittingProblem qualProb = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 50, "QUALITY",
+                    SlittingQualityBenchmarkTest.t2985Orders(), 180,
+                    null, null, null, 4, null, null, null, null, null, null);
+            SlittingProblem fastProb = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 50, "FAST",
+                    SlittingQualityBenchmarkTest.t2985Orders(), 10,
+                    null, null, null, 4, null, null, null, null, null, null);
+
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                var qFuture = pool.submit(() -> engine.solveWithDiagnostics(qualProb));
+                Thread.sleep(200L);
+                long fStart = System.nanoTime();
+                var fFuture = pool.submit(() -> engine.solveWithDiagnostics(fastProb));
+                var fastRes = fFuture.get(15, java.util.concurrent.TimeUnit.SECONDS);
+                long fastElapsedMs = (System.nanoTime() - fStart) / 1_000_000L;
+                var qualRes = qFuture.get(120, java.util.concurrent.TimeUnit.SECONDS);
+
+                assertValidContract(fastProb, fastRes.result());
+                assertValidContract(qualProb, qualRes.result());
+                assertEquals(585, totalCars(fastRes.result()));
+                assertEquals(0, fastRes.result().totalOverproduced(), "并发双档下 FAST 不得误报超产");
+                assertEquals(585, totalCars(qualRes.result()));
+                assertEquals(0, qualRes.result().totalOverproduced());
+                assertTrue(fastElapsedMs < 10_000L,
+                        "双并发池应避免 QUALITY 阻塞 FAST，FAST 实际耗时=" + fastElapsedMs + "ms");
+                assertNotNull(qualRes.result().sequenceGroupSummary());
+                assertNotNull(fastRes.result().sequenceGroupSummary());
+                assertTrue(qualRes.result().sequenceGroupSummary().totalSequenceGroups()
+                                <= fastRes.result().sequenceGroupSummary().totalSequenceGroups(),
+                        "QUALITY 序号组数应优于或等于 FAST");
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
     void largeScaleFastProfileNativeCompletesWithoutTimeout() {
         HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
         assertTrue(engine.isAvailable());

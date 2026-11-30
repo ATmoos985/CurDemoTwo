@@ -6,8 +6,10 @@ import com.example.cutdemotwo.algorithm.api.ComputationTimeout;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -81,6 +83,7 @@ final class HighsNativeMpsSolver {
         boolean zeroOverLpFeasible = false;
         boolean ovLpFeasible = false;
         int zLb = 0;
+        List<Integer> lpSuppCols = new ArrayList<>();
         double mOver = Math.max(10_000.0, totalDemandStrips * 10.0 + 1_000.0);
 
         if (overCap <= 0) {
@@ -90,6 +93,9 @@ final class HighsNativeMpsSolver {
             if (lpSol.feasible() && Double.isFinite(lpSol.objective())) {
                 zeroOverLpFeasible = true;
                 zLb = (int) Math.ceil(lpSol.objective() - 1e-7);
+                for (int j = 0; j < n0; j++) {
+                    if (lpSol.values()[j] > 1e-6) lpSuppCols.add(j);
+                }
             }
         } else {
             HighsProcessBridge.MpsModel ovLp = buildNativeOvercapModel(
@@ -100,8 +106,10 @@ final class HighsNativeMpsSolver {
                 double producedStrips = 0.0;
                 double sumX = 0.0;
                 for (int j = 0; j < n0; j++) {
-                    producedStrips += ep.totalStrips()[j] * lpOv.values()[j];
-                    sumX += lpOv.values()[j];
+                    double xv = lpOv.values()[j];
+                    if (xv > 1e-6) lpSuppCols.add(j);
+                    producedStrips += ep.totalStrips()[j] * xv;
+                    sumX += xv;
                 }
                 if (producedStrips - totalDemandStrips <= 1e-6) {
                     zeroOverLpFeasible = true;
@@ -113,10 +121,22 @@ final class HighsNativeMpsSolver {
         if (zeroOverLpFeasible) {
             var zeroResp = solveNativeFixedOver(
                     ep, maxWidthMm, totalWidthDemand, totalDemandStrips, d, ones, zeros, infUb, eqSenses, rowValD,
-                    zLb, 0, zLb, true, null, profile, bridge, deadlineNanos, lpCalls,
+                    zLb, 0, zLb, true, null, lpSuppCols, profile, bridge, deadlineNanos, lpCalls,
                     channelAThreshold, minRepetitions, maxExtraRolls, maxTotalRollsCap);
             if (zeroResp != null && isFeasibleStatus(zeroResp.status())) {
                 return zeroResp;
+            }
+            if (minRepetitions == 1 && (deadlineNanos - System.nanoTime()) > TimeUnit.MILLISECONDS.toNanos(800L)) {
+                int[] widePool = buildNativeWidePool(ep, lpSuppCols, Math.min(n0, 1_200));
+                long wideDeadline = stageDeadline(deadlineNanos, 3.5, 0.45);
+                var wideSol = solveNativeFallbackXMip(
+                        ep, widePool, 0, totalDemandStrips, bridge, wideDeadline, 0, deadlineNanos);
+                if (wideSol != null && wideSol.feasible()) {
+                    return buildNativeFallbackXResponse(
+                            widePool, wideSol, zLb, false,
+                            n0 <= channelAThreshold ? "CHANNEL_A" : "CHANNEL_B",
+                            0, lpCalls, widePool.length);
+                }
             }
         }
 
@@ -141,10 +161,18 @@ final class HighsNativeMpsSolver {
                 int overStar = (int) Math.max(0L, produced - totalDemandStrips);
                 var ovResp = solveNativeFixedOver(
                         ep, maxWidthMm, totalWidthDemand, totalDemandStrips, d, ones, zeros, infUb, eqSenses, rowValD,
-                        zStar, overStar, zStar, resOv.optimal(), mandatoryCols, profile, bridge, deadlineNanos, lpCalls,
+                        zStar, overStar, zStar, resOv.optimal(), mandatoryCols, lpSuppCols, profile, bridge, deadlineNanos, lpCalls,
                         channelAThreshold, minRepetitions, maxExtraRolls, maxTotalRollsCap);
                 if (ovResp != null && isFeasibleStatus(ovResp.status())) {
                     return ovResp;
+                }
+                if (minRepetitions == 1 && !mandatoryCols.isEmpty()) {
+                    int[] allCols = new int[n0];
+                    for (int j = 0; j < n0; j++) allCols[j] = j;
+                    return buildNativeFallbackXResponse(
+                            allCols, resOv, zStar, resOv.optimal(),
+                            n0 <= channelAThreshold ? "CHANNEL_A_OVERCAP" : "CHANNEL_B_OVERCAP",
+                            overStar, lpCalls, n0);
                 }
             }
         }
@@ -167,6 +195,7 @@ final class HighsNativeMpsSolver {
             int zLb,
             boolean l1ProvenHint,
             List<Integer> mandatoryCols,
+            List<Integer> lpSuppCols,
             String profile,
             HighsProcessBridge bridge,
             long deadlineNanos,
@@ -177,13 +206,15 @@ final class HighsNativeMpsSolver {
             int maxTotalRollsCap
     ) {
         int n0 = ep.patternCount();
+        boolean isFast = "FAST".equals(profile);
         if (n0 <= channelAThreshold) {
             int zStar = zHintOrStar;
             boolean l1Proven = l1ProvenHint;
+            HighsProcessBridge.NativeSolution zSol = null;
             if (overStar == 0) {
                 boolean[] allInt = new boolean[n0];
                 Arrays.fill(allInt, true);
-                var zSol = bridge.solveMpsNative(new HighsProcessBridge.MpsModel(
+                zSol = bridge.solveMpsNative(new HighsProcessBridge.MpsModel(
                         "ZMIP", n0, ep.widthCount(), ones, zeros, infUb, allInt, eqSenses, d,
                         ep.colPtr(), ep.rowIdx(), rowValD, true), deadlineNanos);
                 if (!zSol.feasible()) {
@@ -196,7 +227,10 @@ final class HighsNativeMpsSolver {
             for (int zTry = zStar; zTry <= zCap; zTry++) {
                 int[] uAll = computeTightUpperBounds(ep, maxWidthMm, zTry, overStar, totalWidthDemand);
                 int[] keep = indicesAtLeast(uAll, minRepetitions);
-                var ySol = solveNativeYMip(ep, keep, uAll, zTry, zTry, minRepetitions, overStar, totalDemandStrips, bridge, deadlineNanos);
+                long yDeadline = isFast ? stageDeadline(deadlineNanos, 2.5, 0.5) : deadlineNanos;
+                var ySol = solveNativeYMip(
+                        ep, keep, uAll, zTry, zTry, minRepetitions, overStar, totalDemandStrips,
+                        bridge, yDeadline, isFast ? 80 : 0, deadlineNanos);
                 if (ySol != null && ySol.feasible()) {
                     return buildNativeYResponse(
                             keep, ySol, zLb, l1Proven && minRepetitions == 1 && zTry == zStar,
@@ -204,14 +238,19 @@ final class HighsNativeMpsSolver {
                             overStar, lpCalls, keep.length);
                 }
             }
+            if (zSol != null && minRepetitions == 1 && overStar == 0) {
+                int[] allCols = new int[n0];
+                for (int j = 0; j < n0; j++) allCols[j] = j;
+                return buildNativeFallbackXResponse(
+                        allCols, zSol, zLb, l1Proven, "CHANNEL_A", 0, lpCalls, n0);
+            }
             return null;
         }
 
         int zStar = zHintOrStar;
         int zCap = resolveZCap(zStar, maxExtraRolls, maxTotalRollsCap);
-        boolean isFast = "FAST".equals(profile);
         int poolLimit = minRepetitions > 1 ? 260 : 220;
-        int yNodeLimit = isFast ? 80 : 320;
+        int yNodeLimit = isFast ? 60 : 320;
         int fbNodeLimit = isFast ? 200 : 500;
         for (int zTry = zStar; zTry <= zCap; zTry++) {
             if ((deadlineNanos - System.nanoTime()) <= TimeUnit.MILLISECONDS.toNanos(600L)) {
@@ -226,8 +265,10 @@ final class HighsNativeMpsSolver {
             double[] slacks = new double[nk];
             int[] exactHits = new int[nk];
             double[] maxRatio = new double[nk];
+            Map<Integer, Integer> origToKeep = new HashMap<>(nk * 2);
             for (int k = 0; k < nk; k++) {
                 int orig = keep[k];
+                origToKeep.put(orig, k);
                 int u = uAll[orig];
                 uKeep[k] = u;
                 slacks[k] = Math.max(0, maxWidthMm - ep.pieceWidths()[orig]);
@@ -257,10 +298,20 @@ final class HighsNativeMpsSolver {
                 }
             }
 
-            long irl1Deadline = stageDeadline(deadlineNanos, isFast ? 6.0 : 14.0, 0.35);
+            long irl1Deadline = stageDeadline(deadlineNanos, isFast ? 3.0 : 14.0, 0.35);
             double[] colScore = new double[nk];
             boolean[] inAnySupport = new boolean[nk];
             boolean[] inFinalSupport = new boolean[nk];
+            if (lpSuppCols != null) {
+                for (int col : lpSuppCols) {
+                    Integer lk = origToKeep.get(col);
+                    if (lk != null) {
+                        inAnySupport[lk] = true;
+                        inFinalSupport[lk] = true;
+                        colScore[lk] += 3.0;
+                    }
+                }
+            }
             int rounds = isFast ? 2 : 3;
             double[] epsSeq = {0.5, 0.1, 0.02};
             for (double[] w0 : initWeights) {
@@ -287,12 +338,37 @@ final class HighsNativeMpsSolver {
                 }
             }
 
+            List<Integer> mandatoryForPool = new ArrayList<>();
+            if (zTry == zStar && mandatoryCols != null) {
+                mandatoryForPool.addAll(mandatoryCols);
+            }
+            HighsProcessBridge.NativeSolution anchorSol = null;
+            int[] anchorPool = null;
+            if (minRepetitions == 1 && overStar == 0) {
+                anchorPool = pickNativePool(
+                        ep, keep, uKeep, slacks, exactHits, maxRatio, avgSlack,
+                        mandatoryForPool, inAnySupport, inFinalSupport, colScore, Math.min(nk, 400), minRepetitions);
+                if (anchorPool.length > 0 && (deadlineNanos - System.nanoTime()) > TimeUnit.MILLISECONDS.toNanos(400L)) {
+                    long anchorDeadline = stageDeadline(deadlineNanos, 2.5, 0.45);
+                    anchorSol = solveNativeZeroOverAnchor(
+                            ep, anchorPool, uAll, zTry, zTry, bridge, anchorDeadline, deadlineNanos);
+                    if (anchorSol != null && anchorSol.feasible()) {
+                        for (int k = 0; k < anchorPool.length; k++) {
+                            if ((int) Math.rint(anchorSol.values()[k]) > 0) {
+                                mandatoryForPool.add(anchorPool[k]);
+                            }
+                        }
+                    }
+                }
+            }
+
             int[] pool = pickNativePool(
                     ep, keep, uKeep, slacks, exactHits, maxRatio, avgSlack,
-                    (zTry == zStar) ? mandatoryCols : null, inAnySupport, inFinalSupport, colScore, poolLimit, minRepetitions);
+                    mandatoryForPool.isEmpty() ? null : mandatoryForPool,
+                    inAnySupport, inFinalSupport, colScore, Math.max(poolLimit, mandatoryForPool.size()), minRepetitions);
             if (pool.length == 0) continue;
 
-            long yDeadline = stageDeadline(deadlineNanos, isFast ? 8.0 : 22.0, minRepetitions == 1 ? 0.60 : 0.90);
+            long yDeadline = stageDeadline(deadlineNanos, isFast ? 3.0 : 22.0, minRepetitions == 1 ? 0.60 : 0.90);
             var ySol = solveNativeYMip(
                     ep, pool, uAll, zTry, zTry, minRepetitions, overStar, totalDemandStrips,
                     bridge, yDeadline, yNodeLimit, deadlineNanos);
@@ -302,20 +378,108 @@ final class HighsNativeMpsSolver {
                         overStar > 0 ? "CHANNEL_B_OVERCAP" : "CHANNEL_B",
                         overStar, lpCalls, pool.length);
             }
+            if (anchorSol != null && anchorSol.feasible()) {
+                return buildNativeFallbackXResponse(
+                        anchorPool, anchorSol, zLb, l1ProvenHint && zTry == zLb,
+                        "CHANNEL_B", 0, lpCalls, anchorPool.length);
+            }
 
-            if (minRepetitions == 1 && (deadlineNanos - System.nanoTime()) > TimeUnit.MILLISECONDS.toNanos(1_500L)) {
-                long fbDeadline = stageDeadline(deadlineNanos, isFast ? 6.0 : 12.0, 0.85);
+            if (minRepetitions == 1 && (deadlineNanos - System.nanoTime()) > TimeUnit.MILLISECONDS.toNanos(1_200L)) {
+                int[] widePool = pickNativePool(
+                        ep, keep, uKeep, slacks, exactHits, maxRatio, avgSlack,
+                        mandatoryForPool.isEmpty() ? null : mandatoryForPool,
+                        inAnySupport, inFinalSupport, colScore, Math.min(nk, 600), minRepetitions);
+                long fbDeadline = stageDeadline(deadlineNanos, isFast ? 4.0 : 12.0, 0.85);
                 var fbSol = solveNativeFallbackXMip(
-                        ep, pool, overStar, totalDemandStrips, bridge, fbDeadline, fbNodeLimit, deadlineNanos);
+                        ep, widePool, overStar, totalDemandStrips, bridge, fbDeadline, fbNodeLimit, deadlineNanos);
                 if (fbSol != null && fbSol.feasible()) {
                     return buildNativeFallbackXResponse(
-                            pool, fbSol, zLb, l1ProvenHint,
+                            widePool, fbSol, zLb, l1ProvenHint,
                             overStar > 0 ? "CHANNEL_B_OVERCAP" : "CHANNEL_B",
-                            overStar, lpCalls, pool.length);
+                            overStar, lpCalls, widePool.length);
                 }
             }
         }
         return null;
+    }
+
+    private static int[] buildNativeWidePool(
+            HighsPatternEnumerator.EnumeratedPatterns ep,
+            List<Integer> seedCols,
+            int limit
+    ) {
+        int n0 = ep.patternCount();
+        LinkedHashSet<Integer> sel = new LinkedHashSet<>();
+        if (seedCols != null) {
+            for (int c : seedCols) {
+                if (c >= 0 && c < n0) sel.add(c);
+                if (sel.size() >= limit) break;
+            }
+        }
+        if (sel.size() < limit) {
+            Integer[] order = new Integer[n0];
+            for (int j = 0; j < n0; j++) order[j] = j;
+            Arrays.sort(order, (a, b) -> {
+                int cmp = Integer.compare(ep.pieceWidths()[b], ep.pieceWidths()[a]);
+                return cmp != 0 ? cmp : Integer.compare(a, b);
+            });
+            for (int col : order) {
+                sel.add(col);
+                if (sel.size() >= limit) break;
+            }
+        }
+        return sel.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static HighsProcessBridge.NativeSolution solveNativeZeroOverAnchor(
+            HighsPatternEnumerator.EnumeratedPatterns ep,
+            int[] pool,
+            int[] uAll,
+            int zStar,
+            int zCap,
+            HighsProcessBridge bridge,
+            long stageDeadlineNanos,
+            long globalDeadlineNanos
+    ) {
+        int m = ep.widthCount();
+        int ns = pool.length;
+        int numRows = m + 1;
+        double[] obj = new double[ns];
+        double[] lb = new double[ns];
+        double[] ub = new double[ns];
+        boolean[] intVar = new boolean[ns];
+        Arrays.fill(intVar, true);
+        int nnz = 0;
+        for (int k = 0; k < ns; k++) {
+            int orig = pool[k];
+            ub[k] = uAll[orig];
+            nnz += (ep.colPtr()[orig + 1] - ep.colPtr()[orig]) + 1;
+        }
+        int[] colPtr = new int[ns + 1];
+        int[] rowIdx = new int[nnz];
+        double[] rowVal = new double[nnz];
+        int pos = 0;
+        for (int k = 0; k < ns; k++) {
+            int orig = pool[k];
+            for (int e = ep.colPtr()[orig]; e < ep.colPtr()[orig + 1]; e++) {
+                rowIdx[pos] = ep.rowIdx()[e];
+                rowVal[pos] = ep.rowVal()[e];
+                pos++;
+            }
+            rowIdx[pos] = m;
+            rowVal[pos] = 1.0;
+            pos++;
+            colPtr[k + 1] = pos;
+        }
+        HighsProcessBridge.MpsSense[] senses = new HighsProcessBridge.MpsSense[numRows];
+        Arrays.fill(senses, 0, m, HighsProcessBridge.MpsSense.EQ);
+        senses[m] = zCap > zStar ? HighsProcessBridge.MpsSense.LE : HighsProcessBridge.MpsSense.EQ;
+        double[] rhs = new double[numRows];
+        for (int i = 0; i < m; i++) rhs[i] = ep.demands()[i];
+        rhs[m] = Math.max(zStar, zCap);
+        return trySolveMps(bridge, new HighsProcessBridge.MpsModel(
+                "ANCHOR", ns, numRows, obj, lb, ub, intVar, senses, rhs,
+                colPtr, rowIdx, rowVal, true), stageDeadlineNanos, 0, globalDeadlineNanos);
     }
 
     private static int resolveZCap(int zBase, int maxExtraRolls, int maxTotalRollsCap) {

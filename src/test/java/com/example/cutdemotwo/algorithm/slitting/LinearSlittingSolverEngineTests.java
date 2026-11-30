@@ -667,4 +667,15 @@ class LinearSlittingSolverEngineTests {
         assertEquals(3, refined.result().getTotalRolls());
         assertEquals(1, refined.result().getTotalOverProduction());
     }
+
+    @Test
+    void ortoolsFastPreviewOnT2985WithOverCapNeverFalseOverproduces() {
+        var t2985Orders = SlittingQualityBenchmarkTest.t2985Orders();
+        var fastT2985 = LinearSlittingSolverEngine.solveKernel(
+                new SlittingProblem("1", "mm", 4600, 100, 100, 4200, 4400, 10, 50, "FAST", t2985Orders, 10));
+        assertEquals("FEASIBLE", fastT2985.status());
+        assertEquals(0, fastT2985.totalOverproduced(), "OR-Tools FAST 在可零超产 T29-85 下不得误报超产");
+        int cars = fastT2985.patterns().stream().mapToInt(SlittingResult.Pattern::repetitions).sum();
+        assertTrue(cars >= 585 && cars <= 588, "OR-Tools FAST T29-85 车数应在 [585, 588] 内，实际=" + cars);
+    }
 }

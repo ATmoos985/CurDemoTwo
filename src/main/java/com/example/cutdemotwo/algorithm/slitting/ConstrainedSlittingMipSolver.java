@@ -112,15 +112,19 @@ final class ConstrainedSlittingMipSolver {
                     maxCarArea = area;
                 }
             }
-            double underWeight = problem.underPenalty() != null && problem.underPenalty() > 0.0
-                    ? Math.max(10_000.0, problem.underPenalty())
-                    : 100_000.0;
-
+            long totalDemandStrips = 0L;
             Map<GroupKey, Integer> groupMaxReps = new HashMap<>();
             for (var e : groupDemands.entrySet()) {
                 int sumD = e.getValue().values().stream().mapToInt(Integer::intValue).sum();
+                totalDemandStrips += sumD;
                 groupMaxReps.put(e.getKey(), sumD + problem.totalOverCap());
             }
+            double overWeight = Math.max(100.0, totalDemandStrips * 2.0 + 10.0);
+            double minUnderForLex = Math.min(1e8, overWeight * (Math.max(1L, problem.totalOverCap()) + 10.0));
+            double configuredUnder = problem.underPenalty() != null && problem.underPenalty() > 0.0
+                    ? Math.max(10_000.0, problem.underPenalty())
+                    : 100_000.0;
+            double underWeight = Math.max(minUnderForLex, configuredUnder);
 
             MPVariable[] xVars = new MPVariable[allPatterns.size()];
             MPConstraint totalProducedConstraint = mip.makeConstraint(0.0, 100_000.0, "max_total_produced");
@@ -164,7 +168,7 @@ final class ConstrainedSlittingMipSolver {
                     c.setCoefficient(under, 1.0);
                     c.setCoefficient(over, -1.0);
                     objective.setCoefficient(under, underWeight);
-                    objective.setCoefficient(over, 1e-3);
+                    objective.setCoefficient(over, overWeight);
                     globalOverCap.setCoefficient(over, 1.0);
                     demandConstraints.put(key, c);
                 }

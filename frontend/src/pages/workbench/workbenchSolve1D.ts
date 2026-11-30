@@ -176,6 +176,10 @@ export async function executeSolve1D(
         const rDiff = rank(a) - rank(b);
         if (rDiff !== 0) return rDiff;
         if (a.state === 'SUCCEEDED' && b.state === 'SUCCEEDED') {
+          const missDiff = (a.missingRolls ?? 0) - (b.missingRolls ?? 0);
+          if (missDiff !== 0) return missDiff;
+          const overDiff = (a.overproducedRolls ?? 0) - (b.overproducedRolls ?? 0);
+          if (overDiff !== 0) return overDiff;
           if (a.totalCars !== b.totalCars) return a.totalCars - b.totalCars;
           return (a.patterns?.length ?? 0) - (b.patterns?.length ?? 0);
         }
