@@ -300,14 +300,17 @@ struct ShardedCache {
 class NfpCache {
 public:
     explicit NfpCache(const PreparedContext& ctx, const NfpCache* sharedPairSrc = nullptr, bool shareStatic = false)
-        : ctx_(ctx), sharedPairSrc_(sharedPairSrc), shareStaticIfp_(shareStatic) {}
+        : ctx_(ctx), sharedPairSrc_(sharedPairSrc), shareStaticIfp_(shareStatic),
+          concurrentSafe_(sharedPairSrc != nullptr && sharedPairSrc->isConcurrentSafe()) {}
     void setSharedPairSource(const NfpCache* src, bool shareStatic = false) {
         sharedPairSrc_ = src;
         shareStaticIfp_ = shareStatic;
+        concurrentSafe_ = (sharedPairSrc_ != nullptr && sharedPairSrc_->isConcurrentSafe());
     }
     void inheritPairCachesFrom(const NfpCache& src) {
         sharedPairSrc_ = &src;
         shareStaticIfp_ = false;
+        concurrentSafe_ = src.isConcurrentSafe();
     }
     void clearStaticIfp() { staticIfpCache_.clear(); }
     void prewarmAll(bool includeSoftStaticIfp, int workers = 1);
@@ -517,12 +520,20 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                      std::chrono::steady_clock::time_point deadline,
                      uint64_t seedBase, SharedBestStrip* sharedBest, const LaserModel* laser);
+void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                      int64_t maxLen64, NfpCache& nfp,
+                      std::chrono::steady_clock::time_point deadline);
+void publishSharedBest(SharedBestStrip* sharedBest, const SolutionState& candSol);
+void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest);
 bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                    std::chrono::steady_clock::time_point deadline,
                    uint64_t seedBase, SharedBestStrip* sharedBest);
 bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                    std::chrono::steady_clock::time_point deadline,
                    uint64_t seedBase, SharedBestStrip* sharedBest, const LaserModel* laser);
+bool buildPeriodicStripSeeds(const PreparedContext& ctx, NfpCache& nfp, int workers,
+                             std::chrono::steady_clock::time_point phaseDeadline,
+                             SolutionState& ioBest, std::vector<SolutionState>& ioSeeds);
 bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                        std::chrono::steady_clock::time_point deadline,
                        int workerThreads = 1);

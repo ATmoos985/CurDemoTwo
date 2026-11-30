@@ -646,10 +646,15 @@ export function extractLaserDiagnostics(schemeOrResult: unknown): LaserProcessDi
   const hotspot = parseDiagCount(record.thermalHotspotCount);
   if (valid === null && blocked === null && hotspot === null) return null;
 
+  const safeValid = valid ?? 0;
+  const safeBlocked = blocked ?? 0;
+  const safeHotspot = hotspot ?? 0;
+  if (safeValid === 0 && safeBlocked === 0 && safeHotspot === 0) return null;
+
   return {
-    leadInValidCount: valid ?? 0,
-    leadInBlockedCount: blocked ?? 0,
-    thermalHotspotCount: hotspot ?? 0
+    leadInValidCount: safeValid,
+    leadInBlockedCount: safeBlocked,
+    thermalHotspotCount: safeHotspot
   };
 }
 
@@ -669,6 +674,9 @@ export function formatLaserDiagnosticsView(
   const safeValid = leadInValidCount ?? 0;
   const safeBlocked = leadInBlockedCount ?? 0;
   const safeHotspot = thermalHotspotCount ?? 0;
+  if (safeValid === 0 && safeBlocked === 0 && safeHotspot === 0) {
+    return null;
+  }
   const leadInTotalCount = safeValid + safeBlocked;
   const leadInSafetyRate = leadInTotalCount > 0 ? safeValid / leadInTotalCount : 1;
   const hasLeadInWarning = safeBlocked > 0;

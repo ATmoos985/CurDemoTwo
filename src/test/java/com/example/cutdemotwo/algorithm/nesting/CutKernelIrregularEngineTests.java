@@ -556,6 +556,33 @@ class CutKernelIrregularEngineTests {
         assertEquals(0, parsedLaser.getLeadInBlockedCount());
         assertEquals(0, parsedLaser.getThermalHotspotCount());
         assertNull(PolygonResultValidator.validate(sheetMetalProb, parsedLaser));
+
+        NestingProblem garmentProb = new NestingProblem(
+                "1", "mm", mat, List.of(p2),
+                contourProcess("left-top", 3.0, 1.5),
+                "cutkernel-irregular", 5, ConstraintPack.garment()
+        );
+        String nonLaserResp = """
+                {
+                  "schemaVersion": "1",
+                  "status": "FEASIBLE",
+                  "elapsedMs": 18,
+                  "exploredStates": 12,
+                  "sanitizedPartsCount": 0,
+                  "usedLengthMm": 150.0,
+                  "leadInValidCount": 0,
+                  "leadInBlockedCount": 0,
+                  "thermalHotspotCount": 0,
+                  "message": "done",
+                  "placements": [{"typeId": 0, "x": 10.0, "y": 10.0, "angleDeg": 0}]
+                }
+                """;
+        EngineResult parsedGarment = engine.parseResponse(nonLaserResp, garmentProb, garmentProb.parts());
+        assertTrue(parsedGarment.isSuccess());
+        assertNull(parsedGarment.getLeadInValidCount(), "非激光场景全0计数不应透传为激光统计");
+        assertNull(parsedGarment.getLeadInBlockedCount());
+        assertNull(parsedGarment.getThermalHotspotCount());
+        assertFalse(parsedGarment.getMessage().contains("引入线"));
     }
 
     @Test

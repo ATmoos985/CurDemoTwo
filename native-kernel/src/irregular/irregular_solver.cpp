@@ -493,7 +493,16 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
     auto refineDeadline = ctx.deadline - std::chrono::milliseconds(std::min<int64_t>(220, std::max<int64_t>(50, req.timeLimitMs / 12)));
 
     SolutionState bestSol; std::vector<SolutionState> stripSeeds;
-    int maxGen = (ctx.totalRequested >= 80) ? 14 : 32;
+    bool usePeriodicPre = ctx.isStripMode && ctx.isRectMaterial && ctx.totalRequested >= 28 &&
+                          ctx.totalRequested <= 80 && !laserModel.active &&
+                          ctx.exclusions.empty() && ctx.numOrientGroups == 0;
+    if (usePeriodicPre && !ctx.shouldStopAt(refineDeadline)) {
+        auto periodicDead = std::min(refineDeadline, ctx.startTime + totalBudget * 44 / 100);
+        if (buildPeriodicStripSeeds(ctx, nfp, workers, periodicDead, bestSol, stripSeeds) && bestSol.complete) {
+            gaDeadline = std::min(refineDeadline, std::chrono::steady_clock::now() + totalBudget * 8 / 100);
+        }
+    }
+    int maxGen = bestSol.complete ? 4 : ((ctx.totalRequested >= 80) ? 14 : 32);
     int64_t exploredStates = gaEngineLoop(ctx, nfp, bestSol, &stripSeeds, 42424242ULL, maxGen, false, gaDeadline, workers, &laserModel);
 
     if (!bestSol.placements.empty() && !ctx.shouldStopAt(refineDeadline)) {
@@ -524,8 +533,8 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                 }
             }
 
-            if (workers > 1 && stripSeeds.size() > 1 && nfp.isConcurrentSafe() && !ctx.shouldStopAt(refineDeadline)) {
-                size_t nThr = std::min<size_t>(targetParallel, stripSeeds.size());
+            if (workers > 1 && (stripSeeds.size() > 1 || ctx.isStripMode) && nfp.isConcurrentSafe() && !ctx.shouldStopAt(refineDeadline)) {
+                size_t nThr = ctx.isStripMode ? targetParallel : std::min<size_t>(targetParallel, stripSeeds.size());
                 SharedBestStrip sharedBest;
                 sharedBest.bestLen64.store(bestSol.usedLength64, std::memory_order_relaxed);
                 sharedBest.sol = bestSol;
@@ -535,7 +544,7 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
                 for (size_t si = 0; si < nThr; ++si) {
                     threads.emplace_back([&, si]() {
                         NfpCache localNfp(ctx, &nfp, true);
-                        SolutionState localSol = (si == 0) ? bestSol : stripSeeds[si];
+                        SolutionState localSol = (si == 0 || si >= stripSeeds.size()) ? bestSol : stripSeeds[si];
                         bool chg = false;
                         if (ctx.isStripMode && ctx.totalRequested <= 140 && si == 1) {
                             chg = stripOrderIls(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest, &laserModel);

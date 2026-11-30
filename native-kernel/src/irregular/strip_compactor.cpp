@@ -30,6 +30,19 @@ bool isValidSlideWithGrid(const PreparedContext& ctx, const std::vector<Placemen
     return !hit;
 }
 
+void updateStripLengthContext(PreparedContext& subCtx, NfpCache& subNfp, int64_t newLen, int64_t baseMaxY64) {
+    subCtx.matH64 = newLen;
+    subCtx.matHMm = toMm(newLen);
+    subCtx.maxY64 = std::min(baseMaxY64, newLen);
+    if (subCtx.isRectMaterial && subCtx.matOuter.size() == 4) {
+        subCtx.matOuter[2].y = newLen;
+        subCtx.matOuter[3].y = newLen;
+    }
+    subNfp.clearStaticIfp();
+}
+
+} // namespace
+
 void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& ps,
                       int64_t maxLen64, NfpCache& nfp,
                       std::chrono::steady_clock::time_point deadline) {
@@ -83,7 +96,7 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
                 if (pj.y64 + entry.totalBbox.maxY < minY - 10) continue;
                 for (const auto& ring : entry.paths) {
                     size_t rn = ring.size();
-                    size_t step = (rn <= 32) ? 1 : std::max<size_t>(1, rn / 16);
+                    size_t step = (rn <= 32) ? 1 : std::max<size_t>(1, rn / 20);
                     for (size_t vi = 0; vi < rn; vi += step) {
                         int64_t vx = ring[vi].x + pj.x64, vy = ring[vi].y + pj.y64;
                         if (vy + ori.exactBbox.maxY < bestMaxY) tryPt(vx, vy);
@@ -125,19 +138,6 @@ void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest) {
     }
 }
 
-void updateStripLengthContext(PreparedContext& subCtx, NfpCache& subNfp, int64_t newLen, int64_t baseMaxY64) {
-    subCtx.matH64 = newLen;
-    subCtx.matHMm = toMm(newLen);
-    subCtx.maxY64 = std::min(baseMaxY64, newLen);
-    if (subCtx.isRectMaterial && subCtx.matOuter.size() == 4) {
-        subCtx.matOuter[2].y = newLen;
-        subCtx.matOuter[3].y = newLen;
-    }
-    subNfp.clearStaticIfp();
-}
-
-} // namespace
-
 bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                    std::chrono::steady_clock::time_point deadline,
                    uint64_t seedBase, SharedBestStrip* sharedBest) {
@@ -168,6 +168,14 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
     };
     std::vector<PieceOrderEntry> curSeq = extractSeq(bestSol);
     int64_t curLen = bestSol.usedLength64;
+    bool has90or270 = false, has180 = false;
+    for (const auto& it : ctx.itemTypes)
+        for (const auto& o : it.orientations) {
+            int d = normAngleDeg(o.angleDeg);
+            if (d == 90 || d == 270) has90or270 = true;
+            else if (d == 180) has180 = true;
+        }
+    const bool alt0180 = (!has90or270 && has180);
     for (int iter = 0; !ctx.shouldStopAt(deadline); ++iter) {
         syncSharedBest(sharedBest, bestSol);
         if (bestSol.usedLength64 < curLen && iter % 8 == 0) {
@@ -206,14 +214,13 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
                 }
             }
         } else {
-            candSeq = buildStrategyOrder(ctx, 14 + static_cast<int>(rng() % 6), rng);
+            candSeq = buildStrategyOrder(ctx, alt0180 ? (2 + static_cast<int>(rng() % 17)) : (14 + static_cast<int>(rng() % 6)), rng);
         }
         if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, candSeq, nullptr);
-        bool greedyAng = (iter % 5 == 0);
+        bool greedyAng = (alt0180 && ctx.totalRequested <= 32) ? (iter % 3 == 0) : (iter % 5 == 0);
         PlacementMode pm = MODES[iter % 4];
         SolutionState s;
         if ((iter % 3) != 0 && bestSol.placements.size() >= 10) {
-            // Fast Ruin & Recreate: extract top-Y blockers + nearby pieces, compact kept pieces, reinsert
             size_t totalN = bestSol.placements.size();
             std::vector<size_t> byY(totalN);
             std::iota(byY.begin(), byY.end(), 0);
@@ -221,11 +228,14 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
                 return bestSol.placements[a].exactBbox.maxY > bestSol.placements[b].exactBbox.maxY;
             });
             std::vector<uint8_t> drop(totalN, 0);
-            size_t dropTarget = std::clamp<size_t>(4 + (rng() % 5), 4, std::min<size_t>(16, totalN / 2));
-            if ((iter % 3) == 1) {
+            size_t dropCap = (totalN <= 48) ? std::min<size_t>(12, totalN / 2) : std::min<size_t>(16, totalN / 2);
+            size_t dropTarget = std::clamp<size_t>(4 + (rng() % 5), 4, std::max<size_t>(4, dropCap));
+            if (alt0180 && (iter % 4) == 2 && totalN >= 12) {
+                size_t startIdx = rng() % std::max<size_t>(1, totalN - dropTarget);
+                for (size_t k = startIdx; k < startIdx + dropTarget && k < totalN; ++k) drop[byY[k]] = 1;
+            } else if ((iter % 3) == 1) {
                 for (size_t k = 0; k < dropTarget; ++k) drop[byY[k]] = 1;
             } else {
-                // Top 2 blockers + random cluster near a picked piece
                 drop[byY[0]] = 1;
                 drop[byY[1]] = 1;
                 size_t pivot = byY[rng() % std::min<size_t>(totalN, 8)];
@@ -259,7 +269,8 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
             }
             if (ctx.numOrientGroups > 0) enforceOrderGroupConsistency(ctx, tailOrder, &fixedPrefix);
             const std::atomic<int64_t>* boundPtr = (ctx.totalRequested >= 80 && !laserActive && sharedBest) ? &sharedBest->bestLen64 : nullptr;
-            s = constructNfpPartial(ctx, nfp, fixedPrefix, tailOrder, pm, (rng() % 3 != 0), true, deadline, 0ULL, laser, boundPtr);
+            bool recGreedy = (rng() % 3 != 0);
+            s = constructNfpPartial(ctx, nfp, fixedPrefix, tailOrder, pm, recGreedy, true, deadline, 0ULL, laser, boundPtr);
         } else {
             const std::atomic<int64_t>* boundPtr = (ctx.totalRequested >= 80 && !laserActive && sharedBest) ? &sharedBest->bestLen64 : nullptr;
             s = constructNfpPartial(ctx, nfp, {}, candSeq, pm, greedyAng, true, deadline, 0ULL, laser, boundPtr);

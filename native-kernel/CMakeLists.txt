@@ -60,6 +60,7 @@ add_library(cutkernel_irregular_lib STATIC
     src/irregular/nfp_engine.cpp
     src/irregular/gls_compactor.cpp
     src/irregular/strip_compactor.cpp
+    src/irregular/strip_tiling.cpp
     src/irregular/irregular_refine.cpp
     src/irregular/irregular_primitives.cpp
     src/irregular/laser_primitives.cpp

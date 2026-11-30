@@ -384,7 +384,19 @@ describe('CuttingWorkbenchPage 投影纯函数、防色差拦截与状态条校�
     expect(warnView?.blockedBadgeText).toBe('受阻 2 处');
     expect(warnView?.thermalBadgeText).toBe('热聚集 2 处');
 
-    // 无激光字段时零渲染占位
+    // 无激光字段或全 0 非激光占位时零渲染
+    const allZero = {
+      leadInValidCount: 0,
+      leadInBlockedCount: 0,
+      thermalHotspotCount: 0
+    };
+    expect(extractLaserDiagnostics({ layout: { processDiagnostics: allZero } })).toBeNull();
+    expect(formatLaserDiagnosticsView(allZero)).toBeNull();
+    expect(
+      renderToStaticMarkup(
+        React.createElement(LaserDiagnosticsBadge, { scheme: { result: { layout: { processDiagnostics: allZero } } } })
+      )
+    ).toBe('');
     expect(
       renderToStaticMarkup(React.createElement(LaserDiagnosticsBadge, { scheme: null }))
     ).toBe('');

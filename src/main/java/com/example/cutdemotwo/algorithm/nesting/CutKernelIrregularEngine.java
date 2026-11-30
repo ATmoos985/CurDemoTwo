@@ -463,13 +463,19 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
 
         EngineResult res = new EngineResult();
         res.setSuccess(true);
+        ConstraintPack pack = problem != null ? problem.constraintPack() : null;
         boolean hasLaserStats = resp.leadInValidCount() != null
                 || resp.leadInBlockedCount() != null
                 || resp.thermalHotspotCount() != null;
+        boolean laserEnabled = pack != null && (pack.leadInMm() > 0.0 || pack.thermalSpreadRadiusMm() > 0.0);
+        boolean hasPositiveLaserStats = (resp.leadInValidCount() != null && resp.leadInValidCount() > 0)
+                || (resp.leadInBlockedCount() != null && resp.leadInBlockedCount() > 0)
+                || (resp.thermalHotspotCount() != null && resp.thermalHotspotCount() > 0);
+        boolean includeLaserStats = (laserEnabled && hasLaserStats) || hasPositiveLaserStats;
         res.setMessage(CutKernelIrregularMultiBinCodec.formatLaserSummary(
                 resp.message(),
-                problem != null ? problem.constraintPack() : null,
-                hasLaserStats,
+                pack,
+                includeLaserStats,
                 resp.leadInValidCount(),
                 resp.leadInBlockedCount(),
                 resp.thermalHotspotCount()
@@ -477,9 +483,11 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         res.setSuggestedFeedLength(resp.usedLengthMm() != null && Double.isFinite(resp.usedLengthMm())
                 ? Math.max(0.0, resp.usedLengthMm())
                 : 0.0);
-        res.setLeadInValidCount(resp.leadInValidCount());
-        res.setLeadInBlockedCount(resp.leadInBlockedCount());
-        res.setThermalHotspotCount(resp.thermalHotspotCount());
+        if (includeLaserStats) {
+            res.setLeadInValidCount(resp.leadInValidCount());
+            res.setLeadInBlockedCount(resp.leadInBlockedCount());
+            res.setThermalHotspotCount(resp.thermalHotspotCount());
+        }
         if (resp.placements() == null || resp.placements().isEmpty()) {
             return res;
         }
