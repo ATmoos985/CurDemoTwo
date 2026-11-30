@@ -15,6 +15,13 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
+function primaryHeadings(markup: string): string[] {
+  return Array.from(
+    markup.matchAll(/<h1\b[^>]*>(.*?)<\/h1>/gs),
+    ([, html]) => html.replace(/<[^>]+>/g, '')
+  );
+}
+
 describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -261,7 +268,7 @@ describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () 
     expect(bothUnavailable.kpis.engineCount).toBe(0);
   });
 
-  it('OverviewDashboardPage 渲染动效品牌宣传页，彻底移除运营驾驶舱与压测表，严禁出现第三方求解器词且隔离 DEMO 角色', () => {
+  it('品牌入口有唯一的产品主标题和示例沙盒链接，不展示运营指标与第三方求解器', () => {
     const brandHtml = renderToStaticMarkup(
       React.createElement(OverviewDashboardPage, {
         auth: LOCAL_FALLBACK_SESSION,
@@ -269,26 +276,19 @@ describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () 
       })
     );
 
-    expect(brandHtml).toContain('<h1 class="cp-hero-title">CutPlan 智能排样与下料优化平台</h1>');
-    expect(brandHtml).toContain('让每一毫米材料，向零浪费收敛');
-    expect(brandHtml).toContain('data-testid="hero-kinetic-stage"');
-    expect(brandHtml).toContain('data-testid="engine-stage-guillotine"');
-    expect(brandHtml).toContain('data-testid="brand-bento-drag-guard"');
-    expect(brandHtml).toContain('data-testid="brand-bento-remnant-relay"');
-    expect(brandHtml).toContain('data-testid="brand-bento-dual-track"');
-    expect(brandHtml).toContain('data-testid="brand-bento-cam-export"');
-    expect(brandHtml).toContain('data-testid="brand-industry-detail"');
-    expect(brandHtml).toContain('#/showcase');
-    expect(brandHtml).toContain('#/workbench');
-
-    // 彻底不存在运营驾驶舱、旧总览大屏与压测表格数据
+    expect(primaryHeadings(brandHtml)).toEqual(['CutPlan 智能排样与下料优化平台']);
+    expect(brandHtml).toContain('href="#/showcase"');
+    expect(brandHtml).toContain('href="#/workbench"');
+    expect(brandHtml).not.toMatch(/<table\b/i);
     expect(brandHtml).not.toContain('overview-switch-dashboard-btn');
     expect(brandHtml).not.toContain('运营驾驶舱');
     expect(brandHtml).not.toContain('CutPlan 总览大屏');
     for (const forbidden of ['OR-Tools', 'HiGHS', 'PackingSolver', 'Deepnest', 'Gurobi', 'CPLEX', 'NewSolver']) {
       expect(brandHtml).not.toContain(forbidden);
     }
+  });
 
+  it('演示专员从品牌页只能进入示例沙盒，包括旧版 dashboard 入口', () => {
     const demoHtml = renderToStaticMarkup(
       React.createElement(OverviewDashboardPage, {
         auth: {
@@ -306,11 +306,9 @@ describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () 
         initialViewMode: 'dashboard'
       })
     );
-    expect(demoHtml).toContain('CutPlan 智能排样与下料优化平台');
-    expect(demoHtml).toContain('#/showcase');
+    expect(primaryHeadings(demoHtml)).toEqual(['CutPlan 智能排样与下料优化平台']);
+    const routes = Array.from(demoHtml.matchAll(/href="(#\/[^"]*)"/g), ([, route]) => route);
+    expect(new Set(routes)).toEqual(new Set(['#/showcase']));
     expect(demoHtml).not.toContain('overview-switch-dashboard-btn');
-    expect(demoHtml).not.toContain('#/workbench');
-    expect(demoHtml).not.toContain('#/ai-hub');
-    expect(demoHtml).not.toContain('#/settings');
   });
 });
