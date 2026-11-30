@@ -19,10 +19,12 @@ export function createWorkspaceSlice(
 
     restoreWorkbenchDraft: (draft) => set((st) => buildRestoredWorkbenchState(st, draft)),
 
-    updateStudioSettings: (next) => {
+    updateStudioSettings: (next, options) => {
       const saved = persistStudioSettings(next);
       set((st) => {
-        const dirChanged = saved.defaultDirectionMode !== st.settings.defaultDirectionMode;
+        const dirChanged =
+          Boolean(options?.syncDirectionToWorkbench) ||
+          saved.defaultDirectionMode !== st.settings.defaultDirectionMode;
         return {
           settings: saved,
           selectedStrategies2D: [...saved.enabledStrategies2D],

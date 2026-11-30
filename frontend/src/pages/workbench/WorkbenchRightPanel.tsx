@@ -215,6 +215,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
           );
         })}
       </div>
+      {workbenchDirState === 'HALF_180' && (
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.4, marginTop: 4 }}>
+          矩形 180° 宽高不变（不横转 90°），画布选中按 R 可 180° 掉头；异形自动 0°/180° 互补。
+        </div>
+      )}
     </>
   );
   const multiSchemes2D = is2D ? schemes2D.filter((s) => Boolean(s.multiMaterialRole)) : [];

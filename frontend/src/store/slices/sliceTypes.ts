@@ -36,7 +36,10 @@ export interface WorkspaceSlice {
   setMultiWidthsText2D: (txt: string) => void;
   setScenario1D: (sc: Scenario1DType) => void;
   restoreWorkbenchDraft: (draft: WorkbenchDraftPayload) => void;
-  updateStudioSettings: (next: StudioSettings) => StudioSettings;
+  updateStudioSettings: (
+    next: StudioSettings,
+    options?: { syncDirectionToWorkbench?: boolean }
+  ) => StudioSettings;
 }
 
 /** 纸样模板库与尺码配比域切片 */

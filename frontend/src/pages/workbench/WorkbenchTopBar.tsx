@@ -1,6 +1,6 @@
 import React, { RefObject } from 'react';
-import type { CanvasMode2D, Scenario2DType } from '../../store/studioTypes';
-import type { SlittingWidthMode } from '../../store/studioSettings';
+import type { CanvasMode2D, DemandItem, Scenario2DType } from '../../store/studioTypes';
+import type { DefaultDirectionMode, SlittingWidthMode } from '../../store/studioSettings';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { FocusCanvasIcon } from '../../components/ui/LayoutIcons';
 import { fmtM } from '../../lib/core/util.js';
@@ -46,6 +46,9 @@ export interface WorkbenchTopBarProps {
   effectiveWindowStartY: number;
   pieceGapMm: number;
   trimStartMm: number;
+  activeDemands2D?: DemandItem[];
+  defaultDirectionMode?: DefaultDirectionMode;
+  onApplyDirectionMode2D?: (mode: DefaultDirectionMode) => void;
   setCanvasSpec: (spec: Record<string, any>) => void;
   onRequestChangeMaterial2D: (spec: Record<string, any>, label: string) => void;
   onSuggestFeedWindow: () => void;
@@ -78,7 +81,8 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
   leftPaneRef, rightPaneRef, stripRef, materialControlRef, isCanvasFocused, onToggleFocusCanvas,
   pendingDraftCount = 0, onOpenDraftInbox, canvasMode, scenario2D, multiWidthsText2D,
   setMultiWidthsText2D, canvasWidthMm, canvasLengthMm, effectiveWindowStartY, pieceGapMm,
-  trimStartMm, setCanvasSpec, onRequestChangeMaterial2D, onSuggestFeedWindow, passedRolls,
+  trimStartMm, activeDemands2D = [], defaultDirectionMode = 'FIXED', onApplyDirectionMode2D,
+  setCanvasSpec, onRequestChangeMaterial2D, onSuggestFeedWindow, passedRolls,
   availableRemnants, currentRoll2D, currentRemnant2D, multiPreferRemnants, multiMaxRemnants,
   multiCandidateRollIds, multiCandidateRollOptions, multiFilterContext, slitMaterialMode,
   slitMotherWidthMm, slitFixedLengthMm, slitLeftTrimMm, slitRightTrimMm, slitWidthMode,
@@ -90,6 +94,28 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
     : 0;
   const eligibleMultiRollsCount = multiCandidateRollOptions.filter((r) => r.eligible).length;
   const selectedRollSet = new Set(multiCandidateRollIds);
+  const topDirState: DefaultDirectionMode | 'MIXED' = (() => {
+    if (!activeDemands2D.length) return defaultDirectionMode;
+    let first: DefaultDirectionMode | null = null;
+    for (const d of activeDemands2D) {
+      const cur: DefaultDirectionMode = d.allowRotation
+        ? 'ROTATE_90'
+        : d.allowHalfTurn
+        ? 'HALF_180'
+        : 'FIXED';
+      if (first === null) first = cur;
+      else if (first !== cur) return 'MIXED';
+    }
+    return first ?? defaultDirectionMode;
+  })();
+  const topDirShort =
+    topDirState === 'MIXED'
+      ? '混排'
+      : topDirState === 'HALF_180'
+      ? '180°'
+      : topDirState === 'ROTATE_90'
+      ? '90°'
+      : '单向';
   const toggleMultiCandidateRoll = (rollId: string) => {
     const next = selectedRollSet.has(rollId)
       ? multiCandidateRollIds.filter((id) => id !== rollId)
@@ -419,8 +445,8 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
                   工艺{' '}
                   <span className="num">
                     {canvasMode === 'STOCK_ROLL' && currentRoll2D
-                      ? `Y${effectiveWindowStartY} · 距${pieceGapMm}`
-                      : `距${pieceGapMm} · 头${trimStartMm}`}
+                      ? `Y${effectiveWindowStartY} · 距${pieceGapMm} · ${topDirShort}`
+                      : `距${pieceGapMm} · 头${trimStartMm} · ${topDirShort}`}
                   </span>
                 </summary>
                 <div className="craft-disclosure-panel" style={{ minWidth: 242 }}>
@@ -522,6 +548,40 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
                       onValueChange={(v) => setCanvasSpec({ trimStartMm: v })}
                     />
                   </label>
+                  {onApplyDirectionMode2D && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 5,
+                        paddingTop: 6,
+                        borderTop: '1px solid var(--cp-divider, rgba(15, 23, 42, 0.08))'
+                      }}
+                    >
+                      <span style={{ fontSize: 11, color: 'var(--cp-ink-3, #8e929b)' }}>
+                        裁切方向（{topDirState === 'MIXED' ? '按件混排' : topDirState === 'HALF_180' ? '允许 180°' : topDirState === 'ROTATE_90' ? '允许 90°' : '0° 单向'}）
+                      </span>
+                      <div className="seg" role="radiogroup" aria-label="顶栏工作台裁切方向" style={{ width: '100%' }}>
+                        {([
+                          { value: 'FIXED', label: '0° 单向' },
+                          { value: 'HALF_180', label: '允许 180°' },
+                          { value: 'ROTATE_90', label: '允许 90°' }
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={topDirState === opt.value}
+                            style={{ flex: 1, justifyContent: 'center' }}
+                            className={topDirState === opt.value ? 'on' : ''}
+                            onClick={() => onApplyDirectionMode2D(opt.value)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="btn sm"

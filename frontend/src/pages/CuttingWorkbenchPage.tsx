@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStudioStore } from '../store/useStudioStore';
-import type { StudioSettings } from '../store/studioSettings';
+import type { DefaultDirectionMode, StudioSettings } from '../store/studioSettings';
 import type { WorkbenchBoardHandle } from '../components/canvas/canvasTypes';
 import type { AuthSession } from '../utils/authClient';
 import { toast } from '../lib/core/util.js';
@@ -604,6 +604,17 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     }, 60);
   };
 
+  const handleApplyDirectionMode2D = (mode: DefaultDirectionMode) => {
+    s.applyDirectionMode2D(mode);
+    const label =
+      mode === 'HALF_180'
+        ? '已切换为「允许 180° 对倒」（矩形支持画布按 R 掉头，异形/对花自动 0°/180° 互补）'
+        : mode === 'ROTATE_90'
+        ? '已切换为「允许 90° 旋转」（全部裁片可自由换向寻优）'
+        : '已切换为「0° 单向」（严格保持经向，禁止 90°/180° 旋转）';
+    toast(label);
+  };
+
   const bestUtil2D = useMemo(
     () => (s.schemes2D.length ? Math.max(...s.schemes2D.map((x) => x.utilizationPct)) : 0),
     [s.schemes2D]
@@ -661,7 +672,10 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         canvasMode: s.canvasMode, scenario2D: s.scenario2D, multiWidthsText2D: s.multiWidthsText2D,
         setMultiWidthsText2D: s.setMultiWidthsText2D, canvasWidthMm: s.canvasWidthMm,
         canvasLengthMm: s.canvasLengthMm, effectiveWindowStartY, pieceGapMm: s.pieceGapMm,
-        trimStartMm: s.trimStartMm, setCanvasSpec: s.setCanvasSpec,
+        trimStartMm: s.trimStartMm, activeDemands2D: s.activeDemands2D,
+        defaultDirectionMode: s.settings.defaultDirectionMode,
+        onApplyDirectionMode2D: handleApplyDirectionMode2D,
+        setCanvasSpec: s.setCanvasSpec,
         onRequestChangeMaterial2D: guards.handleRequestChangeMaterial2D,
         onSuggestFeedWindow: guards.handleSuggestFeedWindow, passedRolls, availableRemnants,
         currentRoll2D, currentRemnant2D, multiPreferRemnants: s.multiPreferRemnants,
@@ -764,7 +778,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern, slitMaxExtraRolls: s.slitMaxExtraRolls,
         slitOrders: s.slitOrders, slitFixedLengthMm: s.slitFixedLengthMm, currentRoll1D,
         setSlitSpec: s.setSlitSpec, settings: s.settings, updateStudioSettings: s.updateStudioSettings,
-        activeDemands2D: s.activeDemands2D, onApplyDirectionMode2D: s.applyDirectionMode2D,
+        activeDemands2D: s.activeDemands2D, onApplyDirectionMode2D: handleApplyDirectionMode2D,
         activeSchemeExecutionSummary: activeSchemeExecution, activeTaskId
       }}
       overviewModalProps={{

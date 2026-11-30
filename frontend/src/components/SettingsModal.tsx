@@ -336,7 +336,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       toast(err, true);
       return;
     }
-    const saved = updateStudioSettings(draft);
+    const saved = updateStudioSettings(draft, {
+      syncDirectionToWorkbench: activeTab === 'craft'
+    });
     appearanceSnapshotRef.current = {
       appearance: { ...saved.appearance },
       accentColor: saved.accentColor

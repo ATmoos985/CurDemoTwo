@@ -108,7 +108,16 @@ export function createTemplateSlice(
       const hasPositive = Object.values(counts).some((v) => v > 0);
       const effectiveCounts = hasPositive ? counts : { [cluster.availableSizes[0]]: 1 };
       const startId = append ? st.activeDemands2D.reduce((m, d) => Math.max(m, d.id), 0) + 1 : 1;
-      const expanded = expandClusterToDemands(cluster, effectiveCounts, startId);
+      const rawExpanded = expandClusterToDemands(cluster, effectiveCounts, startId);
+      const dirMode = st.settings.defaultDirectionMode;
+      const expanded =
+        dirMode === 'HALF_180' || dirMode === 'ROTATE_90'
+          ? rawExpanded.map((d) => ({
+              ...d,
+              allowRotation: dirMode === 'ROTATE_90',
+              allowHalfTurn: dirMode === 'HALF_180'
+            }))
+          : rawExpanded;
       set({
         activeDimension: '2D',
         loadedTaskId: append ? st.loadedTaskId : null,
@@ -161,13 +170,22 @@ export function createTemplateSlice(
         nextId = list.reduce((m, d) => Math.max(m, d.id), 0) + 1;
       }
       if (list.length) {
+        const dirMode = st.settings.defaultDirectionMode;
+        const finalDemands =
+          dirMode === 'HALF_180' || dirMode === 'ROTATE_90'
+            ? list.map((d) => ({
+                ...d,
+                allowRotation: dirMode === 'ROTATE_90',
+                allowHalfTurn: dirMode === 'HALF_180'
+              }))
+            : list;
         set({
           activeDimension: '2D',
           loadedTaskId: null,
           loadedTaskName: null,
           loadedExternalRef: null,
           mergedSourceTaskIds: [],
-          activeDemands2D: list,
+          activeDemands2D: finalDemands,
           ...(firstCluster && !append
             ? {
                 canvasWidthMm: firstCluster.defaultWidthMm,

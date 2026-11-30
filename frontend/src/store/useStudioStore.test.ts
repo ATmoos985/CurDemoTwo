@@ -434,6 +434,26 @@ describe('正交域切片联动与纯辅助逻辑回归验证', () => {
         defaultAllowRotation: false
       });
       expect(useStudioStore.getState().activeDemands2D.every((d) => !d.allowRotation && !d.allowHalfTurn)).toBe(true);
+
+      // 模板载入在已选 HALF_180 时应保持 180° 对倒，不被模板自身混排覆写；切回 FIXED 后恢复模板默认
+      useStudioStore.getState().applyDirectionMode2D('HALF_180');
+      useStudioStore.getState().loadClusterInto2D('CLUSTER_CURTAIN_SUITE', false);
+      expect(useStudioStore.getState().activeDemands2D.every((d) => !d.allowRotation && d.allowHalfTurn)).toBe(true);
+
+      // 人为造出混排后，携带 syncDirectionToWorkbench: true 的同值保存仍强制同步全表
+      useStudioStore.getState().updateDemand2D(useStudioStore.getState().activeDemands2D[0].id, {
+        allowRotation: true,
+        allowHalfTurn: false
+      });
+      useStudioStore.getState().updateStudioSettings(
+        {
+          ...useStudioStore.getState().settings,
+          defaultDirectionMode: 'HALF_180',
+          defaultAllowRotation: false
+        },
+        { syncDirectionToWorkbench: true }
+      );
+      expect(useStudioStore.getState().activeDemands2D.every((d) => !d.allowRotation && d.allowHalfTurn)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
