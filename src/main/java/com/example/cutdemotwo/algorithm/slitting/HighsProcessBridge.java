@@ -46,6 +46,8 @@ final class HighsProcessBridge implements AutoCloseable {
     static final String PROP_HIGHS_PATH = "cutdemo.slitting.highs-path";
     static final String ENV_HIGHS_PATH = "HIGHS_PATH";
     static final String DEFAULT_UNIX_HIGHS_PATH = "/opt/solver/highs";
+    static final String DEFAULT_LOCAL_HIGHS_PATH = "data/solver/highs";
+    static final String DEFAULT_LOCAL_HIGHS_EXE_PATH = "data/solver/highs.exe";
     static final String PROP_PYTHON_PATH = "cutdemo.slitting.python-path";
     static final String ENV_PYTHON_PATH = "HIGHS_PYTHON_PATH";
 
@@ -342,12 +344,31 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     Optional<Path> resolveNativeBinary() {
-        return resolveNativeBinary(
-                explicitHighsPath,
+        if (explicitHighsPath != null && !explicitHighsPath.isBlank()) {
+            Path p = Path.of(explicitHighsPath.trim()).toAbsolutePath().normalize();
+            return isExecutableFile(p) ? Optional.of(p) : Optional.empty();
+        }
+        Optional<Path> configured = resolveNativeBinary(
+                null,
                 System.getProperty(PROP_HIGHS_PATH),
                 System.getenv(ENV_HIGHS_PATH),
                 Path.of(DEFAULT_UNIX_HIGHS_PATH)
         );
+        if (configured.isPresent()) {
+            return configured;
+        }
+        for (String fallbackPath : new String[]{
+                DEFAULT_LOCAL_HIGHS_PATH,
+                DEFAULT_LOCAL_HIGHS_EXE_PATH,
+                "/opt/homebrew/bin/highs",
+                "/usr/local/bin/highs"
+        }) {
+            Path p = Path.of(fallbackPath).toAbsolutePath().normalize();
+            if (isExecutableFile(p)) {
+                return Optional.of(p);
+            }
+        }
+        return Optional.empty();
     }
 
     static Optional<Path> resolveNativeBinary(
@@ -358,14 +379,17 @@ final class HighsProcessBridge implements AutoCloseable {
     ) {
         for (String candidate : new String[]{explicitPath, sysPropPath, envPath}) {
             if (candidate != null && !candidate.isBlank()) {
-                Path p = Path.of(candidate.trim());
+                Path p = Path.of(candidate.trim()).toAbsolutePath().normalize();
                 if (isExecutableFile(p)) {
                     return Optional.of(p);
                 }
             }
         }
-        if (defaultPath != null && isExecutableFile(defaultPath)) {
-            return Optional.of(defaultPath);
+        if (defaultPath != null) {
+            Path p = defaultPath.toAbsolutePath().normalize();
+            if (isExecutableFile(p)) {
+                return Optional.of(p);
+            }
         }
         return Optional.empty();
     }
@@ -434,8 +458,19 @@ final class HighsProcessBridge implements AutoCloseable {
             double timeLimitSec,
             boolean isMip
     ) {
+        return buildNativeCommand(binary, mpsFile, solFile, timeLimitSec, (Path) null);
+    }
+
+    /** 构造独立原生 highs 二进制标准命令行（MIP 选项通过 {@code --options_file} 传递）。 */
+    static List<String> buildNativeCommand(
+            Path binary,
+            Path mpsFile,
+            Path solFile,
+            double timeLimitSec,
+            Path optionsFile
+    ) {
         double safeSec = Math.max(0.05, timeLimitSec);
-        List<String> cmd = new ArrayList<>(12);
+        List<String> cmd = new ArrayList<>(14);
         cmd.add(binary.toString());
         cmd.add(mpsFile.toString());
         cmd.add("--time_limit");
@@ -443,8 +478,9 @@ final class HighsProcessBridge implements AutoCloseable {
         cmd.add("--random_seed=0");
         cmd.add("--threads=1");
         cmd.add("--presolve=on");
-        if (isMip) {
-            cmd.add("--mip_rel_gap=0.0");
+        if (optionsFile != null) {
+            cmd.add("--options_file");
+            cmd.add(optionsFile.toString());
         }
         cmd.add("--solution_file");
         cmd.add(solFile.toString());
@@ -537,6 +573,10 @@ final class HighsProcessBridge implements AutoCloseable {
                     w.write(col);
                     w.write("  ");
                     w.write(formatDouble(hi));
+                    w.newLine();
+                } else if (isInt) {
+                    w.write(" PL BND       ");
+                    w.write(col);
                     w.newLine();
                 }
             }
@@ -652,18 +692,22 @@ final class HighsProcessBridge implements AutoCloseable {
             dir = Files.createTempDirectory("cutdemo-highs-native-");
             Path mps = dir.resolve("model.mps");
             Path sol = dir.resolve("model.sol");
+            Path logFile = dir.resolve("highs.log");
             writeMps(mps, model);
+            Path optFile = writeNativeOptionsFile(dir, model.mip(), 0);
             double solverSec = Math.max(0.05, remainingMs / 1000.0);
-            List<String> cmd = buildNativeCommand(binary, mps, sol, solverSec, model.mip());
+            List<String> cmd = buildNativeCommand(binary, mps, sol, solverSec, optFile);
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(dir.toFile());
             pb.redirectErrorStream(true);
-            pb.redirectOutput(dir.resolve("highs.log").toFile());
+            pb.redirectOutput(logFile.toFile());
             IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, remainingMs + KILL_GRACE_MS, 50L, true);
             if (run.timedOut()) {
                 throw new ComputationTimeout();
             }
             if (!Files.isRegularFile(sol)) {
+                log.warn("Native HiGHS solveMpsNative produced no solution file (exitCode={}): {}",
+                        run.exitCode(), readTail(logFile));
                 return new NativeSolution("ERROR", false, false, Double.NaN, new double[model.numVars()]);
             }
             String content = Files.readString(sol, StandardCharsets.UTF_8);
@@ -673,6 +717,19 @@ final class HighsProcessBridge implements AutoCloseable {
         } finally {
             IsolatedProcessRunner.deleteTempDirectory(dir);
         }
+    }
+
+    private static Path writeNativeOptionsFile(Path dir, boolean mip, int nodeLimit) throws IOException {
+        if (!mip) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder("mip_rel_gap = 0.0\n");
+        if (nodeLimit > 0) {
+            sb.append("mip_max_nodes = ").append(nodeLimit).append('\n');
+        }
+        Path optFile = dir.resolve("highs.opt");
+        Files.writeString(optFile, sb.toString(), StandardCharsets.UTF_8);
+        return optFile;
     }
 
     /** 通过温热常驻 SciPy HiGHS Worker 进程完成单个工艺组求解（支持硬超时强杀与确定性隔离）。 */
@@ -794,6 +851,7 @@ final class HighsProcessBridge implements AutoCloseable {
             dir = Files.createTempDirectory("cutdemo-highs-native-gen-");
             Path mps = dir.resolve("model.mps");
             Path sol = dir.resolve("model.sol");
+            Path logFile = dir.resolve("highs.log");
             MpsModel model = new MpsModel(
                     "HS_SPR",
                     request.numVars(),
@@ -811,22 +869,19 @@ final class HighsProcessBridge implements AutoCloseable {
             );
             writeMps(mps, model);
             double solverSec = Math.max(0.05, Math.min(request.timeLimitSec(), remainingMs / 1000.0));
-            List<String> cmd = new ArrayList<>(buildNativeCommand(binary, mps, sol, solverSec, request.mip()));
-            if (request.mip() && request.nodeLimit() > 0) {
-                Path optFile = dir.resolve("highs.opt");
-                Files.writeString(optFile, "mip_max_nodes = " + request.nodeLimit() + "\n", StandardCharsets.UTF_8);
-                cmd.add("--options_file");
-                cmd.add(optFile.toString());
-            }
+            Path optFile = writeNativeOptionsFile(dir, request.mip(), request.nodeLimit());
+            List<String> cmd = buildNativeCommand(binary, mps, sol, solverSec, optFile);
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(dir.toFile());
             pb.redirectErrorStream(true);
-            pb.redirectOutput(dir.resolve("highs.log").toFile());
+            pb.redirectOutput(logFile.toFile());
             IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, remainingMs + KILL_GRACE_MS, 50L, true);
             if (run.timedOut()) {
                 throw new ComputationTimeout();
             }
             if (!Files.isRegularFile(sol)) {
+                log.warn("Native HiGHS solveGenericNative produced no solution file (exitCode={}): {}",
+                        run.exitCode(), readTail(logFile));
                 return new NativeSolution("ERROR", false, false, Double.NaN, new double[request.numVars()]);
             }
             return parseHighsSolution(Files.readString(sol, StandardCharsets.UTF_8), request.numVars());

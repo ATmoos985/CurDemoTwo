@@ -195,26 +195,38 @@ class HighsSlittingSolverEngineTests {
                 List.of(order("O1", 500, 3000L, 2, "素色"), order("O2", 600, 3000L, 2, "素色")), 10);
         assertThrows(IllegalStateException.class, () -> unavailableEngine.solve(simple));
 
-        // 无效原生路径自动安全降级至 Python+SciPy
+        // 显式指定了不存在的原生路径时不得穿透回退到默认路径，无 Python+SciPy 时应优雅降级为 UNAVAILABLE
+        assertTrue(unavailableBridge.resolveNativeBinary().isEmpty());
         HighsProcessBridge fallbackBridge = new HighsProcessBridge(missing.toString(), null, true);
-        assertEquals(HighsProcessBridge.Backend.SCIPY_HIGHS, fallbackBridge.detectBackend());
-        assertTrue(fallbackBridge.isAvailable());
+        assertTrue(fallbackBridge.resolveNativeBinary().isEmpty());
+        boolean hasSciPy = fallbackBridge.resolvePythonExecutable().isPresent();
+        if (hasSciPy) {
+            assertEquals(HighsProcessBridge.Backend.SCIPY_HIGHS, fallbackBridge.detectBackend());
+            assertTrue(fallbackBridge.isAvailable());
+        } else {
+            assertEquals(HighsProcessBridge.Backend.UNAVAILABLE, fallbackBridge.detectBackend());
+            assertFalse(fallbackBridge.isAvailable());
+        }
 
-        // 2. 原生命令行参数构造校验
+        // 2. 原生命令行参数构造校验（MIP 选项通过 --options_file 传递，不直接传非法 CLI 参数）
         Path fakeBin = tempDir.resolve("highs");
         Files.writeString(fakeBin, "#!/bin/sh\n", StandardCharsets.UTF_8);
         Path mps = tempDir.resolve("test.mps");
         Path sol = tempDir.resolve("test.sol");
-        List<String> mipCmd = HighsProcessBridge.buildNativeCommand(fakeBin, mps, sol, 12.5, true);
+        Path optFile = tempDir.resolve("highs.opt");
+        List<String> mipCmd = HighsProcessBridge.buildNativeCommand(fakeBin, mps, sol, 12.5, optFile);
         assertEquals(fakeBin.toString(), mipCmd.get(0));
         assertTrue(mipCmd.contains("--time_limit"));
         assertTrue(mipCmd.contains("12.500"));
         assertTrue(mipCmd.contains("--random_seed=0"));
         assertTrue(mipCmd.contains("--threads=1"));
-        assertTrue(mipCmd.contains("--mip_rel_gap=0.0"));
+        assertTrue(mipCmd.contains("--options_file"));
+        assertTrue(mipCmd.contains(optFile.toString()));
+        assertFalse(mipCmd.contains("--mip_rel_gap=0.0"));
         assertTrue(mipCmd.contains("--solution_file"));
 
         List<String> lpCmd = HighsProcessBridge.buildNativeCommand(fakeBin, mps, sol, 3.0, false);
+        assertFalse(lpCmd.contains("--options_file"));
         assertFalse(lpCmd.contains("--mip_rel_gap=0.0"));
 
         // 3. 标准 MPS 写出与 HiGHS .sol 解文件解析验证
@@ -238,6 +250,23 @@ class HighsSlittingSolverEngineTests {
         assertTrue(mpsText.contains("INTEND"));
         assertTrue(mpsText.contains("BV BND       X1"));
         assertTrue(mpsText.contains("ENDATA"));
+
+        Path unboundedIntMps = tempDir.resolve("unbounded-int.mps");
+        HighsProcessBridge.writeMps(unboundedIntMps, new HighsProcessBridge.MpsModel(
+                "UNBOUNDED_INT", 1, 1,
+                new double[]{1.0},
+                new double[]{0.0},
+                new double[]{Double.POSITIVE_INFINITY},
+                new boolean[]{true},
+                new HighsProcessBridge.MpsSense[]{HighsProcessBridge.MpsSense.GE},
+                new double[]{2.0},
+                new int[]{0, 1},
+                new int[]{0},
+                new double[]{1.0},
+                true
+        ));
+        String unboundedIntText = Files.readString(unboundedIntMps, StandardCharsets.UTF_8);
+        assertTrue(unboundedIntText.contains("PL BND       X0"), "无有限上界的一般整数变量必须显式写出 PL 界");
 
         String optimalSol = """
                 Model status
