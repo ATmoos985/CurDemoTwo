@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ProcessCanvas } from './BrandMotionStages';
 import { processStudies } from './cutplanBrandData';
+import { BrandChapterNav, visitBrandChapter } from './BrandChapterNav';
+import { BrandHeroStage } from './BrandHeroStage';
+import { MaterialStory } from './MaterialStory';
+import { ProductionEditions } from './ProductionEditions';
 
 const materials = [
-  { id: 'metal', title: '激光钣金' },
-  { id: 'textile', title: '服装裁片' }
+  { id: 'garment', title: '服装唛架', description: '从一件衬衫的前片、袖片，到一对窗帘的花位，让每块布各得其所。' },
+  { id: 'curtain', title: '窗帘家纺', description: '摊开一卷提花布，找准左右帘的花位。裁下主帘，余下一段还能配绑带。' }
 ] as const;
 
 function Arrow({ down = false }: { down?: boolean }) {
@@ -16,26 +20,17 @@ function Arrow({ down = false }: { down?: boolean }) {
   );
 }
 
-function ProcessAtlas({ headingRef }: { headingRef: React.RefObject<HTMLHeadingElement | null> }) {
+function ProcessAtlas({ reducedMotion }: { reducedMotion: boolean }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  useEffect(() => {
-    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = () => setReducedMotion(preference.matches);
-    sync();
-    preference.addEventListener('change', sync);
-    return () => preference.removeEventListener('change', sync);
-  }, []);
-
   const study = processStudies[selectedIndex];
   const isStill = reducedMotion || paused;
   return (
-    <section className="cp-brand-process" aria-labelledby="cp-process-heading">
+    <section className="cp-brand-process" id="cp-process-atlas" tabIndex={-1} aria-labelledby="cp-process-heading">
       <div className="cp-brand-section-head">
         <div>
-          <span className="cp-brand-kicker" lang="en">PROCESS ATLAS</span>
-          <h2 id="cp-process-heading" tabIndex={-1} ref={headingRef}>排样工艺图谱</h2>
+          <span className="cp-brand-kicker" lang="en">PATTERN ROOM</span>
+          <h2 id="cp-process-heading">裁剪室里的六种排法</h2>
         </div>
         <span className="cp-brand-folio" aria-hidden="true">
           <b>{String(selectedIndex + 1).padStart(2, '0')}</b><i />{String(processStudies.length).padStart(2, '0')}
@@ -78,48 +73,59 @@ function ProcessAtlas({ headingRef }: { headingRef: React.RefObject<HTMLHeadingE
 }
 
 export function CutPlanBrandShowcase({ demoOnly, totalCaseCount }: { demoOnly: boolean; totalCaseCount: number }) {
-  const [material, setMaterial] = useState<'metal' | 'textile'>('metal');
-  const processHeading = useRef<HTMLHeadingElement>(null);
-  const showProcesses = () => {
-    processHeading.current?.focus({ preventScroll: true });
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    processHeading.current?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'start' });
-  };
+  const [material, setMaterial] = useState<(typeof materials)[number]>(materials[0]);
+  const [coverPaused, setCoverPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReducedMotion(preference.matches);
+    sync();
+    preference.addEventListener('change', sync);
+    return () => preference.removeEventListener('change', sync);
+  }, []);
 
   return (
-    <div className="react-page cp-brand-page" data-testid="overview-dashboard-page">
-      <header className="cp-brand-hero" data-material={material}>
-        <div className="cp-brand-exposure" key={material} aria-hidden="true">
-          <div className={`cp-brand-photo cp-brand-photo--${material}`}>
-            {material === 'metal' && <div className="cp-cutting-point"><i /><i /><i /><i /><i /></div>}
-          </div>
-        </div>
+    <div ref={pageRef} className="react-page cp-brand-page" data-testid="overview-dashboard-page">
+      <header className="cp-brand-hero" data-material={material.id}>
+        <BrandHeroStage material={material.id} paused={coverPaused || reducedMotion} />
         <div className="cp-brand-hero-copy">
-          <p className="cp-brand-eyebrow" lang="en"><i aria-hidden="true" />PRECISION NESTING</p>
+          <p className="cp-brand-eyebrow"><i aria-hidden="true" />服装与家纺 <span lang="en">/ TEXTILE ATELIER</span></p>
           <h1><span className="cp-brand-wordmark" lang="en">CutPlan</span>{' '}<span className="cp-brand-product">智能排样与下料优化平台</span></h1>
-          <p className="cp-brand-intro">让板材避开疵点，让裁片相互咬合，<wbr />让不同条宽共用一卷材料。</p>
+          <p className="cp-brand-intro" key={material.id}>{material.description}</p>
           <div className="cp-brand-actions">
-            <a href="#/showcase" className="cp-brand-primary" data-testid="brand-hero-showcase-cta">
-              进入示例沙盒 <Arrow />
-            </a>
-            <button type="button" className="cp-brand-jump" onClick={showProcesses}>观看工艺演示 <Arrow down /></button>
+            <button type="button" className="cp-brand-primary" onClick={() => visitBrandChapter(pageRef.current, 'cp-material-story')}>
+              观看窗帘裁剪 <Arrow down />
+            </button>
+            <a href="#/showcase" className="cp-brand-jump" data-testid="brand-hero-showcase-cta">进入示例沙盒 <Arrow /></a>
           </div>
         </div>
-        <div className="cp-material-switch" role="group" aria-label="选择材料特写">
-          {materials.map((item, index) => (
-            <button key={item.id} type="button" aria-pressed={material === item.id} onClick={() => setMaterial(item.id)}>
-              <span aria-hidden="true">0{index + 1}</span> {item.title}
+        <div className="cp-cover-controls">
+          <div className="cp-material-switch" role="group" aria-label="选择材料特写">
+            {materials.map((item, index) => (
+              <button key={item.id} type="button" aria-pressed={material.id === item.id} onClick={() => setMaterial(item)}>
+                <span aria-hidden="true">0{index + 1}</span> {item.title}
+              </button>
+            ))}
+          </div>
+          {!reducedMotion && (
+            <button type="button" className="cp-cover-play" aria-label={coverPaused ? '播放材料镜头' : '暂停材料镜头'}
+              onClick={() => setCoverPaused(value => !value)}>
+              <i aria-hidden="true" className={coverPaused ? 'cp-brand-play-icon' : 'cp-brand-pause-icon'} />
             </button>
-          ))}
+          )}
         </div>
       </header>
 
-      <ProcessAtlas headingRef={processHeading} />
+      <BrandChapterNav pageRef={pageRef} />
+      <MaterialStory />
+      <ProcessAtlas reducedMotion={reducedMotion} />
+      <ProductionEditions />
 
-      <footer className="cp-brand-footer">
+      <footer className="cp-brand-footer" id="cp-example-library" tabIndex={-1} aria-label="示例沙盒">
         <div><span className="cp-brand-kicker" lang="en">EXAMPLE LIBRARY</span>
-          <h2>选一套算例，亲自试排</h2>
-          <p>从 {totalCaseCount} 套工业算例中选择材料、调整约束，查看自己的排样结果。</p>
+          <h2>把下一幅布，放上裁床</h2>
+          <p>从上衣混码唛架、主帘避疵或余布绑带开始。沙盒共收录 {totalCaseCount} 套跨行业算例。</p>
         </div>
         <div className="cp-brand-footer-links">
           <a className="cp-brand-primary" href="#/showcase">打开示例沙盒 <Arrow /></a>

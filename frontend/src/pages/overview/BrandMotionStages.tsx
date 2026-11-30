@@ -4,12 +4,12 @@ import { makeProcessIllustration, type ProcessMode } from './processIllustration
 export type { ProcessMode } from './processIllustrations';
 
 const descriptions: Record<ProcessMode, string> = {
-  defect: '扫描标出母板上的疵点，裁片向侧面移动，为禁入区留出空间。',
-  nest: '三块带孔零件靠拢，互补凹凸轮廓沿同一条缝隙嵌合。',
-  slit: '整幅母卷展开后经过圆刀，分成不同宽度的连续窄卷。',
-  guard: '拖动指针越过安全间隙时，虚线显示碰撞位置，实体零件停在边界。',
-  reuse: '上张料板的整块余料移入下一张工单，在保留的材料上排入新零件。',
-  export: '实料与虚拟料沿两条路径汇入同一张裁切图，生成设备刀路与工单。',
+  nest: '前后身片、袖片和袖口在布幅中成组靠拢。',
+  grain: '衣片上的纱向箭头逐渐与布边平行。',
+  defect: '局部疵点保留在空位里，袋布向旁边的可用布面移动。',
+  guard: '指针将袖片向前片拖动，画面标出会侵入相邻裁片的位置。',
+  reuse: '余布移入下一单的排样位置，两条绑带标在可用布面上。',
+  kit: 'M 码与 L 码各自归组，最后的袖口片归入对应尺码。',
 };
 
 const cycleMs = 6400;

@@ -1,11 +1,12 @@
-/* A photographic cover and a single material study share the application's scroll pane. */
+/* The chapter rail and material story share this scroll pane. */
 .react-page.cp-brand-page {
-  --brand-stock: #f6f5f1;
-  --brand-paper: #fcfbf8;
+  --cp-chapter-rail: 48px;
+  --brand-stock: #f5f1e8;
+  --brand-paper: #fcfaf4;
   --brand-ink: #1a2429;
   --brand-subtle: #526067;
   --brand-rule: #c9cdca;
-  --brand-signal: #ffc064;
+  --brand-signal: #f0c5a2;
   --brand-metal: #825004;
   --brand-inset: clamp(24px, 4.2vw, 88px);
   --brand-mono: 'IBM Plex Mono', 'Cascadia Code', Consolas, monospace;
@@ -17,6 +18,7 @@
   font-family: 'Inter', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
   isolation: isolate;
 }
+.cp-brand-page > :is(section, footer)[id] { scroll-margin-top: var(--cp-chapter-rail); }
 
 :root[data-theme="dark"] .cp-brand-page {
   --brand-stock: #182126;
@@ -39,29 +41,17 @@
   position: relative;
   display: grid;
   align-items: center;
-  min-height: clamp(440px, 59vh, 670px);
-  padding: 52px var(--brand-inset) 72px;
+  min-height: clamp(475px, 68vh, 750px);
+  padding: clamp(50px, 6vh, 92px) var(--brand-inset) 92px;
   overflow: hidden;
   isolation: isolate;
   background: #0b1419;
   color: #fffdf8;
 }
-.cp-brand-exposure, .cp-brand-photo, .cp-brand-hero::after {
+.cp-brand-hero::after {
   position: absolute;
   inset: 0;
   pointer-events: none;
-}
-.cp-brand-exposure { z-index: -2; overflow: hidden; }
-.cp-brand-photo { background-size: cover; }
-.cp-brand-photo--metal {
-  background-image: url('../assets/cutplan-cutting.webp');
-  background-position: 74.5% 61.5%;
-  transform-origin: 74.5% 61.5%;
-}
-.cp-brand-photo--textile {
-  background-image: url('../assets/cutplan-textile.webp');
-  background-position: 74% 55%;
-  transform-origin: 74% 55%;
 }
 .cp-brand-hero::after {
   content: '';
@@ -89,11 +79,13 @@
 .cp-brand-wordmark {
   display: block;
   width: fit-content;
-  font-family: 'Inter', 'Segoe UI', sans-serif;
-  font-weight: 750;
-  font-size: clamp(76px, 7.8vw, 148px);
-  line-height: .95;
-  letter-spacing: -.071em;
+  font-family: 'Baskervville', 'Baskerville', Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(87px, 8.4vw, 160px);
+  line-height: .91;
+  letter-spacing: -.065em;
+  padding-right: .08em;
 }
 .cp-brand-product {
   display: block;
@@ -122,22 +114,30 @@
   font-size: 14px;
 }
 .cp-brand-primary {
+  border: 0;
   padding: 0 21px;
   border-radius: 3px;
   background: var(--brand-signal);
   color: #20180c;
 }
-.cp-brand-primary:hover { background: #ffd18e; color: #16110a; }
+.cp-brand-primary:hover { background: #ffdec0; color: #16110a; }
 .cp-brand-jump, .cp-brand-workbench { border: 0; background: none; padding: 0 1px; color: #f6f6f0; }
 .cp-brand-jump:hover, .cp-brand-workbench:hover { color: var(--brand-signal); }
 .cp-brand-arrow-down { rotate: 90deg; }
-.cp-material-switch {
+.cp-cover-controls {
   position: absolute;
   display: flex;
+  align-items: center;
   right: var(--brand-inset);
   bottom: 19px;
   gap: 15px;
 }
+.cp-material-switch { display: flex; gap: 14px; }
+.cp-cover-play {
+  display: grid; place-items: center; width: 37px; height: 37px; padding: 0;
+  background: #10212bd9; color: white; border: 1px solid #b7c6cb9e; border-radius: 50%;
+}
+.cp-cover-play:hover { color: var(--brand-signal); border-color: currentColor; }
 .cp-material-switch button {
   position: relative;
   min-height: 38px;
@@ -155,6 +155,34 @@
 }
 .cp-material-switch button[aria-pressed="true"] { color: var(--brand-signal); }
 .cp-material-switch button[aria-pressed="true"]::after { background: var(--brand-signal); }
+
+.cp-chapter-nav {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  height: var(--cp-chapter-rail);
+  padding: 0 var(--brand-inset);
+  background: var(--brand-paper);
+  color: var(--brand-ink);
+  box-shadow: inset 0 -1px var(--brand-rule);
+}
+.cp-chapter-label { flex: none; font-size: 12px; font-weight: 650; letter-spacing: .06em; }
+.cp-chapter-links { display: flex; gap: clamp(8px, 2.2vw, 36px); }
+.cp-chapter-links button {
+  min-height: 40px; display: inline-flex; align-items: baseline; gap: 7px;
+  padding: 12px 2px 8px; border: 0; background: transparent;
+  color: var(--brand-subtle); font-weight: 600; font-size: 13px;
+}
+.cp-chapter-links button small { font: 10px var(--brand-mono); }
+.cp-chapter-links button:is(:hover, [aria-current]) { color: var(--brand-metal); }
+.cp-chapter-meter {
+  position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+  transform: scaleX(0); transform-origin: left; background: #cb8834; pointer-events: none;
+}
 
 .cp-brand-process {
   padding: clamp(32px, 4.8vh, 60px) var(--brand-inset) clamp(40px, 5vw, 84px);
@@ -223,13 +251,15 @@
 .cp-process-choice:hover .cp-choice-copy strong { color: var(--brand-metal); }
 
 .cp-brand-footer {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 25px;
-  padding: clamp(30px, 3.8vw, 66px) var(--brand-inset);
-  color: #f0f5f3; background: #18272f;
-  border-top: 3px solid #62737a;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 24px;
+  min-height: clamp(315px, 40vh, 510px);
+  padding: clamp(46px, 5.2vw, 94px) var(--brand-inset);
+  color: #f6f5ee;
+  background: linear-gradient(90deg, #09141a 2%, #0d1920e0 32%, #101a2108 76%),
+    url('../assets/cutplan-linen.webp') center 54% / cover, #18272f;
 }
 .cp-brand-footer .cp-brand-kicker { color: #f4bb72; }
-.cp-brand-footer h2 { font-size: clamp(24px, 2vw, 36px); }
+.cp-brand-footer h2 { font-size: clamp(30px, 3vw, 56px); }
 .cp-brand-footer p { margin-top: 10px; color: #c4ced2; line-height: 1.7; font-size: 14px; }
 
 @media (max-width: 1000px) {
@@ -241,7 +271,10 @@
   .cp-brand-hero-copy { max-width: 100%; }
   .cp-brand-hero::after { background: linear-gradient(90deg, rgb(4 13 20 / 86%), rgb(4 13 20 / 48%) 70%, transparent); }
   .cp-process-layout { grid-template-columns: minmax(0, 1fr); }
-  .cp-material-switch { bottom: 12px; }
+  .cp-cover-controls { bottom: 13px; }
+  .cp-chapter-label, .cp-chapter-links button small { display: none; }
+  .cp-chapter-links { width: 100%; justify-content: space-between; gap: 2px; }
+  .cp-chapter-links button { font-size: 12px; }
   .cp-brand-wordmark { font-size: clamp(54px, 14vw, 84px); }
   .cp-brand-product { font-size: clamp(21px, 4.5vw, 32px); }
 }
