@@ -133,11 +133,6 @@
   gap: 15px;
 }
 .cp-material-switch { display: flex; gap: 14px; }
-.cp-cover-play {
-  display: grid; place-items: center; width: 37px; height: 37px; padding: 0;
-  background: #10212bd9; color: white; border: 1px solid #b7c6cb9e; border-radius: 50%;
-}
-.cp-cover-play:hover { color: var(--brand-signal); border-color: currentColor; }
 .cp-material-switch button {
   position: relative;
   min-height: 38px;

@@ -30,9 +30,8 @@ export function ProcessCanvas({ mode, paused }: { mode: ProcessMode; paused: boo
     const ctx = canvas?.getContext('2d', { alpha: false });
     if (!canvas || !ctx) return;
 
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const draw = makeProcessIllustration(ctx, mode);
-    let elapsed = motion.matches || pausedRef.current ? settledMs : cycleMs * .1;
+    let elapsed = pausedRef.current ? settledMs : cycleMs * .1;
     let frame = 0;
     let previousTime = 0;
     let visible = typeof IntersectionObserver === 'undefined';
@@ -51,10 +50,7 @@ export function ProcessCanvas({ mode, paused }: { mode: ProcessMode; paused: boo
     function sync() {
       cancelAnimationFrame(frame);
       previousTime = 0;
-      if (motion.matches) {
-        elapsed = settledMs;
-        paint();
-      } else if (visible && !document.hidden && !pausedRef.current) {
+      if (visible && !document.hidden && !pausedRef.current) {
         frame = requestAnimationFrame(animate);
       }
     }
@@ -77,7 +73,6 @@ export function ProcessCanvas({ mode, paused }: { mode: ProcessMode; paused: boo
     intersection?.observe(canvas);
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', sync);
-    motion.addEventListener('change', sync);
     syncRef.current = sync;
     resize();
     sync();
@@ -88,7 +83,6 @@ export function ProcessCanvas({ mode, paused }: { mode: ProcessMode; paused: boo
       intersection?.disconnect();
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', sync);
-      motion.removeEventListener('change', sync);
     };
   }, [mode]);
 

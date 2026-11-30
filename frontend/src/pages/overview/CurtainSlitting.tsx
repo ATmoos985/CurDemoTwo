@@ -7,29 +7,23 @@ const orders = [
   { id: 'B', widths: [1000, 1000, 750] }
 ] as const;
 
-export function CurtainSlitting() {
+export function CurtainSlitting({ motionEnabled }: { motionEnabled: boolean }) {
   const [selection, setSelection] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [reduced, setReduced] = useState(false);
   const [visible, setVisible] = useState(false);
   const drawing = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
     let inView = typeof IntersectionObserver === 'undefined';
     const syncVisibility = () => setVisible(inView && !document.hidden);
-    const syncPreference = () => setReduced(preference.matches);
     const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
       inView = entry.isIntersecting;
       syncVisibility();
     });
     if (drawing.current) observer?.observe(drawing.current);
-    preference.addEventListener('change', syncPreference);
     document.addEventListener('visibilitychange', syncVisibility);
-    syncPreference();
     syncVisibility();
     return () => {
       observer?.disconnect();
-      preference.removeEventListener('change', syncPreference);
       document.removeEventListener('visibilitychange', syncVisibility);
     };
   }, []);
@@ -54,7 +48,7 @@ export function CurtainSlitting() {
       <figure id="cp-slit-view" className="cp-slit-figure">
         <div ref={drawing} role="img" aria-label={'衬布母卷幅宽 2800 mm，分切为三条子卷，幅宽分别为 ' +
           widths.join('、') + ' mm，留边 ' + selvage + ' mm。'}
-          className="cp-slit-drawing" data-running={visible && !paused && !reduced}>
+          className="cp-slit-drawing" data-running={visible && !paused && motionEnabled}>
           <div className="cp-slit-gauge"><span>母卷幅宽 {motherWidth} mm</span></div>
           <div className="cp-slit-mother" />
           <div className="cp-slit-feed" />
@@ -74,7 +68,7 @@ export function CurtainSlitting() {
         </div>
         <figcaption>
           <span>窗帘衬布 <i aria-hidden="true">/</i> 纵向分切</span>
-          {reduced ? <span>静态演示</span> : <button type="button"
+          {!motionEnabled ? <span>静态演示</span> : <button type="button"
             aria-label={paused ? '播放衬布分切演示' : '暂停衬布分切演示'} onClick={() => setPaused(value => !value)}>
             <i aria-hidden="true" className={paused ? 'cp-brand-play-icon' : 'cp-brand-pause-icon'} />
             {paused ? '播放' : '暂停'}

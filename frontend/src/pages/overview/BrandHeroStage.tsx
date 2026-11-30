@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { type RefObject, useEffect, useId, useRef } from 'react';
 import '../../styles/brand-hero-stage.css';
 
 type Material = 'garment' | 'curtain';
@@ -38,29 +38,50 @@ const samples = {
   }
 } as const;
 
-function ramp(value: number, start: number, end: number) {
-  const p = Math.max(0, Math.min(1, (value - start) / (end - start)));
-  return p * p * (3 - 2 * p);
+function clamp(value: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, value));
 }
 
-export function BrandHeroStage({ material, paused }: { material: Material; paused: boolean }) {
+// Project onto the photographed edge, including its curved shoulder and seam.
+function closestPosition(points: DOMPoint[], x: number, y: number) {
+  let distance = Infinity;
+  let best = 0;
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1], b = points[index];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    const squared = (a.x + t * dx - x) ** 2 + (a.y + t * dy - y) ** 2;
+    if (squared < distance) {
+      distance = squared;
+      best = (index - 1 + t) / (points.length - 1);
+    }
+  }
+  return best;
+}
+
+interface HeroStageProps {
+  material: Material;
+  motionEnabled: boolean;
+  inspectionRange: RefObject<HTMLInputElement | null>;
+}
+
+export function BrandHeroStage({ material, motionEnabled, inspectionRange }: HeroStageProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const seamRef = useRef<SVGPathElement>(null);
   const lensRef = useRef<SVGGElement>(null);
   const detailRef = useRef<SVGGElement>(null);
   const planRef = useRef<SVGGElement>(null);
-  const cameraRef = useRef<SVGGElement>(null);
   const bandRef = useRef<SVGLinearGradientElement>(null);
   const syncRef = useRef<(() => void) | null>(null);
-  const pauseRef = useRef(paused);
+  const autoRef = useRef(motionEnabled);
   const uid = 'cp-optic-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const source = samples[material];
   const local = (id: string) => `url(#${uid}-${id})`;
 
   useEffect(() => {
-    pauseRef.current = paused;
+    autoRef.current = motionEnabled;
     syncRef.current?.();
-  }, [paused]);
+  }, [motionEnabled]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -68,41 +89,54 @@ export function BrandHeroStage({ material, paused }: { material: Material; pause
     const lens = lensRef.current;
     const detail = detailRef.current;
     const plan = planRef.current;
-    const camera = cameraRef.current;
     const band = bandRef.current;
-    if (!stage || !seam || !lens || !detail || !plan || !camera || !band) return;
+    const range = inspectionRange.current;
+    const hero = stage?.closest<HTMLElement>('.cp-brand-hero');
+    const scrollPane = hero?.closest<HTMLElement>('.cp-brand-page');
+    const svg = seam?.ownerSVGElement;
+    if (!hero || !scrollPane || !stage || !svg || !seam || !lens || !detail || !plan || !band || !range) return;
     const length = seam.getTotalLength();
-    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const duration = 11000;
-    let elapsed = 350;
+    const samplesAlongPath = Array.from({ length: 73 }, (_, i) => seam.getPointAtLength(length * i / 72));
+    let position = .24;
+    let direction = 1;
     let previous = 0;
     let frame = 0;
     let visible = !('IntersectionObserver' in window);
+    let pointing = false;
+    let previousScroll = scrollPane.scrollTop;
+    let bounds = { left: 0, right: source.width as number, top: 0, bottom: source.height as number };
 
     const paint = () => {
-      const t = elapsed / duration;
-      const reveal = ramp(t, 0, .12) * (1 - ramp(t, .77, .97));
-      const along = ramp(t, .025, .69);
-      const point = seam.getPointAtLength(along * length);
-      const aperture = .4 + .6 * reveal;
-      const scale = 1 + .025 * reveal;
-      // The source photograph and both optical overlays share the same crop and lens axis.
-      camera.setAttribute('transform', `translate(${source.width * .72 * (1 - scale)} ${source.height * .62 * (1 - scale)}) scale(${scale})`);
-      lens.setAttribute('transform', `translate(${point.x} ${point.y}) scale(${aperture})`);
-      lens.setAttribute('opacity', String(reveal));
-      const magnification = 1.8 / aperture;
-      detail.setAttribute('transform', `scale(${magnification}) translate(${-point.x} ${-point.y})`);
-      seam.setAttribute('stroke-dashoffset', String(1 - along));
-      seam.setAttribute('opacity', String(reveal));
-      plan.setAttribute('opacity', String(reveal * (.38 + .62 * ramp(t, .17, .60))));
-      band.setAttribute('gradientTransform', `translate(${-660 + 2320 * ramp(t, .06, .95)} 0) rotate(-18)`);
+      const point = seam.getPointAtLength(position * length);
+      // Keep the lens readable at a cropped edge. It always magnifies the sampled cloth point.
+      const x = clamp(point.x, bounds.left + 138, bounds.right - 138);
+      const y = clamp(point.y, bounds.top + 138, bounds.bottom - 138);
+      lens.setAttribute('transform', `translate(${x} ${y})`);
+      lens.setAttribute('opacity', '1');
+      detail.setAttribute('transform', `scale(1.8) translate(${-point.x} ${-point.y})`);
+      seam.setAttribute('stroke-dashoffset', String(1 - position));
+      plan.setAttribute('opacity', '.8');
+      band.setAttribute('gradientTransform', `translate(${point.x - 450} 0) rotate(-18)`);
+      range.value = String(Math.round(position * 100));
+      stage.dataset.position = position.toFixed(4);
+    };
+
+    const measure = () => {
+      const box = stage.getBoundingClientRect();
+      const plate = svg.getBoundingClientRect();
+      if (!plate.width) return;
+      const ratio = source.width / plate.width;
+      bounds = { left: (box.left - plate.left) * ratio, right: (box.right - plate.left) * ratio,
+        top: (box.top - plate.top) * ratio, bottom: (box.bottom - plate.top) * ratio };
+      paint();
     };
 
     const tick = (now: number) => {
+      const delta = previous ? now - previous : 0;
       if (!previous) previous = now;
-      const delta = now - previous;
       if (delta >= 1000 / 30) {
-        elapsed = (elapsed + Math.min(delta, 100)) % duration;
+        position = clamp(position + direction * Math.min(delta, 100) / 7200, 0, 1);
+        if (position === 1 || position === 0) direction = -direction;
         previous = now;
         paint();
       }
@@ -112,32 +146,82 @@ export function BrandHeroStage({ material, paused }: { material: Material; pause
     const sync = () => {
       cancelAnimationFrame(frame);
       previous = 0;
-      const running = visible && !document.hidden && !motionPreference.matches && !pauseRef.current;
+      const running = visible && !document.hidden && autoRef.current && !pointing && document.activeElement !== range;
       stage.dataset.running = String(running);
-      if (motionPreference.matches) {
-        elapsed = duration * .44;
-        paint();
-      }
       if (running) frame = requestAnimationFrame(tick);
+    };
+    const pointAtCloth = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('button,a,label,input')) {
+        releasePointer();
+        return;
+      }
+      const matrix = seam.getScreenCTM();
+      if (!matrix) return;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      if (!pointing) {
+        pointing = true;
+        sync();
+      }
+      position = closestPosition(samplesAlongPath, point.x, point.y);
+      paint();
+    };
+    function releasePointer() {
+      if (!pointing) return;
+      pointing = false;
+      sync();
+    }
+    const releaseTouch = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') releasePointer();
+    };
+    const scrub = () => {
+      position = range.valueAsNumber / 100;
+      paint();
+    };
+    const scroll = () => {
+      const top = scrollPane.scrollTop;
+      const delta = top - previousScroll;
+      previousScroll = top;
+      if (!visible || !delta || document.activeElement === range) return;
+      position = clamp(position + delta / Math.max(1, stage.clientHeight), 0, 1);
+      paint();
     };
     const observer = 'IntersectionObserver' in window ? new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       sync();
     }) : null;
     observer?.observe(stage);
-    motionPreference.addEventListener('change', sync);
+    const resize = new ResizeObserver(measure);
+    resize.observe(stage);
+    hero.addEventListener('pointermove', pointAtCloth, { passive: true });
+    hero.addEventListener('pointerdown', pointAtCloth, { passive: true });
+    hero.addEventListener('pointerleave', releasePointer);
+    hero.addEventListener('pointerup', releaseTouch);
+    hero.addEventListener('pointercancel', releasePointer);
+    scrollPane.addEventListener('scroll', scroll, { passive: true });
+    range.addEventListener('input', scrub);
+    range.addEventListener('focus', sync);
+    range.addEventListener('blur', sync);
     document.addEventListener('visibilitychange', sync);
     syncRef.current = sync;
-    paint();
+    measure();
     sync();
     return () => {
       syncRef.current = null;
       observer?.disconnect();
-      motionPreference.removeEventListener('change', sync);
+      resize.disconnect();
+      hero.removeEventListener('pointermove', pointAtCloth);
+      hero.removeEventListener('pointerdown', pointAtCloth);
+      hero.removeEventListener('pointerleave', releasePointer);
+      hero.removeEventListener('pointerup', releaseTouch);
+      hero.removeEventListener('pointercancel', releasePointer);
+      scrollPane.removeEventListener('scroll', scroll);
+      range.removeEventListener('input', scrub);
+      range.removeEventListener('focus', sync);
+      range.removeEventListener('blur', sync);
       document.removeEventListener('visibilitychange', sync);
       cancelAnimationFrame(frame);
     };
-  }, [material, source]);
+  }, [source, inspectionRange]);
 
   return (
     <div className="cp-hero-stage" ref={stageRef} data-material={material} aria-hidden="true">
@@ -168,7 +252,7 @@ export function BrandHeroStage({ material, paused }: { material: Material; pause
             <stop offset="1" stopColor="#b8e7ec" stopOpacity=".46" />
           </radialGradient>
         </defs>
-        <g ref={cameraRef}>
+        <g>
           <use href={'#' + uid + '-photo'} />
           <g ref={planRef} opacity="0" fill="none">
             {material === 'garment' && <path d={source.plate} fill={local('hatch')} opacity=".58" />}
@@ -185,7 +269,7 @@ export function BrandHeroStage({ material, paused }: { material: Material; pause
           </g>
           <path ref={seamRef} d={source.seam} fill="none" stroke={source.accent} strokeWidth="3"
             pathLength="1" strokeDasharray="1" strokeDashoffset="1" />
-          <g ref={lensRef} opacity="0">
+          <g ref={lensRef} data-seam-lens="" opacity="0">
             <circle cy="5" r="138" fill="#020b10" opacity=".62" />
             <circle r="134" fill="#1a292f" stroke={local('rim')} strokeWidth="4" />
             <g clipPath={local('lens')}>

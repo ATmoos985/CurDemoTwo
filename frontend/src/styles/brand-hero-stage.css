@@ -25,3 +25,27 @@
   translate: -74% -55%;
   width: max(100cqw, 240.05cqh);
 }
+
+.cp-brand-hero .cp-cover-controls {
+  left: var(--brand-inset);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+.cp-hero-inspector {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  color: #ffe0b9;
+  font: 600 12px/1.4 var(--brand-mono);
+}
+.cp-hero-inspector input {
+  width: clamp(70px, 8vw, 125px);
+  height: 28px;
+  margin: 0;
+  accent-color: #edc492;
+  cursor: ew-resize;
+}
+.cp-hero-inspector input:focus-visible { outline: 2px solid #ffcf77; outline-offset: 2px; }
+.cp-brand-page[data-motion="off"] :is(.cp-brand-wordmark, .cp-brand-intro, .cp-choice-detail) { animation: none; }

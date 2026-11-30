@@ -244,9 +244,6 @@
   font-weight: 650;
 }
 .cp-ed-replay:hover { text-decoration: underline; }
-@media (prefers-reduced-motion: reduce) {
-  .cp-ed-replay { display: none; }
-}
 @media (max-width: 920px) {
   .cp-ed-selector button { display: grid; gap: 1px; }
   .cp-ed-desk { grid-template-columns: minmax(0, 1.35fr) minmax(220px, 1fr); }

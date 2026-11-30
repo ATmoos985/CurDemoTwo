@@ -1,5 +1,6 @@
 // UI shell smoke checks use an isolated service and do not submit business commands.
 const assert = require('node:assert/strict');
+const { checkOverviewMotion } = require('./overview-motion-checks.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL;
 assert.ok(base && ['localhost', '127.0.0.1'].includes(new URL(base).hostname));
@@ -51,8 +52,8 @@ const LEGACY_REDIRECTS = [
   });
   async function check(name, fn) {
     try {
-      await fn();
-      results.push({ name, success: true });
+      const measurements = await fn();
+      results.push({ name, success: true, measurements });
     } catch (e) {
       results.push({ name, success: false, error: e.message });
     }
@@ -149,6 +150,8 @@ const LEGACY_REDIRECTS = [
       await page.getByRole('heading', { name: '搭切工作台', exact: true, level: 1 }).waitFor();
       assert.deepEqual(errors, []);
     });
+
+    await checkOverviewMotion(browser, base, check);
 
     await check('browsing has no business writes or script errors', async () => {
       assert.deepEqual(writes, []);

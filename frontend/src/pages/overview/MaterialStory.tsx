@@ -26,18 +26,25 @@ const chapters = [
   }
 ] as const;
 
-const compactLayout = '(max-width: 900px), (max-height: 620px)';
+const stackedLayout = '(max-width: 900px)';
 
-export function MaterialStory() {
+export function MaterialStory({ motionEnabled }: { motionEnabled: boolean }) {
   const sectionRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRefs = useRef<Array<HTMLLIElement | null>>([]);
   const chooseRef = useRef<(index: number) => void>(() => {});
-  const pauseRef = useRef<(value: boolean) => void>(() => {});
+  const motionRef = useRef(motionEnabled);
+  const pausedRef = useRef(false);
+  const syncPlayback = useRef<(() => void) | null>(null);
   const [chapter, setChapter] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [reduced, setReduced] = useState(false);
+
+  useEffect(() => {
+    motionRef.current = motionEnabled;
+    pausedRef.current = paused;
+    syncPlayback.current?.();
+  }, [motionEnabled, paused]);
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -47,17 +54,17 @@ export function MaterialStory() {
     if (!section || !stage || !canvas || !scroller) return;
 
     const ctx = canvas.getContext('2d', { alpha: false });
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const compact = window.matchMedia(compactLayout);
+    const stacked = window.matchMedia(stackedLayout);
     let paint: ReturnType<typeof createMaterialScene> | undefined;
     let visible = typeof IntersectionObserver === 'undefined';
     let current = 0;
     let target = 0;
     let selected = 0;
-    let stopped = false;
+    let staticPreview = !motionRef.current;
     let clock = 0;
     let previous = 0;
     let frame = 0;
+    let stickyTop = 0;
 
     function selectAt(position: number) {
       target = Math.max(0, Math.min(chapters.length - 1, position));
@@ -65,8 +72,8 @@ export function MaterialStory() {
       if (index !== selected) {
         selected = index;
         setChapter(index);
+        if (!motionRef.current || pausedRef.current) current = selected;
       }
-      if (motion.matches) current = selected;
       requestPaint();
     }
 
@@ -75,17 +82,19 @@ export function MaterialStory() {
       if (!visible || document.hidden || !ctx) return;
       const delta = previous ? Math.min(75, now - previous) : 16;
       previous = now;
-      if (!motion.matches) {
-        if (!stopped) clock += delta / 1000;
+      const playing = motionRef.current && !pausedRef.current;
+      if (playing) {
+        staticPreview = false;
+        clock += delta / 1000;
         current += (target - current) * (1 - Math.exp(-delta / 85));
         if (Math.abs(target - current) < .001) current = target;
       }
       paint ??= createMaterialScene(ctx);
-      paint(canvas!.width, canvas!.height, current, clock, motion.matches);
+      paint(canvas!.width, canvas!.height, current, clock, staticPreview);
       // The inspection light and dressmaking shears keep moving while visible.
       // The paper patterns and the recovered tieback strip settle into place.
       const machineRunning = current < .92 || (current > 1.32 && current <= 2.17);
-      if (!motion.matches && (current !== target || (!stopped && machineRunning))) requestPaint();
+      if (playing && (current !== target || machineRunning)) requestPaint();
     }
 
     function requestPaint() {
@@ -94,11 +103,14 @@ export function MaterialStory() {
 
     function viewportAnchor() {
       const bounds = scroller!.getBoundingClientRect();
+      if (stacked.matches) {
+        const textTop = Math.min(scroller!.clientHeight, stickyTop + stage!.offsetHeight);
+        return bounds.top + textTop + (scroller!.clientHeight - textTop) * .45;
+      }
       return bounds.top + Math.min(scroller!.clientHeight * .55, stage!.offsetHeight * .56 + 97);
     }
 
     function updatePosition() {
-      if (compact.matches) return;
       const anchor = viewportAnchor();
       const centers = textRefs.current.map(node => {
         const box = node!.getBoundingClientRect();
@@ -111,6 +123,7 @@ export function MaterialStory() {
 
     function resize() {
       const box = canvas!.getBoundingClientRect();
+      stickyTop = parseFloat(getComputedStyle(stage!).top) || 0;
       const ratio = Math.min(window.devicePixelRatio || 1, 1.75);
       const w = Math.max(1, Math.round(box.width * ratio));
       const h = Math.max(1, Math.round(box.height * ratio));
@@ -130,25 +143,14 @@ export function MaterialStory() {
       requestPaint();
     }
 
-    function preferenceChanged() {
-      setReduced(motion.matches);
-      if (motion.matches) current = selected;
-      resize();
-    }
-
     chooseRef.current = index => {
-      if (compact.matches) {
-        selectAt(index);
-        return;
-      }
       const bounds = textRefs.current[index]!.getBoundingClientRect();
       scroller.scrollBy({
         top: bounds.top + bounds.height / 2 - viewportAnchor(),
-        behavior: motion.matches ? 'instant' : 'smooth'
+        behavior: motionRef.current ? 'smooth' : 'instant'
       });
     };
-    pauseRef.current = value => {
-      stopped = value;
+    syncPlayback.current = () => {
       previous = 0;
       requestPaint();
     };
@@ -164,9 +166,8 @@ export function MaterialStory() {
     scroller.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', syncVisibility);
-    motion.addEventListener('change', preferenceChanged);
-    compact.addEventListener('change', resize);
-    preferenceChanged();
+    stacked.addEventListener('change', resize);
+    resize();
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
@@ -174,10 +175,9 @@ export function MaterialStory() {
       scroller.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', syncVisibility);
-      motion.removeEventListener('change', preferenceChanged);
-      compact.removeEventListener('change', resize);
+      stacked.removeEventListener('change', resize);
       chooseRef.current = () => {};
-      pauseRef.current = () => {};
+      syncPlayback.current = null;
     };
   }, []);
 
@@ -197,10 +197,10 @@ export function MaterialStory() {
               aria-label={chapters[chapter].title + '。' + chapters[chapter].detail} />
             <figcaption>
               <span>提花帘布 <i aria-hidden="true">/</i> <span>{chapters[chapter].label}</span></span>
-              {reduced ? <span>静态演示</span> : (
+              {!motionEnabled ? <span>随滚动查看</span> : (
                 <button type="button" className="cp-story-pause"
                   aria-label={paused ? '播放窗帘裁剪演示' : '暂停窗帘裁剪演示'}
-                  onClick={() => { pauseRef.current(!paused); setPaused(!paused); }}>
+                  onClick={() => setPaused(value => !value)}>
                   <i className={paused ? 'cp-brand-play-icon' : 'cp-brand-pause-icon'} aria-hidden="true" />
                   {paused ? '播放' : '暂停'}
                 </button>
@@ -230,7 +230,7 @@ export function MaterialStory() {
           ))}
         </ol>
       </div>
-      <CurtainSlitting />
+      <CurtainSlitting motionEnabled={motionEnabled} />
     </section>
   );
 }

@@ -95,11 +95,17 @@ function Sheet({ edition }: { edition: Edition }) {
   </div>;
 }
 
-function useProofPlayback(surface: React.RefObject<HTMLDivElement | null>, edition: EditionId, replay: number) {
+function useProofPlayback(surface: React.RefObject<HTMLDivElement | null>, edition: EditionId, replay: number, motionEnabled: boolean) {
+  const enabled = useRef(motionEnabled);
+  const syncPlayback = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    enabled.current = motionEnabled;
+    syncPlayback.current?.();
+  }, [motionEnabled]);
+
   useEffect(() => {
     const node = surface.current;
     if (!node) return;
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const nib = node.querySelector<SVGGElement>('.cp-ed-tool');
     let previousEnd: DOMPoint | undefined;
     let total = 0;
@@ -148,36 +154,34 @@ function useProofPlayback(surface: React.RefObject<HTMLDivElement | null>, editi
     function sync() {
       cancelAnimationFrame(frame);
       last = 0;
-      if (motion.matches) {
-        elapsed = duration;
-        draw(1);
-      } else if (visible && !document.hidden && elapsed < duration) {
+      if (enabled.current && visible && !document.hidden && elapsed < duration) {
         frame = requestAnimationFrame(tick);
       }
     }
-    draw(motion.matches ? 1 : 0);
+    // Display the whole sheet when still; the first play starts at the first outline.
+    draw(enabled.current ? 0 : 1);
     const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       sync();
     }, { threshold: .15 });
     observer?.observe(node);
-    motion.addEventListener('change', sync);
     document.addEventListener('visibilitychange', sync);
+    syncPlayback.current = sync;
     sync();
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      motion.removeEventListener('change', sync);
       document.removeEventListener('visibilitychange', sync);
+      syncPlayback.current = null;
     };
   }, [surface, edition, replay]);
 }
 
-export function ProductionEditions() {
+export function ProductionEditions({ motionEnabled }: { motionEnabled: boolean }) {
   const [edition, setEdition] = useState<Edition>(editions[0]);
   const [replay, setReplay] = useState(0);
   const surface = useRef<HTMLDivElement>(null);
-  useProofPlayback(surface, edition.id, replay);
+  useProofPlayback(surface, edition.id, replay, motionEnabled);
 
   return <section className="cp-editions" id="cp-output-editions" tabIndex={-1} aria-label="从排样图到裁床">
     <header className="cp-ed-heading">
@@ -201,10 +205,10 @@ export function ProductionEditions() {
             <h3>{edition.title}</h3><p>{edition.detail}</p>
             <div className="cp-ed-handoff"><span>交付工位</span><b>{edition.handoff}</b></div>
           </div>
-          <button type="button" className="cp-ed-replay" onClick={() => setReplay(value => value + 1)}>
+          {motionEnabled && <button type="button" className="cp-ed-replay" onClick={() => setReplay(value => value + 1)}>
             <svg aria-hidden="true" width="15" height="15" fill="none" viewBox="0 0 16 16"><path d="M3.2 5.3a5.1 5.1 0 1 1-.3 4.5M3.2 1.7v3.8H7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
             重演样张
-          </button>
+          </button>}
         </div>
       </div>
     </div>
