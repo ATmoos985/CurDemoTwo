@@ -682,7 +682,9 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     /** 调用原生 highs 进程求解单个 MPS 模型，严格超时与中断强杀。 */
-    NativeSolution solveMpsNative(MpsModel model, long deadlineNanos) {
+    NativeSolution solveMpsNative(MpsModel model, long deadlineNanos) { return solveMpsNative(model, deadlineNanos, 0); }
+
+    NativeSolution solveMpsNative(MpsModel model, long deadlineNanos, int nodeLimit) {
         Path binary = resolveNativeBinary()
                 .orElseThrow(() -> new IllegalStateException("未检测到可用的原生 highs 可执行文件"));
         ComputationCancellation.check();
@@ -694,8 +696,8 @@ final class HighsProcessBridge implements AutoCloseable {
             Path sol = dir.resolve("model.sol");
             Path logFile = dir.resolve("highs.log");
             writeMps(mps, model);
-            Path optFile = writeNativeOptionsFile(dir, model.mip(), 0);
-            double solverSec = Math.max(0.05, remainingMs / 1000.0);
+            Path optFile = writeNativeOptionsFile(dir, model.mip(), nodeLimit);
+            double solverSec = Math.max(0.05, (remainingMs - flushReserveMs(remainingMs)) / 1000.0);
             List<String> cmd = buildNativeCommand(binary, mps, sol, solverSec, optFile);
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(dir.toFile());
@@ -868,7 +870,7 @@ final class HighsProcessBridge implements AutoCloseable {
                     request.mip()
             );
             writeMps(mps, model);
-            double solverSec = Math.max(0.05, Math.min(request.timeLimitSec(), remainingMs / 1000.0));
+            double solverSec = Math.max(0.05, Math.min(request.timeLimitSec(), (remainingMs - flushReserveMs(remainingMs)) / 1000.0));
             Path optFile = writeNativeOptionsFile(dir, request.mip(), request.nodeLimit());
             List<String> cmd = buildNativeCommand(binary, mps, sol, solverSec, optFile);
             ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -986,11 +988,11 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
+    private static long flushReserveMs(long remMs) { return remMs > 1_800L ? Math.min(1_200L, remMs / 6) : 0L; }
+
     static long remainingMillis(long deadlineNanos) {
         long rem = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
-        if (rem <= 0L) {
-            throw new ComputationTimeout();
-        }
+        if (rem <= 0L) throw new ComputationTimeout();
         return rem;
     }
 }

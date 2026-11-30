@@ -133,11 +133,13 @@ body {
   transition-delay: 0ms;
 }
 
-.app.app-magpie.nav-collapsed .mp-nav-brand {
+.app.app-magpie.nav-collapsed .nav a.mp-nav-brand {
   gap: 0;
+  padding: 0;
+  border-left: 0;
 }
 
-.app.app-magpie.nav-collapsed .mp-nav-brand:hover .mp-brand-mark {
+.app.app-magpie.nav-collapsed .nav a.mp-nav-brand:hover .mp-brand-mark {
   transform: scale(1.08);
   box-shadow: 0 3px 10px rgba(24, 24, 27, 0.25);
 }
@@ -232,7 +234,7 @@ body {
   padding: 0 10px 0 16px;
 }
 
-.mp-nav-brand {
+.app.app-magpie .nav a.mp-nav-brand {
   flex: 1;
   min-width: 0;
   height: 32px;
@@ -240,6 +242,8 @@ body {
   align-items: center;
   gap: 9px;
   padding: 0;
+  border-left: 0;
+  background: transparent;
   border-radius: var(--cp-radius-sm);
   color: var(--cp-ink);
   text-decoration: none;
@@ -249,15 +253,20 @@ body {
   transition: gap var(--cp-dur-panel) var(--cp-ease-panel, ease-out), color var(--cp-dur-micro) ease;
 }
 
-.mp-nav-brand:hover {
+.app.app-magpie .nav a.mp-nav-brand:hover {
+  background: transparent;
+  border-left-color: transparent;
   color: var(--cp-ink);
 }
 
-.mp-nav-brand.on {
+.app.app-magpie .nav a.mp-nav-brand.on {
+  background: transparent;
+  border-left-color: transparent;
   color: var(--cp-accent-ink);
+  font-weight: 700;
 }
 
-.mp-nav-brand.on .mp-brand-mark {
+.app.app-magpie .nav a.mp-nav-brand.on .mp-brand-mark {
   background: var(--cp-accent);
   color: #ffffff;
   box-shadow: 0 2px 6px color-mix(in srgb, var(--cp-accent) 35%, transparent);

@@ -427,6 +427,25 @@ class HighsSlittingSolverEngineTests {
         assertEquals("FEASIBLE", inProc.result().status());
     }
 
+    @Test
+    void largeScaleFastProfileNativeCompletesWithoutTimeout() {
+        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
+        assertTrue(engine.isAvailable());
+        SlittingProblem problem = new SlittingProblem(
+                "1", "mm", 4600, 100, 100, 4200, 4400, 10, 30, "FAST",
+                SlittingQualityBenchmarkTest.t2985Orders(), 20);
+        var outcome = engine.solveWithDiagnostics(problem);
+        SlittingResult res = outcome.result();
+        var diag = outcome.diagnostics();
+        assertValidContract(problem, res);
+        assertFalse(res.patterns().isEmpty());
+        assertTrue(res.totalOverproduced() <= 30, "超产应控制在 totalOverCap=30 以内，实际=" + res.totalOverproduced());
+        if ("highs-native".equals(engine.detectedBackend())) {
+            assertEquals("highs-native", diag.backend(), "原生 HiGHS 应直接通过通道 B 完成 FAST 大规模求解，不应超时或降级");
+        }
+        printSummary("T29-85-FAST", res, diag);
+    }
+
     private static SlittingProblem.Order order(String id, int widthMm, long lengthMm, int qty, String surface) {
         return new SlittingProblem.Order(id, widthMm, lengthMm, qty, surface);
     }
