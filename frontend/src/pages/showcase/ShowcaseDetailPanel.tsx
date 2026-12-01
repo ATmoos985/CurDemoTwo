@@ -319,6 +319,9 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
         <h1 className="mp-detail-h1">{selected.name}</h1>
         <CodeBadge>{selected.id}</CodeBadge>
         <span className="tag kind">{activeSummary?.engineBadge}</span>
+        <span className="tag ok" title="默认优先直连 CutPlan 自研 C++20 / 分切求解内核">
+          {slit ? '自研分切内核' : activeSummary?.engineBadge === '2D 矩排' ? '自研直刀内核' : '自研异形内核'}
+        </span>
         <span className="mp-cc3-feature">{activeMeta.featureTag}</span>
         <span className="mp-sc-sub num">
           {selected.group} · {activeSummary?.specText} · {activeSummary?.pieceSummary}

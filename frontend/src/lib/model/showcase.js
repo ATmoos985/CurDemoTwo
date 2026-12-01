@@ -12,23 +12,29 @@ export const SHOWCASE_CASES = [
     ...INDUSTRIES.flatMap(industry => industry.scenarios.map(s => ({id: s.key, name: s.name, group: industry.name,
         note: ({board: '2440 mm 整板定长分条，精确保留板长。', GARMENT_SHIRT: 'M / L 两个尺码的批量前后片、袖片、领片与袋布，填充一个加工区。', GARMENT_PANTS: 'M / L 批量裤片、裤袋、腰头与门襟，同场搭配。', GUILLOTINE: '主片避开左侧疵点，上方长条与边角辅件共同套裁。', '3': '短料上混排主帘、长条、抱枕与绑带，充分利用余料。'})[s.key] || s.note,
         kind: industry.dimension === '一维' ? 'slitting' : 'nesting'}))),
+    {id: 'CURTAIN_MULTI_ORDER_DENSE', name: '窗帘 · 8 户型多单百件避疵密排', group: '窗帘 · 家纺', kind: 'nesting',
+        note: '2800×7600 mm 宽幅大卷含 2 处织疵禁入区，8 个户型订单共 96 件主帘/窗幔/抱枕/绑带同卷高密套裁。'},
+    {id: 'GARMENT_DXF_1226_BULK', name: '服装 · 1226 卫衣 6 码大货 DXF 超密', group: '服装', kind: 'nesting',
+        note: '真实 1226.dxf 纸样 110–160 全 6 码 9 件卫衣（36 片镜像曲线裁片）180° 对插高密紧排。'},
+    {id: 'GARMENT_MULTI_ORDER_MIX', name: '服装 · 多订单跨款合床超密混排', group: '服装', kind: 'nesting',
+        note: '订单 A 上衣 + 订单 B 短裤 + 订单 C 备用袋布/领条共 72 片跨款混排，大小件互补填满死角。'},
     {id: 'board-2m', name: '板条 2000 mm · 整米对照', group: '卷材 · 薄膜', kind: 'slitting', note: '同一组条宽改为明确的 2000 mm 示例，比较逐规格分切与搭切。'},
     ...MARKER_STYLES.map(s => ({id: 'marker-' + s.id, name: s.name + ' M / L 齐套唛架', group: '服装齐套',
-        note: s.description + '；逐轮缩短试排长度，核对每种衣片数量。', kind: 'marker'})),
+        note: s.description + '；大批量 M/L 混码开启 180° 对插与死角小片补缝，逐轮压短用布长度。', kind: 'marker'})),
     {id: 'rotation-off', name: '旋转限制：未排入', group: '边界与异常', kind: 'nesting', note: '9 块超门幅板件（1300–1380mm）在 1200×2800 板材中禁止旋转，校验全量诚实阻断防呆。'},
     {id: 'rotation-on', name: '允许旋转：同尺寸对照', group: '边界与异常', kind: 'nesting', note: '同一批 9 块板件开启 90° 旋转后两行严丝并排铺满 97.1% 板面，对照上一用例。'},
     {id: 'gap', name: '异形裁片间距 10 mm', group: '边界与异常', kind: 'nesting', note: '27 片 M/L 上衣裁片保留真实轮廓并强制保持 10 mm 固定过刀安全间距。'}
 ];
 
 const MARKER_BATCH_COUNTS = {
-    GARMENT_SHIRT: {M: 2, L: 2},
-    GARMENT_PANTS: {M: 2, L: 2},
-    GARMENT_SKIRT: {M: 2, L: 2},
-    GARMENT_TANK: {M: 3, L: 2},
-    GARMENT_SHORTS: {M: 2, L: 2},
-    GARMENT_APRON: {M: 3, L: 2},
-    GARMENT_GORED_SKIRT: {M: 3, L: 2},
-    GARMENT_GATHERED_SKIRT: {M: 3, L: 2}
+    GARMENT_SHIRT: {M: 4, L: 3},
+    GARMENT_PANTS: {M: 3, L: 3},
+    GARMENT_SKIRT: {M: 4, L: 3},
+    GARMENT_TANK: {M: 4, L: 4},
+    GARMENT_SHORTS: {M: 4, L: 3},
+    GARMENT_APRON: {M: 4, L: 3},
+    GARMENT_GORED_SKIRT: {M: 4, L: 3},
+    GARMENT_GATHERED_SKIRT: {M: 4, L: 3}
 };
 
 export function showcaseRequest(id, profile = 'FAST') {
@@ -47,12 +53,85 @@ export function showcaseRequest(id, profile = 'FAST') {
     let problem;
     if (item.kind === 'marker') {
         const styleId = id.replace('marker-', '');
-        const counts = MARKER_BATCH_COUNTS[styleId] || {M: 2, L: 2};
-        const req = markerRequest(styleId, 1500, counts, envelope.clientRequestId);
-        req.problem.timeLimitSeconds = 8;
+        const counts = MARKER_BATCH_COUNTS[styleId] || {M: 4, L: 3};
+        const req = markerRequest(styleId, 1600, counts, envelope.clientRequestId, true, true);
+        req.problem.timeLimitSeconds = 10;
         return req;
     }
-    if (['CROSSCUT', 'GUILLOTINE', 'CONTOUR'].includes(id)) problem = basicExample(id);
+    if (id === 'CURTAIN_MULTI_ORDER_DENSE') {
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 8,
+            material: {
+                id: 'DEMO-CURTAIN-MULTI-ORDER',
+                shape: rectangle(2800, 7600),
+                continuesAfterRegion: false,
+                exclusions: [
+                    {id: 1, x: 1920, y: 2100, shape: rectangle(180, 140), clearance: 20},
+                    {id: 2, x: 640, y: 5200, shape: rectangle(160, 140), clearance: 20}
+                ]
+            },
+            parts: [
+                {id: 1, name: '订单A · 主卧落地主帘', shape: rectangle(1350, 2600), quantity: 2, allowRotation: false},
+                {id: 2, name: '订单B · 客厅通高主帘', shape: rectangle(1400, 2650), quantity: 2, allowRotation: false},
+                {id: 3, name: '订单C · 次卧标准窗帘', shape: rectangle(1150, 2100), quantity: 2, allowRotation: false},
+                {id: 4, name: '订单D · 书房短帘主片', shape: rectangle(900, 1450), quantity: 4, allowRotation: false},
+                {id: 5, name: '订单E · 飘窗组合帘片', shape: rectangle(720, 1180), quantity: 6, allowRotation: false},
+                {id: 6, name: '订单F · 通幅造型窗幔', shape: rectangle(1360, 420), quantity: 8, allowRotation: false},
+                {id: 7, name: '订单G · 配套沙发抱枕', shape: rectangle(440, 440), quantity: 18, allowRotation: false},
+                {id: 8, name: '订单H · 立体绑带与挂钩条', shape: rectangle(140, 580), quantity: 28, allowRotation: false},
+                {id: 9, name: '余隙补排 · 遮光修边小片', shape: rectangle(180, 320), quantity: 26, allowRotation: false}
+            ],
+            process: {
+                mode: 'GUILLOTINE', feedMode: 'SHEET', startCorner: 'left-bottom',
+                firstStageOrientation: 'horizontal', trimStart: 0,
+                minReusableWidth: 200, minReusableHeight: 300, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'GARMENT_DXF_1226_BULK') {
+        const parts = buildDxfStyleParts('DXF_1226', {
+            sizeCounts: {'110': 1, '120': 2, '130': 2, '140': 2, '150': 1, '160': 1},
+            fabricFilter: '面布',
+            splitMirrorPairs: true
+        }).map((p, idx) => ({
+            id: idx + 1,
+            name: p.name,
+            quantity: p.quantity,
+            allowRotation: false,
+            allowHalfTurn: true,
+            shape: p.shape
+        }));
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 10,
+            material: {id: 'DEMO-DXF-1226-BULK', shape: rectangle(1650, 4400), continuesAfterRegion: false, exclusions: []},
+            parts,
+            process: {
+                mode: 'CONTOUR', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'GARMENT_MULTI_ORDER_MIX') {
+        const orderA = markerExample(1650, 'GARMENT_SHIRT', {M: 2, L: 2}).parts;
+        const orderB = markerExample(1650, 'GARMENT_SHORTS', {M: 2, L: 2}).parts;
+        let nextId = 1;
+        const combined = [
+            ...orderA.map(p => ({...p, id: nextId++, name: `订单A·${p.name}`, allowHalfTurn: true})),
+            ...orderB.map(p => ({...p, id: nextId++, name: `订单B·${p.name}`, allowHalfTurn: true}))
+        ];
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 10,
+            material: {id: 'DEMO-GARMENT-MULTI-ORDER', shape: rectangle(1650, 3800), continuesAfterRegion: false, exclusions: []},
+            parts: combined,
+            process: {
+                mode: 'CONTOUR', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (['CROSSCUT', 'GUILLOTINE', 'CONTOUR'].includes(id)) problem = basicExample(id);
     else if (id.startsWith('SHEET_METAL_')) problem = sheetMetalExample(id);
     else if (['GARMENT_SHIRT', 'GARMENT_PANTS', 'GARMENT_SKIRT'].includes(id)) {
         problem = markerExample(1500, id, {M: 2, L: 2});

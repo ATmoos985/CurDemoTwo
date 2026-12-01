@@ -10,6 +10,10 @@ import {
 
 export const METRIC_LABELS: Record<string, [string, string]> = {
   processingAreaUtilization: ['加工区占用率', '裁片净面积 / 本次加工区面积'],
+  markerAreaUtilizationWithFill: [
+    '含补缝净利用率',
+    '（齐套衣片 + 余隙补缝小片）净面积 / 实际唛架面积'
+  ],
   markerAreaUtilization: [
     '预计唛架利用率',
     '齐套衣片面积 / 实际唛架面积，排除未用尾料'
@@ -83,6 +87,7 @@ export function evaluateCaseResult(
   const s = res?.slitting;
   const metrics = res?.metrics || [];
   const primaryMetric =
+    metrics.find((m: any) => m.name === 'markerAreaUtilizationWithFill') ||
     metrics.find((m: any) => m.name === 'markerAreaUtilization') ||
     metrics.find((m: any) => m.name === 'processingAreaUtilization') ||
     metrics.find((m: any) => m.name === 'usableAreaUtilization') ||

@@ -92,6 +92,42 @@ export const CASE_META: Record<string, CaseMeta> = {
     why: '验证超大订单超过单次拉布台面长度时，算法在单个工位窗口内的局部截断填充行为。',
     verifyRule: '仅在当前台面窗口内排入可容纳裁片，超出部分记为待后续工位排产。'
   },
+  CURTAIN_MULTI_ORDER_DENSE: {
+    capGroup: '2d-guillotine',
+    capLabel: '二维套裁与避疵',
+    featureTag: '8单96件避疵密排',
+    thumb: 'defect',
+    algorithm: '2D 自研直刀内核 · 多订单百件级避疵高密套裁',
+    scenario: '2800×7600 mm 宽幅窗帘母卷（含 2 处织疵禁入区）8 个户型订单共 96 件联合套裁',
+    why: '汇集 8 户不同规格主帘、短帘、窗幔、抱枕与绑带，在绕开两处织疵的前提下以大小件互补实现高利用率密排。',
+    verifyRule: '双疵点零干涉、高密排入多订单裁片且加工区占用率 ≥ 82%。',
+    smoke: true,
+    minUtilization: 82
+  },
+  GARMENT_DXF_1226_BULK: {
+    capGroup: '2d-contour',
+    capLabel: '异形与密排',
+    featureTag: '6码DXF大货超密',
+    thumb: 'contour',
+    algorithm: '2D 自研异形内核 · 真实 AAMA/ASTM DXF 6 码全段超密排料',
+    scenario: '1226.dxf 真实卫衣纸样 110–160 码共 9 件（36 片镜像曲线裁片）180° 对插密排',
+    why: '直接基于真实 CAD 纸样曲线轮廓与左右对称镜像件，在 1650 mm 门幅下验证大货多码段紧致咬合利用率。',
+    verifyRule: '真实曲线裁片无重叠紧致咬合，加工区占用率 ≥ 75%。',
+    smoke: true,
+    minUtilization: 75
+  },
+  GARMENT_MULTI_ORDER_MIX: {
+    capGroup: '2d-contour',
+    capLabel: '异形与密排',
+    featureTag: '多单跨款超密混排',
+    thumb: 'contour',
+    algorithm: '2D 自研异形内核 · 多订单跨款合床高密混排',
+    scenario: '订单 A（M/L 上衣）与订单 B（M/L 短裤及腰头/贴袋）共 70+ 片跨款联合排样',
+    why: '将不同款式订单合床联合排样，利用裤片、腰头与袋布自动填塞衣身与袖笼空档，显著压低整体布耗。',
+    verifyRule: '多订单跨款裁片高密混排且加工区占用率 ≥ 76%。',
+    smoke: true,
+    minUtilization: 76
+  },
   CONTOUR: {
     capGroup: '2d-contour',
     capLabel: '异形与密排',
