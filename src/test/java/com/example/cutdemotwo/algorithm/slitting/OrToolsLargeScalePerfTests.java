@@ -1,11 +1,13 @@
 package com.example.cutdemotwo.algorithm.slitting;
 
+import changyang.cut.apsmodule.generator.NewSolver.config.OrToolsNativeLoader;
 import changyang.cut.apsmodule.generator.NewSolver.config.SolverParameters;
 import changyang.cut.apsmodule.generator.NewSolver.pattern.CompactPatternSpace;
 import changyang.cut.apsmodule.generator.NewSolver.pattern.CompletePatternEnumerator;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingResult;
 import com.example.cutdemotwo.contracts.slitting.SlittingValidation;
+import com.google.ortools.linearsolver.MPSolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
@@ -147,6 +149,70 @@ class OrToolsLargeScalePerfTests {
                     "T29-110 QUALITY: d4=%dms (seq=%d, odd=%d, 1cr=%d, <4cr=%d) | d5=%dms (seq=%d, odd=%d, 1cr=%d, <4cr=%d)%n",
                     ms4, sg4.totalSequenceGroups(), sg4.oddCarGroups(), sg4.oneCarGroups(), sg4.smallCarGroups(),
                     ms5, sg5.totalSequenceGroups(), sg5.oddCarGroups(), sg5.oneCarGroups(), sg5.smallCarGroups());
+        }
+    }
+
+    @Test
+    void scipDeterministicParamProfilesAreAcceptedByScip910() {
+        OrToolsNativeLoader.ensureLoaded();
+        List<String> profiles = List.of(
+                OrToolsHsSprSubSolver.SCIP_DET_HEADER,
+                OrToolsHsSprSubSolver.SCIP_FAST_NOCUTS_DIVE_PARAMS,
+                OrToolsHsSprSubSolver.SCIP_ULTRAFAST_SEED_PARAMS,
+                OrToolsHsSprSubSolver.SCIP_WARM_POLISH_PARAMS,
+                OrToolsHsSprSubSolver.SCIP_WARM_LNS_PARAMS,
+                OrToolsHsSprSubSolver.SCIP_MIDHIGH_WARM_PARAMS,
+                OrToolsHsSprSubSolver.SCIP_MIDHIGH_POLISH_PARAMS
+        );
+        List<String> requiredTokens = List.of(
+                "randomization/randomseedshift = 0",
+                "randomization/lpseed = 0",
+                "randomization/permutationseed = 0",
+                "timing/clocktype = 1",
+                "parallel/maxnthreads = 1",
+                "lp/threads = 1",
+                "separating/gomory/freq = -1",
+                "separating/strongcg/freq = -1",
+                "heuristics/alns/freq = -1"
+        );
+        for (String profile : profiles) {
+            for (String token : requiredTokens) {
+                assertTrue(profile.contains(token), "SCIP 确定性参数模板缺失关键项: " + token);
+            }
+            MPSolver solver = MPSolver.createSolver("SCIP");
+            assertNotNull(solver, "必须能创建 SCIP 求解器");
+            try {
+                assertTrue(solver.setSolverSpecificParametersAsString(profile),
+                        "SCIP 9.10 必须完整接受参数模板:\n" + profile);
+            } finally {
+                solver.delete();
+            }
+        }
+    }
+
+    @Test
+    void t29Dataset53OrdersWarmWorkerDefault6IsBitExactDeterministic() {
+        SlittingProblem p53 = new SlittingProblem(
+                "1", "mm", 4600, 100, 100, 4300, 4400, 5, 30, "QUALITY",
+                t29Djx188Orders53(), 60,
+                null, null, null, null, null, null, null, null, null, null);
+        try (LinearSlittingSolverEngine engine = new LinearSlittingSolverEngine()) {
+            var run1 = engine.solveWithDiagnostics(p53);
+            var run2 = engine.solveWithDiagnostics(p53);
+            SlittingResult r1 = run1.result();
+            SlittingValidation.validateResult(p53, r1);
+            SlittingValidation.validateResult(p53, run2.result());
+            assertEquals(r1, run2.result(), "53-T29_DJX188 在 WarmWorker 冷启+复用下必须 100% 比特级一致");
+            assertEquals("HS_SPR_V4", run1.diagnostics().channel());
+            assertEquals(169, totalCars(r1), "53-T29_DJX188 必须达到理论最优 169 车");
+            assertEquals(0, r1.totalOverproduced(), "53-T29_DJX188 必须严格 0 超产");
+            assertTrue(r1.patterns().size() <= 24, "物理刀型应 <= 24，实际=" + r1.patterns().size());
+            var sg = r1.sequenceGroupSummary();
+            assertNotNull(sg);
+            assertTrue(sg.totalSequenceGroups() <= 26, "序号组应 <= 26，实际=" + sg.totalSequenceGroups());
+            assertEquals(1, sg.oddCarGroups(), "奇数车组应为 1");
+            assertEquals(0, sg.oneCarGroups(), "1 车组必须为 0");
+            assertTrue(sg.smallCarGroups() <= 5, "<4 车组应 <= 5，实际=" + sg.smallCarGroups());
         }
     }
 
@@ -352,6 +418,64 @@ class OrToolsLargeScalePerfTests {
                 new SlittingProblem.Order("108", 1470, 1350000L, 10, "不电晕/不涂布"),
                 new SlittingProblem.Order("109", 1480, 1350000L, 6, "不电晕/不涂布"),
                 new SlittingProblem.Order("110", 1480, 1350000L, 40, "不电晕/不涂布")
+        );
+    }
+
+    static List<SlittingProblem.Order> t29Djx188Orders53() {
+        return List.of(
+                new SlittingProblem.Order("#1 南京翰邦商贸有限公司 (30018545)", 665, 1350000L, 2, "不电晕/不涂布"),
+                new SlittingProblem.Order("#2 东莞市启星光电子有限公司 (30012956)", 730, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#3 深圳市美景光学有限公司 (30012956)", 730, 1350000L, 8, "不电晕/不涂布"),
+                new SlittingProblem.Order("#4 青岛卓英社科技股份有限公司 (30012919)", 760, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#5 Samsung International Inc. (30016047)", 760, 1350000L, 30, "不电晕/不涂布"),
+                new SlittingProblem.Order("#6 Samsung International Inc. (30016047)", 760, 1350000L, 30, "不电晕/不涂布"),
+                new SlittingProblem.Order("#7 青岛卓英社科技股份有限公司 (30022199)", 770, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#8 青岛卓英社科技股份有限公司 (30013435)", 790, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#9 广州市利辉电子有限公司 (30012920)", 830, 1350000L, 6, "不电晕/不涂布"),
+                new SlittingProblem.Order("#10 深圳市美景光学有限公司 (30012920)", 830, 1350000L, 8, "不电晕/不涂布"),
+                new SlittingProblem.Order("#11 惠州骏通新材料有限公司 (30012920)", 830, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#12 珠海市创伟电子科技有限公司 (30012921)", 840, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#13 江苏南锦电子材料有限公司 (30012921)", 840, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#14 广州市利辉电子有限公司 (30012921)", 840, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#15 江苏南锦电子材料有限公司、青岛卓英社科技股份有限公司 (30012922)", 890, 1350000L, 30, "不电晕/不涂布"),
+                new SlittingProblem.Order("#16 青岛卓英社科技股份有限公司 (30012963)", 920, 1350000L, 6, "不电晕/不涂布"),
+                new SlittingProblem.Order("#17 广州市利辉电子有限公司 (30012966)", 970, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#18 广州市利辉电子有限公司 (30012967)", 980, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#19 深圳市德丰光电有限公司 (30012928)", 1000, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#20 南京翰邦商贸有限公司 (30012928)", 1000, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#21 青岛卓英社科技股份有限公司 (30012928)", 1000, 1350000L, 6, "不电晕/不涂布"),
+                new SlittingProblem.Order("#22 LIS Solution Co., Ltd. (30012610)", 1040, 1350000L, 52, "不电晕/不涂布"),
+                new SlittingProblem.Order("#23 青岛卓英社科技股份有限公司 (30013305)", 1060, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#24 青岛卓英社科技股份有限公司 (30012942)", 1080, 1350000L, 6, "不电晕/不涂布"),
+                new SlittingProblem.Order("#25 深圳市美景光学有限公司 (30012942)", 1080, 1350000L, 8, "不电晕/不涂布"),
+                new SlittingProblem.Order("#26 福清轩朗光电科技有限公司 (30012942)", 1080, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#27 南京翰邦商贸有限公司 (30012942)", 1080, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#28 福清轩朗光电科技有限公司 (30012930)", 1090, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#29 东莞市启星光电子有限公司 (30012930)", 1090, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#30 南京翰邦商贸有限公司 (30012930)", 1090, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#31 青岛卓英社科技股份有限公司 (30012931)", 1100, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#32 东莞市汇祺电子科技有限公司 (30012931)", 1100, 1350000L, 16, "不电晕/不涂布"),
+                new SlittingProblem.Order("#33  (30012931)", 1100, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#34 广州市利辉电子有限公司 (30012946)", 1130, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#35  (30011817)", 1140, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#36  (30011818)", 1150, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#37 兆泰（厦门）科技股份有限公司 (30011818)", 1150, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#38 青岛卓英社科技股份有限公司 (30012933)", 1160, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#39 深圳市长实旺光电材料 (30012950)", 1200, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#40 兆泰（厦门）科技股份有限公司 (30011821)", 1200, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#41 南京翰邦商贸有限公司 (30012025)", 1210, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#42 深圳市长实旺光电材料 (30013225)", 1220, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#43 深圳市德丰光电有限公司 (30012951)", 1240, 1350000L, 20, "不电晕/不涂布"),
+                new SlittingProblem.Order("#44 广州市利辉电子有限公司 (30012951)", 1240, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#45 LIS Solution Co., Ltd. (30013260)", 1240, 1350000L, 48, "不电晕/不涂布"),
+                new SlittingProblem.Order("#46 南京翰邦商贸有限公司 (30012935)", 1250, 1350000L, 8, "不电晕/不涂布"),
+                new SlittingProblem.Order("#47 青岛卓英社科技股份有限公司 (30012935)", 1250, 1350000L, 10, "不电晕/不涂布"),
+                new SlittingProblem.Order("#48  (30012936)", 1260, 1350000L, 40, "不电晕/不涂布"),
+                new SlittingProblem.Order("#49 深圳市美景光学有限公司 (30012936)", 1260, 1350000L, 8, "不电晕/不涂布"),
+                new SlittingProblem.Order("#50 深圳市长实旺光电材料 (30012936)", 1260, 1350000L, 4, "不电晕/不涂布"),
+                new SlittingProblem.Order("#51 深圳市德丰光电有限公司 (30012936)", 1260, 1350000L, 30, "不电晕/不涂布"),
+                new SlittingProblem.Order("#52 SKYVIEW Co.,LTD (30012955)", 1280, 1350000L, 3, "不电晕/不涂布"),
+                new SlittingProblem.Order("#53 江苏南锦电子材料有限公司 (30013431)", 1480, 1350000L, 10, "不电晕/不涂布")
         );
     }
 }

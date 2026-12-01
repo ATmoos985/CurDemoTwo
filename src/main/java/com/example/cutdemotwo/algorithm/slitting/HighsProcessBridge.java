@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -36,17 +38,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 跨平台 HiGHS 双通道求解适配器。
  * <p>
- * 1. 优先通道（{@link Backend#NATIVE_HIGHS}，面向生产裸跑 Ubuntu）：探测
- *    {@code cutdemo.slitting.highs-path} / {@code HIGHS_PATH} / {@code /opt/solver/highs}，
- *    通过标准 Free MPS 文件与 {@code --solution_file} 直接调用独立原生 {@code highs} 二进制，零 Python 依赖；
- * 2. 本机桥接通道（{@link Backend#SCIPY_HIGHS}，Windows 开发机立即可用）：探测本机 Python 与
- *    {@code scipy.optimize.milp/linprog}（底层为原生 C++ HiGHS），维护单连接温热常驻子进程复用，
- *    彻底消除反复冷启动开销（~2.2s -> ~几十 ms），空闲 120s 自动回收；
- * 3. 全程严格响应 {@link ComputationCancellation} 与硬超时强杀。
+ * 1. 支持通过 {@code cutdemo.slitting.highs-backend} / {@code HIGHS_BACKEND} 显式选择
+ *    {@code auto}（默认）/ {@code scipy} / {@code native} 后端模式；
+ * 2. {@code auto} 模式下：当显式配置了 {@code cutdemo.slitting.highs-path} / {@code HIGHS_PATH}
+ *    或生产 Linux 存在 {@code /opt/solver/highs} 时优先走原生二进制（{@link Backend#NATIVE_HIGHS}）；
+ *    否则优先走温热常驻 {@link Backend#SCIPY_HIGHS} 通道（优先命中项目校准环境 {@code .venv-solver}），
+ *    避免开发机本地 {@code data/solver/highs.exe} 冷启动抢占与版本漂移；仅当 SciPy 不可用时再兜底本地二进制；
+ * 3. 原生通道通过 {@code highs.opt} 关闭冗余 {@code HiGHS.log} 输出并在清理时带重试释放目录，消除 Windows 文件锁异常；
+ * 4. 全程严格响应 {@link ComputationCancellation} 与硬超时强杀。
  */
 final class HighsProcessBridge implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(HighsProcessBridge.class);
 
+    static final String PROP_HIGHS_BACKEND = "cutdemo.slitting.highs-backend";
+    static final String ENV_HIGHS_BACKEND = "HIGHS_BACKEND";
     static final String PROP_HIGHS_PATH = "cutdemo.slitting.highs-path";
     static final String ENV_HIGHS_PATH = "HIGHS_PATH";
     static final String DEFAULT_UNIX_HIGHS_PATH = "/opt/solver/highs";
@@ -54,11 +59,44 @@ final class HighsProcessBridge implements AutoCloseable {
     static final String DEFAULT_LOCAL_HIGHS_EXE_PATH = "data/solver/highs.exe";
     static final String PROP_PYTHON_PATH = "cutdemo.slitting.python-path";
     static final String ENV_PYTHON_PATH = "HIGHS_PYTHON_PATH";
+    static final String VENV_WINDOWS_PYTHON_REL = ".venv-solver/Scripts/python.exe";
+    static final String VENV_UNIX_PYTHON_REL = ".venv-solver/bin/python";
 
     private static final long PROBE_TIMEOUT_MS = 8_000L;
     private static final long KILL_GRACE_MS = 2_000L;
     private static final long WARM_READY_TIMEOUT_MS = 12_000L;
     private static final long WARM_IDLE_TTL_NANOS = TimeUnit.SECONDS.toNanos(120L);
+
+    enum BackendMode {
+        AUTO("auto"),
+        SCIPY("scipy"),
+        NATIVE("native");
+
+        private final String label;
+
+        BackendMode(String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+
+        static BackendMode parse(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return AUTO;
+            }
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "auto" -> AUTO;
+                case "scipy", "highs-scipy" -> SCIPY;
+                case "native", "highs-native" -> NATIVE;
+                default -> {
+                    log.warn("Unrecognized HiGHS backend mode '{}', falling back to auto", raw);
+                    yield AUTO;
+                }
+            };
+        }
+    }
 
     enum Backend {
         NATIVE_HIGHS("highs-native"),
@@ -260,28 +298,7 @@ final class HighsProcessBridge implements AutoCloseable {
                     reader.close();
                 } catch (IOException ignored) {
                 }
-                deleteWorkDirWithRetry(workDir);
-            }
-        }
-
-        private static void deleteWorkDirWithRetry(Path workDir) {
-            if (workDir == null) {
-                return;
-            }
-            for (int attempt = 0; attempt < 3; attempt++) {
-                if (!Files.exists(workDir)) {
-                    return;
-                }
-                IsolatedProcessRunner.deleteTempDirectory(workDir);
-                if (!Files.exists(workDir)) {
-                    return;
-                }
-                try {
-                    Thread.sleep(30L);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+                deleteTempDirWithRetry(workDir);
             }
         }
     }
@@ -291,6 +308,8 @@ final class HighsProcessBridge implements AutoCloseable {
     private final String explicitHighsPath;
     private final String explicitPythonPath;
     private final boolean allowPythonFallback;
+    private final BackendMode explicitBackendMode;
+    private final Path projectRoot;
     private final Semaphore workerPermits = new Semaphore(MAX_ACTIVE_WORKERS, true);
     private final ConcurrentLinkedDeque<WarmWorker> idleWorkers = new ConcurrentLinkedDeque<>();
     private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
@@ -307,13 +326,25 @@ final class HighsProcessBridge implements AutoCloseable {
     private volatile boolean pythonProbed;
 
     HighsProcessBridge() {
-        this(null, null, true);
+        this(null, null, true, null, null);
     }
 
     HighsProcessBridge(String explicitHighsPath, String explicitPythonPath, boolean allowPythonFallback) {
+        this(explicitHighsPath, explicitPythonPath, allowPythonFallback, null, null);
+    }
+
+    HighsProcessBridge(
+            String explicitHighsPath,
+            String explicitPythonPath,
+            boolean allowPythonFallback,
+            BackendMode explicitBackendMode,
+            Path projectRoot
+    ) {
         this.explicitHighsPath = explicitHighsPath;
         this.explicitPythonPath = explicitPythonPath;
         this.allowPythonFallback = allowPythonFallback;
+        this.explicitBackendMode = explicitBackendMode;
+        this.projectRoot = (projectRoot == null ? Path.of("") : projectRoot).toAbsolutePath().normalize();
         this.shutdownHook = registerShutdownCleanup(this);
     }
 
@@ -350,12 +381,59 @@ final class HighsProcessBridge implements AutoCloseable {
         readExecutor.shutdownNow();
     }
 
+    static BackendMode resolveBackendMode(String sysProp, String envVal) {
+        if (isNonBlank(sysProp)) {
+            return BackendMode.parse(sysProp);
+        }
+        if (isNonBlank(envVal)) {
+            return BackendMode.parse(envVal);
+        }
+        return BackendMode.AUTO;
+    }
+
+    BackendMode effectiveBackendMode() {
+        if (explicitBackendMode != null) {
+            return explicitBackendMode;
+        }
+        return resolveBackendMode(System.getProperty(PROP_HIGHS_BACKEND), System.getenv(ENV_HIGHS_BACKEND));
+    }
+
     Backend detectBackend() {
-        if (resolveNativeBinary().isPresent()) {
+        if (isNonBlank(explicitHighsPath)) {
+            if (resolveRelativeOrAbsoluteExecutable(explicitHighsPath).isPresent()) {
+                return Backend.NATIVE_HIGHS;
+            }
+            return (allowPythonFallback && resolvePythonExecutable().isPresent())
+                    ? Backend.SCIPY_HIGHS : Backend.UNAVAILABLE;
+        }
+
+        BackendMode mode = effectiveBackendMode();
+        if (mode == BackendMode.SCIPY) {
+            return (allowPythonFallback && resolvePythonExecutable().isPresent())
+                    ? Backend.SCIPY_HIGHS : Backend.UNAVAILABLE;
+        }
+        if (mode == BackendMode.NATIVE) {
+            return resolveNativeBinary().isPresent() ? Backend.NATIVE_HIGHS : Backend.UNAVAILABLE;
+        }
+
+        String sysPath = System.getProperty(PROP_HIGHS_PATH);
+        String envPath = System.getenv(ENV_HIGHS_PATH);
+        if (isNonBlank(sysPath) || isNonBlank(envPath)) {
+            String configured = isNonBlank(sysPath) ? sysPath : envPath;
+            if (resolveRelativeOrAbsoluteExecutable(configured).isPresent()) {
+                return Backend.NATIVE_HIGHS;
+            }
+            return (allowPythonFallback && resolvePythonExecutable().isPresent())
+                    ? Backend.SCIPY_HIGHS : Backend.UNAVAILABLE;
+        }
+        if (resolvePathIfExecutable(Path.of(DEFAULT_UNIX_HIGHS_PATH)).isPresent()) {
             return Backend.NATIVE_HIGHS;
         }
         if (allowPythonFallback && resolvePythonExecutable().isPresent()) {
             return Backend.SCIPY_HIGHS;
+        }
+        if (resolveLocalFallbackNativeBinary().isPresent()) {
+            return Backend.NATIVE_HIGHS;
         }
         return Backend.UNAVAILABLE;
     }
@@ -365,31 +443,65 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     Optional<Path> resolveNativeBinary() {
-        if (explicitHighsPath != null && !explicitHighsPath.isBlank()) {
-            Path p = Path.of(explicitHighsPath.trim()).toAbsolutePath().normalize();
-            return isExecutableFile(p) ? Optional.of(p) : Optional.empty();
+        if (isNonBlank(explicitHighsPath)) {
+            return resolveRelativeOrAbsoluteExecutable(explicitHighsPath);
         }
-        Optional<Path> configured = resolveNativeBinary(
-                null,
-                System.getProperty(PROP_HIGHS_PATH),
-                System.getenv(ENV_HIGHS_PATH),
-                Path.of(DEFAULT_UNIX_HIGHS_PATH)
-        );
-        if (configured.isPresent()) {
-            return configured;
+        if (effectiveBackendMode() == BackendMode.SCIPY) {
+            return Optional.empty();
         }
+        String sysPath = System.getProperty(PROP_HIGHS_PATH);
+        if (isNonBlank(sysPath)) {
+            return resolveRelativeOrAbsoluteExecutable(sysPath);
+        }
+        String envPath = System.getenv(ENV_HIGHS_PATH);
+        if (isNonBlank(envPath)) {
+            return resolveRelativeOrAbsoluteExecutable(envPath);
+        }
+        Optional<Path> unixProd = resolvePathIfExecutable(Path.of(DEFAULT_UNIX_HIGHS_PATH));
+        if (unixProd.isPresent()) {
+            return unixProd;
+        }
+        return resolveLocalFallbackNativeBinary();
+    }
+
+    private Optional<Path> resolveLocalFallbackNativeBinary() {
         for (String fallbackPath : new String[]{
                 DEFAULT_LOCAL_HIGHS_PATH,
                 DEFAULT_LOCAL_HIGHS_EXE_PATH,
                 "/opt/homebrew/bin/highs",
                 "/usr/local/bin/highs"
         }) {
-            Path p = Path.of(fallbackPath).toAbsolutePath().normalize();
-            if (isExecutableFile(p)) {
-                return Optional.of(p);
+            Optional<Path> found = resolveRelativeOrAbsoluteExecutable(fallbackPath);
+            if (found.isPresent()) {
+                return found;
             }
         }
         return Optional.empty();
+    }
+
+    private Optional<Path> resolveRelativeOrAbsoluteExecutable(String candidatePath) {
+        if (!isNonBlank(candidatePath)) {
+            return Optional.empty();
+        }
+        Path raw = Path.of(candidatePath.trim());
+        Path resolved = raw.isAbsolute() ? raw.normalize() : projectRoot.resolve(raw).normalize();
+        return resolvePathIfExecutable(resolved);
+    }
+
+    private static Optional<Path> resolvePathIfExecutable(Path path) {
+        if (path == null) {
+            return Optional.empty();
+        }
+        Path normalized = path.toAbsolutePath().normalize();
+        return isExecutableFile(normalized) ? Optional.of(normalized) : Optional.empty();
+    }
+
+    private static boolean isNonBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private static boolean isWindowsOs() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     }
 
     static Optional<Path> resolveNativeBinary(
@@ -399,7 +511,7 @@ final class HighsProcessBridge implements AutoCloseable {
             Path defaultPath
     ) {
         for (String candidate : new String[]{explicitPath, sysPropPath, envPath}) {
-            if (candidate != null && !candidate.isBlank()) {
+            if (isNonBlank(candidate)) {
                 Path p = Path.of(candidate.trim()).toAbsolutePath().normalize();
                 if (isExecutableFile(p)) {
                     return Optional.of(p);
@@ -430,21 +542,13 @@ final class HighsProcessBridge implements AutoCloseable {
         if (pythonProbed) {
             return Optional.ofNullable(cachedPythonCmd);
         }
-        List<String> candidates = new ArrayList<>();
-        if (explicitPythonPath != null && !explicitPythonPath.isBlank()) {
-            candidates.add(explicitPythonPath.trim());
-        } else {
-            String prop = System.getProperty(PROP_PYTHON_PATH);
-            if (prop != null && !prop.isBlank()) {
-                candidates.add(prop.trim());
-            }
-            String env = System.getenv(ENV_PYTHON_PATH);
-            if (env != null && !env.isBlank()) {
-                candidates.add(env.trim());
-            }
-            candidates.add("python");
-            candidates.add("python3");
-        }
+        List<String> candidates = buildPythonCandidates(
+                explicitPythonPath,
+                System.getProperty(PROP_PYTHON_PATH),
+                System.getenv(ENV_PYTHON_PATH),
+                projectRoot,
+                isWindowsOs()
+        );
         for (String cmd : candidates) {
             if (probePythonSciPy(cmd)) {
                 cachedPythonCmd = cmd;
@@ -455,6 +559,40 @@ final class HighsProcessBridge implements AutoCloseable {
         cachedPythonCmd = null;
         pythonProbed = true;
         return Optional.empty();
+    }
+
+    static List<String> buildPythonCandidates(
+            String explicitPythonPath,
+            String sysPropPath,
+            String envPath,
+            Path baseDir,
+            boolean windowsOs
+    ) {
+        LinkedHashSet<String> candidates = new LinkedHashSet<>();
+        if (isNonBlank(explicitPythonPath)) {
+            candidates.add(explicitPythonPath.trim());
+            return List.copyOf(candidates);
+        }
+        if (isNonBlank(sysPropPath)) {
+            candidates.add(sysPropPath.trim());
+        }
+        if (isNonBlank(envPath)) {
+            candidates.add(envPath.trim());
+        }
+        if (baseDir != null) {
+            Path normalizedBase = baseDir.toAbsolutePath().normalize();
+            String firstRel = windowsOs ? VENV_WINDOWS_PYTHON_REL : VENV_UNIX_PYTHON_REL;
+            String secondRel = windowsOs ? VENV_UNIX_PYTHON_REL : VENV_WINDOWS_PYTHON_REL;
+            for (String rel : new String[]{firstRel, secondRel}) {
+                Path venvPy = normalizedBase.resolve(rel).normalize();
+                if (isExecutableFile(venvPy)) {
+                    candidates.add(venvPy.toString());
+                }
+            }
+        }
+        candidates.add("python");
+        candidates.add("python3");
+        return List.copyOf(candidates);
     }
 
     private static boolean probePythonSciPy(String pythonCmd) {
@@ -715,7 +853,7 @@ final class HighsProcessBridge implements AutoCloseable {
             dir = Files.createTempDirectory("cutdemo-highs-native-");
             Path mps = dir.resolve("model.mps");
             Path sol = dir.resolve("model.sol");
-            Path logFile = dir.resolve("highs.log");
+            Path processLog = dir.resolve("native-process.out");
             writeMps(mps, model);
             Path optFile = writeNativeOptionsFile(dir, model.mip(), nodeLimit);
             double solverSec = Math.max(0.05, (remainingMs - flushReserveMs(remainingMs)) / 1000.0);
@@ -723,14 +861,14 @@ final class HighsProcessBridge implements AutoCloseable {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(dir.toFile());
             pb.redirectErrorStream(true);
-            pb.redirectOutput(logFile.toFile());
+            pb.redirectOutput(processLog.toFile());
             IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, remainingMs + KILL_GRACE_MS, 50L, true);
             if (run.timedOut()) {
                 throw new ComputationTimeout();
             }
             if (!Files.isRegularFile(sol)) {
                 log.warn("Native HiGHS solveMpsNative produced no solution file (exitCode={}): {}",
-                        run.exitCode(), readTail(logFile));
+                        run.exitCode(), readTail(processLog));
                 return new NativeSolution("ERROR", false, false, Double.NaN, new double[model.numVars()]);
             }
             String content = Files.readString(sol, StandardCharsets.UTF_8);
@@ -738,17 +876,20 @@ final class HighsProcessBridge implements AutoCloseable {
         } catch (IOException error) {
             throw new IllegalStateException("原生 HiGHS 进程调用或文件读写失败", error);
         } finally {
-            IsolatedProcessRunner.deleteTempDirectory(dir);
+            deleteTempDirWithRetry(dir);
         }
     }
 
-    private static Path writeNativeOptionsFile(Path dir, boolean mip, int nodeLimit) throws IOException {
-        if (!mip) {
-            return null;
-        }
-        StringBuilder sb = new StringBuilder("mip_rel_gap = 0.0\n");
-        if (nodeLimit > 0) {
-            sb.append("mip_max_nodes = ").append(nodeLimit).append('\n');
+    static Path writeNativeOptionsFile(Path dir, boolean mip, int nodeLimit) throws IOException {
+        StringBuilder sb = new StringBuilder(96);
+        // 关闭 HiGHS 默认在工作目录创建 HiGHS.log，避免 Windows 文件锁与大小写冲突
+        sb.append("output_flag = false\n");
+        sb.append("log_to_console = false\n");
+        if (mip) {
+            sb.append("mip_rel_gap = 0.0\n");
+            if (nodeLimit > 0) {
+                sb.append("mip_max_nodes = ").append(nodeLimit).append('\n');
+            }
         }
         Path optFile = dir.resolve("highs.opt");
         Files.writeString(optFile, sb.toString(), StandardCharsets.UTF_8);
@@ -847,7 +988,7 @@ final class HighsProcessBridge implements AutoCloseable {
         } catch (IOException error) {
             throw new IllegalStateException("SciPy HiGHS 温热桥接进程通信失败", error);
         } finally {
-            IsolatedProcessRunner.deleteTempDirectory(reqDir);
+            deleteTempDirWithRetry(reqDir);
             releaseWarmWorker(worker, healthy);
             workerPermits.release();
         }
@@ -863,7 +1004,7 @@ final class HighsProcessBridge implements AutoCloseable {
             dir = Files.createTempDirectory("cutdemo-highs-native-gen-");
             Path mps = dir.resolve("model.mps");
             Path sol = dir.resolve("model.sol");
-            Path logFile = dir.resolve("highs.log");
+            Path processLog = dir.resolve("native-process.out");
             MpsModel model = new MpsModel(
                     "HS_SPR",
                     request.numVars(),
@@ -886,21 +1027,21 @@ final class HighsProcessBridge implements AutoCloseable {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(dir.toFile());
             pb.redirectErrorStream(true);
-            pb.redirectOutput(logFile.toFile());
+            pb.redirectOutput(processLog.toFile());
             IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, remainingMs + KILL_GRACE_MS, 50L, true);
             if (run.timedOut()) {
                 throw new ComputationTimeout();
             }
             if (!Files.isRegularFile(sol)) {
                 log.warn("Native HiGHS solveGenericNative produced no solution file (exitCode={}): {}",
-                        run.exitCode(), readTail(logFile));
+                        run.exitCode(), readTail(processLog));
                 return new NativeSolution("ERROR", false, false, Double.NaN, new double[request.numVars()]);
             }
             return parseHighsSolution(Files.readString(sol, StandardCharsets.UTF_8), request.numVars());
         } catch (IOException error) {
             throw new IllegalStateException("原生 HiGHS 通用调用或读写失败", error);
         } finally {
-            IsolatedProcessRunner.deleteTempDirectory(dir);
+            deleteTempDirWithRetry(dir);
         }
     }
 
@@ -1024,6 +1165,42 @@ final class HighsProcessBridge implements AutoCloseable {
             return text.length() > 600 ? text.substring(text.length() - 600) : text;
         } catch (IOException ignored) {
             return "";
+        }
+    }
+
+    static void deleteTempDirWithRetry(Path dir) {
+        if (dir == null) {
+            return;
+        }
+        final int maxAttempts = 5;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            if (!Files.exists(dir)) {
+                return;
+            }
+            if (attempt < maxAttempts - 1) {
+                if (tryDeleteDirectoryQuietly(dir)) {
+                    return;
+                }
+                try {
+                    Thread.sleep(25L * (attempt + 1));
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            } else {
+                IsolatedProcessRunner.deleteTempDirectory(dir);
+            }
+        }
+    }
+
+    private static boolean tryDeleteDirectoryQuietly(Path dir) {
+        try (var stream = Files.walk(dir)) {
+            for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+            return !Files.exists(dir);
+        } catch (IOException ignored) {
+            return false;
         }
     }
 

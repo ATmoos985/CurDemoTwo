@@ -14,23 +14,36 @@ import java.util.concurrent.TimeUnit;
  * <ol>
  *   <li>LP 求解：跳过海量变量/约束名 JNI 字符串构造，并对同构连续重加权 LP（IR-L1）复用底层 GLOP 实例做热启动单纯形；</li>
  *   <li>MIP 求解：显式锁定单线程、固定全部确定性随机种子及 CPU 时钟 {@code timing/clocktype=1}，
+ *       关闭 OR-Tools SCIP+Glop 9.10 下存在单纯形基逆非确定性的 {@code gomory}/{@code strongcg} 割平面与时间敏感子 SCIP 启发式，
  *       按问题类型（无热启小节点物理种子 / GF(2) 离散基 / 带热启 LNS 邻域）分层调优 SCIP 割平面与快速启发式，并在小节点偶发无解时受控回退。</li>
  * </ol>
  */
 final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
 
-    private static final String SCIP_DET_HEADER =
+    static final String SCIP_DET_HEADER =
             "randomization/randomseedshift = 0\n"
+          + "randomization/lpseed = 0\n"
+          + "randomization/permutationseed = 0\n"
+          + "timing/clocktype = 1\n"
+          + "parallel/maxnthreads = 1\n"
+          + "lp/threads = 1\n"
+          + "separating/gomory/freq = -1\n"
+          + "separating/strongcg/freq = -1\n"
+          + "heuristics/alns/freq = -1\n"
+          + "heuristics/dins/freq = -1\n"
+          + "heuristics/gins/freq = -1\n"
+          + "heuristics/localbranching/freq = -1\n"
+          + "heuristics/undercover/freq = -1\n"
+          + "heuristics/crossover/freq = -1\n"
+          + "heuristics/mutation/freq = -1\n"
+          + "heuristics/proximity/freq = -1\n"
           + "limits/gap = 0.0\n";
-
-    private static final String SCIP_DET_NO_ALNS_HEADER = SCIP_DET_HEADER
-          + "heuristics/alns/freq = -1\n";
 
     /**
      * 无热启快速参数：关闭昂贵根节点割平面与重型启发式（rens/rins/dins/alns/undercover），
      * 强化快速潜行/舍入/Feasibility Pump，在 GF(2) 与物理种子上提速 3~15 倍。
      */
-    private static final String SCIP_FAST_NOCUTS_DIVE_PARAMS = SCIP_DET_HEADER
+    static final String SCIP_FAST_NOCUTS_DIVE_PARAMS = SCIP_DET_HEADER
           + "separating/maxrounds = 0\n"
           + "separating/maxroundsroot = 0\n"
           + "presolving/maxrounds = 2\n"
@@ -44,16 +57,12 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
           + "heuristics/fracdiving/freq = 1\n"
           + "heuristics/linesearchdiving/freq = 1\n"
           + "heuristics/rens/freq = -1\n"
-          + "heuristics/rins/freq = -1\n"
-          + "heuristics/dins/freq = -1\n"
-          + "heuristics/undercover/freq = -1\n"
-          + "heuristics/alns/freq = -1\n"
-          + "heuristics/localbranching/freq = -1\n";
+          + "heuristics/rins/freq = -1\n";
 
     /**
      * 极速根启发式参数：供超大规模高车数密度无热启小节点 MIP 第一阶段快速试探（约 350~450ms）。
      */
-    private static final String SCIP_ULTRAFAST_SEED_PARAMS = SCIP_DET_HEADER
+    static final String SCIP_ULTRAFAST_SEED_PARAMS = SCIP_DET_HEADER
           + "separating/maxrounds = 0\n"
           + "separating/maxroundsroot = 0\n"
           + "presolving/maxrounds = 1\n"
@@ -64,16 +73,12 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
           + "heuristics/simplerounding/freq = 1\n"
           + "heuristics/shifting/freq = 1\n"
           + "heuristics/rens/freq = -1\n"
-          + "heuristics/rins/freq = -1\n"
-          + "heuristics/dins/freq = -1\n"
-          + "heuristics/undercover/freq = -1\n"
-          + "heuristics/alns/freq = -1\n"
-          + "heuristics/localbranching/freq = -1\n";
+          + "heuristics/rins/freq = -1\n";
 
     /**
      * 全局 Polish 强化参数（长时限 >=10s 的带热启精修阶段）：沿用适度根割平面 + RINS/RENS 快速压减并限制 40 节点。
      */
-    private static final String SCIP_WARM_POLISH_PARAMS = SCIP_DET_HEADER
+    static final String SCIP_WARM_POLISH_PARAMS = SCIP_DET_HEADER
           + "limits/nodes = 40\n"
           + "limits/stallnodes = 20\n"
           + "separating/maxrounds = 0\n"
@@ -84,16 +89,12 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
           + "heuristics/rins/freq = 2\n"
           + "heuristics/rens/freq = 3\n"
           + "heuristics/rounding/freq = 1\n"
-          + "heuristics/shifting/freq = 1\n"
-          + "heuristics/dins/freq = -1\n"
-          + "heuristics/alns/freq = -1\n"
-          + "heuristics/localbranching/freq = -1\n"
-          + "heuristics/undercover/freq = -1\n";
+          + "heuristics/shifting/freq = 1\n";
 
     /**
-     * 带热启局部 LNS / Polish 参数：保留 2 轮适度根割平面（60 条）与 RINS/RENS 快速压减，关闭重型 ALNS/Undercover。
+     * 带热启局部 LNS / Polish 参数：保留 2 轮适度根割平面（60 条）与 RINS/RENS 快速压减，关闭重型子 SCIP 启发式。
      */
-    private static final String SCIP_WARM_LNS_PARAMS = SCIP_DET_HEADER
+    static final String SCIP_WARM_LNS_PARAMS = SCIP_DET_HEADER
           + "separating/maxrounds = 0\n"
           + "separating/maxroundsroot = 2\n"
           + "separating/maxcutsroot = 60\n"
@@ -102,11 +103,29 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
           + "heuristics/rins/freq = 2\n"
           + "heuristics/rens/freq = 3\n"
           + "heuristics/rounding/freq = 1\n"
-          + "heuristics/shifting/freq = 1\n"
-          + "heuristics/dins/freq = -1\n"
-          + "heuristics/alns/freq = -1\n"
-          + "heuristics/localbranching/freq = -1\n"
-          + "heuristics/undercover/freq = -1\n";
+          + "heuristics/shifting/freq = 1\n";
+
+    /**
+     * 中高维（25..34 宽幅，如 53/86 单与 T29-50）统一确定性 LNS / 种子参数：
+     * 限制 1 轮预处理与 1 轮根割平面，避免中小局部池退化为慢速无界割平面搜索，同时保障 100% 比特级确定性与稳定压组质量。
+     */
+    static final String SCIP_MIDHIGH_WARM_PARAMS = SCIP_DET_HEADER
+          + "separating/maxrounds = 0\n"
+          + "separating/maxroundsroot = 1\n"
+          + "separating/maxcutsroot = 60\n"
+          + "presolving/maxrounds = 1\n"
+          + "presolving/maxrestarts = 0\n"
+          + "heuristics/rins/freq = 2\n"
+          + "heuristics/rens/freq = 3\n"
+          + "heuristics/rounding/freq = 1\n"
+          + "heuristics/shifting/freq = 1\n";
+
+    /**
+     * 中高维（25..34 宽幅）全局 Polish 强化参数：沿用 1 轮预处理与 1 轮根割平面并限制 40/20 节点。
+     */
+    static final String SCIP_MIDHIGH_POLISH_PARAMS = SCIP_MIDHIGH_WARM_PARAMS
+          + "limits/nodes = 40\n"
+          + "limits/stallnodes = 20\n";
 
     // 单线程同构 LP 复用状态（如 solveHalfSpacePhysSeed 连续 4 轮 IR-L1 LP，仅目标系数变化）
     private MPSolver cachedLpSolver;
@@ -306,8 +325,9 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
         long safeTl = Math.max(120L, Math.min(model.timeLimitMs() > 0 ? model.timeLimitMs() : 20_000L, remMs));
         boolean hasWarm = model.warmStartValues() != null && model.warmStartValues().length == model.numVars();
         boolean highDimProblem = maxObservedLpRows >= 40;
+        boolean upperMidDim = maxObservedLpRows >= 35 && maxObservedLpRows < 40;
         boolean midHighDim = maxObservedLpRows >= 25 && maxObservedLpRows < 35;
-        int warmLnsThreshold = (highDimProblem || midHighDim) ? 580 : 1_200;
+        int warmLnsThreshold = (highDimProblem || upperMidDim || midHighDim) ? 0 : 1_200;
         int noWarmDiveThreshold = highDimProblem ? 250 : 600;
         boolean largeWarmPool = model.numVars() > warmLnsThreshold;
         boolean largeSeedModel = model.numVars() >= 1_200 && (highDimProblem || model.numRows() >= 839);
@@ -315,8 +335,9 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
 
         if (smallNoWarm) {
             if (!largeSeedModel) {
-                if (midHighDim && model.numVars() >= 1_200) {
-                    MipResult detSeedRes = runScipMip(model, SCIP_WARM_LNS_PARAMS, model.nodeLimit(), safeTl);
+                if ((midHighDim || upperMidDim) && model.numVars() >= 1_200) {
+                    String seedProfile = midHighDim ? SCIP_MIDHIGH_WARM_PARAMS : SCIP_WARM_LNS_PARAMS;
+                    MipResult detSeedRes = runScipMip(model, seedProfile, model.nodeLimit(), safeTl);
                     if (detSeedRes.feasible()) {
                         return detSeedRes;
                     }
@@ -326,7 +347,7 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
                     }
                     return detSeedRes;
                 }
-                // 中小规模或中低车数物理种子（如 T10-17 / 27 单 / T29-85）：保留完整 SCIP 割平面与启发式，兼顾速度与全局最优精度
+                // 中小规模或中低车数物理种子（如 T10-17 / 27 单）：保留完整 SCIP 割平面与启发式，兼顾速度与全局最优精度
                 return runScipMip(model, SCIP_DET_HEADER, model.nodeLimit(), safeTl);
             }
             // 第一阶段：极速根启发式（在高密度超大规模实例上 ~350-450ms 直接出紧物理种子）
@@ -359,14 +380,13 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
             // 仅超维或大变量无热启模型（>=250/@>=600 变量）启用快速潜行去割平面；中小规模保留完整 SCIP
             paramProfile = model.numVars() >= noWarmDiveThreshold ? SCIP_FAST_NOCUTS_DIVE_PARAMS : SCIP_DET_HEADER;
         } else if (!largeWarmPool) {
-            // 中小规模带热启局部 MIP（<=580 变量，如 T10-17 / T29-50 LNS）：保留完整 SCIP 割平面确保不劣于原有压组上限；
-            // midHighDim (25..34 宽幅) 仅禁用时间敏感的 ALNS 启发式以锁定 100% 确定性
-            paramProfile = midHighDim ? SCIP_DET_NO_ALNS_HEADER : SCIP_DET_HEADER;
+            // 中小维度（<25 宽幅，<=1200 变量，如 T10-17 / 27 单）带热启局部 MIP：保留 SCIP_DET_HEADER（已锁定种子/时钟/单线程并关闭非确定割平面与子 SCIP 启发式）
+            paramProfile = SCIP_DET_HEADER;
         } else if (model.timeLimitMs() >= 10_000L && remMs >= 6_000L) {
-            paramProfile = SCIP_WARM_POLISH_PARAMS;
+            paramProfile = midHighDim ? SCIP_MIDHIGH_POLISH_PARAMS : SCIP_WARM_POLISH_PARAMS;
             safeTl = Math.min(safeTl, 8_500L);
         } else {
-            paramProfile = SCIP_WARM_LNS_PARAMS;
+            paramProfile = midHighDim ? SCIP_MIDHIGH_WARM_PARAMS : SCIP_WARM_LNS_PARAMS;
         }
         return runScipMip(model, paramProfile, model.nodeLimit(), safeTl);
     }
@@ -396,7 +416,9 @@ final class OrToolsHsSprSubSolver implements HsSprSubSolver, AutoCloseable {
             if (nodeLimit > 0 && !baseParams.contains("limits/nodes")) {
                 params.append("limits/nodes = ").append(nodeLimit).append('\n');
             }
-            solver.setSolverSpecificParametersAsString(params.toString());
+            if (!solver.setSolverSpecificParametersAsString(params.toString())) {
+                solver.setSolverSpecificParametersAsString(SCIP_DET_HEADER);
+            }
 
             MPVariable[] vars = buildVars(solver, model.numVars(), model.lb(), model.ub(), model.integerVar());
             buildConstraints(

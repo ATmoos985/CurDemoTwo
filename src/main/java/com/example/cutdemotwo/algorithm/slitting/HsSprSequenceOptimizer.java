@@ -257,7 +257,7 @@ final class HsSprSequenceOptimizer {
         long tInit = System.nanoTime();
         InitCandidate bestInit = screenCandidateBases(
                 nOrd, orderWidths, orderDemands, orderWIdx, widths, ep.demands(),
-                physSorted, zLb, problem.maxWidthMm(), allOrdersEvenAndEvenLb,
+                physSorted, zLb, problem.maxWidthMm(), problem.timeLimitSeconds(), allOrdersEvenAndEvenLb,
                 oddBases, evalBasesLimit, smallSymmetric && !fastHintSolver, subSolver, deadlineNanos);
         if (bestInit == null) {
             emitProfile("3.初筛候选总计", tInit, "feasible=false");
@@ -269,13 +269,13 @@ final class HsSprSequenceOptimizer {
         List<PhysPat> lnsPhysPool = physSorted;
         if (bestInit.useLe4Pool()) {
             List<PhysPat> filteredLe4 = physSorted.stream().filter(p -> p.wIdx.length <= 4).toList();
-            if (!filteredLe4.isEmpty()) {
+            if (!filteredLe4.isEmpty() && (fastHintSolver || filteredLe4.size() * 100L >= physSorted.size() * 85L)) {
                 lnsPhysPool = filteredLe4;
             }
         }
 
         // 4. 固定步数确定性 2-var / 3-var 半空间微邻域 LNS（持有了合法 incumbent，任何子阶段超时绝不丢失解）
-        int[] roundsCfg = resolveDeterministicRounds(nOrd, problem.timeLimitSeconds(), subSolver.roundScale());
+        int[] roundsCfg = resolveDeterministicRounds(nOrd, physSorted.size(), problem.timeLimitSeconds(), subSolver.roundScale());
         int rounds2v = roundsCfg[0];
         int rounds3v = roundsCfg[1];
         int nodeLim2v = roundsCfg[2];
@@ -311,6 +311,11 @@ final class HsSprSequenceOptimizer {
             if (rnd == rounds2v + 1) {
                 noImproveStreak = 0;
             }
+            boolean denseModHighs = !fastHintSolver && nOrd >= 70 && physSorted.size() <= 15_000;
+            if (denseModHighs && !use3var && rnd > 28 && noImproveStreak >= 12) {
+                rnd = rounds2v;
+                continue;
+            }
             if (!fastHintSolver && !smallSymmetric && use3var && (rnd - rounds2v) >= 8 && noImproveStreak >= 10) {
                 break;
             }
@@ -323,7 +328,9 @@ final class HsSprSequenceOptimizer {
                     ? (nOrd <= 25 ? Math.min(n, 5) : Math.min(n, 6 + (rnd % 3)))
                     : (smallSymmetric
                             ? Math.min(n, 5)
-                            : (use3var ? Math.min(n, 5 + (rnd % 2)) : Math.min(n, (rnd % 3 == 0) ? 7 : (5 + (rnd % 2)))));
+                            : (denseModHighs
+                                    ? (use3var ? Math.min(n, 6 + (rnd % 3)) : Math.min(n, 7 + (rnd % 3)))
+                                    : (use3var ? Math.min(n, 5 + (rnd % 2)) : Math.min(n, (rnd % 3 == 0) ? 7 : (5 + (rnd % 2))))));
             List<Integer> selIndices = null;
             List<SeqUse> subItems = null;
             if (fastHintSolver) {
@@ -365,7 +372,9 @@ final class HsSprSequenceOptimizer {
 
             int maxLocalCols = fastHintSolver
                     ? (use3var ? 240 : 300)
-                    : (smallSymmetric ? (use3var ? 200 : 240) : (use3var ? 170 : 200));
+                    : (smallSymmetric ? (use3var ? 200 : 240)
+                            : (physSorted.size() > 15_000 ? (use3var ? 155 : 185)
+                                    : (nOrd >= 70 ? (use3var ? 170 : 200) : (use3var ? 170 : 200))));
             long tBuild = System.nanoTime();
             List<SeqKey> localCands = buildLocalCandidates(
                     subItems, subDemand, subDemByW, orderWidths, orderWIdx, m, bitWords,
@@ -703,7 +712,7 @@ final class HsSprSequenceOptimizer {
         return outcome;
     }
 
-    private static int[] resolveDeterministicRounds(int numOrders, int timeLimitSeconds, double roundScale) {
+    private static int[] resolveDeterministicRounds(int numOrders, int physCount, int timeLimitSeconds, double roundScale) {
         double timeScale = timeLimitSeconds >= 45 ? 1.0 : Math.max(0.25, timeLimitSeconds / 50.0);
         double combinedScale = timeScale * Math.max(0.3, Math.min(1.0, roundScale));
         boolean fastHintSolver = roundScale < 0.99;
@@ -727,9 +736,19 @@ final class HsSprSequenceOptimizer {
             int r3 = Math.max(3, (int) Math.round(16 * combinedScale));
             return new int[]{r2, r3, 16, 14};
         }
+        if (!fastHintSolver && numOrders >= 70 && physCount <= 15_000) {
+            int r2 = Math.max(5, (int) Math.round(42 * combinedScale));
+            int r3 = Math.max(3, (int) Math.round(12 * combinedScale));
+            return new int[]{r2, r3, 12, 10};
+        }
+        if (!fastHintSolver && numOrders >= 70) {
+            int r2 = Math.max(5, (int) Math.round(28 * combinedScale));
+            int r3 = Math.max(3, (int) Math.round(18 * combinedScale));
+            return new int[]{r2, r3, 10, 10};
+        }
         int r2 = Math.max(5, (int) Math.round(20 * combinedScale));
         int r3 = Math.max(3, (int) Math.round(14 * combinedScale));
-        return new int[]{r2, r3, 10, 10};
+        return new int[]{r2, r3, 10, 7};
     }
 
     private static List<PhysPat> buildSortedPhysPats(HighsPatternEnumerator.EnumeratedPatterns ep) {
@@ -1304,6 +1323,7 @@ final class HsSprSequenceOptimizer {
             List<PhysPat> physPool,
             int zLb,
             int maxWidthMm,
+            int timeLimitSeconds,
             boolean allowZeroOddBase,
             List<List<SeqKey>> oddBases,
             int evalBasesLimit,
@@ -1315,7 +1335,7 @@ final class HsSprSequenceOptimizer {
         if (allowZeroOddBase) {
             InitCandidate zeroCand = buildSingleBaseCandidate(
                     List.of(), nOrd, orderWidths, orderDemands, orderWIdx, widths,
-                    physPool, zLb, maxWidthMm, 0, true, subSolver, deadlineNanos);
+                    physPool, zLb, maxWidthMm, timeLimitSeconds, 0, true, subSolver, deadlineNanos);
             if (zeroCand != null) {
                 candidates.add(zeroCand);
             }
@@ -1370,7 +1390,7 @@ final class HsSprSequenceOptimizer {
                     try {
                         cand = buildSingleBaseCandidate(
                                 oddUses, nOrd, orderWidths, orderDemands, orderWIdx, widths,
-                                physPool, zLb, maxWidthMm, totOddCars, candidates.isEmpty(), subSolver, subDl);
+                                physPool, zLb, maxWidthMm, timeLimitSeconds, totOddCars, candidates.isEmpty(), subSolver, subDl);
                     } catch (RuntimeException ex) {
                         ComputationCancellation.check();
                         if (!candidates.isEmpty() && isTimeoutOrBudgetExhausted(ex, deadlineNanos, 1_800L)) {
@@ -1400,6 +1420,7 @@ final class HsSprSequenceOptimizer {
             List<PhysPat> physSorted,
             int zLb,
             int maxWidthMm,
+            int timeLimitSeconds,
             int totOddCars,
             boolean tryCompactLe4Seed,
             HsSprSubSolver subSolver,
@@ -1442,12 +1463,14 @@ final class HsSprSequenceOptimizer {
 
         InitCandidate fullCand = solveCandidateForHalfPhys(
                 oddUses, nOrd, orderWidths, orderDemands, orderWIdx, widths,
-                halfDemands, halfDemByW, halfCars, halfPhys, false, subSolver, deadlineNanos);
+                halfDemands, halfDemByW, halfCars, totalHalfWidthArea, maxWidthMm, timeLimitSeconds,
+                halfPhys, false, subSolver, deadlineNanos);
         if (fullCand == null) {
             return null;
         }
         boolean skipLe4OnLargeFastHint = subSolver.roundScale() < 0.99 && nOrd > 28;
-        if (!tryCompactLe4Seed || skipLe4OnLargeFastHint
+        boolean skipLe4OnHugeHighs = subSolver.roundScale() >= 0.99 && halfPhys.size() > 15_000;
+        if (!tryCompactLe4Seed || skipLe4OnLargeFastHint || skipLe4OnHugeHighs
                 || remainingMs(deadlineNanos) <= SAFE_FINALIZE_RESERVE_MS + 5_000L) {
             return fullCand;
         }
@@ -1461,6 +1484,11 @@ final class HsSprSequenceOptimizer {
         if (halfPhysLe4.isEmpty() || halfPhysLe4.size() == halfPhys.size()) {
             return fullCand;
         }
+        // HiGHS 中等规模（nOrd > 28）下仅当 le4 子池覆盖率 >= 85%（与后续 lnsPhysPool 切换门槛一致）时才执行 le4 分池 PK，避免低覆盖池空耗 10s
+        if (subSolver.roundScale() >= 0.99 && nOrd > 28
+                && halfPhysLe4.size() * 100L < halfPhys.size() * 85L) {
+            return fullCand;
+        }
 
         long tPkStart = System.nanoTime();
         long le4Dl = subDeadline(deadlineNanos, SAFE_FINALIZE_RESERVE_MS + 1_500L, 12_000L);
@@ -1468,7 +1496,8 @@ final class HsSprSequenceOptimizer {
         try {
             le4Cand = solveCandidateForHalfPhys(
                     oddUses, nOrd, orderWidths, orderDemands, orderWIdx, widths,
-                    halfDemands, halfDemByW, halfCars, halfPhysLe4, true, subSolver, le4Dl);
+                    halfDemands, halfDemByW, halfCars, totalHalfWidthArea, maxWidthMm, timeLimitSeconds,
+                    halfPhysLe4, true, subSolver, le4Dl);
         } catch (RuntimeException ex) {
             ComputationCancellation.check();
             if (!isTimeoutOrBudgetExhausted(ex, le4Dl, 0L)
@@ -1481,7 +1510,22 @@ final class HsSprSequenceOptimizer {
             return fullCand;
         }
 
-        boolean pickLe4 = le4Cand.rankScore().compareTo(fullCand.rankScore()) <= 0;
+        boolean pickLe4;
+        if (subSolver.roundScale() >= 0.99 && nOrd > 28) {
+            ScoreTuple fs = fullCand.rankScore();
+            ScoreTuple ls = le4Cand.rankScore();
+            long fRank = (long) fs.oneCar() * 100_000L
+                    + (long) (fs.physCount() * 2 + fs.seqGroups()) * 1_000L
+                    + (long) fs.lt4Car() * 10L
+                    + fs.mixedGroups();
+            long lRank = (long) ls.oneCar() * 100_000L
+                    + (long) (ls.physCount() * 2 + ls.seqGroups()) * 1_000L
+                    + (long) ls.lt4Car() * 10L
+                    + ls.mixedGroups();
+            pickLe4 = lRank < fRank || (lRank == fRank && ls.compareTo(fs) <= 0);
+        } else {
+            pickLe4 = le4Cand.rankScore().compareTo(fullCand.rankScore()) <= 0;
+        }
         InitCandidate winner = pickLe4 ? le4Cand : fullCand;
         emitProfile("3d.简洁子池分池PK", tPkStart,
                 "fullScore=" + fullCand.rankScore() + ",le4Score=" + le4Cand.rankScore()
@@ -1499,23 +1543,87 @@ final class HsSprSequenceOptimizer {
             int[] halfDemands,
             int[] halfDemByW,
             int halfCars,
+            long totalHalfWidthArea,
+            int maxWidthMm,
+            int timeLimitSeconds,
             List<PhysPat> halfPhys,
             boolean useLe4Pool,
             HsSprSubSolver subSolver,
             long deadlineNanos
     ) {
         int m = widths.length;
+        boolean fastHintSolver = subSolver.roundScale() < 0.99;
+        boolean smallTightHighs = !fastHintSolver && nOrd >= 10 && nOrd <= 20 && halfPhys.size() <= 500;
+        boolean moderateHighs = !fastHintSolver && nOrd > 28 && halfPhys.size() <= 15_000;
+        boolean massiveHighs = !fastHintSolver && nOrd > 28 && halfPhys.size() > 15_000;
         long tCandStart = System.nanoTime();
-        // 解紧凑物理种子 MIP
-        Map<PhysPat, Integer> physSeedSol = solveHalfSpacePhysSeed(
-                halfPhys, halfDemByW, halfCars, m, subSolver, deadlineNanos);
-        if (physSeedSol == null || physSeedSol.isEmpty()) return null;
-
-        long tInitGen = System.nanoTime();
-        Map<SeqKey, Integer> halfGreedy = greedyAssignPhys(
-                nOrd, orderWidths, orderDemands, orderWIdx, halfDemands, m, physSeedSol);
+        Set<String> oddPhysSigs = new HashSet<>();
+        for (SeqUse ou : oddUses) oddPhysSigs.add(ou.key().physSig);
+        Map<PhysPat, Integer> physSeedSol;
+        Map<SeqKey, Integer> halfGreedy;
+        Set<SeqKey> altGreedyKeys = new TreeSet<>();
+        long tInitGen;
+        if (fastHintSolver || (nOrd <= 28 && !smallTightHighs)) {
+            physSeedSol = solveHalfSpacePhysSeed(halfPhys, halfDemByW, halfCars, m, subSolver, deadlineNanos);
+            if (physSeedSol == null || physSeedSol.isEmpty()) return null;
+            tInitGen = System.nanoTime();
+            halfGreedy = greedyAssignPhys(nOrd, orderWidths, orderDemands, orderWIdx, halfDemands, m, physSeedSol);
+        } else if (moderateHighs || smallTightHighs) {
+            // 中等宽幅区间（ma <= 32, |P| <= 15,000）：多起点紧致池 + set-cover 紧 MIP（实测 53 单 21/24、86 单 phys=21、T29-50=25）
+            physSeedSol = solveHalfSpacePhysSeedTightHighs(
+                    halfPhys, halfDemByW, halfCars, totalHalfWidthArea, maxWidthMm,
+                    m, timeLimitSeconds, subSolver, deadlineNanos);
+            if (physSeedSol == null || physSeedSol.isEmpty()) return null;
+            tInitGen = System.nanoTime();
+            Map<SeqKey, Integer> gAligned = greedyAssignPhysAligned(nOrd, orderWidths, orderDemands, orderWIdx, halfDemands, m, physSeedSol);
+            if (nOrd >= 70) {
+                Map<SeqKey, Integer> gOrig = greedyAssignPhys(nOrd, orderWidths, orderDemands, orderWIdx, halfDemands, m, physSeedSol);
+                ScoreTuple sAligned = evaluateLifted(oddUses, gAligned);
+                ScoreTuple sOrig = evaluateLifted(oddUses, gOrig);
+                halfGreedy = sOrig.compareTo(sAligned) < 0 ? gOrig : gAligned;
+                altGreedyKeys.addAll(gOrig.keySet());
+                altGreedyKeys.addAll(gAligned.keySet());
+            } else {
+                halfGreedy = gAligned;
+            }
+        } else {
+            // 小规模（nOrd <= 28）或高维大空间（|P| > 15,000）：轻量化单/双物理种子（100% 确定性，110 单 38/63、T29-85(d5) 29 组）
+            List<Map<PhysPat, Integer>> physSeeds = solveHalfSpacePhysSeedsLeanHighs(
+                    halfPhys, halfDemByW, halfCars, totalHalfWidthArea, maxWidthMm,
+                    m, nOrd, timeLimitSeconds, oddPhysSigs, subSolver, deadlineNanos);
+            if (physSeeds.isEmpty()) return null;
+            tInitGen = System.nanoTime();
+            physSeedSol = null;
+            halfGreedy = null;
+            long bestSeedRank = Long.MAX_VALUE;
+            ScoreTuple bestSeedScore = null;
+            for (Map<PhysPat, Integer> seed : physSeeds) {
+                Map<SeqKey, Integer> gOrig = greedyAssignPhys(nOrd, orderWidths, orderDemands, orderWIdx, halfDemands, m, seed);
+                Map<SeqKey, Integer> gAligned = greedyAssignPhysAligned(nOrd, orderWidths, orderDemands, orderWIdx, halfDemands, m, seed);
+                ScoreTuple sOrig = evaluateLifted(oddUses, gOrig);
+                ScoreTuple sAligned = evaluateLifted(oddUses, gAligned);
+                Map<SeqKey, Integer> gBest = sAligned.compareTo(sOrig) < 0 ? gAligned : gOrig;
+                ScoreTuple sBest = sAligned.compareTo(sOrig) < 0 ? sAligned : sOrig;
+                long rank = (long) sBest.oneCar() * 100_000L
+                        + (long) (sBest.physCount() * 2 + sBest.seqGroups()) * 1_000L
+                        + (long) sBest.lt4Car() * 10L
+                        + sBest.mixedGroups();
+                if (physSeedSol == null || rank < bestSeedRank
+                        || (rank == bestSeedRank && sBest.compareTo(bestSeedScore) < 0)) {
+                    physSeedSol = seed;
+                    halfGreedy = gBest;
+                    bestSeedRank = rank;
+                    bestSeedScore = sBest;
+                    altGreedyKeys.clear();
+                    altGreedyKeys.addAll(gOrig.keySet());
+                    altGreedyKeys.addAll(gAligned.keySet());
+                }
+            }
+        }
 
         Set<SeqKey> cands = new TreeSet<>(halfGreedy.keySet());
+        cands.addAll(altGreedyKeys);
+        Set<SeqKey> mixedArchiveExtras = new TreeSet<>();
         for (SeqUse ou : oddUses) {
             if (ou.key().cap(halfDemands, halfCars) >= 1) cands.add(ou.key());
         }
@@ -1544,28 +1652,40 @@ final class HsSprSequenceOptimizer {
                 });
                 perW.add(fs.subList(0, Math.min(4, fs.size())));
             }
-            if (!pok) continue;
-            List<SeqKey> generated = new ArrayList<>();
-            enumerateSeqCombos(pat, perW, 0, new HashMap<>(), generated, orderWidths, orderWIdx, 100);
-            generated.sort((a, b) -> {
-                int r = Integer.compare(b.cap(halfDemands, halfCars), a.cap(halfDemands, halfCars));
-                return r != 0 ? r : a.compareTo(b);
-            });
-            for (int i = 0; i < Math.min(25, generated.size()); i++) {
-                cands.add(generated.get(i));
+            if (pok) {
+                List<SeqKey> generated = new ArrayList<>();
+                enumerateSeqCombos(pat, perW, 0, new HashMap<>(), generated, orderWidths, orderWIdx, 100);
+                generated.sort((a, b) -> {
+                    int r = Integer.compare(b.cap(halfDemands, halfCars), a.cap(halfDemands, halfCars));
+                    return r != 0 ? r : a.compareTo(b);
+                });
+                for (int i = 0; i < Math.min(25, generated.size()); i++) {
+                    cands.add(generated.get(i));
+                }
+            }
+            if (!fastHintSolver && nOrd > 28) {
+                boolean pureInitOnly = !moderateHighs || nOrd >= 70;
+                addBatchAlignedInitCands(pat, hByW, halfDemands, halfCars, orderWidths, orderWIdx,
+                        cands, pureInitOnly ? mixedArchiveExtras : cands);
             }
         }
 
-        boolean fastHintSolver = subSolver.roundScale() < 0.99;
-        int initMaxCols = fastHintSolver ? 340 : (nOrd > 28 ? 240 : 280);
-        List<SeqKey> candList = trimInitCands(cands, halfGreedy.keySet(), oddUses, halfDemands, halfCars, initMaxCols);
-        long initSubDl = subDeadline(deadlineNanos, SAFE_FINALIZE_RESERVE_MS, fastHintSolver ? 8_500L : 7_500L);
+        int initMaxCols = fastHintSolver
+                ? 340
+                : (moderateHighs ? (nOrd >= 70 ? 190 : 320) : (massiveHighs ? 230 : 260));
+        List<SeqKey> candList = (fastHintSolver || nOrd <= 28)
+                ? trimInitCands(cands, halfGreedy.keySet(), oddUses, halfDemands, halfCars, initMaxCols)
+                : trimInitCandsHighs(cands, halfGreedy.keySet(), oddUses, halfDemands, halfCars, initMaxCols);
+        long initSubDl = subDeadline(deadlineNanos, SAFE_FINALIZE_RESERVE_MS, moderateHighs ? 12_500L : 8_500L);
+        int initNodeLim = (fastHintSolver || nOrd <= 28)
+                ? 10
+                : (timeLimitSeconds <= 15 ? 6 : (moderateHighs ? (nOrd >= 70 ? 10 : 16) : 6));
         Map<SeqKey, Integer> half2Var = null;
         try {
             half2Var = solveHalfSpaceMip(
                     halfDemands, halfCars, candList, Set.of(), sortedEntries(halfGreedy),
-                    false, (fastHintSolver || nOrd <= 28) ? 10 : 6,
-                    fastHintSolver ? 8_000L : 6_500L, halfGreedy.size(), 30.0, 0.0, subSolver, initSubDl);
+                    false, initNodeLim,
+                    moderateHighs ? 12_000L : (fastHintSolver ? 8_000L : 6_500L), halfGreedy.size(), 30.0, 0.0, subSolver, initSubDl);
         } catch (RuntimeException ex) {
             ComputationCancellation.check();
             if (!isTimeoutOrBudgetExhausted(ex, initSubDl, 0L)
@@ -1575,6 +1695,7 @@ final class HsSprSequenceOptimizer {
         }
         Map<SeqKey, Integer> chosenHalf = (half2Var != null && !half2Var.isEmpty() && half2Var.size() <= halfGreedy.size())
                 ? half2Var : halfGreedy;
+        cands.addAll(mixedArchiveExtras);
 
         ScoreTuple score = evaluateLifted(oddUses, chosenHalf);
         emitProfile("3c.初始候选生成", tInitGen, "greedyGrp=" + halfGreedy.size() + ",cands=" + candList.size()
@@ -1775,6 +1896,821 @@ final class HsSprSequenceOptimizer {
         return sol;
     }
 
+    /**
+     * HiGHS 中等宽幅区间（{@code |P| <= 15,000}）紧致物理种子求解器（100% 确定性）：
+     * 施加精确余量上界 {@code u_slk} + 含 {@code sum(x)==halfCars} 多起点 IR-L1 紧致池（{@code k <= 260}）
+     * + {@code x_j >= y_j} 与宽幅集合覆盖割平面（{@code nl=60}，{@code timeLimit=15s} 保证节点上限终止）。
+     */
+    private static Map<PhysPat, Integer> solveHalfSpacePhysSeedTightHighs(
+            List<PhysPat> halfPhys,
+            int[] halfDemByW,
+            int halfCars,
+            long totalHalfWidthArea,
+            int maxWidthMm,
+            int m,
+            int timeLimitSeconds,
+            HsSprSubSolver subSolver,
+            long deadlineNanos
+    ) {
+        List<Integer> activeW = new ArrayList<>();
+        int[] wiToRow = new int[m];
+        Arrays.fill(wiToRow, -1);
+        for (int i = 0; i < m; i++) {
+            if (halfDemByW[i] > 0) {
+                wiToRow[i] = activeW.size();
+                activeW.add(i);
+            }
+        }
+        int ma = activeW.size();
+        int maxPatW = maxWidthMm;
+        for (PhysPat p : halfPhys) {
+            if (p.totalWidth > maxPatW) maxPatW = p.totalWidth;
+        }
+        long sHalf = (long) halfCars * maxPatW - totalHalfWidthArea;
+        if (sHalf < 0L) return null;
+
+        List<PhysPat> validPhys = new ArrayList<>(halfPhys.size());
+        int[] rawCaps = new int[halfPhys.size()];
+        int validNnz = 0;
+        for (PhysPat p : halfPhys) {
+            int cap = halfCars;
+            for (int k = 0; k < p.wIdx.length; k++) {
+                cap = Math.min(cap, halfDemByW[p.wIdx[k]] / p.cnts[k]);
+            }
+            int sp = maxPatW - p.totalWidth;
+            if (sp > 0) {
+                long uSlk = sHalf / sp;
+                if (uSlk < cap) cap = (int) uSlk;
+            }
+            if (cap >= 1) {
+                rawCaps[validPhys.size()] = cap;
+                validPhys.add(p);
+                validNnz += p.wIdx.length + 1;
+            }
+        }
+        int nValid = validPhys.size();
+        if (nValid == 0) return null;
+        int[] caps = Arrays.copyOf(rawCaps, nValid);
+
+        int[] colPtr = new int[nValid + 1];
+        int[] rowIdx = new int[validNnz];
+        double[] rowVal = new double[validNnz];
+        int ptr = 0;
+        for (int j = 0; j < nValid; j++) {
+            colPtr[j] = ptr;
+            PhysPat p = validPhys.get(j);
+            for (int k = 0; k < p.wIdx.length; k++) {
+                rowIdx[ptr] = wiToRow[p.wIdx[k]];
+                rowVal[ptr] = p.cnts[k];
+                ptr++;
+            }
+            rowIdx[ptr] = ma;
+            rowVal[ptr] = 1.0;
+            ptr++;
+        }
+        colPtr[nValid] = ptr;
+
+        int lpRows = ma + 1;
+        HsSprSubSolver.RowSense[] lpSense = new HsSprSubSolver.RowSense[lpRows];
+        Arrays.fill(lpSense, HsSprSubSolver.RowSense.EQ);
+        double[] lpRhs = new double[lpRows];
+        for (int r = 0; r < ma; r++) lpRhs[r] = halfDemByW[activeW.get(r)];
+        lpRhs[ma] = halfCars;
+        double[] lb = new double[nValid];
+        double[] ub = new double[nValid];
+        double[] invU = new double[nValid];
+        double[] slackPen = new double[nValid];
+        double[] distinct = new double[nValid];
+        double[] exactHits = new double[nValid];
+        double[] maxRatio = new double[nValid];
+        double avgSlack = Math.max(1.0, (double) sHalf / Math.max(1, halfCars));
+        for (int j = 0; j < nValid; j++) {
+            PhysPat p = validPhys.get(j);
+            int u = caps[j];
+            ub[j] = u;
+            invU[j] = 1.0 / u;
+            int sp = maxPatW - p.totalWidth;
+            slackPen[j] = 1.0 + sp / (avgSlack * 4.0 + 10.0);
+            distinct[j] = p.wIdx.length;
+            int hits = 0;
+            double ratio = 0.0;
+            for (int k = 0; k < p.wIdx.length; k++) {
+                int dem = halfDemByW[p.wIdx[k]];
+                int prod = p.cnts[k] * u;
+                if (prod == dem) hits++;
+                ratio += (double) prod / Math.max(1, dem);
+            }
+            exactHits[j] = hits;
+            maxRatio[j] = ratio;
+        }
+
+        long tIrl1 = System.nanoTime();
+        HsSprSubSolver.LpResult lp0 = subSolver.solveLp(
+                new HsSprSubSolver.LpModel(nValid, lpRows, invU, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                deadlineNanos);
+        if (!lp0.feasible()) {
+            emitProfile("3a.IR-L1稀疏列选取", tIrl1, "feasible=false,nValid=" + nValid);
+            return null;
+        }
+
+        int targetPoolCap = nValid <= 400 ? nValid : 260;
+        List<Integer> poolIndices;
+        double[] colScore = new double[nValid];
+        int[] colHits = new int[nValid];
+        Set<Integer> finalSupp = new HashSet<>();
+        Set<Integer> allSupp = new HashSet<>();
+        if (nValid <= targetPoolCap) {
+            poolIndices = rangeList(nValid);
+        } else {
+            double[] x0 = lp0.values();
+            for (int j = 0; j < nValid; j++) {
+                if (x0[j] > 1e-6) {
+                    allSupp.add(j);
+                    finalSupp.add(j);
+                    colHits[j]++;
+                    colScore[j] += 3.0 + 2.0 * (x0[j] / caps[j]);
+                }
+            }
+            SplittableRandom rng = new SplittableRandom(20260417L);
+            boolean tightBudget = timeLimitSeconds <= 15;
+            int numStarts = tightBudget ? 1 : 3;
+            double[] epsList = new double[]{0.4, 0.05};
+            {
+                double[] w = new double[nValid];
+                for (int j = 0; j < nValid; j++) w[j] = 1.0 / (x0[j] + 0.08);
+                HsSprSubSolver.LpResult rl = subSolver.solveLp(
+                        new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                        deadlineNanos);
+                if (rl.feasible()) {
+                    double[] x = rl.values();
+                    for (int j = 0; j < nValid; j++) {
+                        if (x[j] > 1e-6) {
+                            allSupp.add(j);
+                            finalSupp.add(j);
+                            colHits[j]++;
+                            colScore[j] += 3.0 + 2.0 * (x[j] / caps[j]);
+                        }
+                    }
+                }
+            }
+            for (int st = 0; st < numStarts; st++) {
+                double[] w = new double[nValid];
+                for (int j = 0; j < nValid; j++) {
+                    if (st == 0) {
+                        w[j] = slackPen[j] / (caps[j] * (1.0 + 0.45 * distinct[j]));
+                    } else if (st == 1) {
+                        w[j] = 1.0 / (caps[j] * (1.0 + 0.6 * exactHits[j] + 0.35 * maxRatio[j]));
+                    } else {
+                        w[j] = (1.0 / Math.pow(caps[j], 0.75)) / (1.0 + 0.35 * distinct[j] + 0.2 * rng.nextDouble());
+                    }
+                }
+                double[] prevX = null;
+                for (int ei = 0; ei < epsList.length; ei++) {
+                    HsSprSubSolver.LpResult rl = subSolver.solveLp(
+                            new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                            deadlineNanos);
+                    if (!rl.feasible()) break;
+                    double[] x = rl.values();
+                    boolean isLast = (ei == epsList.length - 1);
+                    double maxDiff = 0.0;
+                    for (int j = 0; j < nValid; j++) {
+                        if (x[j] > 1e-6) {
+                            allSupp.add(j);
+                            colHits[j]++;
+                            colScore[j] += (isLast ? 3.0 : 1.0) + 2.0 * (x[j] / caps[j]);
+                            if (isLast) finalSupp.add(j);
+                        }
+                        if (prevX != null) {
+                            double d = Math.abs(x[j] - prevX[j]);
+                            if (d > maxDiff) maxDiff = d;
+                        }
+                    }
+                    if (prevX != null && maxDiff < 1e-5) {
+                        for (int j = 0; j < nValid; j++) {
+                            if (x[j] > 1e-6) finalSupp.add(j);
+                        }
+                        break;
+                    }
+                    prevX = x;
+                    double eps = epsList[ei];
+                    for (int j = 0; j < nValid; j++) w[j] = 1.0 / (x[j] + eps);
+                }
+            }
+            if (!tightBudget) {
+                double[] wDiv = new double[nValid];
+                for (int j = 0; j < nValid; j++) {
+                    wDiv[j] = invU[j] * (1.0 + 2.0 * colHits[j]) * (1.0 + 0.25 * rng.nextDouble());
+                }
+                for (int ds = 0; ds < 2; ds++) {
+                    HsSprSubSolver.LpResult rl = subSolver.solveLp(
+                            new HsSprSubSolver.LpModel(nValid, lpRows, wDiv, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                            deadlineNanos);
+                    if (!rl.feasible()) break;
+                    double[] x = rl.values();
+                    for (int j = 0; j < nValid; j++) {
+                        if (x[j] > 1e-6) {
+                            allSupp.add(j);
+                            finalSupp.add(j);
+                            colHits[j]++;
+                            colScore[j] += 2.0 + (x[j] / caps[j]);
+                        }
+                    }
+                    for (int j = 0; j < nValid; j++) wDiv[j] = 1.0 / (x[j] + 0.1);
+                }
+            }
+            poolIndices = pickTightPhysPool(nValid, targetPoolCap, finalSupp, allSupp, colScore, caps, exactHits, maxRatio, distinct, slackPen);
+        }
+        emitProfile("3a.IR-L1稀疏列选取", tIrl1, "nFull=" + halfPhys.size() + ",nValid=" + nValid + ",supp=" + allSupp.size() + ",pool=" + poolIndices.size());
+
+        int seedNodeLim = timeLimitSeconds <= 15 ? 15 : 60;
+        Map<PhysPat, Integer> sol = solveTightPhysSeedMip(
+                validPhys, poolIndices, caps, colPtr, rowIdx, rowVal, lpRhs, ma, halfCars,
+                seedNodeLim, 15_000L, subSolver, deadlineNanos);
+        if (sol == null && nValid > poolIndices.size()) {
+            List<Integer> wider = pickTightPhysPool(
+                    nValid, Math.min(nValid, 550), finalSupp, allSupp, colScore, caps, exactHits, maxRatio, distinct, slackPen);
+            sol = solveTightPhysSeedMip(
+                    validPhys, wider, caps, colPtr, rowIdx, rowVal, lpRhs, ma, halfCars,
+                    20, 15_000L, subSolver, deadlineNanos);
+        }
+        return sol;
+    }
+
+    private static List<Integer> pickTightPhysPool(
+            int nValid,
+            int poolLimit,
+            Set<Integer> finalSupp,
+            Set<Integer> allSupp,
+            double[] colScore,
+            int[] caps,
+            double[] exactHits,
+            double[] maxRatio,
+            double[] distinct,
+            double[] slackPen
+    ) {
+        Set<Integer> sel = new TreeSet<>();
+        List<Integer> suppList = new ArrayList<>(allSupp);
+        suppList.sort((a, b) -> {
+            int c = Integer.compare(finalSupp.contains(b) ? 1 : 0, finalSupp.contains(a) ? 1 : 0);
+            if (c != 0) return c;
+            c = Double.compare(colScore[b], colScore[a]);
+            if (c != 0) return c;
+            c = Integer.compare(caps[b], caps[a]);
+            return c != 0 ? c : Integer.compare(a, b);
+        });
+        for (int idx : suppList) {
+            if (sel.size() >= poolLimit) break;
+            sel.add(idx);
+        }
+        if (sel.size() < poolLimit) {
+            record RemItem(double score, int idx) {}
+            List<RemItem> rem = new ArrayList<>(nValid - sel.size());
+            for (int j = 0; j < nValid; j++) {
+                if (!sel.contains(j)) {
+                    double sc = (2.0 * exactHits[j] + maxRatio[j] + 0.2 * distinct[j]) / slackPen[j];
+                    rem.add(new RemItem(sc, j));
+                }
+            }
+            rem.sort((a, b) -> {
+                int c = Double.compare(b.score, a.score);
+                return c != 0 ? c : Integer.compare(a.idx, b.idx);
+            });
+            int need = Math.min(rem.size(), poolLimit - sel.size());
+            for (int i = 0; i < need; i++) sel.add(rem.get(i).idx);
+        }
+        return new ArrayList<>(sel);
+    }
+
+    private static Map<PhysPat, Integer> solveTightPhysSeedMip(
+            List<PhysPat> validPhys,
+            List<Integer> poolIndices,
+            int[] caps,
+            int[] colPtr,
+            int[] rowIdx,
+            double[] rowVal,
+            double[] lpRhs,
+            int ma,
+            int halfCars,
+            int seedNodeLim,
+            long timeLimitMs,
+            HsSprSubSolver subSolver,
+            long deadlineNanos
+    ) {
+        long tSeedMip = System.nanoTime();
+        int k = poolIndices.size();
+        int nVars = 2 * k;
+        int nRows = ma + 1 + 2 * k + ma;
+        HsSprSubSolver.RowSense[] sense = new HsSprSubSolver.RowSense[nRows];
+        double[] rhs = new double[nRows];
+        for (int r = 0; r < ma; r++) {
+            sense[r] = HsSprSubSolver.RowSense.EQ;
+            rhs[r] = lpRhs[r];
+        }
+        sense[ma] = HsSprSubSolver.RowSense.EQ;
+        rhs[ma] = halfCars;
+        int linkBase = ma + 1;
+        for (int j = 0; j < k; j++) {
+            sense[linkBase + 2 * j] = HsSprSubSolver.RowSense.LE;
+            rhs[linkBase + 2 * j] = 0.0;
+            sense[linkBase + 2 * j + 1] = HsSprSubSolver.RowSense.GE;
+            rhs[linkBase + 2 * j + 1] = 0.0;
+        }
+        int covBase = linkBase + 2 * k;
+        for (int r = 0; r < ma; r++) {
+            sense[covBase + r] = HsSprSubSolver.RowSense.GE;
+            rhs[covBase + r] = 1.0;
+        }
+
+        int mNnz = 0;
+        for (int j = 0; j < k; j++) {
+            int orig = poolIndices.get(j);
+            int wCount = (colPtr[orig + 1] - colPtr[orig]) - 1;
+            mNnz += 2 * wCount + 5;
+        }
+        int[] mColPtr = new int[nVars + 1];
+        int[] mRowIdx = new int[mNnz];
+        double[] mRowVal = new double[mNnz];
+        int mPtr = 0;
+        for (int j = 0; j < k; j++) {
+            mColPtr[j] = mPtr;
+            int orig = poolIndices.get(j);
+            for (int e = colPtr[orig]; e < colPtr[orig + 1]; e++) {
+                mRowIdx[mPtr] = rowIdx[e];
+                mRowVal[mPtr] = rowVal[e];
+                mPtr++;
+            }
+            mRowIdx[mPtr] = linkBase + 2 * j;
+            mRowVal[mPtr] = 1.0;
+            mPtr++;
+            mRowIdx[mPtr] = linkBase + 2 * j + 1;
+            mRowVal[mPtr] = 1.0;
+            mPtr++;
+        }
+        for (int j = 0; j < k; j++) {
+            mColPtr[k + j] = mPtr;
+            int orig = poolIndices.get(j);
+            mRowIdx[mPtr] = linkBase + 2 * j;
+            mRowVal[mPtr] = -caps[orig];
+            mPtr++;
+            mRowIdx[mPtr] = linkBase + 2 * j + 1;
+            mRowVal[mPtr] = -1.0;
+            mPtr++;
+            for (int e = colPtr[orig]; e < colPtr[orig + 1] - 1; e++) {
+                mRowIdx[mPtr] = covBase + rowIdx[e];
+                mRowVal[mPtr] = 1.0;
+                mPtr++;
+            }
+        }
+        mColPtr[nVars] = mPtr;
+
+        double[] mObj = new double[nVars];
+        double[] mLb = new double[nVars];
+        double[] mUb = new double[nVars];
+        boolean[] mInteg = new boolean[nVars];
+        Arrays.fill(mInteg, true);
+        for (int j = 0; j < k; j++) {
+            mUb[j] = caps[poolIndices.get(j)];
+            mObj[k + j] = 1.0 + j * 1e-7;
+            mUb[k + j] = 1.0;
+        }
+
+        HsSprSubSolver.MipResult res = subSolver.solveMip(
+                new HsSprSubSolver.MipModel(nVars, nRows, mObj, mLb, mUb, mInteg, sense, rhs,
+                        mColPtr, mRowIdx, mRowVal, null, seedNodeLim, timeLimitMs),
+                deadlineNanos);
+        if (!res.feasible()) {
+            emitProfile("3b.半空间物理种子MIP", tSeedMip, "feasible=false,k=" + k + ",nl=" + seedNodeLim);
+            return null;
+        }
+        Map<PhysPat, Integer> sol = new LinkedHashMap<>();
+        for (int j = 0; j < k; j++) {
+            int val = (int) Math.round(res.values()[j]);
+            if (val > 0) {
+                sol.put(validPhys.get(poolIndices.get(j)), val);
+            }
+        }
+        emitProfile("3b.半空间物理种子MIP", tSeedMip, "feasible=true,k=" + k + ",nl=" + seedNodeLim + ",physPats=" + sol.size());
+        return sol;
+    }
+
+    /**
+     * HiGHS 小规模（{@code nOrd <= 28}）及高维大空间（{@code |P| > 15,000}）轻量多物理种子求解器（100% 确定性）：
+     * 仅 5 次含 {@code sum(x) == halfCars} 的 IR-L1 稀疏发现 + 2 组互补轻量化 MIP 种子（紧致池+奇数基复用 vs 宽均衡池+纯单位权重）。
+     */
+    private static List<Map<PhysPat, Integer>> solveHalfSpacePhysSeedsLeanHighs(
+            List<PhysPat> halfPhys,
+            int[] halfDemByW,
+            int halfCars,
+            long totalHalfWidthArea,
+            int maxWidthMm,
+            int m,
+            int nOrd,
+            int timeLimitSeconds,
+            Set<String> oddPhysSigs,
+            HsSprSubSolver subSolver,
+            long deadlineNanos
+    ) {
+        List<Integer> activeW = new ArrayList<>();
+        int[] wiToRow = new int[m];
+        Arrays.fill(wiToRow, -1);
+        for (int i = 0; i < m; i++) {
+            if (halfDemByW[i] > 0) {
+                wiToRow[i] = activeW.size();
+                activeW.add(i);
+            }
+        }
+        int ma = activeW.size();
+        int maxPatW = maxWidthMm;
+        for (PhysPat p : halfPhys) {
+            if (p.totalWidth > maxPatW) maxPatW = p.totalWidth;
+        }
+        long sHalf = (long) halfCars * maxPatW - totalHalfWidthArea;
+        if (sHalf < 0L) return List.of();
+
+        List<PhysPat> validPhys = new ArrayList<>(halfPhys.size());
+        int[] rawCaps = new int[halfPhys.size()];
+        int validNnz = 0;
+        for (PhysPat p : halfPhys) {
+            int cap = halfCars;
+            for (int k = 0; k < p.wIdx.length; k++) {
+                cap = Math.min(cap, halfDemByW[p.wIdx[k]] / p.cnts[k]);
+            }
+            int sp = maxPatW - p.totalWidth;
+            if (sp > 0) {
+                long uSlk = sHalf / sp;
+                if (uSlk < cap) cap = (int) uSlk;
+            }
+            if (cap >= 1) {
+                rawCaps[validPhys.size()] = cap;
+                validPhys.add(p);
+                validNnz += p.wIdx.length + 1;
+            }
+        }
+        int nValid = validPhys.size();
+        if (nValid == 0) return List.of();
+        int[] caps = Arrays.copyOf(rawCaps, nValid);
+
+        int[] colPtr = new int[nValid + 1];
+        int[] rowIdx = new int[validNnz];
+        double[] rowVal = new double[validNnz];
+        int ptr = 0;
+        for (int j = 0; j < nValid; j++) {
+            colPtr[j] = ptr;
+            PhysPat p = validPhys.get(j);
+            for (int k = 0; k < p.wIdx.length; k++) {
+                rowIdx[ptr] = wiToRow[p.wIdx[k]];
+                rowVal[ptr] = p.cnts[k];
+                ptr++;
+            }
+            rowIdx[ptr] = ma;
+            rowVal[ptr] = 1.0;
+            ptr++;
+        }
+        colPtr[nValid] = ptr;
+
+        int lpRows = ma + 1;
+        HsSprSubSolver.RowSense[] lpSense = new HsSprSubSolver.RowSense[lpRows];
+        Arrays.fill(lpSense, HsSprSubSolver.RowSense.EQ);
+        double[] lpRhs = new double[lpRows];
+        for (int r = 0; r < ma; r++) lpRhs[r] = halfDemByW[activeW.get(r)];
+        lpRhs[ma] = halfCars;
+        double[] lb = new double[nValid];
+        double[] ub = new double[nValid];
+        double[] invU = new double[nValid];
+        double[] slackPen = new double[nValid];
+        double[] distinct = new double[nValid];
+        Set<Integer> mandatoryIdx = new TreeSet<>();
+        double avgSlack = Math.max(1.0, (double) sHalf / Math.max(1, halfCars));
+        for (int j = 0; j < nValid; j++) {
+            PhysPat p = validPhys.get(j);
+            int u = caps[j];
+            ub[j] = u;
+            invU[j] = 1.0 / (u + 1.0);
+            if (oddPhysSigs.contains(p.sig)) {
+                mandatoryIdx.add(j);
+            }
+            int sp = maxPatW - p.totalWidth;
+            slackPen[j] = 1.0 + sp / (avgSlack * 4.0 + 10.0);
+            distinct[j] = p.wIdx.length;
+        }
+
+        long tIrl1 = System.nanoTime();
+        HsSprSubSolver.LpResult lp0 = subSolver.solveLp(
+                new HsSprSubSolver.LpModel(nValid, lpRows, invU, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                deadlineNanos);
+        if (!lp0.feasible()) {
+            emitProfile("3a.IR-L1稀疏列选取", tIrl1, "feasible=false,nValid=" + nValid);
+            return List.of();
+        }
+
+        boolean tightBudget = timeLimitSeconds <= 15;
+        double[] colScore = new double[nValid];
+        int[] colHits = new int[nValid];
+        Set<Integer> finalSupp = new HashSet<>();
+        Set<Integer> allSupp = new HashSet<>();
+        if (nValid > 400) {
+            double[] x0 = lp0.values();
+            for (int j = 0; j < nValid; j++) {
+                if (x0[j] > 1e-6) {
+                    allSupp.add(j);
+                    finalSupp.add(j);
+                    colHits[j]++;
+                    colScore[j] += 3.0 + 2.0 * (x0[j] / caps[j]);
+                }
+            }
+            SplittableRandom rng = new SplittableRandom(20260417L);
+            {
+                double[] w = new double[nValid];
+                for (int j = 0; j < nValid; j++) w[j] = (1.0 / (x0[j] + 0.3)) / (caps[j] + 1.0);
+                HsSprSubSolver.LpResult rl = subSolver.solveLp(
+                        new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                        deadlineNanos);
+                if (rl.feasible()) {
+                    double[] x = rl.values();
+                    for (int j = 0; j < nValid; j++) {
+                        if (x[j] > 1e-6) {
+                            allSupp.add(j);
+                            finalSupp.add(j);
+                            colHits[j]++;
+                            colScore[j] += 3.0 + 2.0 * (x[j] / caps[j]);
+                        }
+                    }
+                }
+            }
+            {
+                double[] w = new double[nValid];
+                for (int j = 0; j < nValid; j++) w[j] = slackPen[j] / (caps[j] * (1.0 + 0.45 * distinct[j]));
+                HsSprSubSolver.LpResult rl2 = subSolver.solveLp(
+                        new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                        deadlineNanos);
+                if (rl2.feasible()) {
+                    double[] x2 = rl2.values();
+                    for (int j = 0; j < nValid; j++) {
+                        if (x2[j] > 1e-6) {
+                            allSupp.add(j);
+                            colHits[j]++;
+                            colScore[j] += 1.5 + 2.0 * (x2[j] / caps[j]);
+                        }
+                    }
+                    if (!tightBudget) {
+                        for (int j = 0; j < nValid; j++) w[j] = 1.0 / (x2[j] + 0.08);
+                        HsSprSubSolver.LpResult rl3 = subSolver.solveLp(
+                                new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                                deadlineNanos);
+                        if (rl3.feasible()) {
+                            double[] x3 = rl3.values();
+                            for (int j = 0; j < nValid; j++) {
+                                if (x3[j] > 1e-6) {
+                                    allSupp.add(j);
+                                    finalSupp.add(j);
+                                    colHits[j]++;
+                                    colScore[j] += 3.0 + 2.0 * (x3[j] / caps[j]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!tightBudget) {
+                double[] wDiv = new double[nValid];
+                for (int j = 0; j < nValid; j++) {
+                    wDiv[j] = invU[j] * (1.0 + 2.0 * colHits[j]) * (1.0 + 0.25 * rng.nextDouble());
+                }
+                HsSprSubSolver.LpResult rl4 = subSolver.solveLp(
+                        new HsSprSubSolver.LpModel(nValid, lpRows, wDiv, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                        deadlineNanos);
+                if (rl4.feasible()) {
+                    double[] x4 = rl4.values();
+                    for (int j = 0; j < nValid; j++) {
+                        if (x4[j] > 1e-6) {
+                            allSupp.add(j);
+                            finalSupp.add(j);
+                            colHits[j]++;
+                            colScore[j] += 2.5 + (x4[j] / caps[j]);
+                        }
+                    }
+                }
+            }
+        }
+
+        int k1Cap = nValid <= 400 ? nValid : Math.min(nValid, Math.max(240, Math.min(360, ma * 9)));
+        List<Integer> pool1 = nValid <= 400
+                ? rangeList(nValid)
+                : pickHighsPhysPool(validPhys, ma, wiToRow, nValid, k1Cap, mandatoryIdx, finalSupp, allSupp, colScore, caps);
+        emitProfile("3a.IR-L1稀疏列选取", tIrl1, "nFull=" + halfPhys.size() + ",nValid=" + nValid + ",supp=" + allSupp.size() + ",pool1=" + pool1.size());
+
+        List<Map<PhysPat, Integer>> seeds = new ArrayList<>(2);
+        int nl1 = tightBudget ? 8 : (nOrd <= 28 ? 8 : 14);
+        double wOdd1 = (nOrd > 28 && oddPhysSigs.size() >= 2) ? 0.25 : 1.0;
+        Map<PhysPat, Integer> s1 = solveLeanPhysSeedMip(
+                validPhys, pool1, caps, colPtr, rowIdx, rowVal, lpRhs, ma, halfCars,
+                oddPhysSigs, wOdd1, nl1, 15_000L, subSolver, deadlineNanos);
+        if (s1 != null && !s1.isEmpty()) {
+            seeds.add(s1);
+        }
+
+        if (!tightBudget && nOrd > 28 && nValid > 400) {
+            int k2Cap = Math.min(nValid, Math.max(460, Math.min(680, ma * 15)));
+            List<Integer> pool2 = pickHighsPhysPool(
+                    validPhys, ma, wiToRow, nValid, k2Cap, mandatoryIdx, finalSupp, allSupp, colScore, caps);
+            Map<PhysPat, Integer> s2 = solveLeanPhysSeedMip(
+                    validPhys, pool2, caps, colPtr, rowIdx, rowVal, lpRhs, ma, halfCars,
+                    oddPhysSigs, 1.0, 10, 15_000L, subSolver, deadlineNanos);
+            if (s2 != null && !s2.isEmpty()) {
+                seeds.add(s2);
+            }
+        }
+        if (seeds.isEmpty() && nValid > pool1.size()) {
+            List<Integer> wider = pickHighsPhysPool(
+                    validPhys, ma, wiToRow, nValid, Math.min(nValid, 800), mandatoryIdx, finalSupp, allSupp, colScore, caps);
+            Map<PhysPat, Integer> sFb = solveLeanPhysSeedMip(
+                    validPhys, wider, caps, colPtr, rowIdx, rowVal, lpRhs, ma, halfCars,
+                    oddPhysSigs, 1.0, 8, 15_000L, subSolver, deadlineNanos);
+            if (sFb != null && !sFb.isEmpty()) {
+                seeds.add(sFb);
+            }
+        }
+        return seeds;
+    }
+
+    private static List<Integer> rangeList(int n) {
+        List<Integer> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) out.add(i);
+        return out;
+    }
+
+    private static List<Integer> pickHighsPhysPool(
+            List<PhysPat> validPhys,
+            int ma,
+            int[] wiToRow,
+            int nValid,
+            int poolLimit,
+            Set<Integer> mandatoryIdx,
+            Set<Integer> finalSupp,
+            Set<Integer> allSupp,
+            double[] colScore,
+            int[] caps
+    ) {
+        Set<Integer> sel = new TreeSet<>(mandatoryIdx);
+        List<Integer> suppList = new ArrayList<>(allSupp);
+        suppList.sort((a, b) -> {
+            int c = Integer.compare(finalSupp.contains(b) ? 1 : 0, finalSupp.contains(a) ? 1 : 0);
+            if (c != 0) return c;
+            c = Double.compare(colScore[b], colScore[a]);
+            if (c != 0) return c;
+            c = Integer.compare(caps[b], caps[a]);
+            return c != 0 ? c : Integer.compare(a, b);
+        });
+        for (int idx : suppList) {
+            if (sel.size() >= poolLimit) break;
+            sel.add(idx);
+        }
+        if (sel.size() < poolLimit) {
+            int[] widthCov = new int[ma];
+            for (int idx : sel) {
+                PhysPat p = validPhys.get(idx);
+                for (int wi : p.wIdx) {
+                    int r = wiToRow[wi];
+                    if (r >= 0) widthCov[r]++;
+                }
+            }
+            record RemItem(int score, int idx) {}
+            List<RemItem> rem = new ArrayList<>(nValid - sel.size());
+            for (int j = 0; j < nValid; j++) {
+                if (!sel.contains(j)) {
+                    PhysPat p = validPhys.get(j);
+                    int sc = p.totalWidth + Math.min(caps[j], 30) * 6;
+                    rem.add(new RemItem(sc, j));
+                }
+            }
+            rem.sort((a, b) -> {
+                int c = Integer.compare(b.score, a.score);
+                return c != 0 ? c : Integer.compare(a.idx, b.idx);
+            });
+            for (RemItem it : rem) {
+                if (sel.size() >= poolLimit) break;
+                PhysPat p = validPhys.get(it.idx);
+                boolean helpsStarved = false;
+                for (int wi : p.wIdx) {
+                    int r = wiToRow[wi];
+                    if (r >= 0 && widthCov[r] < 4) {
+                        helpsStarved = true;
+                        break;
+                    }
+                }
+                if (helpsStarved && sel.add(it.idx)) {
+                    for (int wi : p.wIdx) {
+                        int r = wiToRow[wi];
+                        if (r >= 0) widthCov[r]++;
+                    }
+                }
+            }
+            for (RemItem it : rem) {
+                if (sel.size() >= poolLimit) break;
+                sel.add(it.idx);
+            }
+        }
+        return new ArrayList<>(sel);
+    }
+
+    private static Map<PhysPat, Integer> solveLeanPhysSeedMip(
+            List<PhysPat> validPhys,
+            List<Integer> poolIndices,
+            int[] caps,
+            int[] colPtr,
+            int[] rowIdx,
+            double[] rowVal,
+            double[] lpRhs,
+            int ma,
+            int halfCars,
+            Set<String> oddPhysSigs,
+            double oddReuseWeight,
+            int seedNodeLim,
+            long timeLimitMs,
+            HsSprSubSolver subSolver,
+            long deadlineNanos
+    ) {
+        long tSeedMip = System.nanoTime();
+        int k = poolIndices.size();
+        int nVars = 2 * k;
+        int nRows = ma + 1 + k;
+        HsSprSubSolver.RowSense[] sense = new HsSprSubSolver.RowSense[nRows];
+        double[] rhs = new double[nRows];
+        for (int r = 0; r < ma; r++) {
+            sense[r] = HsSprSubSolver.RowSense.EQ;
+            rhs[r] = lpRhs[r];
+        }
+        sense[ma] = HsSprSubSolver.RowSense.EQ;
+        rhs[ma] = halfCars;
+        int linkBase = ma + 1;
+        for (int j = 0; j < k; j++) {
+            sense[linkBase + j] = HsSprSubSolver.RowSense.LE;
+            rhs[linkBase + j] = 0.0;
+        }
+
+        int mNnz = 2 * k;
+        for (int j = 0; j < k; j++) {
+            int orig = poolIndices.get(j);
+            mNnz += (colPtr[orig + 1] - colPtr[orig]);
+        }
+        int[] mColPtr = new int[nVars + 1];
+        int[] mRowIdx = new int[mNnz];
+        double[] mRowVal = new double[mNnz];
+        int mPtr = 0;
+        for (int j = 0; j < k; j++) {
+            mColPtr[j] = mPtr;
+            int orig = poolIndices.get(j);
+            for (int e = colPtr[orig]; e < colPtr[orig + 1]; e++) {
+                mRowIdx[mPtr] = rowIdx[e];
+                mRowVal[mPtr] = rowVal[e];
+                mPtr++;
+            }
+            mRowIdx[mPtr] = linkBase + j;
+            mRowVal[mPtr] = 1.0;
+            mPtr++;
+        }
+        for (int j = 0; j < k; j++) {
+            mColPtr[k + j] = mPtr;
+            int orig = poolIndices.get(j);
+            mRowIdx[mPtr] = linkBase + j;
+            mRowVal[mPtr] = -caps[orig];
+            mPtr++;
+        }
+        mColPtr[nVars] = mPtr;
+
+        double[] mObj = new double[nVars];
+        double[] mLb = new double[nVars];
+        double[] mUb = new double[nVars];
+        boolean[] mInteg = new boolean[nVars];
+        Arrays.fill(mInteg, true);
+        for (int j = 0; j < k; j++) {
+            int orig = poolIndices.get(j);
+            PhysPat pat = validPhys.get(orig);
+            mUb[j] = caps[orig];
+            boolean reusedOddPhys = oddReuseWeight < 0.99 && oddPhysSigs.contains(pat.sig);
+            mObj[k + j] = (reusedOddPhys ? oddReuseWeight : 1.0) + j * 1e-7;
+            mUb[k + j] = 1.0;
+        }
+
+        HsSprSubSolver.MipResult res = subSolver.solveMip(
+                new HsSprSubSolver.MipModel(nVars, nRows, mObj, mLb, mUb, mInteg, sense, rhs,
+                        mColPtr, mRowIdx, mRowVal, null, seedNodeLim, timeLimitMs),
+                deadlineNanos);
+        if (!res.feasible()) {
+            emitProfile("3b.半空间物理种子MIP", tSeedMip, "feasible=false,k=" + k + ",nl=" + seedNodeLim);
+            return null;
+        }
+        Map<PhysPat, Integer> sol = new LinkedHashMap<>();
+        for (int j = 0; j < k; j++) {
+            int val = (int) Math.round(res.values()[j]);
+            if (val > 0) {
+                sol.put(validPhys.get(poolIndices.get(j)), val);
+            }
+        }
+        emitProfile("3b.半空间物理种子MIP", tSeedMip, "feasible=true,k=" + k + ",nl=" + seedNodeLim + ",wOdd=" + oddReuseWeight + ",physPats=" + sol.size());
+        return sol;
+    }
+
     private static Map<SeqKey, Integer> greedyAssignPhys(
             int nOrd,
             int[] orderWidths,
@@ -1873,6 +2809,287 @@ final class HsSprSequenceOptimizer {
         if (bA != bB) return Integer.compare(bA, bB);
         if (rem[a] != rem[b]) return Integer.compare(rem[a], rem[b]);
         return Integer.compare(b, a);
+    }
+
+    /**
+     * HiGHS 专用批量对齐物理→序号指派：
+     * 优先寻找跨宽幅同步精确清零多个订单的共同批量 {@code b}（消除大批量订单吃掉小批量导致碎片化），
+     * 并在混切回退时一次性按最大可行批量扣除，防止逐车拆分产生大量 1 车碎组。
+     */
+    private static Map<SeqKey, Integer> greedyAssignPhysAligned(
+            int nOrd,
+            int[] orderWidths,
+            int[] origOrderDemands,
+            int[] orderWIdx,
+            int[] demands,
+            int m,
+            Map<PhysPat, Integer> physSol
+    ) {
+        int[] rem = demands.clone();
+        @SuppressWarnings("unchecked")
+        List<Integer>[] byWi = new List[m];
+        for (int i = 0; i < m; i++) byWi[i] = new ArrayList<>();
+        for (int i = 0; i < nOrd; i++) byWi[orderWIdx[i]].add(i);
+
+        List<Map.Entry<PhysPat, Integer>> pats = new ArrayList<>(physSol.entrySet());
+        pats.sort((a, b) -> {
+            int r = Integer.compare(b.getValue(), a.getValue());
+            return r != 0 ? r : a.getKey().sig.compareTo(b.getKey().sig);
+        });
+
+        Map<SeqKey, Integer> seqCounts = new TreeMap<>();
+        for (var entry : pats) {
+            PhysPat pat = entry.getKey();
+            int remCars = entry.getValue();
+            while (remCars > 0) {
+                int L = pat.wIdx.length;
+                TreeSet<Integer> candBatches = new TreeSet<>(Collections.reverseOrder());
+                candBatches.add(remCars);
+                for (int k = 0; k < L; k++) {
+                    int wi = pat.wIdx[k], c = pat.cnts[k];
+                    for (int oid : byWi[wi]) {
+                        int b = rem[oid] / c;
+                        if (b >= 1) candBatches.add(Math.min(remCars, b));
+                    }
+                }
+
+                int bestBatch = 0;
+                int[] bestChosen = null;
+                long bestScore = Long.MIN_VALUE;
+
+                for (int b : candBatches) {
+                    int[] chosen = new int[L];
+                    boolean ok = true;
+                    int exactClears = 0;
+                    int noTinyRem = 0;
+                    for (int k = 0; k < L; k++) {
+                        int wi = pat.wIdx[k], c = pat.cnts[k];
+                        int need = c * b;
+                        int pick = -1;
+                        int pickTier = -1;
+                        for (int oid : byWi[wi]) {
+                            int r = rem[oid];
+                            if (r < need) continue;
+                            int remAfter = r - need;
+                            int tier = (remAfter == 0) ? 3
+                                    : ((remAfter >= 2 * c && remAfter % c == 0) ? 2
+                                    : (remAfter >= 2 * c ? 1 : 0));
+                            if (pick < 0 || tier > pickTier
+                                    || (tier == pickTier && r > rem[pick])
+                                    || (tier == pickTier && r == rem[pick] && oid < pick)) {
+                                pick = oid;
+                                pickTier = tier;
+                            }
+                        }
+                        if (pick < 0) { ok = false; break; }
+                        chosen[k] = pick;
+                        if (rem[pick] == need) exactClears++;
+                        if (rem[pick] == need || rem[pick] - need >= 2 * c) noTinyRem++;
+                    }
+                    if (!ok) continue;
+                    long sc = exactClears * 10_000L
+                            + (b == remCars ? 3_500L : 0L)
+                            + (b >= 2 ? 1_800L : 0L)
+                            + noTinyRem * 300L
+                            + b * 20L;
+                    if (sc > bestScore) {
+                        bestScore = sc;
+                        bestBatch = b;
+                        bestChosen = chosen;
+                    }
+                }
+
+                if (bestChosen != null && bestBatch >= 1) {
+                    Map<Integer, Integer> kd = new HashMap<>();
+                    for (int k = 0; k < L; k++) {
+                        kd.put(bestChosen[k], pat.cnts[k]);
+                        rem[bestChosen[k]] -= pat.cnts[k] * bestBatch;
+                    }
+                    seqCounts.merge(buildSeqKey(kd, orderWidths, orderWIdx, pat.totalWidth, pat.rollWidth), bestBatch, Integer::sum);
+                    remCars -= bestBatch;
+                } else {
+                    Map<Integer, Integer> kd = new HashMap<>();
+                    for (int k = 0; k < L; k++) {
+                        int wi = pat.wIdx[k], need = pat.cnts[k];
+                        List<Integer> cands = new ArrayList<>();
+                        int bestGe = -1;
+                        for (int oid : byWi[wi]) {
+                            if (rem[oid] > 0) {
+                                cands.add(oid);
+                                if (rem[oid] >= need && (bestGe < 0 || rem[oid] > rem[bestGe] || (rem[oid] == rem[bestGe] && oid < bestGe))) {
+                                    bestGe = oid;
+                                }
+                            }
+                        }
+                        if (bestGe >= 0) {
+                            kd.merge(bestGe, need, Integer::sum);
+                        } else {
+                            cands.sort((a, b) -> {
+                                int r = Integer.compare(rem[b], rem[a]);
+                                return r != 0 ? r : Integer.compare(a, b);
+                            });
+                            for (int oid : cands) {
+                                if (need == 0) break;
+                                int give = Math.min(need, rem[oid]);
+                                kd.merge(oid, give, Integer::sum);
+                                need -= give;
+                            }
+                        }
+                    }
+                    int mb = remCars;
+                    for (var ke : kd.entrySet()) {
+                        mb = Math.min(mb, rem[ke.getKey()] / ke.getValue());
+                    }
+                    mb = Math.max(1, mb);
+                    for (var ke : kd.entrySet()) {
+                        rem[ke.getKey()] -= ke.getValue() * mb;
+                    }
+                    seqCounts.merge(buildSeqKey(kd, orderWidths, orderWIdx, pat.totalWidth, pat.rollWidth), mb, Integer::sum);
+                    remCars -= mb;
+                }
+            }
+        }
+        return seqCounts;
+    }
+
+    /**
+     * 为 HiGHS 初始 2-var MIP 补充跨全订单的精确清零纯单与双单混切候选列（突破 top-4 订单截断盲区）。
+     */
+    private static void addBatchAlignedInitCands(
+            PhysPat pat,
+            List<Integer>[] hByW,
+            int[] halfDemands,
+            int halfCars,
+            int[] orderWidths,
+            int[] orderWIdx,
+            Set<SeqKey> pureCands,
+            Set<SeqKey> mixedExtras
+    ) {
+        int L = pat.wIdx.length;
+        TreeSet<Integer> batches = new TreeSet<>(Collections.reverseOrder());
+        for (int k = 0; k < L; k++) {
+            int wi = pat.wIdx[k], c = pat.cnts[k];
+            for (int oid : hByW[wi]) {
+                int d = halfDemands[oid];
+                if (d >= c && d % c == 0) {
+                    int b = d / c;
+                    if (b >= 1 && b <= halfCars) batches.add(b);
+                }
+            }
+        }
+        int addedBatches = 0;
+        for (int b : batches) {
+            if (addedBatches >= 24) break;
+            List<List<Integer>> perW = new ArrayList<>(L);
+            boolean ok = true;
+            int exactSlots = 0;
+            for (int k = 0; k < L; k++) {
+                int wi = pat.wIdx[k], c = pat.cnts[k];
+                int need = c * b;
+                List<Integer> exacts = new ArrayList<>();
+                List<Integer> others = new ArrayList<>();
+                for (int oid : hByW[wi]) {
+                    int d = halfDemands[oid];
+                    if (d == need) exacts.add(oid);
+                    else if (d > need) others.add(oid);
+                }
+                if (!exacts.isEmpty()) {
+                    exactSlots++;
+                    perW.add(exacts.subList(0, Math.min(2, exacts.size())));
+                } else if (!others.isEmpty()) {
+                    others.sort((x, y) -> {
+                        int rx = halfDemands[x] % c == 0 ? 1 : 0;
+                        int ry = halfDemands[y] % c == 0 ? 1 : 0;
+                        int cmp = Integer.compare(ry, rx);
+                        if (cmp != 0) return cmp;
+                        cmp = Integer.compare(halfDemands[y], halfDemands[x]);
+                        return cmp != 0 ? cmp : Integer.compare(x, y);
+                    });
+                    perW.add(others.subList(0, 1));
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok || exactSlots == 0) continue;
+            List<SeqKey> gen = new ArrayList<>(4);
+            enumerateSeqCombos(pat, perW, 0, new HashMap<>(), gen, orderWidths, orderWIdx, 4);
+            pureCands.addAll(gen);
+            addedBatches++;
+        }
+
+        // 同宽多条（c >= 2）的等批量双单混切对齐候选进入 archive 供 LNS 局部子问题使用（不增加 3c 全局 2-var 难度）
+        for (int splitPos = 0; splitPos < L; splitPos++) {
+            int wiS = pat.wIdx[splitPos], cS = pat.cnts[splitPos];
+            if (cS < 2 || hByW[wiS].size() < 2) continue;
+            Map<Integer, List<Integer>> byDem = new TreeMap<>(Collections.reverseOrder());
+            for (int oid : hByW[wiS]) {
+                byDem.computeIfAbsent(halfDemands[oid], k -> new ArrayList<>()).add(oid);
+            }
+            int pairAdded = 0;
+            for (var de : byDem.entrySet()) {
+                if (pairAdded >= 8) break;
+                int b = de.getKey();
+                List<Integer> same = de.getValue();
+                if (b < 1 || b > halfCars || same.size() < 2) continue;
+                if (cS == 2) {
+                    Map<Integer, Integer> kd = new HashMap<>();
+                    kd.put(same.get(0), 1);
+                    kd.put(same.get(1), 1);
+                    if (fillOtherWidthsForBatch(pat, splitPos, b, hByW, halfDemands, kd)) {
+                        mixedExtras.add(buildSeqKey(kd, orderWidths, orderWIdx, pat.totalWidth, pat.rollWidth));
+                        pairAdded++;
+                    }
+                } else if (cS >= 3 && same.size() >= 2) {
+                    if (cS == 4 && same.size() >= 4) {
+                        Map<Integer, Integer> kd = new HashMap<>();
+                        for (int t = 0; t < 4; t++) kd.put(same.get(t), 1);
+                        if (fillOtherWidthsForBatch(pat, splitPos, b, hByW, halfDemands, kd)) {
+                            mixedExtras.add(buildSeqKey(kd, orderWidths, orderWIdx, pat.totalWidth, pat.rollWidth));
+                            pairAdded++;
+                        }
+                    } else if (cS == 4 && b % 2 == 0) {
+                        Map<Integer, Integer> kd = new HashMap<>();
+                        kd.put(same.get(0), 2);
+                        kd.put(same.get(1), 2);
+                        if (fillOtherWidthsForBatch(pat, splitPos, b / 2, hByW, halfDemands, kd)) {
+                            mixedExtras.add(buildSeqKey(kd, orderWidths, orderWIdx, pat.totalWidth, pat.rollWidth));
+                            pairAdded++;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean fillOtherWidthsForBatch(
+            PhysPat pat,
+            int skipPos,
+            int batch,
+            List<Integer>[] hByW,
+            int[] halfDemands,
+            Map<Integer, Integer> kd
+    ) {
+        for (int k = 0; k < pat.wIdx.length; k++) {
+            if (k == skipPos) continue;
+            int wi = pat.wIdx[k], c = pat.cnts[k];
+            int need = c * batch;
+            int pick = -1;
+            int pickTier = -1;
+            for (int oid : hByW[wi]) {
+                int d = halfDemands[oid];
+                if (d < need) continue;
+                int tier = (d == need) ? 2 : (d % c == 0 ? 1 : 0);
+                if (pick < 0 || tier > pickTier || (tier == pickTier && d > halfDemands[pick])
+                        || (tier == pickTier && d == halfDemands[pick] && oid < pick)) {
+                    pick = oid;
+                    pickTier = tier;
+                }
+            }
+            if (pick < 0) return false;
+            kd.put(pick, c);
+        }
+        return true;
     }
 
     private static Map<SeqKey, Integer> solveHalfSpaceMip(
@@ -2385,6 +3602,46 @@ final class HsSprSequenceOptimizer {
         int remain = Math.max(0, maxCols - keep.size());
         for (int i = 0; i < Math.min(remain, extras.size()); i++) {
             keep.add(extras.get(i));
+        }
+        return new ArrayList<>(keep);
+    }
+
+    private static List<SeqKey> trimInitCandsHighs(
+            Set<SeqKey> cands,
+            Set<SeqKey> mustKeys,
+            List<SeqUse> oddUses,
+            int[] halfDemands,
+            int halfCars,
+            int maxCols
+    ) {
+        if (cands.size() <= maxCols) return new ArrayList<>(cands);
+        Set<SeqKey> keep = new TreeSet<>(mustKeys);
+        for (SeqUse ou : oddUses) {
+            if (cands.contains(ou.key())) keep.add(ou.key());
+        }
+        record ScoredInit(double score, SeqKey key) {}
+        List<ScoredInit> extras = new ArrayList<>();
+        for (SeqKey sk : cands) {
+            if (keep.contains(sk)) continue;
+            int cap = sk.cap(halfDemands, halfCars);
+            if (cap < 1) continue;
+            int exactClear = 0, remZero = 0;
+            for (int t = 0; t < sk.oids.length; t++) {
+                int d = halfDemands[sk.oids[t]], c = sk.counts[t];
+                if (d == c * cap) exactClear++;
+                if (d % c == 0) remZero++;
+            }
+            double sc = exactClear * 3000.0 + remZero * 400.0 + (cap >= 2 ? 350.0 : 0.0)
+                    + Math.min(cap, 25) * 40.0 + sk.totalWidth * 0.25 - (sk.mixed ? 150.0 : 0.0);
+            extras.add(new ScoredInit(sc, sk));
+        }
+        extras.sort((a, b) -> {
+            int c = Double.compare(b.score, a.score);
+            return c != 0 ? c : a.key.compareTo(b.key);
+        });
+        int remain = Math.max(0, maxCols - keep.size());
+        for (int i = 0; i < Math.min(remain, extras.size()); i++) {
+            keep.add(extras.get(i).key);
         }
         return new ArrayList<>(keep);
     }

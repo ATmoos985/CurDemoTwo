@@ -1,0 +1,5 @@
+# CurDemoTwo HiGHS (SciPy) 求解器跨设备锁定依赖清单
+# 兼容 Python >= 3.11（3.11 / 3.12 / 3.13 / 3.14），SciPy 1.17.1 内置 HiGHS 1.12.0。
+# 请通过 scripts/init-solver-env.ps1（Windows）或 scripts/init-solver-env.sh（Linux/macOS）安装到项目根目录 .venv-solver/。
+numpy==2.4.6
+scipy==1.17.1
