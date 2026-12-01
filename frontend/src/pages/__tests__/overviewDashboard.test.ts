@@ -312,25 +312,19 @@ describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () 
     expect(demoHtml).not.toContain('overview-switch-dashboard-btn');
   });
 
-  it('专题章节可聚焦，窗帘衬布示例展示整卷幅宽、订单组合与留边', () => {
+  it('聚焦服装与窗帘双场景对标，可聚焦各段落且严禁无关行业与未实现宣称', () => {
     const html = renderToStaticMarkup(React.createElement(OverviewDashboardPage));
-    const navigation = html.match(/<nav\b[^>]*aria-label="品牌页章节"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
-    expect(navigation).toBeTruthy();
-    const targets = Array.from(navigation!.matchAll(/aria-controls="([^"]+)"/g), match => match[1]);
-    expect(new Set(targets).size).toBe(4);
-    for (const target of targets) {
-      const openingTag = html.match(new RegExp(`<(?:section|footer)\\b[^>]*id="${target}"[^>]*>`, 'i'))?.[0];
+    for (const id of ['cp-scenarios', 'cp-capability-lab', 'cp-workflow', 'cp-example-library']) {
+      const openingTag = html.match(new RegExp(`<(?:section|footer)\\b[^>]*id="${id}"[^>]*>`, 'i'))?.[0];
       expect(openingTag).toMatch(/tabindex="-1"/i);
     }
-    expect(html).toContain('服装唛架');
+    expect(html).toContain('data-testid="scenario-tab-curtain"');
+    expect(html).toContain('data-testid="scenario-tab-garment"');
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*data-testid="scenario-tab-curtain"|<button[^>]*data-testid="scenario-tab-curtain"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*data-testid="scenario-tab-garment"|<button[^>]*data-testid="scenario-tab-garment"[^>]*aria-pressed="false"/);
+    expect(html).toContain('服装裁床');
     expect(html).toContain('窗帘家纺');
-    expect(html).not.toMatch(/钣金|卷膜分切|电子锯|机床零件/);
-
-    const slitting = html.match(/<section\b[^>]*id="cp-curtain-slitting"[^>]*>([\s\S]*?)<\/section>/)?.[1];
-    expect(slitting).toBeDefined();
-    expect(slitting).toMatch(/<h3\b[^>]*>一卷衬布，并幅分切<\/h3>/);
-    expect(slitting).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>订单组合 A<\/button>/);
-    expect(slitting).toMatch(/<button\b[^>]*aria-pressed="false"[^>]*>订单组合 B<\/button>/);
-    expect(slitting).toContain('1200 + 900 + 600 + 100（留边） = 2800 mm');
+    expect(html).not.toMatch(/钣金|卷膜分切|电子|机床零件/);
+    expect(html).not.toMatch(/对条对格|对花循环/);
   });
 });

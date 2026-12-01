@@ -10,7 +10,7 @@ routes:
 
 ## Sub-features
 
-- `HUB-01` 品牌宣传页。侧栏展开和收起时，点击 `.mp-nav-brand` 均进入 `#/overview`，并显示主标题「CutPlan 智能排样与下料优化平台」。首屏切换服装与窗帘，滚动阅读验布、对花、裁片与配带，可切换两组订单查看同一幅窗帘衬布的分切刀位及留边。衣片排法包含六项工艺。裁床交付展示 DXF 版型、PLT 唛架、G-Code 刀路与裁剪工单，实际试排进入 `#/showcase`。普通用户默认首页为 `#/workbench`。`DEMO` 登录后直达品牌页，精简侧栏保留徽标和示例沙盒，页内业务链接均通往沙盒。
+- `HUB-01` 品牌宣传页。侧栏展开和收起时，点击 `.mp-nav-brand` 均进入 `#/overview`，并显示唯一主标题「CutPlan 智能排样与下料优化平台」。页面聚焦**服装裁床**与**窗帘家纺**双场景，包含：首屏双场景排样全景舞台（可切换全景 / 成衣多码 / 窗帘避疵视角）、双场景「痛点 → 解法」对照与多门幅切换台、四项核心工艺防呆实验室（疵点 20 mm 避让、经向锁定与 180° 半转、手调碰撞拦截、余料与小片补缝）、四步工艺工作流时间线及收尾沙盒入口；实际试排进入 `#/showcase`。普通用户默认首页为 `#/workbench`。`DEMO` 登录后直达品牌页，精简侧栏保留徽标和示例沙盒，页内业务链接均通往沙盒。
 - `HUB-02`：`#/ai-hub` AI 协作与 MCP 接入中心。展示安全红线横幅（服务端 403 硬拦截 AI 锁库/报工/质检）、4 步向导（含 `Codex CLI` / `Claude Desktop` / `Cursor` / `Pi` 配置生成、脱敏与回环校验）、25 工具与 2 Resources / 3 Prompts 目录、4 套实战提示词及待审 AI 草案列表；工作台草案收件箱空态提供直达 `#/ai-hub` 引导按钮。
 - `HUB-03`：全站业务页面 RBAC 权限显性化。开启 `--auth` 后，`CuttingWorkbenchPage`（`PLAN_WRITE`）、`ResultsDetailPanel`（`EXECUTION_WRITE` / `PLAN_WRITE`）、`InventoryPage`（`WAREHOUSE_WRITE` / `QUALITY_WRITE`）、`InspectionPage`（`QUALITY_WRITE`）、`DocumentsPage`（`WAREHOUSE_WRITE`）、`ReconciliationPage`（`QUALITY_WRITE` / `PLAN_WRITE`）、`DemandCreatePage` / `DemandLibraryPage` / `ClusterCenterPage`（`PLAN_WRITE`）、`GarmentCutPlanPanel`（`PLAN_WRITE`）对无权角色保持全页面可读浏览与导出，同时展示可折叠 `RoleReadOnlyBanner` 并将越权写按钮置灰禁用（附带所需角色 `title` 提示）。
 
@@ -31,7 +31,7 @@ Preconditions: 已通过 `verify-ctl.mjs launch` 启动隔离实例且 `doctor` 
   - 只读聚合接口：`GET /api/v2/overview/summary`（免登及 5 角色 `200`，匿名 `--auth` 返回 `401`）。
   - 个人 Agent 自助凭据接口：`GET/POST /api/v2/auth/my-agents`、`POST /api/v2/auth/my-agents/{agentId}/revoke`（`ADMIN`/`PLANNER` 仅管理归属本人凭证，其他角色/Agent `403`）。
 
-品牌页专项验收使用隔离认证实例和演示专员账号。登录后核对标题、材料切换、裁边自动巡查、指针与键盘定位、自然滚动与手动选工序。切换两组衬布组合，核对各子卷与留边之和等于母卷幅宽。依次操作六项衣片排法和四份输出样张。在减少动态效果的浏览器中，确认首屏打开后镜头停稳，移动指针和按方向键仍能查看不同位置的布纹。在 859 × 840 窗口内自然滚动，核对同一画布随四道工序变化，再反向滚动回到验布。在 `1366×768` 与 `1920×1080` 分别使用浅色及暗色主题检查溢出和页面错误，保留实拍。清理隔离实例后复核正式状态文件 SHA-256 与草案目录指纹。
+品牌页专项验收使用隔离认证实例和演示专员账号。登录后核对唯一主标题、`brand-hero-canvas` 动效与滚出视口暂停、减少动态效果下画布静态非空且双场景切换（Pointer + 键盘 `Enter`）正常、四项工艺交互与四步工作流展示完整，且不出现第三方求解器词、运营驾驶舱或无关行业词。在 `1366×768` 与 `1920×1080` 分别使用浅色及暗色主题检查横向零溢出与零 `pageerror`。清理隔离实例后复核正式状态文件 SHA-256 与草案目录指纹。
 
 ## Gotchas
 

@@ -1,14 +1,9 @@
-@media (prefers-reduced-motion: no-preference) {
-  .cp-brand-wordmark { animation: cp-cover-title .7s cubic-bezier(.2,.7,.2,1) both; }
-  .cp-choice-detail, .cp-brand-intro { animation: cp-detail-in .28s ease-out; }
-  .cp-brand-primary svg { transition: transform .18s ease-out; }
-  .cp-brand-primary:hover svg { transform: translateX(3px); }
-}
-@keyframes cp-cover-title {
-  from { clip-path: inset(0 0 100%); transform: translateY(10px); }
-  to { clip-path: inset(-10%); transform: none; }
-}
-@keyframes cp-detail-in {
-  from { opacity: .25; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .cp-brand-page *,
+  .cp-brand-page *::before,
+  .cp-brand-page *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
