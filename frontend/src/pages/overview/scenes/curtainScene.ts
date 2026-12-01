@@ -1,8 +1,9 @@
 import type { BrandDrawFn } from '../BrandCanvas';
-import { drawDraftingMat, easeInOutCubic, easeOutCubic, getPalette, lerp } from './scenePalette';
+import { drawDraftingMat, drawPieceLabel, easeInOutCubic, easeOutCubic, getPalette, lerp } from './scenePalette';
 
 interface CurtainRect {
   label: string;
+  shortLabel: string;
   /** Tight compacted rect (normalized 0..1) */
   x: number;
   y: number;
@@ -16,13 +17,13 @@ interface CurtainRect {
 }
 
 const CURTAIN_PIECES: CurtainRect[] = [
-  { label: '主帘 A · 2650mm', x: 0.012, y: 0.055, w: 0.245, h: 0.890, looseDx: 0.01, looseDy: 0, tone: 'accent' },
-  { label: '主帘 B · 2650mm', x: 0.264, y: 0.055, w: 0.245, h: 0.615, looseDx: 0.05, looseDy: 0, tone: 'sky' },
-  { label: '窗幔 · 横裁', x: 0.264, y: 0.682, w: 0.245, h: 0.263, looseDx: 0.05, looseDy: 0.02, tone: 'amber' },
-  { label: '短帘 C · 避疵位', x: 0.516, y: 0.055, w: 0.165, h: 0.440, looseDx: 0.08, looseDy: 0.06, tone: 'sky' },
-  { label: '抱枕面 ×2', x: 0.688, y: 0.055, w: 0.145, h: 0.440, looseDx: 0.06, looseDy: 0, tone: 'amber' },
-  { label: '绑带 ×4', x: 0.516, y: 0.725, w: 0.317, h: 0.220, looseDx: 0.05, looseDy: -0.05, tone: 'mint' },
-  { label: '余料回库', x: 0.842, y: 0.055, w: 0.146, h: 0.890, looseDx: 0.02, looseDy: 0, tone: 'mint', isRemnant: true }
+  { label: '主帘 A · 2650mm', shortLabel: '主帘 A', x: 0.012, y: 0.055, w: 0.245, h: 0.890, looseDx: 0.01, looseDy: 0, tone: 'accent' },
+  { label: '主帘 B · 2650mm', shortLabel: '主帘 B', x: 0.264, y: 0.055, w: 0.245, h: 0.615, looseDx: 0.05, looseDy: 0, tone: 'sky' },
+  { label: '窗幔 · 横裁', shortLabel: '窗幔', x: 0.264, y: 0.682, w: 0.245, h: 0.263, looseDx: 0.05, looseDy: 0.02, tone: 'amber' },
+  { label: '短帘 C · 避疵位', shortLabel: '短帘 C', x: 0.516, y: 0.055, w: 0.165, h: 0.440, looseDx: 0.08, looseDy: 0.06, tone: 'sky' },
+  { label: '抱枕面 ×2', shortLabel: '抱枕', x: 0.688, y: 0.055, w: 0.145, h: 0.440, looseDx: 0.06, looseDy: 0, tone: 'amber' },
+  { label: '绑带 ×4', shortLabel: '绑带', x: 0.516, y: 0.725, w: 0.317, h: 0.220, looseDx: 0.05, looseDy: -0.05, tone: 'mint' },
+  { label: '余料回库', shortLabel: '余料', x: 0.842, y: 0.055, w: 0.146, h: 0.890, looseDx: 0.02, looseDy: 0, tone: 'mint', isRemnant: true }
 ];
 
 export function drawCurtainSlittingBed(
@@ -56,8 +57,8 @@ export function drawCurtainSlittingBed(
     bw,
     bh,
     pal,
-    `CURTAIN BED · 门幅 ${widthLabel} · 留边/避疵 20mm`,
-    stageText
+    bw < 480 ? `帘片 · 门幅 ${widthLabel}` : `CURTAIN BED · 门幅 ${widthLabel} · 留边/避疵 20mm`,
+    bw < 480 ? undefined : stageText
   );
 
   ctx.save();
@@ -117,7 +118,7 @@ export function drawCurtainSlittingBed(
     ctx.fillStyle = p.isRemnant ? pal.mint : pal.ink;
     ctx.font = '600 10.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(p.label, px + pw / 2, py + ph / 2 + 3.5);
+    drawPieceLabel(ctx, bw < 480 ? p.shortLabel : p.label, p.shortLabel, px + pw / 2, py + ph / 2 + 3.5, pw - 6);
     ctx.restore();
   }
 
@@ -158,9 +159,9 @@ export function drawCurtainSlittingBed(
   ctx.fillStyle = pal.muted;
   ctx.font = '10px "JetBrains Mono", Consolas, monospace';
   ctx.textAlign = 'left';
-  ctx.fillText('2D 贯通直刀套裁 · ①②③ 刀序', bx + 4, by + bh + 14);
+  ctx.fillText(bw < 480 ? '①②③ 贯通刀序' : '2D 贯通直刀套裁 · ①②③ 刀序', bx + 4, by + bh + 14);
   ctx.textAlign = 'right';
-  ctx.fillText('1D 并卷分条 · 10mm 步长', bx + bw - 4, by + bh + 14);
+  if (bw >= 480) ctx.fillText('1D 并卷分条 · 10mm 步长', bx + bw - 4, by + bh + 14);
 }
 
 export function createCurtainScenarioDraw(widthMm: number): BrandDrawFn {

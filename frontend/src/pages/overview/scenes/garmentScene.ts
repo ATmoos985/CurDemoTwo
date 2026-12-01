@@ -2,6 +2,7 @@ import type { BrandDrawFn } from '../BrandCanvas';
 import {
   drawDraftingMat,
   drawGrainArrow,
+  drawPieceLabel,
   easeInOutCubic,
   easeOutCubic,
   getPalette,
@@ -222,7 +223,8 @@ function drawCrispGarmentPiece(
       ? '500 9.5px "Microsoft YaHei UI", "PingFang SC", sans-serif'
       : '600 10.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(piece.label, cx, pieceHeight < 34 ? cy + 3.5 : cy - 2);
+    const shortName = piece.label.split(' · ')[0];
+    drawPieceLabel(ctx, piece.label, shortName, cx, pieceHeight < 34 ? cy + 3.5 : cy - 2, pieceWidth * 0.80);
 
     if (pieceHeight >= 38) {
       drawGrainArrow(ctx, cx, cy + 9, Math.min(24, pieceWidth * 0.35), toneMap.stroke, piece.halfTurn);
@@ -267,8 +269,8 @@ export function drawGarmentMarkerBed(
     bw,
     bh,
     pal,
-    `DXF MARKER · 门幅 ${widthLabel} · 经向 0°`,
-    stageText
+    bw < 480 ? `衣片 · 门幅 ${widthLabel}` : `DXF MARKER · 门幅 ${widthLabel} · 经向 0°`,
+    bw < 480 ? undefined : stageText
   );
 
   // Dynamic marker boundary line sliding left from 96% -> 75%
@@ -293,9 +295,11 @@ export function drawGarmentMarkerBed(
       ctx.fillStyle = pal.mint;
       ctx.font = '600 10.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('省布余料区', remX + remW / 2, by + bh / 2 - 4);
-      ctx.font = '500 9.5px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText('COMPACTED', remX + remW / 2, by + bh / 2 + 11);
+      drawPieceLabel(ctx, '省布余料区', '余料', remX + remW / 2, by + bh / 2 - 4, remW - 6);
+      if (bw >= 480) {
+        ctx.font = '500 9.5px "JetBrains Mono", Consolas, monospace';
+        drawPieceLabel(ctx, 'COMPACTED', '', remX + remW / 2, by + bh / 2 + 11, remW - 6);
+      }
       ctx.restore();
     }
   }
@@ -336,7 +340,7 @@ export function drawGarmentMarkerBed(
   ctx.textAlign = 'left';
   ctx.fillText(`排料占长 ${currentLenMm} mm`, bx + 4, by + bh + 14);
   ctx.textAlign = 'right';
-  ctx.fillText('M+L 混码咬合 · 180° 对插 · 补缝零空洞', bx + bw - 4, by + bh + 14);
+  if (bw >= 480) ctx.fillText('M+L 混码咬合 · 180° 对插 · 补缝零空洞', bx + bw - 4, by + bh + 14);
 }
 
 export function createGarmentScenarioDraw(widthMm: number): BrandDrawFn {

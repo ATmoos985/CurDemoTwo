@@ -75,6 +75,14 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+export function drawPieceLabel(
+  ctx: CanvasRenderingContext2D, label: string, shortLabel: string,
+  x: number, y: number, width: number
+) {
+  const text = ctx.measureText(label).width <= width ? label : shortLabel;
+  if (ctx.measureText(text).width <= width) ctx.fillText(text, x, y);
+}
+
 export function drawDraftingMat(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -137,7 +145,7 @@ export function drawDraftingMat(
   ctx.textAlign = 'left';
   ctx.fillText(label, x + 2, y - 8);
 
-  if (rightBadge) {
+  if (rightBadge && ctx.measureText(label).width + ctx.measureText(rightBadge).width + 16 <= w) {
     ctx.fillStyle = pal.accent;
     ctx.textAlign = 'right';
     ctx.fillText(rightBadge, x + w - 2, y - 8);
