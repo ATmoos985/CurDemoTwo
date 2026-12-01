@@ -303,16 +303,16 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               label="一维求解引擎"
               description={
                 draft.slitEngine === 'highs-1d'
-                  ? 'HiGHS（可选）：全空间枚举 + IR-L1 稀疏精确与数学下界证明'
-                  : 'OR-Tools（默认）：覆盖快捷预览、精确压车及全套物理约束兜底'
+                  ? '1D2.0（可选）：全空间枚举 + IR-L1 稀疏精确与数学下界证明'
+                  : '1D1.0（默认）：覆盖快捷预览、精确压车及全套物理约束兜底'
               }
             >
               <SegmentedPill<SlittingEngineId>
                 ariaLabel="一维求解引擎"
                 value={draft.slitEngine || 'ortools-1d'}
                 options={[
-                  { value: 'ortools-1d', label: 'OR-Tools（默认）' },
-                  { value: 'highs-1d', label: 'HiGHS（可选）' }
+                  { value: 'ortools-1d', label: '1D1.0（默认）' },
+                  { value: 'highs-1d', label: '1D2.0（可选）' }
                 ]}
                 onChange={(v) => patchDraft({ slitEngine: v })}
               />

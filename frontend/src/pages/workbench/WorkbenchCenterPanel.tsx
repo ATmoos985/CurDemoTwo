@@ -652,7 +652,7 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                     <div className="slit-card-head">
                       <span className="slit-card-name">{s.strategyName}</span>
                       {s.engine && (
-                        <span className="tag num" title={`求解引擎：${s.engine}`}>
+                        <span className="tag num" title={`求解引擎：${formatSlittingEngineShortLabel(s.engine)}`}>
                           {formatSlittingEngineShortLabel(s.engine)}
                         </span>
                       )}

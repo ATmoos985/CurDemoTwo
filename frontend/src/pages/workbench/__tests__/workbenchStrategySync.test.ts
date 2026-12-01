@@ -6,6 +6,7 @@ import {
 import { WORKBENCH_STRATEGIES_2D } from '../../../store/studioSettings';
 import { buildSafeNestingRequest2D } from '../../../lib/domain/nesting-request-adapter.js';
 import { formatEngineDisplayName } from '../../../components/settings/settingsMeta';
+import { formatSlittingEngineShortLabel } from '../slittingBatchRegUtils';
 
 describe('工作台默认 2 路策略路由与引擎显示名同步', () => {
   it('STRATEGIES_2D 与 WORKBENCH_STRATEGIES_2D 保持语义和标签对齐，且默认策略收口为 2 路主策略', () => {
@@ -84,9 +85,13 @@ describe('工作台默认 2 路策略路由与引擎显示名同步', () => {
     expect(byId.JAVA_FAST.request.requireComplete).toBe(false);
   });
 
-  it('ENGINE_DISPLAY_NAMES 完整映射 highs-1d 与全部主备引擎并清理已退役 javairregular', () => {
-    expect(formatEngineDisplayName('highs-1d')).toContain('HiGHS');
-    expect(formatEngineDisplayName('highs-1d')).not.toBe('内置求解引擎');
+  it('ENGINE_DISPLAY_NAMES 完整映射 highs-1d 与全部主备引擎并对外展示 1D1.0 / 1D2.0', () => {
+    expect(formatEngineDisplayName('ortools-1d')).toBe('1D1.0 一维分切搭切引擎');
+    expect(formatEngineDisplayName('highs-1d')).toBe('1D2.0 一维分切搭切引擎');
+    expect(formatEngineDisplayName('ortools-1d')).not.toMatch(/OR-Tools|HiGHS/i);
+    expect(formatEngineDisplayName('highs-1d')).not.toMatch(/OR-Tools|HiGHS/i);
+    expect(formatSlittingEngineShortLabel('ortools-1d')).toBe('1D1.0');
+    expect(formatSlittingEngineShortLabel('highs-1d')).toBe('1D2.0');
     expect(formatEngineDisplayName('deepnest')).not.toBe('内置求解引擎');
     expect(formatEngineDisplayName('javaguillotine')).not.toBe('内置求解引擎');
     expect(formatEngineDisplayName('javairregular')).toBe('内置求解引擎');

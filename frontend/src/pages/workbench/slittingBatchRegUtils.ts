@@ -52,7 +52,7 @@ export interface SlittingFastPreviewBadge {
 }
 
 export function formatSlittingEngineShortLabel(engine?: string | null): string {
-  return engine === 'highs-1d' ? 'HiGHS' : 'OR-Tools';
+  return engine === 'highs-1d' ? '1D2.0' : '1D1.0';
 }
 
 export function describeSlittingFastPreviewStatus(

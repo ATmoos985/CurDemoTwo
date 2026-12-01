@@ -658,11 +658,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    title={isHighs ? '可选切换：HiGHS 第一性原理全空间求解引擎' : '默认主引擎：OR-Tools（快捷预览与精确优化）'}
+                    title={isHighs ? '可选切换：1D2.0 一维分切高精度求解引擎' : '默认主引擎：1D1.0（快捷预览与精确优化）'}
                     className={active ? 'on' : ''}
                     onClick={() => updateStudioSettings({ ...settings, slitEngine: eng })}
                   >
-                    {isHighs ? 'HiGHS' : 'OR-Tools'}
+                    {isHighs ? '1D2.0' : '1D1.0'}
                   </button>
                 );
               })}

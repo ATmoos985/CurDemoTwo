@@ -223,8 +223,8 @@ const ENGINE_DISPLAY_NAMES: Record<string, string> = {
   javaguillotine: '二维直刀排料引擎',
   packingsolver: '高精度直刀引擎',
   'packingsolver-irregular': '高精度异形引擎',
-  'highs-1d': 'HiGHS 一维分切搭切引擎',
-  'ortools-1d': '一维分切搭切引擎'
+  'highs-1d': '1D2.0 一维分切搭切引擎',
+  'ortools-1d': '1D1.0 一维分切搭切引擎'
 };
 
 const ENGINE_MODE_LABELS: Record<string, string> = {
@@ -300,7 +300,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-fallback', title: '备用引擎自动回退', keywords: '回退 备用 引擎 容错' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-strategies2d', title: '二维并行排料策略', keywords: '策略 经向 旋转 异形 进化 基线' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-profile', title: '一维默认求解档位（快捷解 / 精确解）', keywords: '一维 分切 快捷解 精确解 预览 档位' },
-  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-engine', title: '一维求解引擎（OR-Tools / HiGHS）', keywords: '一维 引擎 ortools highs 切换' },
+  { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-engine', title: '一维求解引擎（1D1.0 / 1D2.0）', keywords: '一维 引擎 1d1.0 1d2.0 切换' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-both', title: '同时对照快捷解与精确解', keywords: '一维 对照 快捷解 精确解' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-time', title: '一维总求解时限', keywords: '一维 分切 时限 秒' },
   { tabId: 'engines', tabLabel: '排料策略与时限', rowId: 'cfg-row-slit-adv', title: '一维底层算法超参', keywords: 'topk 迭代 花型池 超产 宽幅 换刀', developerOnly: true },
