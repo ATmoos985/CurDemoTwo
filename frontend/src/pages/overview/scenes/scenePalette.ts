@@ -5,53 +5,74 @@ export interface TextileThemePalette {
   grid: string;
   ink: string;
   muted: string;
-  cinnabar: string;
-  cinnabarSoft: string;
-  indigo: string;
-  indigoSoft: string;
-  brass: string;
-  sage: string;
-  sageSoft: string;
+  accent: string;
+  accentSoft: string;
+  sky: string;
+  skySoft: string;
+  mint: string;
+  mintSoft: string;
+  amber: string;
+  amberSoft: string;
+  danger: string;
+  dangerSoft: string;
+  border: string;
 }
 
 export function getPalette(dark: boolean): TextileThemePalette {
   if (dark) {
     return {
-      paper: '#171C21',
-      cloth: '#1E242B',
-      clothAlt: '#262E36',
-      grid: 'rgba(226, 220, 208, 0.08)',
-      ink: '#F2ECE0',
-      muted: '#BAC2CC',
-      cinnabar: '#EE7A66',
-      cinnabarSoft: 'rgba(238, 122, 102, 0.20)',
-      indigo: '#8CB6E0',
-      indigoSoft: 'rgba(140, 182, 224, 0.22)',
-      brass: '#E2C383',
-      sage: '#82CFA9',
-      sageSoft: 'rgba(130, 207, 169, 0.22)'
+      paper: '#0f172a',
+      cloth: '#141f35',
+      clothAlt: '#1b2942',
+      grid: 'rgba(148, 163, 184, 0.09)',
+      ink: '#f1f5f9',
+      muted: '#94a3b8',
+      accent: '#818cf8',
+      accentSoft: 'rgba(129, 140, 248, 0.22)',
+      sky: '#60a5fa',
+      skySoft: 'rgba(96, 165, 250, 0.20)',
+      mint: '#34d399',
+      mintSoft: 'rgba(52, 211, 153, 0.20)',
+      amber: '#fbbf24',
+      amberSoft: 'rgba(251, 191, 36, 0.19)',
+      danger: '#f87171',
+      dangerSoft: 'rgba(248, 113, 113, 0.20)',
+      border: 'rgba(148, 163, 184, 0.24)'
     };
   }
   return {
-    paper: '#F7F3EA',
-    cloth: '#EFE8DA',
-    clothAlt: '#FAF8F4',
-    grid: 'rgba(28, 26, 24, 0.06)',
-    ink: '#1C1A18',
-    muted: '#575046',
-    cinnabar: '#9B2C2C',
-    cinnabarSoft: 'rgba(155, 44, 44, 0.13)',
-    indigo: '#1F3A5F',
-    indigoSoft: 'rgba(31, 58, 95, 0.14)',
-    brass: '#9E7936',
-    sage: '#225943',
-    sageSoft: 'rgba(34, 89, 67, 0.16)'
+    paper: '#ffffff',
+    cloth: '#f8fafc',
+    clothAlt: '#f1f5f9',
+    grid: 'rgba(15, 23, 42, 0.05)',
+    ink: '#0f172a',
+    muted: '#64748b',
+    accent: '#5b61f6',
+    accentSoft: 'rgba(91, 97, 246, 0.14)',
+    sky: '#2563eb',
+    skySoft: 'rgba(37, 99, 235, 0.13)',
+    mint: '#059669',
+    mintSoft: 'rgba(16, 185, 129, 0.15)',
+    amber: '#d97706',
+    amberSoft: 'rgba(245, 158, 11, 0.15)',
+    danger: '#dc2626',
+    dangerSoft: 'rgba(239, 68, 68, 0.12)',
+    border: 'rgba(15, 23, 42, 0.12)'
   };
 }
 
 export function easeOutCubic(x: number): number {
   const c = Math.max(0, Math.min(1, x));
   return 1 - Math.pow(1 - c, 3);
+}
+
+export function easeInOutCubic(x: number): number {
+  const c = Math.max(0, Math.min(1, x));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
 }
 
 export function drawDraftingMat(
@@ -61,15 +82,16 @@ export function drawDraftingMat(
   w: number,
   h: number,
   pal: TextileThemePalette,
-  label: string
+  label: string,
+  rightBadge?: string
 ) {
   ctx.fillStyle = pal.cloth;
   ctx.fillRect(x, y, w, h);
 
-  // Subtle woven linen grain
+  // Crisp CAD engineering grid
   ctx.strokeStyle = pal.grid;
   ctx.lineWidth = 1;
-  const step = 22;
+  const step = 20;
   ctx.beginPath();
   for (let gx = x + step; gx < x + w; gx += step) {
     ctx.moveTo(gx, y);
@@ -81,27 +103,26 @@ export function drawDraftingMat(
   }
   ctx.stroke();
 
-  // Selvedge bands top and bottom
-  ctx.strokeStyle = pal.cinnabar;
-  ctx.globalAlpha = 0.45;
+  // Subtle selvedge allowance lines (top & bottom)
+  ctx.strokeStyle = pal.accent;
+  ctx.globalAlpha = 0.28;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
-  ctx.moveTo(x, y + 9);
-  ctx.lineTo(x + w, y + 9);
-  ctx.moveTo(x, y + h - 9);
-  ctx.lineTo(x + w, y + h - 9);
+  ctx.moveTo(x, y + 7);
+  ctx.lineTo(x + w, y + 7);
+  ctx.moveTo(x, y + h - 7);
+  ctx.lineTo(x + w, y + h - 7);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 
-  ctx.strokeStyle = pal.ink;
-  ctx.globalAlpha = 0.25;
+  ctx.strokeStyle = pal.border;
+  ctx.lineWidth = 1;
   ctx.strokeRect(x, y, w, h);
-  ctx.globalAlpha = 1;
 
-  // Fine calibration ticks along top border (0mm .. width)
+  // Calibration ticks along top edge
   ctx.strokeStyle = pal.muted;
-  ctx.globalAlpha = 0.55;
+  ctx.globalAlpha = 0.45;
   ctx.beginPath();
   const tickStep = Math.max(24, Math.floor(w / 14));
   for (let tx = x; tx <= x + w; tx += tickStep) {
@@ -115,6 +136,12 @@ export function drawDraftingMat(
   ctx.font = '500 10px "JetBrains Mono", Consolas, monospace';
   ctx.textAlign = 'left';
   ctx.fillText(label, x + 2, y - 8);
+
+  if (rightBadge) {
+    ctx.fillStyle = pal.accent;
+    ctx.textAlign = 'right';
+    ctx.fillText(rightBadge, x + w - 2, y - 8);
+  }
 }
 
 export function drawGrainArrow(
@@ -130,13 +157,13 @@ export function drawGrainArrow(
   if (flipped) ctx.rotate(Math.PI);
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.moveTo(-len * 0.5, 0);
   ctx.lineTo(len * 0.5, 0);
-  ctx.moveTo(len * 0.5 - 5, -3);
+  ctx.moveTo(len * 0.5 - 4, -2.5);
   ctx.lineTo(len * 0.5, 0);
-  ctx.lineTo(len * 0.5 - 5, 3);
+  ctx.lineTo(len * 0.5 - 4, 2.5);
   ctx.stroke();
   ctx.restore();
 }

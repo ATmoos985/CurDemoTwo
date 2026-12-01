@@ -1,18 +1,23 @@
+/* CutPlan Brand Showcase — aligned with Showcase & global tokens.css (classic cool-white + dark slate) */
 .react-page.cp-brand-page {
-  --brand-bg: #F7F3EA;
-  --brand-surface: #FAF8F4;
-  --brand-surface-alt: #EFE8DA;
-  --brand-ink: #1C1A18;
-  --brand-muted: #655E54;
-  --brand-rule: #DDD3C2;
-  --brand-accent: #9B2C2C;
-  --brand-accent-hover: #7D2222;
-  --brand-accent-ink: #FDFBF7;
-  --brand-indigo: #1F3A5F;
-  --brand-inset: clamp(20px, 3.5vw, 56px);
-  --brand-serif: 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
-  --brand-sans: 'Inter', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --brand-bg: var(--cp-bg, #f5f6f8);
+  --brand-surface: var(--cp-surface, #ffffff);
+  --brand-surface-alt: var(--cp-surface-subtle, #f1f2f5);
+  --brand-ink: var(--cp-ink, #18181b);
+  --brand-muted: var(--cp-ink-2, #52525b);
+  --brand-subtle: var(--cp-ink-3, #8e929b);
+  --brand-rule: var(--cp-border, rgba(15, 23, 42, 0.085));
+  --brand-rule-strong: var(--cp-border-strong, rgba(15, 23, 42, 0.14));
+  --brand-accent: var(--cp-accent, #5b61f6);
+  --brand-accent-hover: var(--cp-accent-hover, #484ee4);
+  --brand-accent-soft: var(--cp-accent-soft, rgba(91, 97, 246, 0.11));
+  --brand-accent-border: var(--cp-accent-border, rgba(91, 97, 246, 0.34));
+  --brand-accent-ink: #ffffff;
+  --brand-inset: clamp(20px, 3vw, 44px);
+  --brand-sans: 'Inter', 'Microsoft YaHei UI', 'PingFang SC', -apple-system, sans-serif;
   --brand-mono: 'JetBrains Mono', 'IBM Plex Mono', Consolas, monospace;
+  --brand-radius: var(--cp-radius-card, 12px);
+  --brand-radius-ctrl: var(--cp-radius-ctrl, 8px);
 
   display: block;
   width: 100%;
@@ -20,29 +25,9 @@
   overflow-x: hidden;
   overflow-y: auto;
   background-color: var(--brand-bg);
-  background-image:
-    linear-gradient(90deg, rgba(28, 26, 24, 0.018) 1px, transparent 1px),
-    linear-gradient(rgba(28, 26, 24, 0.018) 1px, transparent 1px);
-  background-size: 12px 12px;
   color: var(--brand-ink);
   font-family: var(--brand-sans);
-  line-height: 1.65;
-}
-
-:root[data-theme="dark"] .react-page.cp-brand-page {
-  --brand-bg: #15191E;
-  --brand-surface: #1C2128;
-  --brand-surface-alt: #222931;
-  --brand-ink: #ECE6DA;
-  --brand-muted: #A1AAB4;
-  --brand-rule: #313A44;
-  --brand-accent: #D66351;
-  --brand-accent-hover: #E17867;
-  --brand-accent-ink: #15191E;
-  --brand-indigo: #7FA8D1;
-  background-image:
-    linear-gradient(90deg, rgba(236, 230, 218, 0.025) 1px, transparent 1px),
-    linear-gradient(rgba(236, 230, 218, 0.025) 1px, transparent 1px);
+  line-height: 1.6;
 }
 
 .cp-brand-page *,
@@ -75,18 +60,18 @@
   outline-offset: 2px;
 }
 
-/* Hero Section: Compact editorial header + expansive live drafting panorama */
+/* Hero Section: Clean modern header + crisp live compaction panorama */
 .cp-brand-hero {
-  padding: clamp(18px, 2.4vh, 30px) var(--brand-inset) clamp(22px, 2.8vh, 36px);
+  padding: clamp(18px, 2.2vh, 28px) var(--brand-inset) clamp(22px, 2.6vh, 32px);
   border-bottom: 1px solid var(--brand-rule);
 }
 
 .cp-brand-hero-head {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.85fr);
-  gap: clamp(16px, 2.5vw, 40px);
+  gap: clamp(16px, 2.4vw, 36px);
   align-items: end;
-  margin-bottom: clamp(14px, 2vh, 24px);
+  margin-bottom: clamp(14px, 1.8vh, 22px);
 }
 
 .cp-brand-eyebrow,
@@ -94,40 +79,39 @@
 .cp-brand-mono-tag {
   font-family: var(--brand-mono);
   font-size: 11px;
-  letter-spacing: 0.14em;
+  font-weight: 600;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--brand-accent);
 }
 
 .cp-brand-mono-tag {
   color: var(--brand-muted);
+  font-weight: 500;
 }
 
 .cp-brand-hero h1 {
-  margin-top: 8px;
-  font-family: var(--brand-serif);
-  font-weight: 600;
-  font-size: clamp(30px, 3.4vw, 52px);
-  line-height: 1.08;
-  letter-spacing: -0.015em;
+  margin-top: 6px;
+  font-family: var(--brand-sans);
+  font-weight: 700;
+  font-size: clamp(24px, 2.5vw, 36px);
+  line-height: 1.18;
+  letter-spacing: -0.02em;
   color: var(--brand-ink);
 }
 
 .cp-brand-wordmark {
-  display: block;
-  font-family: 'Cinzel', Georgia, 'Noto Serif SC', serif;
-  font-size: 0.56em;
-  font-weight: 600;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
+  display: inline-block;
+  margin-right: 6px;
   color: var(--brand-accent);
-  margin-bottom: 4px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .cp-brand-lead {
-  margin-top: 10px;
-  max-width: 62ch;
-  font-size: 14px;
+  margin-top: 8px;
+  max-width: 66ch;
+  font-size: 13.5px;
   color: var(--brand-muted);
 }
 
@@ -135,20 +119,20 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cp-brand-spec-line {
   font-family: var(--brand-mono);
   font-size: 11px;
-  color: var(--brand-muted);
+  color: var(--brand-subtle);
   text-align: right;
 }
 
 .cp-brand-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   justify-content: flex-end;
 }
 
@@ -157,18 +141,19 @@
 .cp-brand-btn-ghost {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 18px;
-  border-radius: 6px;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: var(--brand-radius-ctrl);
   font-size: 13px;
-  font-weight: 500;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  font-weight: 600;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .cp-brand-btn-primary {
   background: var(--brand-accent);
   color: var(--brand-accent-ink);
   border: 1px solid var(--brand-accent);
+  box-shadow: var(--cp-shadow-cta, 0 1px 2px rgba(91, 97, 246, 0.28));
 }
 
 .cp-brand-btn-primary:hover {
@@ -180,18 +165,21 @@
 .cp-brand-btn-ghost {
   background: var(--brand-surface);
   color: var(--brand-ink);
-  border: 1px solid var(--brand-rule);
+  border: 1px solid var(--brand-rule-strong);
 }
 
 .cp-brand-btn-secondary:hover,
 .cp-brand-btn-ghost:hover {
-  border-color: var(--brand-ink);
+  border-color: var(--brand-accent-border);
+  color: var(--brand-accent);
 }
 
+/* Panorama Stage */
 .cp-brand-panorama {
   background: var(--brand-surface);
   border: 1px solid var(--brand-rule);
-  border-radius: 8px;
+  border-radius: var(--brand-radius);
+  box-shadow: var(--cp-shadow-card, 0 1px 2px rgba(15, 23, 42, 0.04));
   overflow: hidden;
 }
 
@@ -201,14 +189,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 9px 14px;
   background: var(--brand-surface-alt);
   border-bottom: 1px solid var(--brand-rule);
 }
 
 .cp-brand-panorama-stage {
   width: 100%;
-  height: clamp(280px, 40vh, 420px);
+  height: clamp(300px, 43vh, 430px);
 }
 
 .cp-brand-canvas {
@@ -217,36 +205,41 @@
   height: 100%;
 }
 
-/* Segmented Controls & Chips */
+/* Segmented Controls & Chips — identical pill aesthetic to Showcase */
 .cp-brand-seg {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
   padding: 3px;
   background: var(--brand-surface);
   border: 1px solid var(--brand-rule);
-  border-radius: 6px;
+  border-radius: var(--brand-radius-ctrl);
 }
 
 .cp-brand-seg-btn {
-  padding: 6px 12px;
+  padding: 5px 12px;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--brand-muted);
   font-size: 12px;
   font-weight: 500;
-  transition: background-color 0.18s ease, color 0.18s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .cp-brand-seg-lg .cp-brand-seg-btn {
-  padding: 8px 18px;
+  padding: 7px 16px;
   font-size: 13px;
+}
+
+.cp-brand-seg-btn:hover {
+  color: var(--brand-ink);
 }
 
 .cp-brand-seg-btn[aria-pressed="true"] {
   background: var(--brand-accent);
   color: var(--brand-accent-ink);
+  font-weight: 600;
 }
 
 .cp-brand-width-group {
@@ -257,24 +250,31 @@
 
 .cp-brand-chip-btn {
   padding: 5px 11px;
-  border: 1px solid var(--brand-rule);
-  border-radius: 4px;
+  border: 1px solid var(--brand-rule-strong);
+  border-radius: 999px;
   background: var(--brand-surface);
-  color: var(--brand-ink);
+  color: var(--brand-muted);
   font-family: var(--brand-mono);
   font-size: 11px;
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  font-weight: 500;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.cp-brand-chip-btn:hover {
+  border-color: var(--brand-accent-border);
+  color: var(--brand-accent);
 }
 
 .cp-brand-chip-btn[aria-pressed="true"] {
-  background: var(--brand-indigo);
-  border-color: var(--brand-indigo);
-  color: #FAF8F4;
+  background: var(--brand-accent-soft);
+  border-color: var(--brand-accent-border);
+  color: var(--brand-accent);
+  font-weight: 600;
 }
 
 /* Shared Section Rhythm */
 .cp-brand-section {
-  padding: clamp(36px, 5vh, 64px) var(--brand-inset);
+  padding: clamp(28px, 4vh, 52px) var(--brand-inset);
   border-bottom: 1px solid var(--brand-rule);
 }
 
@@ -283,48 +283,54 @@
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: clamp(20px, 3vh, 32px);
+  gap: 14px;
+  margin-bottom: clamp(18px, 2.4vh, 28px);
 }
 
 .cp-brand-section-head h2 {
-  margin-top: 6px;
-  font-family: var(--brand-serif);
-  font-size: clamp(22px, 2vw, 30px);
-  font-weight: 600;
+  margin-top: 4px;
+  font-family: var(--brand-sans);
+  font-size: clamp(20px, 1.8vw, 26px);
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--brand-ink);
 }
 
 /* Scenario Dual Benchmark */
 .cp-brand-scenarios {
-  background: var(--brand-surface-alt);
+  background: var(--brand-surface);
 }
 
 .cp-brand-spread {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: clamp(20px, 3vw, 44px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  gap: clamp(20px, 3vw, 40px);
   align-items: stretch;
 }
 
 .cp-brand-narrative {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .cp-brand-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-accent-soft);
   font-family: var(--brand-mono);
   font-size: 11px;
+  font-weight: 600;
   color: var(--brand-accent);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
 }
 
 .cp-brand-pain-block h3 {
-  margin-top: 6px;
-  font-family: var(--brand-serif);
-  font-size: 18px;
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 700;
   line-height: 1.4;
   color: var(--brand-ink);
 }
@@ -332,18 +338,20 @@
 .cp-brand-pain-block p,
 .cp-brand-resolution-block p {
   margin-top: 6px;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--brand-muted);
 }
 
 .cp-brand-resolution-block {
-  padding-left: 14px;
-  border-left: 2px solid var(--brand-accent);
+  padding: 12px 14px;
+  background: var(--brand-surface-alt);
+  border-left: 3px solid var(--brand-accent);
+  border-radius: 0 8px 8px 0;
 }
 
 .cp-brand-resolution-block h4 {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 700;
   color: var(--brand-ink);
 }
 
@@ -352,22 +360,21 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cp-brand-points li {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  gap: 14px;
-  padding-top: 12px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--brand-rule);
 }
 
 .cp-brand-point-num {
-  font-family: var(--brand-serif);
-  font-size: 22px;
-  line-height: 1.1;
-  font-weight: 600;
+  font-family: var(--brand-mono);
+  font-size: 14px;
+  font-weight: 700;
   color: var(--brand-accent);
 }
 
@@ -379,16 +386,17 @@
 
 .cp-brand-points p {
   margin-top: 2px;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--brand-muted);
 }
 
 .cp-brand-stage-frame {
   display: flex;
   flex-direction: column;
-  background: transparent;
-  border-top: 1px solid var(--brand-ink);
-  border-bottom: 1px solid var(--brand-rule);
+  background: var(--brand-bg);
+  border: 1px solid var(--brand-rule);
+  border-radius: var(--brand-radius);
+  overflow: hidden;
 }
 
 .cp-brand-stage-toolbar {
@@ -396,45 +404,45 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
-  background: transparent;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--brand-surface-alt);
   border-bottom: 1px solid var(--brand-rule);
 }
 
 .cp-brand-stage-box {
   flex: 1 1 auto;
-  min-height: 360px;
-  padding-top: 8px;
+  min-height: 340px;
 }
 
-/* Precision Craft Lab — editorial hairline underline tabs */
+/* Precision Craft Lab — clean hairline underline tabs */
 .cp-brand-folio {
   font-family: var(--brand-mono);
-  font-size: 13px;
-  color: var(--brand-muted);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-subtle);
 }
 
 .cp-brand-lab-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 24px;
+  gap: 16px;
+  margin-bottom: 18px;
 }
 
 .cp-brand-lab-tab {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  padding: 12px 4px 10px;
+  gap: 4px;
+  padding: 10px 4px 8px;
   background: transparent;
   border: none;
-  border-top: 1px solid var(--brand-rule);
+  border-top: 2px solid var(--brand-rule);
   border-radius: 0;
   text-align: left;
   color: var(--brand-muted);
-  transition: border-color 0.2s ease, color 0.2s ease;
+  transition: border-color 0.16s ease, color 0.16s ease;
 }
 
 .cp-brand-lab-tab:hover .cp-brand-lab-title {
@@ -442,60 +450,58 @@
 }
 
 .cp-brand-lab-tab[aria-selected="true"] {
-  border-top: 2px solid var(--brand-accent);
+  border-top-color: var(--brand-accent);
   color: var(--brand-ink);
 }
 
 .cp-brand-lab-code {
   font-family: var(--brand-mono);
-  font-size: 20px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 700;
   line-height: 1.1;
   color: var(--brand-accent);
 }
 
 .cp-brand-lab-title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   color: inherit;
-}
-
-.cp-brand-lab-tab[aria-selected="true"] .cp-brand-lab-title {
-  color: var(--brand-ink);
 }
 
 .cp-brand-lab-panel {
   display: grid;
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
-  gap: 24px;
-  padding: 20px;
+  gap: 22px;
+  padding: 18px;
   background: var(--brand-surface);
   border: 1px solid var(--brand-rule);
-  border-radius: 8px;
+  border-radius: var(--brand-radius);
+  box-shadow: var(--cp-shadow-card, 0 1px 2px rgba(15, 23, 42, 0.04));
   align-items: center;
 }
 
 .cp-brand-lab-copy h3 {
   margin-top: 6px;
-  font-family: var(--brand-serif);
-  font-size: 20px;
+  font-size: 18px;
+  font-weight: 700;
   color: var(--brand-ink);
 }
 
 .cp-brand-lab-copy p {
-  margin-top: 10px;
-  font-size: 13.5px;
+  margin-top: 8px;
+  font-size: 13px;
   color: var(--brand-muted);
 }
 
 .cp-brand-rule-note {
   font-family: var(--brand-mono);
   font-size: 11.5px;
-  color: var(--brand-indigo);
+  font-weight: 600;
+  color: var(--brand-accent);
 }
 
 .cp-brand-lab-controls {
-  margin-top: 16px;
+  margin-top: 14px;
 }
 
 .cp-brand-slider-label {
@@ -503,6 +509,7 @@
   flex-direction: column;
   gap: 6px;
   font-size: 12px;
+  font-weight: 500;
   color: var(--brand-ink);
 }
 
@@ -512,15 +519,15 @@
 }
 
 .cp-brand-lab-stage {
-  height: 290px;
+  height: 280px;
   border: 1px solid var(--brand-rule);
-  border-radius: 6px;
+  border-radius: var(--brand-radius-ctrl);
   overflow: hidden;
 }
 
-/* Workflow Ribbon — open horizontal timeline without box borders */
+/* Workflow Ribbon — clean horizontal timeline */
 .cp-brand-workflow {
-  background: var(--brand-surface-alt);
+  background: var(--brand-surface);
 }
 
 .cp-brand-ribbon {
@@ -528,15 +535,15 @@
   padding: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(18px, 2.4vw, 32px);
+  gap: clamp(16px, 2.2vw, 28px);
 }
 
 .cp-brand-ribbon-step {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 18px 0 4px;
+  gap: 7px;
+  padding: 16px 0 4px;
 }
 
 .cp-brand-ribbon-track {
@@ -545,7 +552,7 @@
   left: 0;
   right: 0;
   height: 1px;
-  background: var(--brand-rule);
+  background: var(--brand-rule-strong);
 }
 
 .cp-brand-ribbon-dot {
@@ -566,27 +573,27 @@
 }
 
 .cp-brand-ribbon-num {
-  font-family: var(--brand-serif);
-  font-size: 30px;
+  font-family: var(--brand-mono);
+  font-size: 22px;
   line-height: 1;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--brand-accent);
 }
 
 .cp-brand-ribbon-en {
   font-family: var(--brand-mono);
   font-size: 10px;
-  color: var(--brand-muted);
+  color: var(--brand-subtle);
 }
 
 .cp-brand-ribbon-step h3 {
-  font-size: 15.5px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 700;
   color: var(--brand-ink);
 }
 
 .cp-brand-ribbon-step p {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--brand-muted);
   flex: 1 1 auto;
 }
@@ -597,7 +604,8 @@
   border-top: 1px dashed var(--brand-rule);
   font-family: var(--brand-mono);
   font-size: 11px;
-  color: var(--brand-indigo);
+  font-weight: 500;
+  color: var(--brand-accent);
   flex: 0 0 auto;
 }
 
@@ -608,27 +616,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: clamp(28px, 4vh, 48px) var(--brand-inset);
+  padding: clamp(24px, 3.6vh, 42px) var(--brand-inset);
   background: var(--brand-bg);
 }
 
 .cp-brand-footer h2 {
-  margin-top: 6px;
-  font-family: var(--brand-serif);
-  font-size: clamp(20px, 2vw, 28px);
+  margin-top: 4px;
+  font-size: clamp(19px, 1.8vw, 24px);
+  font-weight: 700;
   color: var(--brand-ink);
 }
 
 .cp-brand-footer p {
-  margin-top: 6px;
-  font-size: 13.5px;
+  margin-top: 5px;
+  font-size: 13px;
   color: var(--brand-muted);
 }
 
 .cp-brand-footer-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
 
 @media (max-width: 1040px) {
