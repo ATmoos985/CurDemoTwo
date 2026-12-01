@@ -117,6 +117,8 @@ export interface Workbench1DSlice {
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
   slitWidthStepMm: number;
+  slitSoftMinWidthMm: number | null;
+  slitMaxTailRolls: number;
   slitOverCap: number;
   /** 一维可选刀架物理硬约束（0 表示不限制，仅正值/有效禁区透传后端 SLITTING_1D） */
   slitMaxKnives: number;

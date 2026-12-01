@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 
+import com.example.cutdemotwo.algorithm.api.SlittingRangeProbe;
 import java.util.ServiceLoader;
 
 /**
@@ -24,6 +25,11 @@ public class SlittingEngineAutoConfiguration {
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException(
                         "未发现 SlittingSolverProvider 实现，请检查 META-INF/services 配置"));
+    }
+
+    @Bean(initMethod = "warmUp", destroyMethod = "close")
+    public SlittingRangeProbe slittingRangeProbe() {
+        return ServiceLoader.load(SlittingRangeProbe.class).findFirst().orElseThrow();
     }
 
     @Bean(destroyMethod = "close")

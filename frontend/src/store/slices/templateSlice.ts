@@ -242,6 +242,8 @@ export function createTemplateSlice(
               slitRightTrimMm: rt,
               slitMaxWidthMm: maxW,
               slitMinWidthMm: minW,
+              slitSoftMinWidthMm: null,
+              slitMaxTailRolls: 2,
               slitWidthStepMm: stepW,
               slitOverCap: overCap,
               slitFixedLengthMm: cluster.defaultLengthMm,

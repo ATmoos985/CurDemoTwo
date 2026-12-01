@@ -39,6 +39,8 @@ export interface BuildSlittingOptimizationRequestParams {
   minWidthMm: number;
   maxWidthMm: number;
   widthStepMm: number;
+  softMinWidthMm?: number | null;
+  maxTailRolls?: number;
   totalOverCap: number;
   timeLimitSeconds: number;
   fixedLengthMm: number;
@@ -90,6 +92,7 @@ export function buildSlittingOptimizationRequest(params: BuildSlittingOptimizati
       minWidthMm,
       maxWidthMm,
       widthStepMm,
+      ...(params.softMinWidthMm != null ? { softMinWidthMm: params.softMinWidthMm, maxTailRolls: params.maxTailRolls ?? 2 } : {}),
       totalOverCap,
       profile,
       timeLimitSeconds,
@@ -115,6 +118,11 @@ export function buildSlittingOptimizationRequest(params: BuildSlittingOptimizati
       }))
     }
   };
+}
+
+export interface SlittingProbeRequest {
+  problem: ReturnType<typeof buildSlittingOptimizationRequest>['problem'];
+  engineKey: string;
 }
 
 /** 判定二维方案确认落库时是否需要保留裁片轮廓与内孔几何（兼容 POLYGON 与带 holes 的矩形/多边形）。 */
@@ -197,6 +205,8 @@ export interface UseWorkbenchSolverOptions {
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
   slitWidthStepMm: number;
+  slitSoftMinWidthMm?: number | null;
+  slitMaxTailRolls?: number;
   slitOverCap: number;
   slitMaxKnives?: number;
   slitMinBladeSpacingMm?: number;

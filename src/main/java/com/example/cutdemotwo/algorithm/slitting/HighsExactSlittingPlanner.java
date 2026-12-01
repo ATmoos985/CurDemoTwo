@@ -72,6 +72,33 @@ final class HighsExactSlittingPlanner {
             return new PlanOutcome(null, null, true, "HiGHS 后端不可用");
         }
 
+        if (problem.softMinWidthMm() != null) {
+            var solver = new HighsHsSprSubSolver(bridge);
+            var plan = SoftFloorSlittingPlanner.solve(problem, solver, deadlineNanos);
+            if (plan == null || !plan.usesTail()) {
+                var strict = plan(problem.withSoftFloor(null, null), bridge, startedNanos, deadlineNanos);
+                if (strict.result() == null) return strict;
+                return new PlanOutcome(SoftFloorSlittingPlanner.summarize(problem, strict.result(),
+                        plan == null ? List.of() : plan.bottlenecks()),
+                        strict.diagnostics(), false, null);
+            }
+            List<SolvedGroup> solved = new ArrayList<>();
+            for (var patterns : plan.patterns()) {
+                var first = patterns.get(0);
+                solved.add(new SolvedGroup(new GroupKey(first.lengthMm(), first.surfaceTreatment()),
+                        List.of(), List.of(), patterns));
+            }
+            boolean even = SlittingProblem.BATCH_REG_EVEN_HALFSPACE.equals(problem.effectiveBatchRegularizationMode());
+            var result = assembleVerifiedResult(problem, solved, backend, plan.rollsLowerBound(),
+                    even ? SlittingProblem.BATCH_REG_OFF : problem.effectiveBatchRegularizationMode(),
+                    even, even ? "软收尾方案按零超产与车数优先处理" : null);
+            result = SoftFloorSlittingPlanner.summarize(problem, result, plan.bottlenecks());
+            var diagnostics = new HighsSlittingSolverEngine.Diagnostics(plan.rollsLowerBound(), plan.proven(), 0,
+                    false, "SOFT_FLOOR", backend.label(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos),
+                    plan.columns(), solver.lpCalls(), result.patterns().size());
+            return new PlanOutcome(result, diagnostics, false, null);
+        }
+
         TreeMap<GroupKey, List<SlittingProblem.Order>> groups = new TreeMap<>();
         for (SlittingProblem.Order order : problem.orders()) {
             groups.computeIfAbsent(new GroupKey(order.lengthMm(), order.surfaceTreatment()), k -> new ArrayList<>())

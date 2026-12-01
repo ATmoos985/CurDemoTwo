@@ -72,6 +72,8 @@ final class SlittingInternalJson {
         if (p.batchRegularizationMode() != null) field(sb, "batchRegularizationMode", p.batchRegularizationMode(), false);
         fieldOptInt(sb, "minRepetitionsPerPattern", p.minRepetitionsPerPattern());
         fieldOptInt(sb, "maxExtraRolls", p.maxExtraRolls());
+        fieldOptInt(sb, "softMinWidthMm", p.softMinWidthMm());
+        fieldOptInt(sb, "maxTailRolls", p.maxTailRolls());
         if (p.engine() != null) field(sb, "engine", p.engine(), false);
         sb.append('}');
         return sb.toString().getBytes(StandardCharsets.UTF_8);
@@ -112,7 +114,7 @@ final class SlittingInternalJson {
                 asStr(m.get("batchRegularizationMode")),
                 asOptInt(m.get("minRepetitionsPerPattern")),
                 asOptInt(m.get("maxExtraRolls")),
-                asStr(m.get("engine")));
+                asStr(m.get("engine")), asOptInt(m.get("softMinWidthMm")), asOptInt(m.get("maxTailRolls")));
     }
 
     static byte[] writeResult(SlittingResult r) {
@@ -205,6 +207,16 @@ final class SlittingInternalJson {
             if (b.fallbackReason() != null) field(sb, "fallbackReason", b.fallbackReason(), false);
             sb.append('}');
         }
+        if (r.rangeAdaptation() != null) {
+            var a = r.rangeAdaptation();
+            sb.append(",\"rangeAdaptation\":{\"requestedMinWidthMm\":").append(a.requestedMinWidthMm());
+            fieldInt(sb, "effectiveMinWidthMm", a.effectiveMinWidthMm());
+            fieldOptInt(sb, "softMinWidthMm", a.softMinWidthMm());
+            fieldInt(sb, "tailRollCount", a.tailRollCount());
+            fieldInt(sb, "tailPatternCount", a.tailPatternCount());
+            fieldIntArray(sb, "bottleneckWidths", a.bottleneckWidths().stream().mapToInt(Integer::intValue).toArray(), false);
+            sb.append('}');
+        }
         if (r.sequenceGroupSummary() != null) {
             SlittingResult.SequenceGroupSummary sg = r.sequenceGroupSummary();
             sb.append(",\"sequenceGroupSummary\":{");
@@ -276,6 +288,14 @@ final class SlittingInternalJson {
                     asInt(sg.get("oddCarGroups")), asInt(sg.get("oneCarGroups")),
                     asInt(sg.get("smallCarGroups")));
         }
+        SlittingResult.RangeAdaptationSummary adaptation = null;
+        if (m.get("rangeAdaptation") != null) {
+            var a = asObj(m.get("rangeAdaptation"));
+            adaptation = new SlittingResult.RangeAdaptationSummary(asInt(a.get("requestedMinWidthMm")),
+                    asInt(a.get("effectiveMinWidthMm")), asOptInt(a.get("softMinWidthMm")),
+                    asInt(a.get("tailRollCount")), asInt(a.get("tailPatternCount")),
+                    asList(a.get("bottleneckWidths")).stream().map(SlittingInternalJson::asInt).toList());
+        }
         return new SlittingResult(
                 asStr(m.get("schemaVersion")), asStr(m.get("unit")),
                 asStr(m.get("engine")), asStr(m.get("engineVersion")),
@@ -283,7 +303,7 @@ final class SlittingInternalJson {
                 patterns, fulfillment,
                 asLong(m.get("pieceAreaMm2")), asLong(m.get("motherAreaMm2")), asLong(m.get("usableAreaMm2")),
                 asInt(m.get("totalOverproduced")),
-                asOptInt(m.get("estimatedKnifeChanges")), asOptInt(m.get("knifeChangesSaved")), summary, seqSummary);
+                asOptInt(m.get("estimatedKnifeChanges")), asOptInt(m.get("knifeChangesSaved")), summary, seqSummary, adaptation);
     }
 
     static byte[] writeDiagnostics(OrToolsSlittingDiagnostics d) {

@@ -11,6 +11,36 @@
     }
   ],
   "paths": {
+    "/api/v2/slitting/probe-range": {
+      "post": {
+        "summary": "Probe the continuous zero-overproduction width bound without creating a job",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RangeProbeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Relaxation estimates; an unproved boundary is null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RangeProbeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or unsupported input"
+          }
+        }
+      }
+    },
     "/api/v2/capabilities": {
       "get": {
         "summary": "Query real engine availability and implemented job features",
@@ -7695,6 +7725,134 @@
   },
   "components": {
     "schemas": {
+      "RangeAdaptationSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestedMinWidthMm": {
+            "type": "integer"
+          },
+          "effectiveMinWidthMm": {
+            "type": "integer"
+          },
+          "softMinWidthMm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tailRollCount": {
+            "type": "integer"
+          },
+          "tailPatternCount": {
+            "type": "integer"
+          },
+          "bottleneckWidths": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "requestedMinWidthMm",
+          "effectiveMinWidthMm",
+          "softMinWidthMm",
+          "tailRollCount",
+          "tailPatternCount",
+          "bottleneckWidths"
+        ]
+      },
+      "RangeProbeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "problem": {
+            "$ref": "#/components/schemas/SlittingProblem"
+          },
+          "floorMinWidthMm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "engineKey": {
+            "type": "string",
+            "enum": [
+              "highs-1d",
+              "ortools-1d"
+            ]
+          }
+        },
+        "required": [
+          "problem"
+        ]
+      },
+      "RangeProbeResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "currentMinWidthFeasible": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "zeroOverMinWidthMm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "bottleneckWidths": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "minWidthMm": {
+                  "type": "integer"
+                },
+                "rollsLowerBound": {
+                  "type": "integer"
+                },
+                "estimatedUtilizationPct": {
+                  "type": "number"
+                },
+                "zeroOverFeasible": {
+                  "type": "boolean"
+                },
+                "enumeratedPatterns": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "minWidthMm",
+                "rollsLowerBound",
+                "estimatedUtilizationPct",
+                "zeroOverFeasible",
+                "enumeratedPatterns"
+              ]
+            }
+          }
+        },
+        "required": [
+          "currentMinWidthFeasible",
+          "zeroOverMinWidthMm",
+          "complete",
+          "bottleneckWidths",
+          "recommendations"
+        ]
+      },
       "Point": {
         "type": "object",
         "additionalProperties": false,
@@ -9330,6 +9488,22 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "softMinWidthMm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "maxTailRolls": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 20,
+            "description": "Maximum total tail repetitions across all groups. Defaults to 2."
+          },
           "schemaVersion": {
             "type": "string",
             "const": "1"
@@ -9610,6 +9784,9 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "rangeAdaptation": {
+            "$ref": "#/components/schemas/RangeAdaptationSummary"
+          },
           "schemaVersion": {
             "type": "string",
             "const": "1"

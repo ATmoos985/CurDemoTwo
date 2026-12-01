@@ -78,6 +78,22 @@ describe('一维物理刀架硬约束请求体构建与换刀结果提取', () =
     expect(req.problem).not.toHaveProperty('forbiddenNarrowEdgeMaxMm');
   });
 
+  it('软收尾关闭时省略两个字段，开启时保留显式零车上限', () => {
+    const input = {
+      profile: 'QUALITY' as const, motherWidthMm: 4600, leftTrimMm: 100, rightTrimMm: 100,
+      minWidthMm: 4350, maxWidthMm: 4400, widthStepMm: 10, totalOverCap: 0,
+      timeLimitSeconds: 30, fixedLengthMm: 2000, orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions(DEFAULT_STUDIO_SETTINGS)
+    };
+    const baseline = buildSlittingOptimizationRequest(input).problem;
+    expect(buildSlittingOptimizationRequest({ ...input, softMinWidthMm: null, maxTailRolls: 1 }).problem)
+      .toEqual(baseline);
+    expect(buildSlittingOptimizationRequest({ ...input, softMinWidthMm: 4200 }).problem)
+      .toEqual({ ...baseline, softMinWidthMm: 4200, maxTailRolls: 2 });
+    expect(buildSlittingOptimizationRequest({ ...input, softMinWidthMm: 4200, maxTailRolls: 0 }).problem)
+      .toEqual({ ...baseline, softMinWidthMm: 4200, maxTailRolls: 0 });
+  });
+
   it('配置正值物理刀架约束时，按 SlittingProblem.java 精确字段名透传到 SLITTING_1D problem', () => {
     const physical = {
       maxKnives: 6,

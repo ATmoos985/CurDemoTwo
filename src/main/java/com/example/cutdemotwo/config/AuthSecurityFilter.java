@@ -268,6 +268,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                     path.equals("/api/v2/optimization-jobs")
                             || path.matches("^/api/v2/optimization-jobs/[^/]+/cancellations$")
                             || path.equals("/api/v2/problem-validations")
+                            || path.equals("/api/v2/slitting/probe-range")
                             || path.equals("/api/v2/nesting/solve")
             );
         }
@@ -329,6 +330,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 || path.equals("/api/v2/workbench") || path.startsWith("/api/v2/workbench/")
                 || path.startsWith("/api/v2/schemes/")
                 || path.equals("/api/v2/problem-validations")
+                || path.equals("/api/v2/slitting/probe-range")
                 || path.equals("/api/v2/optimization-jobs") || path.startsWith("/api/v2/optimization-jobs/")
                 || path.equals("/api/v2/nesting/solve")
                 || path.equals("/api/v2/cutting/tasks")
@@ -408,6 +410,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 return AuthContext.SCOPE_DEMAND_WRITE;
             }
             if (path.equals("/api/v2/problem-validations")
+                    || path.equals("/api/v2/slitting/probe-range")
                     || path.equals("/api/v2/optimization-jobs")
                     || path.matches("^/api/v2/optimization-jobs/[^/]+/cancellations$")
                     || path.equals("/api/v2/nesting/solve")

@@ -7,6 +7,11 @@ import java.util.concurrent.TimeUnit;
  */
 final class HighsHsSprSubSolver implements HsSprSubSolver {
     private final HighsProcessBridge bridge;
+    private int lpCalls;
+
+    int lpCalls() {
+        return lpCalls;
+    }
 
     HighsHsSprSubSolver(HighsProcessBridge bridge) {
         this.bridge = bridge;
@@ -14,6 +19,14 @@ final class HighsHsSprSubSolver implements HsSprSubSolver {
 
     @Override
     public LpResult solveLp(LpModel model, long deadlineNanos) {
+        return solveLp(model, deadlineNanos, false);
+    }
+
+    LpResult solvePricingLp(LpModel model, long deadlineNanos) {
+        return solveLp(model, deadlineNanos, true);
+    }
+
+    private LpResult solveLp(LpModel model, long deadlineNanos, boolean pricing) {
         long remMs = remainingBudgetMs(deadlineNanos);
         if (remMs <= 80L) {
             return new LpResult(false, false, Double.NaN, new double[model.numVars()]);
@@ -37,7 +50,9 @@ final class HighsHsSprSubSolver implements HsSprSubSolver {
                 0,
                 sec
         );
-        HighsProcessBridge.NativeSolution sol = bridge.solveGeneric(req, deadlineNanos);
+        lpCalls++;
+        HighsProcessBridge.NativeSolution sol = pricing
+                ? bridge.solveGeneric(req, deadlineNanos, true) : bridge.solveGeneric(req, deadlineNanos);
         return new LpResult(sol.optimal(), sol.feasible(), sol.objective(), sol.values());
     }
 

@@ -13,6 +13,8 @@ export function createWorkbench1DSlice(
     slitMinWidthMm: 4300,
     slitMaxWidthMm: 4400,
     slitWidthStepMm: 10,
+    slitSoftMinWidthMm: null,
+    slitMaxTailRolls: 2,
     slitOverCap: 30,
     slitMaxKnives: 0,
     slitMinBladeSpacingMm: 0,

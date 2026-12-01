@@ -549,6 +549,22 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "softMinWidthMm": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "maxTailRolls": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Maximum total tail repetitions across all groups. Defaults to 2."
+        },
         "schemaVersion": {
           "type": "string",
           "const": "1"

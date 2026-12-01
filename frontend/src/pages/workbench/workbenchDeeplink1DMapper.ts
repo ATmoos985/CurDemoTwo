@@ -280,6 +280,8 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
       ? { slitOverCap: Math.max(0, Math.round(Number(problem.totalOverCap))) }
       : {}),
     ...(slitFixedLen > 0 ? { slitFixedLengthMm: Math.round(slitFixedLen) } : {}),
+    slitSoftMinWidthMm: positiveNum(problem.softMinWidthMm, 0) || null,
+    slitMaxTailRolls: problem.maxTailRolls == null ? 2 : nonNegNum(problem.maxTailRolls, 2),
     slitProfile: strategyId,
     ...(cleanText(source?.materialModel || taskSummary?.materialModel)
       ? { slitMaterialModel: cleanText(source?.materialModel || taskSummary?.materialModel) }

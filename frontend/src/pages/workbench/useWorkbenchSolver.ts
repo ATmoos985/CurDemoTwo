@@ -23,7 +23,7 @@ import {
   validateSlittingBatchRegularization
 } from './slittingBatchRegUtils';
 import { executeSolve2D } from './workbenchSolve2D';
-import { executeSolve1D } from './workbenchSolve1D';
+import { buildSlittingProbeRequest, executeSolve1D } from './workbenchSolve1D';
 import { executeConfirmScheme1D, executeConfirmScheme2D } from './workbenchSchemeConfirm';
 
 export type { BuildSlittingOptimizationRequestParams, UseWorkbenchSolverOptions };
@@ -99,6 +99,7 @@ export function useWorkbenchSolver(opts: UseWorkbenchSolverOptions) {
     lastConfirmSummary,
     setLastConfirmSummary,
     handleRunSolve2D,
+    getProbeRequest: () => buildSlittingProbeRequest(opts),
     handleRunSolve1D,
     handleStopSolve,
     handleConfirmSelectedScheme2D,

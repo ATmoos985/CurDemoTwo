@@ -390,6 +390,8 @@ export interface WorkbenchDraftPayload {
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
   slitWidthStepMm: number;
+  slitSoftMinWidthMm?: number | null;
+  slitMaxTailRolls?: number;
   slitOverCap: number;
   slitFixedLengthMm: number;
   slitAvoidDefects: boolean;

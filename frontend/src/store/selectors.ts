@@ -132,6 +132,8 @@ export function useWorkbench1DStore() {
       slitMinWidthMm: s.slitMinWidthMm,
       slitMaxWidthMm: s.slitMaxWidthMm,
       slitWidthStepMm: s.slitWidthStepMm,
+      slitSoftMinWidthMm: s.slitSoftMinWidthMm,
+      slitMaxTailRolls: s.slitMaxTailRolls,
       slitOverCap: s.slitOverCap,
       slitMaxKnives: s.slitMaxKnives,
       slitMinBladeSpacingMm: s.slitMinBladeSpacingMm,

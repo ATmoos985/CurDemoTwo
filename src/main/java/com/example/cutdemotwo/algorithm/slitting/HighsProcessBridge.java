@@ -258,8 +258,8 @@ final class HighsProcessBridge implements AutoCloseable {
             this.lastUsedNanos = System.nanoTime();
         }
 
-        boolean isAliveAndFresh(long nowNanos) {
-            return process.isAlive() && (nowNanos - lastUsedNanos) < WARM_IDLE_TTL_NANOS;
+        boolean isAliveAndFresh(long nowNanos, long idleTtlNanos) {
+            return process.isAlive() && (nowNanos - lastUsedNanos) < idleTtlNanos;
         }
 
         void destroyQuietly(boolean force) {
@@ -310,6 +310,7 @@ final class HighsProcessBridge implements AutoCloseable {
     private final boolean allowPythonFallback;
     private final BackendMode explicitBackendMode;
     private final Path projectRoot;
+    private final long idleTtlNanos;
     private final Semaphore workerPermits = new Semaphore(MAX_ACTIVE_WORKERS, true);
     private final ConcurrentLinkedDeque<WarmWorker> idleWorkers = new ConcurrentLinkedDeque<>();
     private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
@@ -340,6 +341,17 @@ final class HighsProcessBridge implements AutoCloseable {
             BackendMode explicitBackendMode,
             Path projectRoot
     ) {
+        this(explicitHighsPath, explicitPythonPath, allowPythonFallback, explicitBackendMode, projectRoot,
+                WARM_IDLE_TTL_NANOS);
+    }
+
+    static HighsProcessBridge forRangeProbe() {
+        return new HighsProcessBridge(null, null, true, null, null, Long.MAX_VALUE);
+    }
+
+    private HighsProcessBridge(String explicitHighsPath, String explicitPythonPath, boolean allowPythonFallback,
+            BackendMode explicitBackendMode, Path projectRoot, long idleTtlNanos) {
+        this.idleTtlNanos = idleTtlNanos;
         this.explicitHighsPath = explicitHighsPath;
         this.explicitPythonPath = explicitPythonPath;
         this.allowPythonFallback = allowPythonFallback;
@@ -909,9 +921,13 @@ final class HighsProcessBridge implements AutoCloseable {
 
     /** 通用稀疏 LP / 节点受限 MIP 求解：优先走原生 highs 二进制，否则复用双并发温热 SciPy Worker 池。 */
     NativeSolution solveGeneric(GenericSolveRequest request, long deadlineNanos) {
+        return solveGeneric(request, deadlineNanos, false);
+    }
+
+    NativeSolution solveGeneric(GenericSolveRequest request, long deadlineNanos, boolean pricing) {
         Backend backend = detectBackend();
         if (backend == Backend.NATIVE_HIGHS) {
-            return solveGenericNative(request, deadlineNanos);
+            return solveGenericNative(request, deadlineNanos, pricing);
         }
         if (backend != Backend.SCIPY_HIGHS) {
             throw new IllegalStateException("未检测到可用 HiGHS 后端");
@@ -994,7 +1010,7 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
-    private NativeSolution solveGenericNative(GenericSolveRequest request, long deadlineNanos) {
+    private NativeSolution solveGenericNative(GenericSolveRequest request, long deadlineNanos, boolean pricing) {
         Path binary = resolveNativeBinary()
                 .orElseThrow(() -> new IllegalStateException("未检测到可用的原生 highs 可执行文件"));
         ComputationCancellation.check();
@@ -1037,7 +1053,10 @@ final class HighsProcessBridge implements AutoCloseable {
                         run.exitCode(), readTail(processLog));
                 return new NativeSolution("ERROR", false, false, Double.NaN, new double[request.numVars()]);
             }
-            return parseHighsSolution(Files.readString(sol, StandardCharsets.UTF_8), request.numVars());
+            String output = Files.readString(sol, StandardCharsets.UTF_8);
+            // The second Columns block contains reduced costs. Pricing needs primal values.
+            int dualSection = pricing ? output.indexOf("# Dual solution values") : -1;
+            return parseHighsSolution(dualSection < 0 ? output : output.substring(0, dualSection), request.numVars());
         } catch (IOException error) {
             throw new IllegalStateException("原生 HiGHS 通用调用或读写失败", error);
         } finally {
@@ -1049,7 +1068,7 @@ final class HighsProcessBridge implements AutoCloseable {
         long now = System.nanoTime();
         WarmWorker idle;
         while ((idle = idleWorkers.pollFirst()) != null) {
-            if (idle.isAliveAndFresh(now)) {
+            if (idle.isAliveAndFresh(now, idleTtlNanos)) {
                 activeWorkers.add(idle);
                 return idle;
             }
@@ -1065,7 +1084,7 @@ final class HighsProcessBridge implements AutoCloseable {
             return;
         }
         activeWorkers.remove(worker);
-        if (!healthy || closed.get() || !worker.isAliveAndFresh(System.nanoTime())
+        if (!healthy || closed.get() || !worker.isAliveAndFresh(System.nanoTime(), idleTtlNanos)
                 || idleWorkers.size() >= MAX_ACTIVE_WORKERS) {
             worker.destroyQuietly(!healthy);
             return;

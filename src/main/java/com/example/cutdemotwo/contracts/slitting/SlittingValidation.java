@@ -39,6 +39,15 @@ public final class SlittingValidation {
         if (minWidth <= 0 || maxWidth < minWidth || maxWidth > available || step <= 0) {
             throw new ValidationException("INVALID_INPUT", "组合宽度必须位于扣除切边后的有效区间内，步长必须为正");
         }
+        if (p.softMinWidthMm() != null) {
+            int floor = p.softMinWidthMm();
+            if (floor <= 0 || floor > minWidth || (minWidth - floor) % step != 0) {
+                throw new ValidationException("INVALID_INPUT", "软收尾下限须为正数、不高于主力下限，且与幅宽步长对齐");
+            }
+            if (p.effectiveMaxTailRolls() < 0 || p.effectiveMaxTailRolls() > 20) {
+                throw new ValidationException("INVALID_INPUT", "最大收尾车数须在 0–20 之间");
+            }
+        }
         if ((maxWidth - minWidth) / step > 1000) {
             throw new ValidationException("INVALID_INPUT", "候选宽度跨度不能超过 1001 个步长");
         }
@@ -227,6 +236,9 @@ public final class SlittingValidation {
         int defaultUsable = p.motherWidthMm() - leftTrim - rightTrim;
         int kerf = p.effectiveKerfMm();
 
+        int floor = p.softMinWidthMm() == null ? p.minWidthMm() : p.softMinWidthMm();
+        long tailRolls = 0;
+        int tailPatterns = 0, effectiveMin = p.minWidthMm();
         Map<Integer, SlittingProblem.CandidateRollWidth> usableToCandidate = new HashMap<>();
         Map<Integer, Long> usedRollsByMotherWidth = new HashMap<>();
         if (hasPool) {
@@ -255,8 +267,14 @@ public final class SlittingValidation {
                             "母卷规格 " + carMotherWidth + " mm 使用卷数 " + usedRolls + " 超过可用上限 " + candidate.availableRolls());
                 }
             } else {
-                check(pattern.rollWidthMm() >= p.minWidthMm() && pattern.rollWidthMm() <= p.maxWidthMm()
-                        && (pattern.rollWidthMm() - p.minWidthMm()) % p.widthStepMm() == 0, "排刀候选幅宽不符合区间/步长");
+                check(pattern.rollWidthMm() >= floor && pattern.rollWidthMm() <= p.maxWidthMm()
+                        && (pattern.rollWidthMm() - floor) % p.widthStepMm() == 0, "排刀候选幅宽不符合区间/步长");
+                if (p.softMinWidthMm() != null && pattern.rollWidthMm() < p.minWidthMm()) {
+                    tailRolls += pattern.repetitions();
+                    tailPatterns++;
+                    effectiveMin = Math.min(effectiveMin, pattern.rollWidthMm());
+                    check(tailRolls <= p.effectiveMaxTailRolls(), "收尾车数超过最大收尾车数");
+                }
                 check(pattern.motherWidthMm() == null || pattern.motherWidthMm() == p.motherWidthMm(),
                         "排刀母卷规格宽幅与母卷宽不一致");
                 carMotherWidth = p.motherWidthMm();
@@ -353,6 +371,13 @@ public final class SlittingValidation {
 
         int over = 0;
         var seen = new HashSet<String>();
+        if (r.rangeAdaptation() != null) {
+            var summary = r.rangeAdaptation();
+            check(p.softMinWidthMm() != null && Objects.equals(p.softMinWidthMm(), summary.softMinWidthMm())
+                    && summary.requestedMinWidthMm() == p.minWidthMm() && summary.effectiveMinWidthMm() == effectiveMin
+                    && summary.tailRollCount() == tailRolls && summary.tailPatternCount() == tailPatterns,
+                    "收尾摘要与实际排刀不符");
+        }
         for (var f : r.fulfillment()) {
             var o = orders.get(f.orderId());
             check(o != null && seen.add(f.orderId()), "履约订单未知或重复");

@@ -75,6 +75,8 @@ export function buildRestoredWorkbenchState(
       : st.slitRightTrimMm,
     slitMinWidthMm: Number(draft.slitMinWidthMm) > 0 ? draft.slitMinWidthMm : st.slitMinWidthMm,
     slitMaxWidthMm: Number(draft.slitMaxWidthMm) > 0 ? draft.slitMaxWidthMm : st.slitMaxWidthMm,
+    slitSoftMinWidthMm: draft.slitSoftMinWidthMm ?? null,
+    slitMaxTailRolls: draft.slitMaxTailRolls ?? 2,
     slitWidthStepMm:
       Number(draft.slitWidthStepMm) > 0 ? draft.slitWidthStepMm : st.slitWidthStepMm,
     slitOverCap: Number.isFinite(draft.slitOverCap) ? draft.slitOverCap : st.slitOverCap,

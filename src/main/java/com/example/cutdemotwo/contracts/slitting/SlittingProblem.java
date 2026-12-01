@@ -39,7 +39,9 @@ public record SlittingProblem(
         @JsonInclude(JsonInclude.Include.NON_NULL) String batchRegularizationMode,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer minRepetitionsPerPattern,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxExtraRolls,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String engine
+        @JsonInclude(JsonInclude.Include.NON_NULL) String engine,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer softMinWidthMm,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxTailRolls
 ) implements OptimizationProblem {
     public static final String BATCH_REG_OFF = "OFF";
     public static final String BATCH_REG_ZERO_OVER_EVEN = "ZERO_OVER_EVEN";
@@ -193,6 +195,49 @@ public record SlittingProblem(
                 batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, null);
     }
 
+    public SlittingProblem(
+            String schemaVersion,
+            String unit,
+            int motherWidthMm,
+            int leftTrimMm,
+            int rightTrimMm,
+            int minWidthMm,
+            int maxWidthMm,
+            int widthStepMm,
+            int totalOverCap,
+            String profile,
+            List<Order> orders,
+            int timeLimitSeconds,
+            Integer topK,
+            Integer maxIterations,
+            Integer maxPatterns,
+            Integer maxDistinctWidths,
+            Long stageTimeLimitMs,
+            Boolean useOptimizedAssignment,
+            Double underPenalty,
+            Double seqGroupAlpha,
+            Double seqGroupBeta,
+            Boolean lnsEnabled,
+            Integer maxKnives,
+            Integer minBladeSpacingMm,
+            Integer forbiddenNarrowEdgeMinMm,
+            Integer forbiddenNarrowEdgeMaxMm,
+            Integer kerfMm,
+            List<CandidateRollWidth> candidateRollWidths,
+            String batchRegularizationMode,
+            Integer minRepetitionsPerPattern,
+            Integer maxExtraRolls,
+            String engine
+    ) {
+        this(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm, maxWidthMm, widthStepMm,
+                totalOverCap, profile, orders, timeLimitSeconds,
+                topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
+                useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
+                maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
+                kerfMm, candidateRollWidths,
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, engine, null, null);
+    }
+
     public SlittingProblem withTimeLimitSeconds(int seconds) {
         return new SlittingProblem(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm,
                 maxWidthMm, widthStepMm, totalOverCap, profile, orders, seconds,
@@ -200,7 +245,7 @@ public record SlittingProblem(
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
                 kerfMm, candidateRollWidths,
-                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, engine);
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, engine, softMinWidthMm, maxTailRolls);
     }
 
     public SlittingProblem withBatchRegularization(
@@ -214,7 +259,7 @@ public record SlittingProblem(
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
                 kerfMm, candidateRollWidths,
-                mode, minRepsPerPattern, maxExtraRollsBudget, engine);
+                mode, minRepsPerPattern, maxExtraRollsBudget, engine, softMinWidthMm, maxTailRolls);
     }
 
     public SlittingProblem withEngine(String targetEngine) {
@@ -224,7 +269,21 @@ public record SlittingProblem(
                 useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
                 maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
                 kerfMm, candidateRollWidths,
-                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, targetEngine);
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, targetEngine, softMinWidthMm, maxTailRolls);
+    }
+
+    public SlittingProblem withSoftFloor(Integer softMinWidthMm, Integer maxTailRolls) {
+        return new SlittingProblem(schemaVersion, unit, motherWidthMm, leftTrimMm, rightTrimMm, minWidthMm,
+                maxWidthMm, widthStepMm, totalOverCap, profile, orders, timeLimitSeconds,
+                topK, maxIterations, maxPatterns, maxDistinctWidths, stageTimeLimitMs,
+                useOptimizedAssignment, underPenalty, seqGroupAlpha, seqGroupBeta, lnsEnabled,
+                maxKnives, minBladeSpacingMm, forbiddenNarrowEdgeMinMm, forbiddenNarrowEdgeMaxMm,
+                kerfMm, candidateRollWidths,
+                batchRegularizationMode, minRepetitionsPerPattern, maxExtraRolls, engine, softMinWidthMm, maxTailRolls);
+    }
+
+    public int effectiveMaxTailRolls() {
+        return maxTailRolls == null ? 2 : maxTailRolls;
     }
 
     public String effectiveBatchRegularizationMode() {

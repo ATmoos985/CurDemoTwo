@@ -253,6 +253,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
     slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm,
     slitMaxWidthMm: s.slitMaxWidthMm, slitWidthStepMm: s.slitWidthStepMm,
+    slitSoftMinWidthMm: s.slitSoftMinWidthMm, slitMaxTailRolls: s.slitMaxTailRolls,
     slitOverCap: s.slitOverCap, slitFixedLengthMm: s.slitFixedLengthMm,
     slitAvoidDefects: s.slitAvoidDefects, slitRollId: s.slitRollId,
     slitMaterialModel: s.slitMaterialModel, slitOrders: s.slitOrders,
@@ -463,6 +464,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     slitOrders: s.slitOrders, slitMaterialMode: s.slitMaterialMode, slitWidthMode: s.slitWidthMode,
     slitProfile: s.slitProfile, slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
     slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm, slitMaxWidthMm: s.slitMaxWidthMm,
+    slitSoftMinWidthMm: s.slitSoftMinWidthMm, slitMaxTailRolls: s.slitMaxTailRolls,
     slitWidthStepMm: s.slitWidthStepMm, slitOverCap: s.slitOverCap, slitMaxKnives: s.slitMaxKnives,
     slitMinBladeSpacingMm: s.slitMinBladeSpacingMm, slitKerfMm: s.slitKerfMm,
     slitForbiddenNarrowEdgeMinMm: s.slitForbiddenNarrowEdgeMinMm,
@@ -886,6 +888,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         onRunSolve1D: solver.handleRunSolve1D, onQuickExportExcel1D: () => exportExcel1D(activeScheme1D)
       }}
       rightProps={{
+        getProbeRequest: solver.getProbeRequest,
         auth, rightPaneRef, collapsed: rightCollapsed, onCollapse: () => setRightCollapsed(true), is2D,
         schemes2D: s.schemes2D, activeScheme2D, activeScheme1D, setActiveScheme2D: s.setActiveScheme2D,
         strategyRuns2D: s.strategyRuns2D, runningSolve: solver.runningSolve,
@@ -914,6 +917,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
         slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm,
         slitMaxWidthMm: s.slitMaxWidthMm, slitWidthStepMm: s.slitWidthStepMm,
+        slitSoftMinWidthMm: s.slitSoftMinWidthMm, slitMaxTailRolls: s.slitMaxTailRolls,
         slitOverCap: s.slitOverCap, slitMaxKnives: s.slitMaxKnives,
         slitMinBladeSpacingMm: s.slitMinBladeSpacingMm, slitKerfMm: s.slitKerfMm,
         slitForbiddenNarrowEdgeMinMm: s.slitForbiddenNarrowEdgeMinMm,

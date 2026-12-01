@@ -912,6 +912,28 @@
   user-select: none;
 }
 
+.studio-2d-page.wb-v2 .wb-width-probe {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-2d-page.wb-v2 .wb-width-probe p {
+  margin: 0 0 4px;
+  line-height: 1.5;
+}
+
+.studio-2d-page.wb-v2 .wb-width-tier {
+  display: grid;
+  gap: 2px;
+  height: auto;
+  padding: 4px 12px;
+  border-radius: 18px;
+  text-align: start;
+  white-space: normal;
+}
+
 .studio-2d-page.wb-v2 .wb-param-fold {
   border-top: 1px solid var(--cp-divider);
   padding-top: 7px;

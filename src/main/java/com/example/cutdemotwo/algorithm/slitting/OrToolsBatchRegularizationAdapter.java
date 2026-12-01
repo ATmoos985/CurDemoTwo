@@ -56,6 +56,24 @@ final class OrToolsBatchRegularizationAdapter {
             List<SlittingResult.Pattern> explicitPatterns
     ) {}
 
+    static OrToolsSlittingDiagnostics.DetailedResult assembleSoftFloorResult(
+            SlittingProblem problem, long started, SoftFloorSlittingPlanner.Solution plan) {
+        List<SolvedGroup> groups = new ArrayList<>();
+        for (var patterns : plan.patterns()) {
+            var first = patterns.get(0);
+            groups.add(new SolvedGroup(new GroupKey(first.lengthMm(), first.surfaceTreatment()),
+                    List.of(), List.of(), patterns));
+        }
+        boolean even = SlittingProblem.BATCH_REG_EVEN_HALFSPACE.equals(problem.effectiveBatchRegularizationMode());
+        String mode = even ? SlittingProblem.BATCH_REG_OFF : problem.effectiveBatchRegularizationMode();
+        var result = assembleVerifiedResult(problem, groups, plan.rollsLowerBound(), mode);
+        if (even) result = withFallbackSummary(problem, result, "软收尾方案按零超产与车数优先处理");
+        result = SoftFloorSlittingPlanner.summarize(problem, result, plan.bottlenecks());
+        var diag = new OrToolsSlittingDiagnostics(plan.rollsLowerBound(), plan.proven(), 0, false,
+                "SOFT_FLOOR", "GLOP+SCIP", plan.columns(), false, System.currentTimeMillis() - started);
+        return new OrToolsSlittingDiagnostics.DetailedResult(result, diag);
+    }
+
     /**
      * 精确解路径调度共享 {@link HsSprSequenceOptimizer}（GLOP + SCIP 9.10 单线程节点受限确定性子求解器）。
      * 任一工艺组无严格 0 超产可行解或超出安全枚举上限时，返回带原因的空结果由主引擎回退至 CuttingSolver。

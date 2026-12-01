@@ -21,19 +21,11 @@ import { OptimizationSession } from '../../lib/domain/job-client.js';
 import { toast } from '../../lib/core/util.js';
 import type { LastConfirmSummary } from './workbenchTypes';
 
-export async function executeSolve1D(
-  opts: UseWorkbenchSolverOptions,
-  activeSessionsRef: MutableRefObject<OptimizationSession[]>,
-  callbacks: {
-    setRunningSolve: (running: boolean) => void;
-    setLastConfirmSummary: (summary: LastConfirmSummary | null) => void;
-  }
-) {
+function prepareSlittingInputs(opts: UseWorkbenchSolverOptions) {
   const {
     slitOrders,
     slitMaterialMode,
     slitWidthMode,
-    slitProfile,
     slitMotherWidthMm,
     slitLeftTrimMm,
     slitRightTrimMm,
@@ -49,19 +41,15 @@ export async function executeSolve1D(
     slitBatchRegularizationMode = 'OFF',
     slitMinRepetitionsPerPattern = DEFAULT_MIN_REPETITIONS_PER_PATTERN,
     slitMaxExtraRolls = DEFAULT_MAX_EXTRA_ROLLS,
-    slitFixedLengthMm,
     scenario1D,
     currentRoll1D,
-    setSlitSchemes,
-    settings,
     batchGuardWarning
   } = opts;
-  const { setRunningSolve, setLastConfirmSummary } = callbacks;
 
   if (batchGuardWarning?.blocking) {
-    toast(`${batchGuardWarning.title}：${batchGuardWarning.detail}`, true);
-    return;
+    throw new Error(`${batchGuardWarning.title}：${batchGuardWarning.detail}`);
   }
+  let usingOriginalOrders = false;
   let validOrders = slitOrders.filter((o) => o.quantity > 0 && o.widthMm > 0);
   if (!validOrders.length) {
     const retrial = slitOrders
@@ -69,10 +57,9 @@ export async function executeSolve1D(
       .map((o) => ({ ...o, quantity: o.orderedQty || 1 }));
     if (retrial.length > 0) {
       validOrders = retrial;
-      toast('已排齐，按原单试算');
+      usingOriginalOrders = true;
     } else {
-      toast('请先载入或添加分条规格', true);
-      return;
+      throw new Error('请先载入或添加分条规格');
     }
   }
   const effMotherW = Math.floor(
@@ -84,8 +71,7 @@ export async function executeSolve1D(
   const effRightTrim = Math.max(0, Math.floor(Number(slitRightTrimMm) || 0));
   const maxUsable = effMotherW - effLeftTrim - effRightTrim;
   if (!Number.isFinite(effMotherW) || effMotherW <= 0 || maxUsable <= 0) {
-    toast('扣边后可用幅宽须 > 0 mm', true);
-    return;
+    throw new Error('扣边后可用幅宽须 > 0 mm');
   }
 
   const rawMaxW = Math.floor(Number(slitMaxWidthMm) || maxUsable);
@@ -101,17 +87,14 @@ export async function executeSolve1D(
       : Math.max(0, Math.floor(Number(slitOverCap) || 0));
 
   if (effMinW <= 0 || effMaxW < effMinW || effMaxW > maxUsable) {
-    toast(`组合宽 [${effMinW}, ${effMaxW}] 超出可切幅宽 ${maxUsable} mm`, true);
-    return;
+    throw new Error(`组合宽 [${effMinW}, ${effMaxW}] 超出可切幅宽 ${maxUsable} mm`);
   }
   if (Math.floor((effMaxW - effMinW) / effStep) > 1000) {
-    toast('候选宽档位超过 1000，请调大步长', true);
-    return;
+    throw new Error('候选宽档位超过 1000，请调大步长');
   }
   const maxOrderW = Math.max(...validOrders.map((o) => Math.floor(o.widthMm)));
   if (maxOrderW > effMaxW) {
-    toast(`最大规格 ${maxOrderW} mm 超出上限 ${effMaxW} mm`, true);
-    return;
+    throw new Error(`最大规格 ${maxOrderW} mm 超出上限 ${effMaxW} mm`);
   }
   const minOrderW = Math.min(...validOrders.map((o) => Math.floor(o.widthMm)));
   const physicalConstraints = {
@@ -123,8 +106,7 @@ export async function executeSolve1D(
   };
   const physicalErr = validateSlittingPhysicalConstraints(physicalConstraints, minOrderW);
   if (physicalErr) {
-    toast(physicalErr, true);
-    return;
+    throw new Error(physicalErr);
   }
   const batchRegularization = {
     batchRegularizationMode: slitBatchRegularizationMode,
@@ -133,10 +115,66 @@ export async function executeSolve1D(
   };
   const batchRegErr = validateSlittingBatchRegularization(batchRegularization);
   if (batchRegErr) {
-    toast(batchRegErr, true);
-    return;
+    throw new Error(batchRegErr);
   }
 
+  return { effMotherW, effLeftTrim, effRightTrim, effMinW, effMaxW, effStep, effOverCap,
+    validOrders, usingOriginalOrders, physicalConstraints, batchRegularization };
+}
+
+function buildRunRequest(opts: UseWorkbenchSolverOptions, input: ReturnType<typeof prepareSlittingInputs>,
+  profile: SlittingProfile, timeLimitSeconds: number, includeTail: boolean) {
+  return buildSlittingOptimizationRequest({
+    profile,
+    motherWidthMm: input.effMotherW,
+    leftTrimMm: input.effLeftTrim,
+    rightTrimMm: input.effRightTrim,
+    minWidthMm: input.effMinW,
+    maxWidthMm: input.effMaxW,
+    widthStepMm: input.effStep,
+    totalOverCap: input.effOverCap,
+    ...(includeTail
+      ? { softMinWidthMm: opts.slitSoftMinWidthMm, maxTailRolls: opts.slitMaxTailRolls } : {}),
+    timeLimitSeconds,
+    fixedLengthMm: opts.slitFixedLengthMm,
+    orders: input.validOrders,
+    advOpts: extractSlittingSolverOptions(opts.settings),
+    physicalConstraints: input.physicalConstraints,
+    batchRegularization: input.batchRegularization
+  });
+}
+
+export function buildSlittingProbeRequest(opts: UseWorkbenchSolverOptions) {
+  const input = prepareSlittingInputs(opts);
+  const { problem } = buildRunRequest(opts, input, opts.slitProfile, opts.settings.slitTimeLimitSeconds, false);
+  return { problem, engineKey: problem.engine ?? 'ortools-1d' };
+}
+
+export async function executeSolve1D(
+  opts: UseWorkbenchSolverOptions,
+  activeSessionsRef: MutableRefObject<OptimizationSession[]>,
+  callbacks: {
+    setRunningSolve: (running: boolean) => void;
+    setLastConfirmSummary: (summary: LastConfirmSummary | null) => void;
+  }
+) {
+  const { slitProfile, settings, setSlitSchemes } = opts;
+  const { setRunningSolve, setLastConfirmSummary } = callbacks;
+  let input: ReturnType<typeof prepareSlittingInputs>;
+  try {
+    input = prepareSlittingInputs(opts);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '分切参数无效', true);
+    return;
+  }
+  const { validOrders, effMotherW, effLeftTrim, effRightTrim } = input;
+  const floor = opts.slitSoftMinWidthMm;
+  if (floor != null &&
+      (!Number.isInteger(floor) || floor <= 0 || floor > input.effMinW || (input.effMinW - floor) % input.effStep !== 0)) {
+    toast('收尾下限须为正整数、不能超过主力下界，且两者之差须为步长的整数倍', true);
+    return;
+  }
+  if (input.usingOriginalOrders) toast('已排齐，按原单试算');
   setRunningSolve(true);
   setLastConfirmSummary(null);
   const advOpts = extractSlittingSolverOptions(settings);
@@ -201,22 +239,7 @@ export async function executeSolve1D(
           )
         )
       );
-      const req = buildSlittingOptimizationRequest({
-        profile,
-        motherWidthMm: effMotherW,
-        leftTrimMm: effLeftTrim,
-        rightTrimMm: effRightTrim,
-        minWidthMm: effMinW,
-        maxWidthMm: effMaxW,
-        widthStepMm: effStep,
-        totalOverCap: effOverCap,
-        timeLimitSeconds: effTimeLimit,
-        fixedLengthMm: slitFixedLengthMm,
-        orders: validOrders,
-        advOpts,
-        physicalConstraints,
-        batchRegularization
-      });
+      const req = buildRunRequest(opts, input, profile, effTimeLimit, true);
       try {
         const { result } = await (session as any).solve(req, {
           onProgress: (j: any) => {

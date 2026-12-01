@@ -1,3 +1,4 @@
+import type { SlittingProbeRequest } from './solverRequestBuilders';
 import React, { RefObject } from 'react';
 import type {
   CanvasMode2D,
@@ -109,7 +110,10 @@ export interface WorkbenchRightPanelProps {
   slitRightTrimMm: number;
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
+  getProbeRequest: () => SlittingProbeRequest;
   slitWidthStepMm: number;
+  slitSoftMinWidthMm: number | null;
+  slitMaxTailRolls: number;
   slitOverCap: number;
   slitMaxKnives: number;
   slitMinBladeSpacingMm: number;
@@ -146,6 +150,7 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
   multiCandidateRollCount = 0, multiMaterialSummary = null, scenario2D, setScenario2D, scenario1D,
   setScenario1D, overviewStats, effectiveRollWidthMm, activeAlgos, slitMaterialMode, slitProfile,
   slitWidthMode, slitMotherWidthMm, slitLeftTrimMm, slitRightTrimMm, slitMinWidthMm, slitMaxWidthMm,
+  slitSoftMinWidthMm, slitMaxTailRolls, getProbeRequest,
   slitWidthStepMm, slitOverCap, slitMaxKnives, slitMinBladeSpacingMm, slitKerfMm,
   slitForbiddenNarrowEdgeMinMm, slitForbiddenNarrowEdgeMaxMm, slitBatchRegularizationMode,
   slitMinRepetitionsPerPattern, slitMaxExtraRolls, slitOrders, slitFixedLengthMm, currentRoll1D,
@@ -502,6 +507,9 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
             slitRightTrimMm={slitRightTrimMm}
             slitMinWidthMm={slitMinWidthMm}
             slitMaxWidthMm={slitMaxWidthMm}
+            getProbeRequest={getProbeRequest}
+            slitSoftMinWidthMm={slitSoftMinWidthMm}
+            slitMaxTailRolls={slitMaxTailRolls}
             slitWidthStepMm={slitWidthStepMm}
             slitOverCap={slitOverCap}
             slitMaxKnives={slitMaxKnives}

@@ -88,6 +88,9 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
         long totalMs = Math.max(1_000L, problem.timeLimitSeconds() * 1000L);
         long deadlineNanos = startedNanos + TimeUnit.MILLISECONDS.toNanos(totalMs);
 
+        if (SoftFloorSlittingPlanner.needsCountedEnumeration(problem)) {
+            return delegateToConstrainedFallback(problem, startedNanos, deadlineNanos, "高刀数工单转入按规格计数枚举");
+        }
         if (requiresPhysicalOrMultiRollFallback(problem)) {
             return delegateToConstrainedFallback(problem, startedNanos, deadlineNanos, "多宽母卷或物理刀架硬约束");
         }
@@ -123,7 +126,8 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
     ) {
         long remMs = Math.max(500L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
         log.info("HiGHS engine falling back to ConstrainedSlittingSolver: reason={}, remainingMs={}", reason, remMs);
-        SlittingResult raw = ConstrainedSlittingSolver.solve(problem, remMs);
+        SlittingProblem strict = problem.softMinWidthMm() == null ? problem : problem.withSoftFloor(null, null);
+        SlittingResult raw = ConstrainedSlittingSolver.solve(strict, remMs);
         SlittingResult.BatchRegularizationSummary regFallback = problem.isBatchRegularizationEnabled()
                 ? SlittingBatchRegularizationPlanner.buildFallbackSummary(
                         problem, raw.patterns(), reason + "，已自动回退标准约束求解")
@@ -146,6 +150,7 @@ public class HighsSlittingSolverEngine implements ISlittingSolverEngine, AutoClo
                 regFallback,
                 raw.sequenceGroupSummary()
         );
+        tagged = SoftFloorSlittingPlanner.summarize(problem, tagged, java.util.List.of());
         SlittingValidation.validateResult(problem, tagged);
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
         int cars = tagged.patterns().stream().mapToInt(SlittingResult.Pattern::repetitions).sum();

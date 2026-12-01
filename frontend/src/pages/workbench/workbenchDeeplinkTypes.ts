@@ -169,6 +169,8 @@ export interface WorkbenchSlitSpecPatch {
   slitMinWidthMm?: number;
   slitMaxWidthMm?: number;
   slitWidthStepMm?: number;
+  slitSoftMinWidthMm?: number | null;
+  slitMaxTailRolls?: number;
   slitWidthMode?: 'FIXED' | 'FLEXIBLE';
   slitOverCap?: number;
   slitFixedLengthMm?: number;

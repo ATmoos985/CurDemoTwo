@@ -712,6 +712,122 @@ final class HsSprSequenceOptimizer {
         return outcome;
     }
 
+    /** Fixed orders and car count, so a saved tail roll dominates every sequence score. */
+    private record TailLimit(int mainMin, int available) {
+        HsSprSubSolver.MipModel apply(HsSprSubSolver.MipModel model, List<SeqKey> keys, boolean unified) {
+            int q = keys.size(), n = model.numVars(), r = model.numRows();
+            int[] ptr = new int[n + 1];
+            int[] index = Arrays.copyOf(model.rowIdx(), model.rowIdx().length + 2 * q);
+            double[] value = Arrays.copyOf(model.rowVal(), index.length);
+            double[] objective = model.obj().clone();
+            double priority = 1;
+            for (int j = 0; j < n; j++) priority += Math.abs(objective[j]) * model.ub()[j];
+            int pos = 0;
+            for (int j = 0; j < n; j++) {
+                ptr[j] = pos;
+                int len = model.colPtr()[j + 1] - model.colPtr()[j];
+                System.arraycopy(model.rowIdx(), model.colPtr()[j], index, pos, len);
+                System.arraycopy(model.rowVal(), model.colPtr()[j], value, pos, len);
+                pos += len;
+                // Unified x = 2*u + odd. Half-space x already counts pairs (available is in pairs).
+                int coefficient = j < q ? (unified ? 2 : 1) : (unified && j / q == 2 ? 1 : 0);
+                if (coefficient > 0 && keys.get(j % q).rollWidth < mainMin) {
+                    index[pos] = r;
+                    value[pos++] = coefficient;
+                    objective[j] += priority * coefficient;
+                }
+            }
+            ptr[n] = pos;
+            var senses = Arrays.copyOf(model.rowSense(), r + 1);
+            senses[r] = HsSprSubSolver.RowSense.LE;
+            double[] rhs = Arrays.copyOf(model.rhs(), r + 1);
+            rhs[r] = available;
+            return new HsSprSubSolver.MipModel(n, r + 1, objective, model.lb(), model.ub(), model.integerVar(),
+                    senses, rhs, ptr, Arrays.copyOf(index, pos), Arrays.copyOf(value, pos),
+                    model.warmStartValues(), model.nodeLimit(), model.timeLimitMs());
+        }
+    }
+
+    private static int tailUsage(Map<SeqKey, Integer> selected, int mainMin) {
+        return selected.entrySet().stream().filter(e -> e.getKey().rollWidth < mainMin)
+                .mapToInt(Map.Entry::getValue).sum();
+    }
+
+    static List<SlittingResult.Pattern> sequenceSoftFloorSeed(
+            SlittingProblem p, List<SlittingProblem.Order> orders, HighsPatternEnumerator.EnumeratedPatterns ep,
+            int[] repetitions, HsSprSubSolver solver, long deadline) {
+        int[] widths = orders.stream().mapToInt(SlittingProblem.Order::widthMm).toArray();
+        int[] demands = orders.stream().mapToInt(SlittingProblem.Order::quantity).toArray();
+        int[] indices = Arrays.stream(widths).map(w -> Arrays.binarySearch(ep.widths(), w)).toArray();
+        var phys = buildPhysPats(ep);
+        var selected = new LinkedHashMap<PhysPat, Integer>();
+        for (int j = 0; j < repetitions.length; j++) {
+            if (repetitions[j] > 0) selected.put(phys.get(j), repetitions[j]);
+        }
+        int cars = Arrays.stream(repetitions).sum(), m = ep.widthCount();
+        var full = greedyAssignPhys(orders.size(), widths, demands, indices, demands, m, selected);
+        try {
+            full = polishSoftFloorSeed(p, widths, indices, m, phys, full, solver, deadline);
+        } catch (ComputationTimeout timeout) {
+            ComputationCancellation.check();
+            // The exact physical seed remains publishable when optional sequence polishing times out.
+        }
+        var first = orders.get(0);
+        var result = assembleGroupOutcome(p, first.lengthMm(), first.surfaceTreatment(), orders,
+                demands, cars, ep.patternCount(), full);
+        if (!result.feasible()) throw new IllegalStateException(result.fallbackReason());
+        return result.patterns();
+    }
+
+    private static Map<SeqKey, Integer> polishSoftFloorSeed(
+            SlittingProblem p, int[] widths, int[] indices, int m, List<PhysPat> phys,
+            Map<SeqKey, Integer> full, HsSprSubSolver solver, long deadline) {
+        List<SeqUse> odd = new ArrayList<>();
+        Map<SeqKey, Integer> half = new TreeMap<>();
+        splitFullToOddAndHalf(full, odd, half);
+        if (!half.isEmpty() && remainingMs(deadline) > SAFE_FINALIZE_RESERVE_MS) {
+            int[] halfDem = computeHalfDemands(half, widths.length);
+            int[] halfWidths = new int[m];
+            for (int i = 0; i < indices.length; i++) halfWidths[indices[i]] += halfDem[i];
+            var warm = sortedEntries(half);
+            var candidates = buildLocalCandidates(warm, halfDem, halfWidths, widths, indices, m, (m + 63) / 64,
+                    phys, full.keySet(), Set.of(), p.minWidthMm(), 200);
+            var polished = solveHalfSpaceMip(halfDem, sumValues(half), candidates, Set.of(), warm,
+                    true, 14, 1500L, half.size(), 30, 0.25, solver, deadline,
+                    new TailLimit(p.minWidthMm(), tailUsage(half, p.minWidthMm())));
+            if (polished != null) full = betterSoftSequence(full, liftHalfSpace(odd, polished), p.minWidthMm());
+        }
+        if (full.size() > 1 && remainingMs(deadline) > SAFE_FINALIZE_RESERVE_MS) {
+            // Release a deterministic neighborhood; all orders and tail rolls outside it remain fixed.
+            var local = new TreeMap<SeqKey, Integer>();
+            for (var item : sortedEntries(full).stream().limit(12).toList()) local.put(item.key(), item.count());
+            int[] localDem = computeHalfDemands(local, widths.length);
+            int[] localWidths = new int[m];
+            for (int i = 0; i < indices.length; i++) localWidths[indices[i]] += localDem[i];
+            var warm = sortedEntries(local);
+            var candidates = buildLocalCandidates(warm, localDem, localWidths, widths, indices, m, (m + 63) / 64,
+                    phys, full.keySet(), Set.of(), p.minWidthMm(), 160);
+            var score = evaluateFullMap(local);
+            var repair = solveUnifiedOddMip(localDem, sumValues(local), candidates, Set.of(), warm,
+                    local.size(), score.oddCar, score.oneCar, 12, 1500L, 0.25, solver, deadline,
+                    new TailLimit(p.minWidthMm(), tailUsage(local, p.minWidthMm())));
+            if (repair != null) {
+                var rebuilt = new TreeMap<>(full);
+                local.keySet().forEach(rebuilt::remove);
+                repair.forEach((key, count) -> rebuilt.merge(key, count, Math::addExact));
+                full = betterSoftSequence(full, rebuilt, p.minWidthMm());
+            }
+        }
+        return full;
+    }
+
+    private static Map<SeqKey, Integer> betterSoftSequence(Map<SeqKey, Integer> incumbent,
+                                                            Map<SeqKey, Integer> candidate, int mainMin) {
+        int tail = Integer.compare(tailUsage(candidate, mainMin), tailUsage(incumbent, mainMin));
+        return tail < 0 || (tail == 0 && evaluateFullMap(candidate).compareTo(evaluateFullMap(incumbent)) < 0)
+                ? candidate : incumbent;
+    }
+
     private static int[] resolveDeterministicRounds(int numOrders, int physCount, int timeLimitSeconds, double roundScale) {
         double timeScale = timeLimitSeconds >= 45 ? 1.0 : Math.max(0.25, timeLimitSeconds / 50.0);
         double combinedScale = timeScale * Math.max(0.3, Math.min(1.0, roundScale));
@@ -752,6 +868,18 @@ final class HsSprSequenceOptimizer {
     }
 
     private static List<PhysPat> buildSortedPhysPats(HighsPatternEnumerator.EnumeratedPatterns ep) {
+        List<PhysPat> list = buildPhysPats(ep);
+        list.sort((a, b) -> {
+            int cmp = Integer.compare(b.totalWidth, a.totalWidth);
+            if (cmp != 0) return cmp;
+            cmp = Integer.compare(a.wIdx.length, b.wIdx.length);
+            if (cmp != 0) return cmp;
+            return a.sig.compareTo(b.sig);
+        });
+        return list;
+    }
+
+    private static List<PhysPat> buildPhysPats(HighsPatternEnumerator.EnumeratedPatterns ep) {
         int m = ep.widths().length;
         int words = (m + 63) / 64;
         int pCount = ep.patternCount();
@@ -775,13 +903,6 @@ final class HsSprSequenceOptimizer {
             }
             list.add(new PhysPat(wIdx, cnts, mask, ep.pieceWidths()[col], ep.rollWidths()[col], sig.toString()));
         }
-        list.sort((a, b) -> {
-            int cmp = Integer.compare(b.totalWidth, a.totalWidth);
-            if (cmp != 0) return cmp;
-            cmp = Integer.compare(a.wIdx.length, b.wIdx.length);
-            if (cmp != 0) return cmp;
-            return a.sig.compareTo(b.sig);
-        });
         return list;
     }
 
@@ -3107,6 +3228,26 @@ final class HsSprSequenceOptimizer {
             HsSprSubSolver subSolver,
             long deadlineNanos
     ) {
+        return solveHalfSpaceMip(demands, exactCars, candList, existingPhys, warmStartItems, use3var, nodeLimit, timeLimitMs,
+                maxGroups, penU1, physBonus, subSolver, deadlineNanos, null);
+    }
+
+    private static Map<SeqKey, Integer> solveHalfSpaceMip(
+            int[] demands,
+            int exactCars,
+            List<SeqKey> candList,
+            Set<String> existingPhys,
+            List<SeqUse> warmStartItems,
+            boolean use3var,
+            int nodeLimit,
+            long timeLimitMs,
+            int maxGroups,
+            double penU1,
+            double physBonus,
+            HsSprSubSolver subSolver,
+            long deadlineNanos,
+            TailLimit tailLimit
+    ) {
         List<Integer> activeOids = new ArrayList<>();
         int[] oidToRow = new int[demands.length];
         Arrays.fill(oidToRow, -1);
@@ -3269,10 +3410,10 @@ final class HsSprSequenceOptimizer {
             }
         }
 
-        HsSprSubSolver.MipResult res = subSolver.solveMip(
-                new HsSprSubSolver.MipModel(nVars, nRows, obj, lb, ub, integ, sense, rhs,
-                        colPtr, rowIdx, rowVal, warm, nodeLimit, timeLimitMs),
-                deadlineNanos);
+        var model = new HsSprSubSolver.MipModel(nVars, nRows, obj, lb, ub, integ, sense, rhs,
+                colPtr, rowIdx, rowVal, warm, nodeLimit, timeLimitMs);
+        if (tailLimit != null) model = tailLimit.apply(model, colsClean, false);
+        HsSprSubSolver.MipResult res = subSolver.solveMip(model, deadlineNanos);
         if (!res.feasible()) return null;
         Map<SeqKey, Integer> out = new TreeMap<>();
         for (int j = 0; j < q; j++) {
@@ -4090,6 +4231,26 @@ final class HsSprSequenceOptimizer {
             HsSprSubSolver subSolver,
             long deadlineNanos
     ) {
+        return solveUnifiedOddMip(demands, exactCars, candList, existingPhys, warmStartItems, maxGroups, maxOdd, maxOne,
+                nodeLimit, timeLimitMs, physBonus, subSolver, deadlineNanos, null);
+    }
+
+    private static Map<SeqKey, Integer> solveUnifiedOddMip(
+            int[] demands,
+            int exactCars,
+            List<SeqKey> candList,
+            Set<String> existingPhys,
+            List<SeqUse> warmStartItems,
+            int maxGroups,
+            int maxOdd,
+            int maxOne,
+            int nodeLimit,
+            long timeLimitMs,
+            double physBonus,
+            HsSprSubSolver subSolver,
+            long deadlineNanos,
+            TailLimit tailLimit
+    ) {
         List<Integer> activeOids = new ArrayList<>();
         int[] oidToRow = new int[demands.length];
         Arrays.fill(oidToRow, -1);
@@ -4276,10 +4437,10 @@ final class HsSprSequenceOptimizer {
             }
         }
 
-        HsSprSubSolver.MipResult res = subSolver.solveMip(
-                new HsSprSubSolver.MipModel(nVars, nRows, obj, lb, ub, integ, sense, rhs,
-                        colPtr, rowIdx, rowVal, warm, nodeLimit, timeLimitMs),
-                deadlineNanos);
+        var model = new HsSprSubSolver.MipModel(nVars, nRows, obj, lb, ub, integ, sense, rhs,
+                colPtr, rowIdx, rowVal, warm, nodeLimit, timeLimitMs);
+        if (tailLimit != null) model = tailLimit.apply(model, colsClean, true);
+        HsSprSubSolver.MipResult res = subSolver.solveMip(model, deadlineNanos);
         if (!res.feasible()) return null;
         Map<SeqKey, Integer> out = new TreeMap<>();
         for (int j = 0; j < q; j++) {

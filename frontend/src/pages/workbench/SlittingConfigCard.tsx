@@ -1,3 +1,4 @@
+import type { SlittingProbeRequest } from './solverRequestBuilders';
 import React, { useState } from 'react';
 import type { SlittingBatchRegularizationMode, SlittingOrderLine } from '../../store/studioTypes';
 import {
@@ -9,6 +10,7 @@ import {
 } from '../../store/studioSettings';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { toast } from '../../lib/core/util.js';
+import { SlittingRangeControls } from './SlittingRangeControls';
 import { SlittingBatchRegFold } from './SlittingBatchRegFold';
 
 export interface SlittingConfigCardProps {
@@ -18,7 +20,10 @@ export interface SlittingConfigCardProps {
   slitRightTrimMm: number;
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
+  getProbeRequest: () => SlittingProbeRequest;
   slitWidthStepMm: number;
+  slitSoftMinWidthMm: number | null;
+  slitMaxTailRolls: number;
   slitOverCap: number;
   slitMaxKnives: number;
   slitMinBladeSpacingMm: number;
@@ -42,7 +47,7 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
   slitRightTrimMm,
   slitMinWidthMm,
   slitMaxWidthMm,
-  slitWidthStepMm,
+  slitWidthStepMm, slitSoftMinWidthMm, slitMaxTailRolls, getProbeRequest,
   slitOverCap,
   slitMaxKnives,
   slitMinBladeSpacingMm,
@@ -85,6 +90,8 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
       slitMaxWidthMm: p.maxWidthMm,
       slitWidthStepMm: p.widthStepMm,
       slitOverCap: p.totalOverCap,
+      slitSoftMinWidthMm: null,
+      slitMaxTailRolls: 2,
       slitWidthMode: p.widthMode
     });
   };
@@ -305,6 +312,16 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
           </div>
         </label>
       )}
+
+      <SlittingRangeControls
+          getProbeRequest={getProbeRequest}
+          widthMode={slitWidthMode}
+          minWidthMm={slitWidthMode === 'FIXED' ? slitMaxWidthMm : slitMinWidthMm}
+          widthStepMm={slitWidthStepMm}
+          softMinWidthMm={slitSoftMinWidthMm}
+          maxTailRolls={slitMaxTailRolls}
+          setSlitSpec={setSlitSpec}
+      />
 
       {/* Overproduction Cap & Time Budget Pair */}
       <div className="wb-param-grid-2">

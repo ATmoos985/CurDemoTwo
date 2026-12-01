@@ -20,7 +20,8 @@ public record SlittingResult(
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer estimatedKnifeChanges,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer knifeChangesSaved,
         @JsonInclude(JsonInclude.Include.NON_NULL) BatchRegularizationSummary batchRegularization,
-        @JsonInclude(JsonInclude.Include.NON_NULL) SequenceGroupSummary sequenceGroupSummary
+        @JsonInclude(JsonInclude.Include.NON_NULL) SequenceGroupSummary sequenceGroupSummary,
+        @JsonInclude(JsonInclude.Include.NON_NULL) RangeAdaptationSummary rangeAdaptation
 ) {
     public SlittingResult {
         patterns = List.copyOf(patterns);
@@ -90,6 +91,40 @@ public record SlittingResult(
         this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
                 patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
                 estimatedKnifeChanges, knifeChangesSaved, batchRegularization, null);
+    }
+
+    public SlittingResult(
+            String schemaVersion,
+            String unit,
+            String engine,
+            String engineVersion,
+            String status,
+            boolean optimalityProven,
+            List<Pattern> patterns,
+            List<Fulfillment> fulfillment,
+            long pieceAreaMm2,
+            long motherAreaMm2,
+            long usableAreaMm2,
+            int totalOverproduced,
+            Integer estimatedKnifeChanges,
+            Integer knifeChangesSaved,
+            BatchRegularizationSummary batchRegularization,
+            SequenceGroupSummary sequenceGroupSummary
+    ) {
+        this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
+                patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
+                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, null);
+    }
+
+    public record RangeAdaptationSummary(int requestedMinWidthMm, int effectiveMinWidthMm, Integer softMinWidthMm,
+                                         int tailRollCount, int tailPatternCount, List<Integer> bottleneckWidths) {
+        public RangeAdaptationSummary { bottleneckWidths = List.copyOf(bottleneckWidths); }
+    }
+
+    public SlittingResult withRangeAdaptation(RangeAdaptationSummary summary) {
+        return new SlittingResult(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
+                patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
+                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, summary);
     }
 
     /** 序号组（按逐车工位“幅宽 + 订单序号”连续合并）与订单序号分布统计摘要。 */

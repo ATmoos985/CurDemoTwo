@@ -42,6 +42,8 @@ export interface UseWorkbenchLocalDraftParams {
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
   slitWidthStepMm: number;
+  slitSoftMinWidthMm?: number | null;
+  slitMaxTailRolls?: number;
   slitOverCap: number;
   slitFixedLengthMm: number;
   slitAvoidDefects: boolean;
@@ -78,7 +80,7 @@ export function useWorkbenchLocalDraft(params: UseWorkbenchLocalDraftParams) {
     slitRightTrimMm,
     slitMinWidthMm,
     slitMaxWidthMm,
-    slitWidthStepMm,
+    slitWidthStepMm, slitSoftMinWidthMm, slitMaxTailRolls,
     slitOverCap,
     slitFixedLengthMm,
     slitAvoidDefects,
@@ -146,7 +148,7 @@ export function useWorkbenchLocalDraft(params: UseWorkbenchLocalDraftParams) {
         slitRightTrimMm,
         slitMinWidthMm,
         slitMaxWidthMm,
-        slitWidthStepMm,
+        slitWidthStepMm, slitSoftMinWidthMm, slitMaxTailRolls,
         slitOverCap,
         slitFixedLengthMm,
         slitAvoidDefects,
@@ -182,7 +184,7 @@ export function useWorkbenchLocalDraft(params: UseWorkbenchLocalDraftParams) {
     slitRightTrimMm,
     slitMinWidthMm,
     slitMaxWidthMm,
-    slitWidthStepMm,
+    slitWidthStepMm, slitSoftMinWidthMm, slitMaxTailRolls,
     slitOverCap,
     slitFixedLengthMm,
     slitAvoidDefects,

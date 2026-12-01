@@ -85,6 +85,115 @@ final class HighsPatternEnumerator {
         return builder.build(sortedWidthsAsc, demands, state.truncated, state.timedOut);
     }
 
+    record TailBand(EnumeratedPatterns patterns, boolean[] tailFlags) {}
+
+    /**
+     * Each tail branch starts with one bottleneck strip. A pattern belongs to its
+     * smallest bottleneck, so the same combination never enters the pool twice.
+     */
+    static TailBand enumerateWithTailBand(EnumeratedPatterns main, Integer softMinWidthMm,
+            int minWidthMm, int widthStepMm, int maxDistinctWidths, int extraPerWidthCap,
+            java.util.Collection<Integer> bottleneckWidths, long deadlineNanos) {
+        if (softMinWidthMm == null || softMinWidthMm >= minWidthMm || bottleneckWidths.isEmpty()) {
+            return new TailBand(main, new boolean[main.patternCount()]);
+        }
+        int[] widths = main.widths();
+        boolean[] bottleneck = new boolean[widths.length];
+        for (int i = 0; i < widths.length; i++) bottleneck[i] = bottleneckWidths.contains(widths[i]);
+        Builder tail = new Builder(128);
+        TailSearch search = new TailSearch(main, softMinWidthMm, minWidthMm - widthStepMm,
+                widthStepMm, maxDistinctWidths, extraPerWidthCap, bottleneck, deadlineNanos, tail);
+        for (int i = 0; i < widths.length && !search.stopped(); i++) {
+            if (!bottleneck[i] || widths[i] > search.ceiling) continue;
+            search.counts[i] = 1;
+            search.visit(i, 0, widths[i], 1, 1);
+            search.counts[i] = 0;
+        }
+        if (tail.size == 0 && !search.timedOut) return new TailBand(main, new boolean[main.patternCount()]);
+        int n = main.patternCount(), total = n + tail.size;
+        int[] ptr = Arrays.copyOf(main.colPtr(), total + 1);
+        for (int i = 1; i <= tail.size; i++) ptr[n + i] = main.nnz() + tail.colPtr[i];
+        EnumeratedPatterns combined = new EnumeratedPatterns(widths, main.demands(), total,
+                append(main.rollWidths(), tail.rollWidths, tail.size),
+                append(main.pieceWidths(), tail.pieceWidths, tail.size),
+                append(main.distinctCounts(), tail.distinctCounts, tail.size),
+                append(main.totalStrips(), tail.totalStrips, tail.size), ptr,
+                append(main.rowIdx(), tail.rowIdx, tail.nnz), append(main.rowVal(), tail.rowVal, tail.nnz),
+                main.truncated(), main.timedOut() || search.timedOut);
+        boolean[] flags = new boolean[total];
+        Arrays.fill(flags, n, total, true);
+        return new TailBand(combined, flags);
+    }
+
+    private static int[] append(int[] main, int[] tail, int size) {
+        int[] out = Arrays.copyOf(main, main.length + size);
+        System.arraycopy(tail, 0, out, main.length, size);
+        return out;
+    }
+
+    private static final class TailSearch {
+        final EnumeratedPatterns main;
+        final int floor, ceiling, step, distinctLimit, extra;
+        final boolean[] bottleneck;
+        final long deadline;
+        final Builder builder;
+        final int[] counts, indices, values;
+        boolean timedOut;
+        int visited;
+
+        TailSearch(EnumeratedPatterns main, int floor, int ceiling, int step, int distinctLimit,
+                int extra, boolean[] bottleneck, long deadline, Builder builder) {
+            this.main = main;
+            this.floor = floor;
+            this.ceiling = ceiling;
+            this.step = step;
+            this.distinctLimit = distinctLimit;
+            this.extra = extra;
+            this.bottleneck = bottleneck;
+            this.deadline = deadline;
+            this.builder = builder;
+            counts = new int[main.widthCount()];
+            indices = new int[Math.min(distinctLimit, counts.length)];
+            values = new int[indices.length];
+        }
+
+        boolean stopped() { return timedOut || builder.size >= 5_000; }
+
+        void visit(int anchor, int first, int used, int strips, int distinct) {
+            if ((visited++ & 255) == 0) {
+                ComputationCancellation.check();
+                timedOut = deadline > 0 && System.nanoTime() >= deadline;
+            }
+            if (stopped()) return;
+            int roll = alignRollWidth(used, floor, step);
+            if (used >= floor && roll <= ceiling) {
+                int pos = 0;
+                for (int i = 0; i < counts.length; i++) {
+                    if (counts[i] > 0) {
+                        indices[pos] = i;
+                        values[pos++] = counts[i];
+                    }
+                }
+                builder.add(roll, used, distinct, strips, indices, values);
+            }
+            for (int i = first; i < counts.length && !stopped(); i++) {
+                int width = main.widths()[i];
+                if (width > ceiling - used) break;
+                if (i < anchor && bottleneck[i]) continue;
+                int nextDistinct = distinct + (i == anchor ? 0 : 1);
+                if (nextDistinct > distinctLimit) continue;
+                int initial = counts[i];
+                int limit = (int) Math.min((ceiling - used) / width,
+                        (long) main.demands()[i] + extra - initial);
+                for (int k = 1; k <= limit && !stopped(); k++) {
+                    counts[i] = initial + k;
+                    visit(anchor, i + 1, used + k * width, strips + k, nextDistinct);
+                }
+                counts[i] = initial;
+            }
+        }
+    }
+
     static int alignRollWidth(int pieceWidth, int minWidthMm, int stepMm) {
         if (pieceWidth <= minWidthMm) {
             return minWidthMm;

@@ -785,10 +785,30 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                 || p.hasForbiddenNarrowEdge()
                 || p.effectiveKerfMm() > 0
                 || p.hasCandidateRollWidths();
-        if (requiresConstrainedSolver) {
-            SlittingResult constrained = ConstrainedSlittingSolver.solve(p, internalBudgetMs);
+        boolean guardedSoftFloor = p.softMinWidthMm() != null
+                && (p.minBladeSpacingMm() != null || SoftFloorSlittingPlanner.needsCountedEnumeration(p));
+        if (p.softMinWidthMm() != null && !requiresConstrainedSolver && !guardedSoftFloor) {
+            long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(internalBudgetMs);
+            SoftFloorSlittingPlanner.Solution plan;
+            try (var solver = new OrToolsHsSprSubSolver()) {
+                plan = SoftFloorSlittingPlanner.solve(p, solver, end);
+            }
+            if (plan != null && plan.usesTail()) {
+                return OrToolsBatchRegularizationAdapter.assembleSoftFloorResult(p, kernelStartedAt, plan);
+            }
+            long remaining = Math.max(1, TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime()));
+            var strict = solveKernelWithDiagnostics(p.withSoftFloor(null, null), remaining);
+            return new OrToolsSlittingDiagnostics.DetailedResult(
+                    SoftFloorSlittingPlanner.summarize(p, strict.result(), plan == null ? List.of() : plan.bottlenecks()),
+                    strict.diagnostics());
+        }
+        if (requiresConstrainedSolver || guardedSoftFloor) {
+            SlittingProblem strict = p.softMinWidthMm() == null ? p : p.withSoftFloor(null, null);
+            SlittingResult constrained = ConstrainedSlittingSolver.solve(strict, internalBudgetMs);
             constrained = OrToolsBatchRegularizationAdapter.withFallbackSummary(
-                    p, constrained, "多宽母卷或物理刀架硬约束，已自动回退标准约束求解");
+                    p, constrained, guardedSoftFloor ? "工艺或刀数约束转入标准约束求解"
+                            : "多宽母卷或物理刀架硬约束，已自动回退标准约束求解");
+            if (p.softMinWidthMm() != null) constrained = SoftFloorSlittingPlanner.summarize(p, constrained, List.of());
             return new OrToolsSlittingDiagnostics.DetailedResult(
                     constrained, OrToolsSlittingDiagnostics.none("CONSTRAINED", System.currentTimeMillis() - kernelStartedAt));
         }
