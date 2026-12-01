@@ -1,42 +1,26 @@
 import React from 'react';
-import { WORKFLOW_STEPS } from './brandContent';
+import './overview-workshop.css';
 
-export const WorkflowRibbon: React.FC = () => {
-  return (
-    <section
-      className="cp-brand-section cp-brand-workflow"
-      id="cp-workflow"
-      tabIndex={-1}
-      aria-labelledby="cp-workflow-heading"
-    >
-      <div className="cp-brand-section-head">
-        <div>
-          <span className="cp-brand-kicker" lang="en">
-            WORKSHOP TO CUTTING TABLE
-          </span>
-          <h2 id="cp-workflow-heading">从纸样订单到裁床与随工单</h2>
-        </div>
-        <span className="cp-brand-mono-tag">EXCEL · DXF · PLT · G-CODE · A4</span>
-      </div>
+const steps = [
+  { view: 'import', title: '导入订单', detail: '订单明细与 DXF 纸样' },
+  { view: 'layout', title: '生成排料', detail: '按门幅和工艺约束排样' },
+  { view: 'inspect', title: '校验裁片', detail: '检查间距、越界与疵点' },
+  { view: 'output', title: '导出工单', detail: '把版图与刀序交给裁床' }
+];
 
-      <ol className="cp-brand-ribbon">
-        {WORKFLOW_STEPS.map(item => (
-          <li key={item.step} className="cp-brand-ribbon-step">
-            <div className="cp-brand-ribbon-track" aria-hidden="true">
-              <span className="cp-brand-ribbon-dot" />
-            </div>
-            <div className="cp-brand-ribbon-top">
-              <span className="cp-brand-ribbon-num">{item.step}</span>
-              <span className="cp-brand-ribbon-en" lang="en">
-                {item.english}
-              </span>
-            </div>
-            <h3>{item.title}</h3>
-            <p>{item.detail}</p>
-            <p className="cp-brand-ribbon-tags">{item.tags.join(' · ')}</p>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-};
+export const WorkflowRibbon: React.FC = () => (
+  <section className="cp-workshop" id="cp-workflow" tabIndex={-1} aria-labelledby="cp-workflow-heading">
+    <header className="cp-workshop-heading"><h2 id="cp-workflow-heading">从订单到裁床</h2></header>
+    <ol className="cp-workshop-flow">
+      {steps.map(step => (
+        <li key={step.view}>
+          <div className={`cp-workshop-diagram cp-workshop-diagram--${step.view}`} aria-hidden="true">
+            <span /><span /><span /><span />
+          </div>
+          <h3>{step.title}</h3>
+          <p>{step.detail}</p>
+        </li>
+      ))}
+    </ol>
+  </section>
+);

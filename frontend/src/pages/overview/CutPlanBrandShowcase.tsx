@@ -1,5 +1,4 @@
 import React, { useRef } from 'react';
-import { FOOTER_CONTENT } from './brandContent';
 import { CapabilityLab } from './CapabilityLab';
 import { HeroSection } from './HeroSection';
 import { ScenarioBench } from './ScenarioBench';
@@ -38,23 +37,18 @@ export const CutPlanBrandShowcase: React.FC<CutPlanBrandShowcaseProps> = ({
 
       <footer className="cp-brand-footer" id="cp-example-library" tabIndex={-1} aria-label="示例沙盒">
         <div className="cp-brand-footer-copy">
-          <span className="cp-brand-kicker" lang="en">
-            {FOOTER_CONTENT.kicker}
-          </span>
-          <h2>{FOOTER_CONTENT.title}</h2>
-          <p>
-            {FOOTER_CONTENT.description} 沙盒收录 {totalCaseCount} 套演练算例。
-          </p>
+          <h2>用一个算例，试排一床布。</h2>
+          <p>从 {totalCaseCount} 套示例中选择材料与需求，查看实际计算结果。</p>
         </div>
 
         <div className="cp-brand-footer-actions">
           <a className="cp-brand-btn-primary" href="#/showcase">
-            {FOOTER_CONTENT.showcaseCta}
+            打开示例沙盒
             <span aria-hidden="true">→</span>
           </a>
           {!demoOnly && (
             <a className="cp-brand-btn-secondary" href="#/workbench">
-              {FOOTER_CONTENT.workbenchCta}
+              进入排产工作台
               <span aria-hidden="true">→</span>
             </a>
           )}

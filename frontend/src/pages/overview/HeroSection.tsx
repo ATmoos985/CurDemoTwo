@@ -1,83 +1,56 @@
 import React, { useMemo, useState } from 'react';
 import { BrandCanvas } from './BrandCanvas';
-import { HERO_CONTENT, type HeroPanoramaFocus } from './brandContent';
+import type { HeroPanoramaFocus } from './brandContent';
 import { createHeroPanoramaDraw } from './scenes/labScene';
+import { drawPatternTrace } from './scenes/patternTrace';
+
+const cuttingTable = new URL('./assets/cutting-table.webp', import.meta.url).href;
+
+const VIEWS = [
+  { id: 'pattern', label: '纸样', caption: '衣片轮廓识读' },
+  { id: 'garment', label: '衣片', caption: '成衣多码排样' },
+  { id: 'curtain', label: '帘片', caption: '窗帘避疵分切' },
+  { id: 'dual', label: '对照', caption: '两种排样方式对照' }
+] as const;
 
 interface HeroSectionProps {
   motionEnabled: boolean;
   onJumpScenarios: () => void;
 }
 
-const PANORAMA_TABS: Array<{ id: HeroPanoramaFocus; label: string }> = [
-  { id: 'dual', label: '双场景联排全景' },
-  { id: 'garment', label: '成衣多码唛架' },
-  { id: 'curtain', label: '窗帘避疵分切' }
-];
-
 export const HeroSection: React.FC<HeroSectionProps> = ({ motionEnabled, onJumpScenarios }) => {
-  const [focus, setFocus] = useState<HeroPanoramaFocus>('dual');
-  const drawHero = useMemo(() => createHeroPanoramaDraw(focus), [focus]);
+  const [focus, setFocus] = useState<HeroPanoramaFocus | 'pattern'>('pattern');
+  const draw = useMemo(() => focus === 'pattern' ? drawPatternTrace : createHeroPanoramaDraw(focus), [focus]);
+  const view = VIEWS.find(item => item.id === focus)!;
 
   return (
-    <header className="cp-brand-hero" data-focus={focus}>
-      <div className="cp-brand-hero-head">
-        <div className="cp-brand-hero-copy">
-          <p className="cp-brand-eyebrow" lang="en">
-            {HERO_CONTENT.eyebrow}
-          </p>
-          <h1>
-            <span className="cp-brand-wordmark" lang="en">
-              {HERO_CONTENT.headlinePrefix}
-            </span>{' '}
-            <span className="cp-brand-product">{HERO_CONTENT.headlineTitle}</span>
-          </h1>
-          <p className="cp-brand-lead">{HERO_CONTENT.lead}</p>
-        </div>
-
-        <div className="cp-brand-hero-aside">
-          <p className="cp-brand-spec-line">{HERO_CONTENT.specLine}</p>
-          <div className="cp-brand-actions">
-            <a className="cp-brand-btn-primary" href="#/showcase" data-testid="brand-hero-showcase-cta">
-              {HERO_CONTENT.primaryCta}
-              <span aria-hidden="true">→</span>
-            </a>
-            <button type="button" className="cp-brand-btn-ghost" onClick={onJumpScenarios}>
-              {HERO_CONTENT.secondaryCta}
-              <span aria-hidden="true">↓</span>
-            </button>
-          </div>
+    <header className="cp-brand-hero">
+      <div className="cp-brand-intro">
+        <div className="cp-brand-eyebrow"><i aria-hidden="true" />产品演示</div>
+        <h1><span className="cp-brand-wordmark" lang="en">CutPlan</span>{' '}
+          <span className="cp-brand-product">智能排样与下料优化平台</span>
+        </h1>
+        <p className="cp-brand-lead">从一张纸样到一床裁片，预览服装混码排样、窗帘分切与布面避疵。</p>
+        <div className="cp-brand-actions">
+          <a className="cp-brand-btn-primary" href="#/showcase" data-testid="brand-hero-showcase-cta">
+            运行示例 <span aria-hidden="true">↗</span>
+          </a>
+          <button type="button" className="cp-brand-btn-ghost" onClick={onJumpScenarios}>探索排料 <span aria-hidden="true">↓</span></button>
         </div>
       </div>
-
       <figure className="cp-brand-panorama">
-        <div className="cp-brand-panorama-bar">
-          <span className="cp-brand-mono-tag" lang="en">
-            WORKBENCH PANORAMA · LIVE DRAFTING MAT
-          </span>
-          <div className="cp-brand-seg" role="group" aria-label="首屏排样视角切换">
-            {PANORAMA_TABS.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                className="cp-brand-seg-btn"
-                aria-pressed={focus === tab.id}
-                onClick={() => setFocus(tab.id)}
-              >
-                {tab.label}
-              </button>
+        <div className="cp-brand-panorama-stage" data-view={focus}>
+          {focus === 'pattern' && <img className="cp-brand-photo" width="1536" height="1024" src={cuttingTable} alt="靛蓝色面料上摊开的前身纸样，弧形袖窿与经向标记清晰可见" fetchPriority="high" />}
+          <BrandCanvas draw={draw} motionEnabled={motionEnabled} className="cp-brand-canvas" testId="brand-hero-canvas" ariaLabel={view.caption} />
+        </div>
+        <figcaption className="cp-brand-caption">
+          <strong><i aria-hidden="true" />{view.caption}</strong>
+          <div className="cp-brand-views" role="group" aria-label="切换排料视图">
+            {VIEWS.map(item => (
+              <button key={item.id} type="button" aria-pressed={item.id === focus} onClick={() => setFocus(item.id)}>{item.label}</button>
             ))}
           </div>
-        </div>
-
-        <div className="cp-brand-panorama-stage">
-          <BrandCanvas
-            draw={drawHero}
-            motionEnabled={motionEnabled}
-            className="cp-brand-canvas cp-brand-canvas-hero"
-            ariaLabel="CutPlan 服装唛架与窗帘裁剪实时排样全景演示"
-            testId="brand-hero-canvas"
-          />
-        </div>
+        </figcaption>
       </figure>
     </header>
   );

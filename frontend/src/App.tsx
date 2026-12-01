@@ -182,7 +182,7 @@ export const App: React.FC = () => {
     inventory: Boolean(loadStudioSettings().expandInventoryNav),
     analytics: false
   }));
-  const [navCollapsed, setNavCollapsed] = useState<boolean>(() => {
+  const [desktopNavCollapsed, setNavCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cutplan.nav.collapsed') === '1';
     } catch {
@@ -190,7 +190,17 @@ export const App: React.FC = () => {
     }
   });
 
-  const toggleNavCollapsed = () => {
+  const [narrowViewport, setNarrowViewport] = useState(() => window.matchMedia?.('(max-width: 700px)').matches ?? false);
+  const [overviewNavOpen, setOverviewNavOpen] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 700px)');
+    const sync = () => setNarrowViewport(Boolean(media?.matches));
+    media?.addEventListener('change', sync);
+    return () => media?.removeEventListener('change', sync);
+  }, []);
+  useEffect(() => setOverviewNavOpen(false), [route.page, narrowViewport]);
+
+  const toggleDesktopNav = () => {
     setNavCollapsed((prev) => {
       const next = !prev;
       try {
@@ -412,6 +422,9 @@ export const App: React.FC = () => {
   const effectiveRoute =
     isSettingsLikePage(route.page) || route.page === 'profile' ? lastContentRoute : route;
   const adminVisible = canAccessAdminSecurity(auth);
+  const compactOverview = narrowViewport && (effectiveRoute.page === 'overview' || (isDemoMode && effectiveRoute.page !== 'showcase'));
+  const navCollapsed = compactOverview ? !overviewNavOpen : desktopNavCollapsed;
+  const toggleNavCollapsed = compactOverview ? () => setOverviewNavOpen(open => !open) : toggleDesktopNav;
   const activeTabId = normalizeTabPageId(effectiveRoute.page);
 
   useEffect(() => {
@@ -600,7 +613,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''}`}>
+    <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''} ${compactOverview ? 'compact-overview' : ''}`}>
       <nav className="nav" id="nav" aria-label="功能导航">
         <div className="mp-nav-head">
           <a
