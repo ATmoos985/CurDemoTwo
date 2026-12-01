@@ -120,11 +120,11 @@ const INTERLOCK_PIECES: InterlockPiece[] = [
     tone: 'sky'
   },
 
-  // Gap-fill small pieces nestled into residual pockets (mint highlight)
+  // Gap-fill small pieces nestled into residual pockets (mint highlight, strictly non-overlapping)
   {
     label: '领口条 · 补缝',
     pts: [
-      [0.546, 0.818], [0.742, 0.818], [0.742, 0.940], [0.546, 0.940]
+      [0.592, 0.818], [0.742, 0.818], [0.742, 0.940], [0.592, 0.940]
     ],
     looseDx: 0.20,
     looseDy: 0.04,
@@ -134,7 +134,7 @@ const INTERLOCK_PIECES: InterlockPiece[] = [
   {
     label: '袋布 · 补缝',
     pts: [
-      [0.568, 0.452], [0.684, 0.452], [0.684, 0.502], [0.568, 0.502]
+      [0.590, 0.454], [0.742, 0.454], [0.742, 0.500], [0.590, 0.500]
     ],
     looseDx: 0.24,
     looseDy: -0.02,
