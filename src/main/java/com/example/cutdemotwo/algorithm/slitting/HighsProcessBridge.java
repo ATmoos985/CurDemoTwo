@@ -15,9 +15,6 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -394,10 +391,10 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     static BackendMode resolveBackendMode(String sysProp, String envVal) {
-        if (isNonBlank(sysProp)) {
+        if (HighsBackendLocator.isNonBlank(sysProp)) {
             return BackendMode.parse(sysProp);
         }
-        if (isNonBlank(envVal)) {
+        if (HighsBackendLocator.isNonBlank(envVal)) {
             return BackendMode.parse(envVal);
         }
         return BackendMode.AUTO;
@@ -411,7 +408,7 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     Backend detectBackend() {
-        if (isNonBlank(explicitHighsPath)) {
+        if (HighsBackendLocator.isNonBlank(explicitHighsPath)) {
             if (resolveRelativeOrAbsoluteExecutable(explicitHighsPath).isPresent()) {
                 return Backend.NATIVE_HIGHS;
             }
@@ -430,15 +427,15 @@ final class HighsProcessBridge implements AutoCloseable {
 
         String sysPath = System.getProperty(PROP_HIGHS_PATH);
         String envPath = System.getenv(ENV_HIGHS_PATH);
-        if (isNonBlank(sysPath) || isNonBlank(envPath)) {
-            String configured = isNonBlank(sysPath) ? sysPath : envPath;
+        if (HighsBackendLocator.isNonBlank(sysPath) || HighsBackendLocator.isNonBlank(envPath)) {
+            String configured = HighsBackendLocator.isNonBlank(sysPath) ? sysPath : envPath;
             if (resolveRelativeOrAbsoluteExecutable(configured).isPresent()) {
                 return Backend.NATIVE_HIGHS;
             }
             return (allowPythonFallback && resolvePythonExecutable().isPresent())
                     ? Backend.SCIPY_HIGHS : Backend.UNAVAILABLE;
         }
-        if (resolvePathIfExecutable(Path.of(DEFAULT_UNIX_HIGHS_PATH)).isPresent()) {
+        if (HighsBackendLocator.resolvePathIfExecutable(Path.of(DEFAULT_UNIX_HIGHS_PATH)).isPresent()) {
             return Backend.NATIVE_HIGHS;
         }
         if (allowPythonFallback && resolvePythonExecutable().isPresent()) {
@@ -455,21 +452,21 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     Optional<Path> resolveNativeBinary() {
-        if (isNonBlank(explicitHighsPath)) {
+        if (HighsBackendLocator.isNonBlank(explicitHighsPath)) {
             return resolveRelativeOrAbsoluteExecutable(explicitHighsPath);
         }
         if (effectiveBackendMode() == BackendMode.SCIPY) {
             return Optional.empty();
         }
         String sysPath = System.getProperty(PROP_HIGHS_PATH);
-        if (isNonBlank(sysPath)) {
+        if (HighsBackendLocator.isNonBlank(sysPath)) {
             return resolveRelativeOrAbsoluteExecutable(sysPath);
         }
         String envPath = System.getenv(ENV_HIGHS_PATH);
-        if (isNonBlank(envPath)) {
+        if (HighsBackendLocator.isNonBlank(envPath)) {
             return resolveRelativeOrAbsoluteExecutable(envPath);
         }
-        Optional<Path> unixProd = resolvePathIfExecutable(Path.of(DEFAULT_UNIX_HIGHS_PATH));
+        Optional<Path> unixProd = HighsBackendLocator.resolvePathIfExecutable(Path.of(DEFAULT_UNIX_HIGHS_PATH));
         if (unixProd.isPresent()) {
             return unixProd;
         }
@@ -492,28 +489,12 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     private Optional<Path> resolveRelativeOrAbsoluteExecutable(String candidatePath) {
-        if (!isNonBlank(candidatePath)) {
+        if (!HighsBackendLocator.isNonBlank(candidatePath)) {
             return Optional.empty();
         }
         Path raw = Path.of(candidatePath.trim());
         Path resolved = raw.isAbsolute() ? raw.normalize() : projectRoot.resolve(raw).normalize();
-        return resolvePathIfExecutable(resolved);
-    }
-
-    private static Optional<Path> resolvePathIfExecutable(Path path) {
-        if (path == null) {
-            return Optional.empty();
-        }
-        Path normalized = path.toAbsolutePath().normalize();
-        return isExecutableFile(normalized) ? Optional.of(normalized) : Optional.empty();
-    }
-
-    private static boolean isNonBlank(String s) {
-        return s != null && !s.isBlank();
-    }
-
-    private static boolean isWindowsOs() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        return HighsBackendLocator.resolvePathIfExecutable(resolved);
     }
 
     static Optional<Path> resolveNativeBinary(
@@ -522,29 +503,7 @@ final class HighsProcessBridge implements AutoCloseable {
             String envPath,
             Path defaultPath
     ) {
-        for (String candidate : new String[]{explicitPath, sysPropPath, envPath}) {
-            if (isNonBlank(candidate)) {
-                Path p = Path.of(candidate.trim()).toAbsolutePath().normalize();
-                if (isExecutableFile(p)) {
-                    return Optional.of(p);
-                }
-            }
-        }
-        if (defaultPath != null) {
-            Path p = defaultPath.toAbsolutePath().normalize();
-            if (isExecutableFile(p)) {
-                return Optional.of(p);
-            }
-        }
-        return Optional.empty();
-    }
-
-    private static boolean isExecutableFile(Path path) {
-        try {
-            return Files.isRegularFile(path) && Files.isExecutable(path);
-        } catch (SecurityException ignored) {
-            return false;
-        }
+        return HighsBackendLocator.resolveNativeBinary(explicitPath, sysPropPath, envPath, defaultPath);
     }
 
     Optional<String> resolvePythonExecutable() {
@@ -559,10 +518,10 @@ final class HighsProcessBridge implements AutoCloseable {
                 System.getProperty(PROP_PYTHON_PATH),
                 System.getenv(ENV_PYTHON_PATH),
                 projectRoot,
-                isWindowsOs()
+                HighsBackendLocator.isWindowsOs()
         );
         for (String cmd : candidates) {
-            if (probePythonSciPy(cmd)) {
+            if (HighsBackendLocator.probePythonSciPy(cmd, PROBE_TIMEOUT_MS)) {
                 cachedPythonCmd = cmd;
                 pythonProbed = true;
                 return Optional.of(cmd);
@@ -580,45 +539,15 @@ final class HighsProcessBridge implements AutoCloseable {
             Path baseDir,
             boolean windowsOs
     ) {
-        LinkedHashSet<String> candidates = new LinkedHashSet<>();
-        if (isNonBlank(explicitPythonPath)) {
-            candidates.add(explicitPythonPath.trim());
-            return List.copyOf(candidates);
-        }
-        if (isNonBlank(sysPropPath)) {
-            candidates.add(sysPropPath.trim());
-        }
-        if (isNonBlank(envPath)) {
-            candidates.add(envPath.trim());
-        }
-        if (baseDir != null) {
-            Path normalizedBase = baseDir.toAbsolutePath().normalize();
-            String firstRel = windowsOs ? VENV_WINDOWS_PYTHON_REL : VENV_UNIX_PYTHON_REL;
-            String secondRel = windowsOs ? VENV_UNIX_PYTHON_REL : VENV_WINDOWS_PYTHON_REL;
-            for (String rel : new String[]{firstRel, secondRel}) {
-                Path venvPy = normalizedBase.resolve(rel).normalize();
-                if (isExecutableFile(venvPy)) {
-                    candidates.add(venvPy.toString());
-                }
-            }
-        }
-        candidates.add("python");
-        candidates.add("python3");
-        return List.copyOf(candidates);
-    }
-
-    private static boolean probePythonSciPy(String pythonCmd) {
-        try {
-            ProcessBuilder pb = new ProcessBuilder(
-                    pythonCmd, "-c",
-                    "import numpy; from scipy.optimize import linprog, milp; print('HIGHS_SCIPY_OK')"
-            );
-            pb.redirectErrorStream(true);
-            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, PROBE_TIMEOUT_MS, 25L, true);
-            return !run.timedOut() && run.exitCode() == 0;
-        } catch (Exception ignored) {
-            return false;
-        }
+        return HighsBackendLocator.buildPythonCandidates(
+                explicitPythonPath,
+                sysPropPath,
+                envPath,
+                baseDir,
+                windowsOs,
+                VENV_WINDOWS_PYTHON_REL,
+                VENV_UNIX_PYTHON_REL
+        );
     }
 
     /** 构造独立原生 highs 二进制标准命令行（确定性单线程 + 固定随机种子）。 */
@@ -629,7 +558,7 @@ final class HighsProcessBridge implements AutoCloseable {
             double timeLimitSec,
             boolean isMip
     ) {
-        return buildNativeCommand(binary, mpsFile, solFile, timeLimitSec, (Path) null);
+        return HighsMpsCodec.buildNativeCommand(binary, mpsFile, solFile, timeLimitSec, null);
     }
 
     /** 构造独立原生 highs 二进制标准命令行（MIP 选项通过 {@code --options_file} 传递）。 */
@@ -640,216 +569,37 @@ final class HighsProcessBridge implements AutoCloseable {
             double timeLimitSec,
             Path optionsFile
     ) {
-        double safeSec = Math.max(0.05, timeLimitSec);
-        List<String> cmd = new ArrayList<>(14);
-        cmd.add(binary.toString());
-        cmd.add(mpsFile.toString());
-        cmd.add("--time_limit");
-        cmd.add(String.format(Locale.ROOT, "%.3f", safeSec));
-        cmd.add("--random_seed=0");
-        cmd.add("--threads=1");
-        cmd.add("--presolve=on");
-        if (optionsFile != null) {
-            cmd.add("--options_file");
-            cmd.add(optionsFile.toString());
-        }
-        cmd.add("--solution_file");
-        cmd.add(solFile.toString());
-        return cmd;
+        return HighsMpsCodec.buildNativeCommand(binary, mpsFile, solFile, timeLimitSec, optionsFile);
     }
 
     /** 写出标准 Free MPS 文件（支持连续 LP 与含 INTORG/INTEND + BV/UP 界的 MIP）。 */
     static void writeMps(Path mpsFile, MpsModel model) throws IOException {
-        try (BufferedWriter w = Files.newBufferedWriter(mpsFile, StandardCharsets.UTF_8)) {
-            w.write("NAME          ");
-            w.write(model.name() == null || model.name().isBlank() ? "SLITTING" : model.name());
-            w.newLine();
-
-            w.write("ROWS");
-            w.newLine();
-            w.write(" N  OBJ");
-            w.newLine();
-            for (int r = 0; r < model.numRows(); r++) {
-                w.write(' ');
-                w.write(model.rowSense()[r].code);
-                w.write("  R");
-                w.write(Integer.toString(r));
-                w.newLine();
-            }
-
-            w.write("COLUMNS");
-            w.newLine();
-            boolean inIntBlock = false;
-            for (int j = 0; j < model.numVars(); j++) {
-                boolean isInt = model.mip() && model.integerVar() != null && model.integerVar()[j];
-                if (isInt && !inIntBlock) {
-                    w.write("    INT00001  'MARKER'                 'INTORG'");
-                    w.newLine();
-                    inIntBlock = true;
-                } else if (!isInt && inIntBlock) {
-                    w.write("    INT00002  'MARKER'                 'INTEND'");
-                    w.newLine();
-                    inIntBlock = false;
-                }
-                String col = "X" + j;
-                double c = model.obj()[j];
-                if (c != 0.0) {
-                    writeMpsEntry(w, col, "OBJ", c);
-                }
-                int start = model.colPtr()[j];
-                int end = model.colPtr()[j + 1];
-                for (int k = start; k < end; k++) {
-                    double val = model.rowVal()[k];
-                    if (val != 0.0) {
-                        writeMpsEntry(w, col, "R" + model.rowIdx()[k], val);
-                    }
-                }
-            }
-            if (inIntBlock) {
-                w.write("    INT00002  'MARKER'                 'INTEND'");
-                w.newLine();
-            }
-
-            w.write("RHS");
-            w.newLine();
-            for (int r = 0; r < model.numRows(); r++) {
-                double val = model.rhs()[r];
-                if (val != 0.0) {
-                    writeMpsEntry(w, "RHS1", "R" + r, val);
-                }
-            }
-
-            w.write("BOUNDS");
-            w.newLine();
-            for (int j = 0; j < model.numVars(); j++) {
-                String col = "X" + j;
-                double lo = model.lb() == null ? 0.0 : model.lb()[j];
-                double hi = model.ub() == null ? Double.POSITIVE_INFINITY : model.ub()[j];
-                boolean isInt = model.mip() && model.integerVar() != null && model.integerVar()[j];
-                if (isInt && lo == 0.0 && hi == 1.0) {
-                    w.write(" BV BND       ");
-                    w.write(col);
-                    w.newLine();
-                    continue;
-                }
-                if (lo != 0.0) {
-                    w.write(" LO BND       ");
-                    w.write(col);
-                    w.write("  ");
-                    w.write(formatDouble(lo));
-                    w.newLine();
-                }
-                if (Double.isFinite(hi)) {
-                    w.write(" UP BND       ");
-                    w.write(col);
-                    w.write("  ");
-                    w.write(formatDouble(hi));
-                    w.newLine();
-                } else if (isInt) {
-                    w.write(" PL BND       ");
-                    w.write(col);
-                    w.newLine();
-                }
-            }
-            w.write("ENDATA");
-            w.newLine();
+        String[] senseCodes = new String[model.numRows()];
+        for (int r = 0; r < model.numRows(); r++) {
+            senseCodes[r] = model.rowSense()[r].code;
         }
-    }
-
-    private static void writeMpsEntry(BufferedWriter w, String col, String row, double val) throws IOException {
-        w.write("    ");
-        w.write(col);
-        w.write("  ");
-        w.write(row);
-        w.write("  ");
-        w.write(formatDouble(val));
-        w.newLine();
-    }
-
-    private static String formatDouble(double val) {
-        if (val == Math.rint(val) && Math.abs(val) < 1e15) {
-            return Long.toString((long) val);
-        }
-        return String.format(Locale.ROOT, "%.12g", val);
+        HighsMpsCodec.writeMps(
+                mpsFile,
+                model.name(),
+                model.numVars(),
+                model.numRows(),
+                model.obj(),
+                model.lb(),
+                model.ub(),
+                model.integerVar(),
+                senseCodes,
+                model.rhs(),
+                model.colPtr(),
+                model.rowIdx(),
+                model.rowVal(),
+                model.mip()
+        );
     }
 
     /** 解析 HiGHS {@code --solution_file} 标准解文件。 */
     static NativeSolution parseHighsSolution(String content, int numVars) {
-        if (content == null || content.isBlank()) {
-            return new NativeSolution("ERROR", false, false, Double.NaN, new double[numVars]);
-        }
-        String modelStatus = "UNKNOWN";
-        String primalStatus = "None";
-        double objective = Double.NaN;
-        double[] values = new double[numVars];
-        boolean expectModelStatus = false;
-        boolean expectPrimalStatus = false;
-        boolean inColumns = false;
-
-        for (String rawLine : content.split("\\R")) {
-            String line = rawLine.trim();
-            if (line.isEmpty()) {
-                continue;
-            }
-            if (line.equalsIgnoreCase("Model status")) {
-                expectModelStatus = true;
-                expectPrimalStatus = false;
-                inColumns = false;
-                continue;
-            }
-            if (expectModelStatus) {
-                modelStatus = line;
-                expectModelStatus = false;
-                continue;
-            }
-            if (line.startsWith("# Primal solution values")) {
-                expectPrimalStatus = true;
-                inColumns = false;
-                continue;
-            }
-            if (expectPrimalStatus && !line.startsWith("#")) {
-                primalStatus = line;
-                expectPrimalStatus = false;
-                continue;
-            }
-            if (line.startsWith("Objective ")) {
-                try {
-                    objective = Double.parseDouble(line.substring("Objective ".length()).trim());
-                } catch (NumberFormatException ignored) {
-                    objective = Double.NaN;
-                }
-                continue;
-            }
-            if (line.startsWith("# Columns")) {
-                inColumns = true;
-                continue;
-            }
-            if (line.startsWith("# Rows") || line.startsWith("# Dual")) {
-                inColumns = false;
-                continue;
-            }
-            if (inColumns && !line.startsWith("#")) {
-                String[] parts = line.split("\\s+");
-                if (parts.length >= 2 && (parts[0].startsWith("X") || parts[0].startsWith("x"))) {
-                    try {
-                        int idx = Integer.parseInt(parts[0].substring(1));
-                        if (idx >= 0 && idx < numVars) {
-                            values[idx] = Double.parseDouble(parts[1]);
-                        }
-                    } catch (NumberFormatException ignored) {
-                        // ignore non-indexed columns
-                    }
-                }
-            }
-        }
-
-        boolean optimal = "Optimal".equalsIgnoreCase(modelStatus);
-        boolean feasible = optimal || "Feasible".equalsIgnoreCase(primalStatus);
-        String normalized = optimal ? "OPTIMAL"
-                : feasible ? "FEASIBLE"
-                : modelStatus.toLowerCase(Locale.ROOT).contains("infeasible") ? "INFEASIBLE"
-                : "UNKNOWN";
-        return new NativeSolution(normalized, optimal, feasible, objective, values);
+        HighsMpsCodec.ParsedSolution parsed = HighsMpsCodec.parseHighsSolution(content, numVars);
+        return new NativeSolution(parsed.status(), parsed.optimal(), parsed.feasible(), parsed.objective(), parsed.values());
     }
 
     /** 调用原生 highs 进程求解单个 MPS 模型，严格超时与中断强杀。 */
@@ -880,7 +630,7 @@ final class HighsProcessBridge implements AutoCloseable {
             }
             if (!Files.isRegularFile(sol)) {
                 log.warn("Native HiGHS solveMpsNative produced no solution file (exitCode={}): {}",
-                        run.exitCode(), readTail(processLog));
+                        run.exitCode(), HighsMpsCodec.readTail(processLog));
                 return new NativeSolution("ERROR", false, false, Double.NaN, new double[model.numVars()]);
             }
             String content = Files.readString(sol, StandardCharsets.UTF_8);
@@ -893,19 +643,7 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     static Path writeNativeOptionsFile(Path dir, boolean mip, int nodeLimit) throws IOException {
-        StringBuilder sb = new StringBuilder(96);
-        // 关闭 HiGHS 默认在工作目录创建 HiGHS.log，避免 Windows 文件锁与大小写冲突
-        sb.append("output_flag = false\n");
-        sb.append("log_to_console = false\n");
-        if (mip) {
-            sb.append("mip_rel_gap = 0.0\n");
-            if (nodeLimit > 0) {
-                sb.append("mip_max_nodes = ").append(nodeLimit).append('\n');
-            }
-        }
-        Path optFile = dir.resolve("highs.opt");
-        Files.writeString(optFile, sb.toString(), StandardCharsets.UTF_8);
-        return optFile;
+        return HighsMpsCodec.writeNativeOptionsFile(dir, mip, nodeLimit);
     }
 
     /** 通过双并发温热常驻 SciPy HiGHS Worker 池完成单个工艺组求解（支持硬超时强杀与动态预算刷新）。 */
@@ -994,7 +732,7 @@ final class HighsProcessBridge implements AutoCloseable {
 
             String ack = awaitLineWithDeadline(worker.reader, deadlineNanos);
             if (!"OK".equals(ack) || !Files.isRegularFile(respFile)) {
-                String errTail = readTail(worker.logFile);
+                String errTail = HighsMpsCodec.readTail(worker.logFile);
                 throw new IllegalStateException(failurePrefix + " ack=" + ack + ", log=" + errTail);
             }
             worker.lastUsedNanos = System.nanoTime();
@@ -1050,7 +788,7 @@ final class HighsProcessBridge implements AutoCloseable {
             }
             if (!Files.isRegularFile(sol)) {
                 log.warn("Native HiGHS solveGenericNative produced no solution file (exitCode={}): {}",
-                        run.exitCode(), readTail(processLog));
+                        run.exitCode(), HighsMpsCodec.readTail(processLog));
                 return new NativeSolution("ERROR", false, false, Double.NaN, new double[request.numVars()]);
             }
             String output = Files.readString(sol, StandardCharsets.UTF_8);
@@ -1119,7 +857,7 @@ final class HighsProcessBridge implements AutoCloseable {
         try {
             String readyLine = awaitLineWithDeadline(reader, readyDeadline);
             if (!"READY".equals(readyLine)) {
-                String tail = readTail(errLog);
+                String tail = HighsMpsCodec.readTail(errLog);
                 candidate.destroyQuietly(true);
                 throw new IllegalStateException("SciPy HiGHS 温热进程握手失败: " + readyLine + ", log=" + tail);
             }
@@ -1175,52 +913,8 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
-    private static String readTail(Path file) {
-        try {
-            if (!Files.isRegularFile(file)) {
-                return "";
-            }
-            String text = Files.readString(file, StandardCharsets.UTF_8);
-            return text.length() > 600 ? text.substring(text.length() - 600) : text;
-        } catch (IOException ignored) {
-            return "";
-        }
-    }
-
     static void deleteTempDirWithRetry(Path dir) {
-        if (dir == null) {
-            return;
-        }
-        final int maxAttempts = 5;
-        for (int attempt = 0; attempt < maxAttempts; attempt++) {
-            if (!Files.exists(dir)) {
-                return;
-            }
-            if (attempt < maxAttempts - 1) {
-                if (tryDeleteDirectoryQuietly(dir)) {
-                    return;
-                }
-                try {
-                    Thread.sleep(25L * (attempt + 1));
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            } else {
-                IsolatedProcessRunner.deleteTempDirectory(dir);
-            }
-        }
-    }
-
-    private static boolean tryDeleteDirectoryQuietly(Path dir) {
-        try (var stream = Files.walk(dir)) {
-            for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
-            }
-            return !Files.exists(dir);
-        } catch (IOException ignored) {
-            return false;
-        }
+        HighsMpsCodec.deleteTempDirWithRetry(dir);
     }
 
     private static long flushReserveMs(long remMs) { return remMs > 1_800L ? Math.min(1_200L, remMs / 6) : 0L; }

@@ -202,7 +202,8 @@ function measureMultiMaterial(body, http, response, wallMs, expected) {
 export function measure(target, http, outcome, wallMs, options = {}) {
     const body = target?.body ?? target;
     const kind = target?.kind ?? problemKind(body);
-    const expected = target?.expectedEngine ?? expectedEngine(body);
+    const expected = options.expectedEngine
+        ?? (options.availableEngines ? expectedEngine(body, options.availableEngines) : (target?.expectedEngine ?? expectedEngine(body)));
     const allowFallback = Boolean(options.allowFallback);
 
     if (kind === 'optimization-job') {

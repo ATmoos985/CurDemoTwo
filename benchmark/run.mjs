@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SETS, prepare, problemNames } from './problems.mjs';
+import { SETS, expectedEngine, prepare, problemNames } from './problems.mjs';
 import { parseBase, schedule, measure, summarize, evaluateThresholds, formatRun, formatReport, formatProblems } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -173,6 +173,10 @@ async function authenticateService(s, options) {
     s.authStatus = `auth=enabled(${res.data.username ?? options.username})`;
 }
 
+function resolveServiceExpectedEngine(p, s) {
+    return expectedEngine(p.body, s?.engines ?? null);
+}
+
 /** Health, auth state, capabilities, and engine list of each service. */
 async function preflight(services, problems, options) {
     for (const s of services) {
@@ -218,7 +222,7 @@ async function preflight(services, problems, options) {
                 }
                 continue;
             }
-            const id = p.expectedEngine;
+            const id = resolveServiceExpectedEngine(p, s);
             const engine = s.engines.find(e => e.id === id);
             if (engine?.available) continue;
             if (options.allowFallback && FALLBACK_ENGINE[id]) {
@@ -330,10 +334,11 @@ async function solveMultiMaterial(s, body) {
 }
 
 async function executeWarmup(s, p, runTag) {
+    const expected = resolveServiceExpectedEngine(p, s);
     if (p.kind === 'nesting') {
         const body = { ...p.body, timeLimitSeconds: 1 };
         const { http, response, wallMs } = await solveNesting(s, body);
-        return { expectedEngine: p.expectedEngine, engine: response?.engine ?? null, problem: p.name, side: s.side, http, status: response?.status ?? null, wallMs };
+        return { expectedEngine: expected, engine: response?.engine ?? null, problem: p.name, side: s.side, http, status: response?.status ?? null, wallMs };
     }
     if (p.kind === 'optimization-job') {
         const warmupLimit = p.body.problemType === 'SLITTING_1D'
@@ -341,11 +346,11 @@ async function executeWarmup(s, p, runTag) {
             : 1;
         const body = { ...p.body, clientRequestId: `${p.body.clientRequestId}-warmup`, problem: { ...p.body.problem, timeLimitSeconds: warmupLimit } };
         const { http, outcome, wallMs } = await solveOptimizationJob(s, p, runTag, 0, body);
-        return { expectedEngine: p.expectedEngine, engine: outcome.result?.slitting?.engine ?? outcome.result?.layout?.engine ?? null, problem: p.name, side: s.side, http, status: outcome.job?.state ?? null, wallMs };
+        return { expectedEngine: expected, engine: outcome.result?.slitting?.engine ?? outcome.result?.layout?.engine ?? null, problem: p.name, side: s.side, http, status: outcome.job?.state ?? null, wallMs };
     }
     const body = { ...p.body, timeBudgetMs: 1000 };
     const { http, response, wallMs } = await solveMultiMaterial(s, body);
-    return { expectedEngine: p.expectedEngine, engine: 'javaguillotine', problem: p.name, side: s.side, http, status: http === 200 ? 'FEASIBLE' : 'FAILED', wallMs };
+    return { expectedEngine: expected, engine: expected, problem: p.name, side: s.side, http, status: http === 200 ? 'FEASIBLE' : 'FAILED', wallMs };
 }
 
 function sanitizeServicesForRecord(services) {
@@ -375,6 +380,12 @@ export async function executeBenchmark(options) {
     if (services.length === 2 && options.rounds % 2) log(`提示：${options.rounds} 轮为奇数，A 先跑的轮次多一轮`);
 
     await preflight(services, problems, options);
+    for (const p of problems) {
+        const resolved = [...new Set(services.map(s => resolveServiceExpectedEngine(p, s)))];
+        if (resolved.length === 1) {
+            p.expectedEngine = resolved[0];
+        }
+    }
     const startedAt = new Date().toISOString();
     const runTag = startedAt.replace(/[^0-9A-Za-z]/g, '').slice(0, 14);
     const out = path.resolve(options.out ?? path.join(HERE, 'results', `${startedAt.replace(/[:.]/g, '-')}.json`));
@@ -410,13 +421,13 @@ export async function executeBenchmark(options) {
     save();
     log(`结果写入 ${out}`);
     const thresholds = options.thresholdsPath ? JSON.parse(readFileSync(options.thresholdsPath, 'utf8')) : null;
-    const engines = [...new Set(problems.map(p => p.expectedEngine))];
 
     try {
-        for (const id of engines) {
-            const first = problems.find(p => p.expectedEngine === id);
-            for (let i = 0; i < options.warmup; i++) {
-                for (const s of services) {
+        for (const s of services) {
+            const serviceEngines = [...new Set(problems.map(p => resolveServiceExpectedEngine(p, s)))];
+            for (const id of serviceEngines) {
+                const first = problems.find(p => resolveServiceExpectedEngine(p, s) === id);
+                for (let i = 0; i < options.warmup; i++) {
                     const warmupRow = await executeWarmup(s, first, runTag);
                     record.warmups.push(warmupRow);
                     save();
@@ -435,16 +446,18 @@ export async function executeBenchmark(options) {
 
         for (const [i, run] of runs.entries()) {
             const p = byName[run.problem], s = bySide[run.side];
+            const expected = resolveServiceExpectedEngine(p, s);
+            const measureOpts = { allowFallback: options.allowFallback, expectedEngine: expected };
             let measured;
             if (p.kind === 'optimization-job') {
                 const { http, outcome, wallMs } = await solveOptimizationJob(s, p, runTag, run.round);
-                measured = measure(p, http, outcome, wallMs, { allowFallback: options.allowFallback });
+                measured = measure(p, http, outcome, wallMs, measureOpts);
             } else if (p.kind === 'multi-material') {
                 const { http, response, wallMs } = await solveMultiMaterial(s, p.body);
-                measured = measure(p, http, response, wallMs, { allowFallback: options.allowFallback });
+                measured = measure(p, http, response, wallMs, measureOpts);
             } else {
                 const { http, response, wallMs } = await solveNesting(s, p.body);
-                measured = measure(p, http, response, wallMs, { allowFallback: options.allowFallback });
+                measured = measure(p, http, response, wallMs, measureOpts);
             }
             const row = { round: run.round, problem: p.name, side: s.side, label: s.label, hash: p.hash, ...measured };
             record.rows.push(row);

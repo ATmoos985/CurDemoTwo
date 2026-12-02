@@ -681,3 +681,59 @@ test('gate.mjs 探测 cutkernel_* 二进制并正确路由 cutkernel 预期引�
         rmSync(tmp, { recursive: true, force: true });
     }
 });
+
+test('measure 结合服务可用引擎列表解析异形与带孔题目的预期引擎', () => {
+    const ckReady = [
+        { id: 'cutkernel-irregular', available: true },
+        { id: 'deepnest', available: true }
+    ];
+    const deepnestOnly = [
+        { id: 'deepnest', available: true }
+    ];
+
+    const c14 = prepare('contour14');
+    const c14Ok = measure(c14, 200, {
+        status: 'FEASIBLE',
+        engine: 'cutkernel-irregular',
+        elapsedMs: 120,
+        placements: Array.from({ length: 14 }, (_, i) => ({ id: i + 1, x: 0, y: 0, shape: { width: 100, height: 100 } })),
+        cuts: [],
+        metrics: { processingAreaMm2: 2.56e6, pieceAreaMm2: 1.76e6 }
+    }, 150, { availableEngines: ckReady });
+    assert.equal(c14Ok.ok, true);
+    assert.deepEqual(c14Ok.issues, []);
+
+    const h16 = prepare('contour-holes-16');
+    const h16Area = h16.body.parts.reduce((sum, p) => sum + p.quantity * netShapeArea(p.shape), 0);
+    const h16Ok = measure(h16, 200, {
+        status: 'FEASIBLE',
+        engine: 'cutkernel-irregular',
+        elapsedMs: 300,
+        placements: Array.from({ length: 16 }, (_, i) => ({ id: i + 1, x: 0, y: 0, shape: { width: 100, height: 100 } })),
+        cuts: [],
+        metrics: { processingAreaMm2: 5.28e6, pieceAreaMm2: h16Area }
+    }, 320, { availableEngines: ckReady });
+    assert.equal(h16Ok.ok, true);
+    assert.deepEqual(h16Ok.issues, []);
+
+    const c14Mismatch = measure(c14, 200, {
+        status: 'FEASIBLE',
+        engine: 'cutkernel-irregular',
+        elapsedMs: 120,
+        placements: [],
+        cuts: [],
+        metrics: { processingAreaMm2: 2.56e6, pieceAreaMm2: 0 }
+    }, 150, { availableEngines: deepnestOnly });
+    assert.equal(c14Mismatch.ok, false);
+    assert.match(c14Mismatch.issues.join(','), /预期 deepnest/);
+
+    const explicitOk = measure(c14, 200, {
+        status: 'FEASIBLE',
+        engine: 'cutkernel-irregular',
+        elapsedMs: 120,
+        placements: [],
+        cuts: [],
+        metrics: { processingAreaMm2: 2.56e6, pieceAreaMm2: 0 }
+    }, 150, { expectedEngine: 'cutkernel-irregular' });
+    assert.equal(explicitOk.ok, true);
+});
