@@ -24,11 +24,10 @@ jobs:
           cache: maven
       - name: Prepare pinned Maven distribution
         run: |
-          for delay in 0 5 15; do
-            sleep "$delay"
-            if MVNW_VERBOSE=true ./mvnw --version; then exit 0; fi
-          done
-          exit 1
+          if MVNW_VERBOSE=true ./mvnw --version; then exit 0; fi
+          export MVNW_REPOURL=https://maven-central.storage-download.googleapis.com/maven2
+          MVNW_VERBOSE=true ./mvnw --version
+          printf 'MVNW_REPOURL=%s\n' "$MVNW_REPOURL" >> "$GITHUB_ENV"
       - name: Start MySQL 8.4 with production utf8mb4_bin collation
         run: |
           set -euo pipefail
