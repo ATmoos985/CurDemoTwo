@@ -6,7 +6,6 @@ RUN apt-get -o Acquire::Retries=5 update \
 COPY native-kernel ./native-kernel
 RUN cmake -S native-kernel -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build --parallel 2 \
-    && ctest --test-dir build --output-on-failure \
     && mkdir -p /output/licenses \
     && cp build/cutkernel_guillotine /output/cutkernel_guillotine \
     && cp build/cutkernel_irregular /output/cutkernel_irregular \
@@ -63,6 +62,12 @@ COPY scripts/solver-python-requirements.txt /tmp/solver-requirements.txt
 RUN python3 -m venv /opt/slitting-python \
     && /opt/slitting-python/bin/pip install --no-cache-dir --only-binary=:all: -r /tmp/solver-requirements.txt
 
+# Run wall-clock solver benchmarks after the other CPU-intensive builds have finished.
+FROM cutkernel AS tested-solvers
+COPY --from=solver /output/ /output/
+COPY --from=frontend-tests /frontend-tests-passed /tmp/frontend-tests-passed
+RUN ctest --test-dir build --output-on-failure
+
 FROM maven:3.9-eclipse-temurin-17-noble AS build
 ARG REQUIRE_NATIVE_SOLVERS=true
 WORKDIR /workspace
@@ -71,10 +76,7 @@ RUN apt-get -o Acquire::Retries=5 update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=slitting-python /opt/slitting-python /opt/slitting-python
 ENV HIGHS_PYTHON_PATH=/opt/slitting-python/bin/python
-COPY --from=solver /output /opt/solver
-COPY --from=cutkernel /output/cutkernel_guillotine /opt/solver/cutkernel_guillotine
-COPY --from=cutkernel /output/cutkernel_irregular /opt/solver/cutkernel_irregular
-COPY --from=frontend-tests /frontend-tests-passed /tmp/frontend-tests-passed
+COPY --from=tested-solvers /output /opt/solver
 ENV PACKINGSOLVER_PATH=/opt/solver/packingsolver_rectangleguillotine
 ENV PACKINGSOLVER_IRREGULAR_PATH=/opt/solver/packingsolver_irregular
 ENV CUTKERNEL_GUILLOTINE_PATH=/opt/solver/cutkernel_guillotine
@@ -94,11 +96,7 @@ RUN apt-get -o Acquire::Retries=5 update \
 COPY --from=build /workspace/target/CutDemoTwo-0.0.1-SNAPSHOT.jar /app/app.jar
 COPY --from=slitting-python /opt/slitting-python /opt/slitting-python
 ENV HIGHS_PYTHON_PATH=/opt/slitting-python/bin/python
-COPY --from=solver /output /opt/solver
-COPY --from=cutkernel /output/cutkernel_guillotine /opt/solver/cutkernel_guillotine
-COPY --from=cutkernel /output/cutkernel_irregular /opt/solver/cutkernel_irregular
-COPY --from=cutkernel /output/licenses/LICENSE-nlohmann-json.MIT /opt/solver/licenses/LICENSE-nlohmann-json.MIT
-COPY --from=cutkernel /output/licenses/LICENSE-clipper2.txt /opt/solver/licenses/LICENSE-clipper2.txt
+COPY --from=tested-solvers /output /opt/solver
 ENV PACKINGSOLVER_PATH=/opt/solver/packingsolver_rectangleguillotine
 ENV PACKINGSOLVER_IRREGULAR_PATH=/opt/solver/packingsolver_irregular
 ENV CUTKERNEL_GUILLOTINE_PATH=/opt/solver/cutkernel_guillotine
