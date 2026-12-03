@@ -47,6 +47,26 @@ double computeFitness(const PreparedContext& ctx, const SolutionState& sol) {
 
 namespace {
 
+// On overfilled sheets, vary how many large pieces go down before smaller pieces fill the gaps.
+void seedKnapsackByBatchSize(const PreparedContext& ctx, NfpCache& nfp, SolutionState& best,
+                             std::chrono::steady_clock::time_point deadline) {
+    std::mt19937_64 rng(42424242ULL);
+    auto order = buildStrategyOrder(ctx, 5, rng); // ascending area, alternating half-turns
+    const double largestArea = ctx.itemTypes[order.back().typeIdx].netArea;
+    auto large = std::find_if(order.begin(), order.end(), [&](const PieceOrderEntry& piece) {
+        return ctx.itemTypes[piece.typeIdx].netArea == largestArea;
+    });
+    if (large == order.begin()) return;
+    for (auto front = order.begin(); large != order.end() && !ctx.shouldStopAt(deadline); ++front, ++large) {
+        std::rotate(front, large, large + 1);
+        auto candidate = constructNfpPartial(ctx, nfp, {}, order, PlacementMode::LEFT_BOTTOM, false, true, deadline);
+        if (computeFitness(ctx, candidate) < computeFitness(ctx, best) && validateSolutionExact(ctx, candidate.placements)) {
+            best = std::move(candidate);
+            reportIrregularProgress(ctx, best);
+        }
+    }
+}
+
 std::vector<PieceOrderEntry> crossoverOrder(const PreparedContext& ctx, const std::vector<PieceOrderEntry>& p1,
                                             const std::vector<PieceOrderEntry>& p2, std::mt19937_64& rng) {
     size_t n = p1.size(), cut = (n > 2) ? (1 + rng() % (n - 1)) : n;
@@ -528,6 +548,10 @@ IrregularResponse solve(const IrregularRequest& req, cutkernel::IncumbentCallbac
     auto refineDeadline = ctx.deadline - std::chrono::milliseconds(std::min<int64_t>(220, std::max<int64_t>(50, req.timeLimitMs / 12)));
 
     SolutionState bestSol; std::vector<SolutionState> stripSeeds;
+    if (!ctx.isStripMode && !laserModel.active && ctx.numKitGroups == 0 && ctx.numOrientGroups == 0 &&
+        ctx.itemTypes.size() > 1 && ctx.totalRequestedAreaMm2 > ctx.matAreaMm2) {
+        seedKnapsackByBatchSize(ctx, nfp, bestSol, ctx.startTime + totalBudget / 10);
+    }
     bool usePeriodicPre = ctx.isStripMode && ctx.isRectMaterial && ctx.totalRequested >= 16 &&
                           ctx.totalRequested <= 80 && !laserModel.active &&
                           ctx.exclusions.empty() && ctx.numOrientGroups == 0;
