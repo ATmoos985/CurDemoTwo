@@ -38,20 +38,6 @@
 .cp-brand-page :is(button, a, input):focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 3px; }
 .cp-brand-canvas { display: block; width: 100%; height: 100%; }
 
-/* Keep the workbench navigation available without reserving a desktop column on phones. */
-.app.app-magpie.compact-overview {
-  grid-template-columns: 0 minmax(0, 1fr);
-  min-width: 0;
-}
-.app.app-magpie.compact-overview .main { min-width: 0; }
-.app.app-magpie.compact-overview .nav {
-  position: fixed;
-  z-index: 24;
-  inset: 40px auto 0 0;
-  width: min(260px, 84vw);
-  box-shadow: 8px 0 18px rgba(20, 24, 46, 0.12);
-}
-.app.app-magpie.compact-overview.nav-collapsed .nav { display: none; }
 .cp-room-host { width: 100%; height: 100dvh; min-width: 0; overflow: hidden; }
 .cp-room-stage, .cp-room-visual { position: relative; height: 100%; width: 100%; overflow: hidden; isolation: isolate; }
 .cp-room-stage { background: #d9d2e2; }

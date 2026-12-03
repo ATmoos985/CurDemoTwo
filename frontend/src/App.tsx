@@ -191,14 +191,14 @@ export const App: React.FC = () => {
   });
 
   const [narrowViewport, setNarrowViewport] = useState(() => window.matchMedia?.('(max-width: 700px)').matches ?? false);
-  const [overviewNavOpen, setOverviewNavOpen] = useState(false);
+  const [overlayNavOpen, setOverlayNavOpen] = useState(false);
   useEffect(() => {
     const media = window.matchMedia?.('(max-width: 700px)');
     const sync = () => setNarrowViewport(Boolean(media?.matches));
     media?.addEventListener('change', sync);
     return () => media?.removeEventListener('change', sync);
   }, []);
-  useEffect(() => setOverviewNavOpen(false), [route.page, narrowViewport]);
+  useEffect(() => setOverlayNavOpen(false), [route, narrowViewport, auth.username]);
 
   const toggleDesktopNav = () => {
     setNavCollapsed((prev) => {
@@ -422,9 +422,9 @@ export const App: React.FC = () => {
   const effectiveRoute =
     isSettingsLikePage(route.page) || route.page === 'profile' ? lastContentRoute : route;
   const adminVisible = canAccessAdminSecurity(auth);
-  const compactOverview = narrowViewport && (effectiveRoute.page === 'overview' || (isDemoMode && effectiveRoute.page !== 'showcase'));
-  const navCollapsed = compactOverview ? !overviewNavOpen : desktopNavCollapsed;
-  const toggleNavCollapsed = compactOverview ? () => setOverviewNavOpen(open => !open) : toggleDesktopNav;
+  const overlayNav = isDemoMode || (narrowViewport && effectiveRoute.page === 'overview');
+  const navCollapsed = overlayNav ? !overlayNavOpen : desktopNavCollapsed;
+  const toggleNavCollapsed = overlayNav ? () => setOverlayNavOpen(open => !open) : toggleDesktopNav;
   const activeTabId = normalizeTabPageId(effectiveRoute.page);
 
   useEffect(() => {
@@ -497,23 +497,6 @@ export const App: React.FC = () => {
   };
 
   const renderMain = () => {
-    if (isDemoMode) {
-      if (effectiveRoute.page === 'showcase') {
-        return (
-          <ShowcasePage
-            params={effectiveRoute.params}
-            groupQuery={effectiveRoute.groupQuery}
-          />
-        );
-      }
-      return (
-        <OverviewDashboardPage
-          auth={auth}
-          health={health}
-          onRefreshHealth={refreshHealth}
-        />
-      );
-    }
     switch (effectiveRoute.page) {
       case 'overview':
         return (
@@ -612,12 +595,19 @@ export const App: React.FC = () => {
     );
   }
 
-  if (route.page === 'overview' && !isModalVisible && !isProfileVisible) {
-    return <main className="cp-room-host"><Suspense fallback={<RouteLoadingFallback />}>{renderMain()}</Suspense></main>;
+  const showPresentation = isDemoMode ? route.page !== 'showcase' : route.page === 'overview' && !isModalVisible && !isProfileVisible;
+  if (showPresentation) {
+    return (
+      <main className="cp-room-host">
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <OverviewDashboardPage auth={auth} health={health} onRefreshHealth={refreshHealth} />
+        </Suspense>
+      </main>
+    );
   }
 
   return (
-    <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''} ${compactOverview ? 'compact-overview' : ''}`}>
+    <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''} ${overlayNav ? 'overlay-nav' : ''}`}>
       <nav className="nav" id="nav" aria-label="功能导航">
         <div className="mp-nav-head">
           <a
