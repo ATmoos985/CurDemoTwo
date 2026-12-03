@@ -308,13 +308,13 @@ describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () 
     );
     expect(primaryHeadings(demoHtml)).toEqual(['CutPlan 智能排样与下料优化平台']);
     const routes = Array.from(demoHtml.matchAll(/href="(#\/[^"]*)"/g), ([, route]) => route);
-    expect(new Set(routes)).toEqual(new Set(['#/showcase']));
+    expect(new Set(routes)).toEqual(new Set(['#/showcase', '#/showcase/curtain']));
     expect(demoHtml).not.toContain('overview-switch-dashboard-btn');
   });
 
   it('聚焦服装与窗帘双场景对标，可聚焦各段落且严禁无关行业与未实现宣称', () => {
     const html = renderToStaticMarkup(React.createElement(OverviewDashboardPage));
-    for (const id of ['cp-scenarios', 'cp-capability-lab', 'cp-workflow', 'cp-example-library']) {
+    for (const id of ['cp-scenarios', 'cp-slitting', 'cp-capability-lab', 'cp-workflow', 'cp-example-library']) {
       const openingTag = html.match(new RegExp(`<(?:section|footer)\\b[^>]*id="${id}"[^>]*>`, 'i'))?.[0];
       expect(openingTag).toMatch(/tabindex="-1"/i);
     }
@@ -326,5 +326,28 @@ describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () 
     expect(html).toContain('窗帘家纺');
     expect(html).not.toMatch(/钣金|卷膜分切|电子|机床零件/);
     expect(html).not.toMatch(/对条对格|对花循环/);
+  });
+
+  it('二维排料之后展示一维搭切，默认选中两条搭切并能进入同一卷帘算例', () => {
+    const html = renderToStaticMarkup(React.createElement(OverviewDashboardPage));
+    const sectionOrder = Array.from(
+      html.matchAll(/<section\b[^>]*\bid="(cp-scenarios|cp-slitting|cp-capability-lab)"[^>]*>/g),
+      ([, id]) => id
+    );
+    expect(sectionOrder).toEqual(['cp-scenarios', 'cp-slitting', 'cp-capability-lab']);
+
+    const slitting = html.match(/<section\b[^>]*\bid="cp-slitting"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
+    expect(slitting).toContain('href="#/showcase/curtain"');
+    const controls = Array.from(
+      slitting.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g),
+      ([, attributes, body]) => ({
+        label: body.replace(/<[^>]+>/g, '').trim(),
+        pressed: attributes.match(/\baria-pressed="(true|false)"/)?.[1]
+      })
+    );
+    expect(controls).toEqual(expect.arrayContaining([
+      { label: '两条搭切', pressed: 'true' },
+      { label: '四条搭切', pressed: 'false' }
+    ]));
   });
 });

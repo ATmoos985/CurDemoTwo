@@ -15,10 +15,10 @@ const VIEWS = [
 
 interface HeroSectionProps {
   motionEnabled: boolean;
-  onJumpScenarios: () => void;
+  onJumpSection: (id: 'cp-scenarios' | 'cp-slitting') => void;
 }
 
-export const HeroSection: React.FC<HeroSectionProps> = ({ motionEnabled, onJumpScenarios }) => {
+export const HeroSection: React.FC<HeroSectionProps> = ({ motionEnabled, onJumpSection }) => {
   const [focus, setFocus] = useState<HeroPanoramaFocus | 'pattern'>('pattern');
   const draw = useMemo(() => focus === 'pattern' ? drawPatternTrace : createHeroPanoramaDraw(focus), [focus]);
   const view = VIEWS.find(item => item.id === focus)!;
@@ -30,12 +30,13 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ motionEnabled, onJumpS
         <h1><span className="cp-brand-wordmark" lang="en">CutPlan</span>{' '}
           <span className="cp-brand-product">智能排样与下料优化平台</span>
         </h1>
-        <p className="cp-brand-lead">从一张纸样到一床裁片，预览服装混码排样、窗帘分切与布面避疵。</p>
+        <p className="cp-brand-lead">看衣片怎样沿布面排样，也看不同条宽的订单怎样合在一车分切。</p>
         <div className="cp-brand-actions">
           <a className="cp-brand-btn-primary" href="#/showcase" data-testid="brand-hero-showcase-cta">
             运行示例 <span aria-hidden="true">↗</span>
           </a>
-          <button type="button" className="cp-brand-btn-ghost" onClick={onJumpScenarios}>探索排料 <span aria-hidden="true">↓</span></button>
+          <button type="button" className="cp-brand-btn-ghost" onClick={() => onJumpSection('cp-scenarios')}>二维排料 <span aria-hidden="true">↓</span></button>
+          <button type="button" className="cp-brand-btn-ghost" onClick={() => onJumpSection('cp-slitting')}>一维搭切 <span aria-hidden="true">↓</span></button>
         </div>
       </div>
       <figure className="cp-brand-panorama">

@@ -21,7 +21,7 @@ export const ScenarioBench: React.FC<{ motionEnabled: boolean }> = ({ motionEnab
   return (
     <section className="cp-workshop" id="cp-scenarios" tabIndex={-1} aria-labelledby="cp-scenarios-heading">
       <header className="cp-workshop-heading">
-        <h2 id="cp-scenarios-heading">排料场景</h2>
+        <h2 id="cp-scenarios-heading">二维排料</h2>
         <div className="cp-workshop-switch" role="group" aria-label="切换服装与窗帘场景">
           {(['curtain', 'garment'] as const).map(id => (
             <button key={id} type="button" aria-pressed={scenarioId === id}
