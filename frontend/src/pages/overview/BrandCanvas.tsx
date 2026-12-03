@@ -47,8 +47,9 @@ export const BrandCanvas: React.FC<BrandCanvasProps> = ({
 
     const measureAndPaint = (timeSec: number) => {
       const rect = canvas.getBoundingClientRect();
-      const nextW = Math.max(120, Math.round(rect.width || canvas.clientWidth || 640));
-      const nextH = Math.max(120, Math.round(rect.height || canvas.clientHeight || 360));
+      if (!rect.width || !rect.height) return;
+      const nextW = Math.max(1, Math.round(rect.width));
+      const nextH = Math.max(1, Math.round(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (canvas.width !== Math.round(nextW * dpr) || canvas.height !== Math.round(nextH * dpr)) {
         canvas.width = Math.round(nextW * dpr);

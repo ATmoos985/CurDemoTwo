@@ -3,47 +3,49 @@ import { BrandCanvas } from './BrandCanvas';
 import { SCENARIO_SPECS, type BrandScenarioId } from './brandContent';
 import { createCurtainScenarioDraw } from './scenes/curtainScene';
 import { createGarmentScenarioDraw } from './scenes/garmentScene';
+import { createHeroPanoramaDraw } from './scenes/labScene';
 import './overview-workshop.css';
 
-export const ScenarioBench: React.FC<{ motionEnabled: boolean }> = ({ motionEnabled }) => {
-  const [scenarioId, setScenarioId] = useState<BrandScenarioId>('curtain');
+type Mode = BrandScenarioId | 'dual';
+export const ScenarioBench: React.FC<{
+  motionEnabled: boolean;
+  mode: Mode;
+  onMode: (mode: Mode) => void;
+}> = ({ motionEnabled, mode, onMode }) => {
   const [selectedWidths, setSelectedWidths] = useState<Record<BrandScenarioId, number>>({
     garment: SCENARIO_SPECS.garment.defaultWidth,
     curtain: SCENARIO_SPECS.curtain.defaultWidth
   });
+  const scenarioId = mode === 'dual' ? 'curtain' : mode;
   const spec = SCENARIO_SPECS[scenarioId];
   const widthMm = selectedWidths[scenarioId];
-  const draw = useMemo(() => scenarioId === 'garment'
-    ? createGarmentScenarioDraw(widthMm)
-    : createCurtainScenarioDraw(widthMm), [scenarioId, widthMm]);
-  const widthRatio = widthMm / Math.max(...spec.widths);
+  const draw = useMemo(() => {
+    if (mode === 'dual') return createHeroPanoramaDraw('dual');
+    return mode === 'garment' ? createGarmentScenarioDraw(widthMm) : createCurtainScenarioDraw(widthMm);
+  }, [mode, widthMm]);
+  const widthRatio = mode === 'dual' ? 1 : widthMm / Math.max(...spec.widths);
 
   return (
     <section className="cp-workshop" id="cp-scenarios" tabIndex={-1} aria-labelledby="cp-scenarios-heading">
       <header className="cp-workshop-heading">
         <h2 id="cp-scenarios-heading">二维排料</h2>
         <div className="cp-workshop-switch" role="group" aria-label="切换服装与窗帘场景">
-          {(['curtain', 'garment'] as const).map(id => (
-            <button key={id} type="button" aria-pressed={scenarioId === id}
+          {(['curtain', 'garment', 'dual'] as const).map(id => (
+            <button key={id} type="button" aria-pressed={mode === id}
               data-testid={`scenario-tab-${id}`} aria-controls="cp-scenario-sample"
-              onClick={() => setScenarioId(id)}>
-              {SCENARIO_SPECS[id].tabLabel}
+              onClick={() => onMode(id)}>
+              {id === 'dual' ? '双图对照' : SCENARIO_SPECS[id].tabLabel}
             </button>
           ))}
         </div>
       </header>
 
-      <div className="cp-workshop-bench" id="cp-scenario-sample" data-scenario={scenarioId}>
+      <div className="cp-workshop-bench" id="cp-scenario-sample" data-scenario={mode}>
         <div className="cp-workshop-caption">
-          <h3>{spec.title}</h3>
-          <p>{spec.summary}</p>
-          <dl className="cp-workshop-specs">
-            <div><dt>排法</dt><dd>{spec.technique}</dd></div>
-            <div><dt>约束</dt><dd>{spec.constraint}</dd></div>
-          </dl>
+          <p>{mode === 'dual' ? '对照衣片曲边拼排与帘片贯通直切。' : spec.summary}</p>
         </div>
         <figure className="cp-workshop-frame">
-          <figcaption className="cp-workshop-bar">
+          {mode !== 'dual' && <figcaption className="cp-workshop-bar">
             <span>示意门幅</span>
             <div className="cp-workshop-widths" role="group" aria-label="切换试算门幅">
               {spec.widths.map(width => (
@@ -53,10 +55,10 @@ export const ScenarioBench: React.FC<{ motionEnabled: boolean }> = ({ motionEnab
                 </button>
               ))}
             </div>
-          </figcaption>
+          </figcaption>}
           <div className="cp-workshop-bed" style={{ '--bed-fraction': widthRatio } as React.CSSProperties}>
             <BrandCanvas draw={draw} motionEnabled={motionEnabled} className="cp-workshop-plot"
-              ariaLabel={`${spec.tabLabel}门幅 ${widthMm} 毫米排样示意`} testId="brand-scenario-canvas" />
+              ariaLabel={mode === 'dual' ? '服装与窗帘排料对照图' : `${spec.tabLabel}门幅 ${widthMm} 毫米排样示意`} testId="brand-scenario-canvas" />
           </div>
         </figure>
       </div>

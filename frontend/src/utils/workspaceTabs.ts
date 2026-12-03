@@ -20,7 +20,7 @@ export const WORKSPACE_TABS_STORAGE_KEY = 'cutplan.workspace.tabs.v1';
 export const TAB_PAGE_META: Record<string, WorkspaceTabMeta> = {
   overview: {
     id: 'overview',
-    label: '总览大屏',
+    label: '产品总览',
     defaultHref: '#/overview'
   },
   workbench: {

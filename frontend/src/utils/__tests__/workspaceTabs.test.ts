@@ -67,12 +67,12 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     expect(tabs[1].href).toBe('#/results?taskId=T-200');
   });
 
-  it('支持总览大屏与 AI 协作中心页签注册及切换', () => {
+  it('支持产品总览与 AI 协作中心页签注册及切换', () => {
     let tabs = loadInitialWorkspaceTabs(parseHashRoute('#/workbench'), true, '#/workbench');
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/overview'), '#/overview', true);
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/ai-hub'), '#/ai-hub', true);
     expect(tabs.map((t) => t.id)).toEqual(['workbench', 'overview', 'ai-hub']);
-    expect(tabs[1].label).toBe('总览大屏');
+    expect(tabs[1].label).toBe('产品总览');
     expect(tabs[2].label).toBe('AI 协作中心');
   });
 

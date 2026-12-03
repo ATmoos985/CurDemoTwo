@@ -31,7 +31,7 @@ export function createHeroPanoramaDraw(focus: HeroPanoramaFocus): BrandDrawFn {
       drawGarmentMarkerBed(ctx, pad, topPad, halfW, availH, t, dark, reduced, '1600 mm');
       drawCurtainSlittingBed(ctx, pad + halfW + gap, topPad, halfW, availH, t, dark, reduced, '2800 mm');
     } else {
-      const gap = 26;
+      const gap = 42;
       const halfH = Math.floor((availH - gap) / 2);
       drawGarmentMarkerBed(ctx, pad, topPad, w - pad * 2, halfH, t, dark, reduced, '1600 mm');
       drawCurtainSlittingBed(ctx, pad, topPad + halfH + gap, w - pad * 2, halfH, t, dark, reduced, '2800 mm');

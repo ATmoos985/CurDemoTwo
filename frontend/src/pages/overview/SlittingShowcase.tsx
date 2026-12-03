@@ -23,9 +23,7 @@ export function SlittingShowcase() {
       <header className="cp-workshop-heading"><h2 id="cp-slitting-title">一维搭切</h2></header>
       <div className="cp-workshop-bench">
         <div className="cp-workshop-caption">
-          <h3>把不同条宽拼在同一车</h3>
-          <p>这组窗帘订单卷长相同，表面处理也相同。切换刀组，看各条子卷怎样分配母卷幅宽。</p>
-          <a className="cp-slit-case-link" href="#/showcase/curtain">打开一维算例 <span aria-hidden="true">↗</span></a>
+          <p>同卷长、同表面处理的帘布可以搭切。换一组刀，看母卷还剩多少幅宽。</p>
         </div>
 
         <figure className="cp-workshop-frame cp-slit-frame">
@@ -53,6 +51,7 @@ export function SlittingShowcase() {
             <div><dt>净余宽</dt><dd>{remaining} <small>mm</small></dd></div>
           </dl>
         </figure>
+        <a className="cp-slit-case-link" href="#/showcase/curtain">打开一维算例 <span aria-hidden="true">↗</span></a>
       </div>
     </section>
   );
