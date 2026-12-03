@@ -87,8 +87,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
     @Override
     public UserRecord updateUserProfile(String username, String displayName, String role, long updatedAt) {
         return transaction.execute(status -> {
-            // 固定锁序：ALL_ACTIVE_ADMINS (ORDER BY username ASC) -> TARGET_ROW，避免并发修改管理员席位触发 AB-BA 死锁
-            long activeAdmins = countActiveAdminsInTx();
+            long activeAdmins = lockAndCountActiveAdmins();
             UserRecord existing = findUserForUpdate(username)
                     .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + username));
             boolean roleChanged = !existing.role().equals(role);
@@ -108,8 +107,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
     @Override
     public UserRecord updateUserStatus(String username, boolean enabled, long updatedAt) {
         return transaction.execute(status -> {
-            // 固定锁序：ALL_ACTIVE_ADMINS (ORDER BY username ASC) -> TARGET_ROW，避免双管理员并发互相禁用触发 AB-BA 死锁
-            long activeAdmins = countActiveAdminsInTx();
+            long activeAdmins = lockAndCountActiveAdmins();
             UserRecord existing = findUserForUpdate(username)
                     .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + username));
             if (!enabled && AuthContext.ROLE_ADMIN.equals(existing.role()) && existing.enabled()
@@ -270,12 +268,9 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
-    private long countActiveAdminsInTx() {
-        jdbc.query(
-                "SELECT username FROM sys_user WHERE role = ? ORDER BY username ASC FOR UPDATE",
-                (rs, idx) -> rs.getString("username"),
-                AuthContext.ROLE_ADMIN
-        );
+    private long lockAndCountActiveAdmins() {
+        jdbc.queryForObject("SELECT lock_name FROM jdbc_write_lock WHERE lock_name = 'admin_membership' FOR UPDATE",
+                String.class);
         List<String> adminUsernames = jdbc.query(
                 "SELECT username FROM sys_user WHERE role = ? AND enabled = ? ORDER BY username ASC FOR UPDATE",
                 (rs, idx) -> rs.getString("username"),

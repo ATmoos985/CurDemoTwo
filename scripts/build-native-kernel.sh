@@ -116,9 +116,8 @@ fi
 log_step "配置 CMake (${BUILD_TYPE}) -> ${BUILD_DIR}"
 cmake "${CMAKE_ARGS[@]}"
 
-TARGETS=(cutkernel_guillotine cutkernel_guillotine_tests cutkernel_irregular cutkernel_irregular_tests)
-log_step "编译 ${TARGETS[*]} (并行度=${JOBS})"
-cmake --build "${BUILD_DIR}" --target "${TARGETS[@]}" --parallel "${JOBS}"
+log_step "编译求解器与全部测试 (并行度=${JOBS})"
+cmake --build "${BUILD_DIR}" --parallel "${JOBS}"
 
 if [[ "${SKIP_TESTS}" -eq 1 ]]; then
   log_step "已开启 --skip-tests，跳过运行 C++ 单元测试"
@@ -127,10 +126,10 @@ else
     log_step "运行 CTest 单元测试"
     ctest --test-dir "${BUILD_DIR}" --output-on-failure
   else
-    log_step "运行 cutkernel_guillotine_tests"
-    "${BUILD_DIR}/cutkernel_guillotine_tests"
-    log_step "运行 cutkernel_irregular_tests"
-    "${BUILD_DIR}/cutkernel_irregular_tests"
+    for test_name in cutkernel_guillotine_tests cutkernel_irregular_tests cutkernel_multibin_tests cutkernel_multibin_irregular_tests; do
+      log_step "运行 ${test_name}"
+      "${BUILD_DIR}/${test_name}"
+    done
   fi
 fi
 

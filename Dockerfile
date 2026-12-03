@@ -5,7 +5,7 @@ RUN apt-get -o Acquire::Retries=5 update \
     && rm -rf /var/lib/apt/lists/*
 COPY native-kernel ./native-kernel
 RUN cmake -S native-kernel -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    && cmake --build build --target cutkernel_guillotine cutkernel_guillotine_tests cutkernel_irregular cutkernel_irregular_tests --parallel 2 \
+    && cmake --build build --parallel 2 \
     && ctest --test-dir build --output-on-failure \
     && mkdir -p /output/licenses \
     && cp build/cutkernel_guillotine /output/cutkernel_guillotine \

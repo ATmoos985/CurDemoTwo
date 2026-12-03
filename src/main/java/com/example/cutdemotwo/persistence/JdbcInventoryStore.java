@@ -79,6 +79,7 @@ public class JdbcInventoryStore implements InventoryStore {
         Objects.requireNonNull(template, "需求模板不能为空");
         String serialized = json.writeValueAsString(template);
         transaction.executeWithoutResult(status -> {
+            lockTemplateWrites();
             int updated = jdbc.update(
                     "UPDATE demand_template SET dimension = ?, material_model = ?, data_json = ? WHERE id = ?",
                     template.dimension(), template.materialModel(), serialized, template.id());
@@ -100,9 +101,16 @@ public class JdbcInventoryStore implements InventoryStore {
 
     @Override public boolean deleteTemplate(String id) {
         if (id == null || id.isBlank()) return false;
-        Integer deleted = transaction.execute(status ->
-                jdbc.update("DELETE FROM demand_template WHERE id = ?", id.trim()));
+        Integer deleted = transaction.execute(status -> {
+            lockTemplateWrites();
+            return jdbc.update("DELETE FROM demand_template WHERE id = ?", id.trim());
+        });
         return deleted != null && deleted > 0;
+    }
+
+    private void lockTemplateWrites() {
+        jdbc.queryForObject("SELECT lock_name FROM jdbc_write_lock WHERE lock_name = 'demand_template' FOR UPDATE",
+                String.class);
     }
 
     @Override public HotColdModels.HotInventoryBootstrap loadHotSnapshot() {
@@ -200,6 +208,8 @@ public class JdbcInventoryStore implements InventoryStore {
 
     @Override public long save(InventorySnapshot snapshot) {
         return Objects.requireNonNull(transaction.execute(status -> {
+            boolean importTemplates = snapshot.revision() == 0 && snapshot.templates() != null && !snapshot.templates().isEmpty();
+            if (importTemplates) lockTemplateWrites();
             int changed = jdbc.update("UPDATE cutdemo_revision SET revision = revision + 1, remnant_seq = ?, defect_seq = ? WHERE id = 1 AND revision = ?",
                     snapshot.remnantSeq(), snapshot.defectSeq(), snapshot.revision());
             if (changed != 1) throw new InventoryConflictException();
@@ -219,7 +229,7 @@ public class JdbcInventoryStore implements InventoryStore {
             sync("execution_order", List.of("idempotency_key", "plan_id", "task_id", "material_type", "material_id", "state", "version", "expires_at"),
                     values(snapshot.executions()), ExecutionOrder::id,
                     e -> Arrays.asList(e.idempotencyKey(), e.planId(), e.taskId(), e.materialType(), e.materialId(), e.state(), e.version(), e.expiresAt()));
-            if (snapshot.revision() == 0 && snapshot.templates() != null && !snapshot.templates().isEmpty()) {
+            if (importTemplates) {
                 sync("demand_template", List.of("dimension", "material_model"),
                         values(snapshot.templates()), DemandTemplate::id,
                         t -> Arrays.asList(t.dimension(), t.materialModel()));
