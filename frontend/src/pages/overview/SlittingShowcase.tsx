@@ -17,6 +17,11 @@ export function SlittingShowcase() {
   const { stations } = knifeGroups[groupIndex];
   const usedWidth = stations.reduce((sum, station) => sum + station.widthMm * station.countPerRepetition, 0);
   const remaining = spareWidth({ patternWidthMm: usedWidth }, motherWidth, trimSettings);
+  let offset = leftTrim;
+  const cutPositions = stations.flatMap(station => Array.from({ length: station.countPerRepetition }, () => {
+    offset += station.widthMm;
+    return offset;
+  }));
 
   return (
     <section className="cp-workshop cp-slitting" id="cp-slitting" tabIndex={-1} aria-labelledby="cp-slitting-title">
@@ -51,6 +56,8 @@ export function SlittingShowcase() {
             <div><dt>净余宽</dt><dd>{remaining} <small>mm</small></dd></div>
           </dl>
         </figure>
+        <p className="cp-knife-positions"><span>刀位距左边缘（mm）</span>
+          <strong>{[leftTrim, ...cutPositions].join(' · ')}</strong></p>
         <a className="cp-slit-case-link" href="#/showcase/curtain">打开一维算例 <span aria-hidden="true">↗</span></a>
       </div>
     </section>

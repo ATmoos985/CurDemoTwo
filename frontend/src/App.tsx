@@ -612,6 +612,10 @@ export const App: React.FC = () => {
     );
   }
 
+  if (route.page === 'overview' && !isModalVisible && !isProfileVisible) {
+    return <main className="cp-room-host"><Suspense fallback={<RouteLoadingFallback />}>{renderMain()}</Suspense></main>;
+  }
+
   return (
     <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''} ${compactOverview ? 'compact-overview' : ''}`}>
       <nav className="nav" id="nav" aria-label="功能导航">

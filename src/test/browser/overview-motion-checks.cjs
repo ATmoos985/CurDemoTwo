@@ -23,9 +23,21 @@ async function checkOverviewMotion(browser, base, check) {
         await page.goto(base + '/app/#/overview');
         await page.locator('.cp-room-photo-plane img').evaluate(img => img.decode());
         const button = name => page.getByRole('button', preview(name));
-        const nav = name => page.getByRole('navigation', { name: '裁床体验导航' }).getByRole('button', preview(name));
+        const close = () => button('关闭详情并返回裁床全景').click();
+        const layout = await page.locator('.cp-room-visual').evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const pins = Array.from(el.querySelectorAll('.cp-room-pin'), pin => {
+            const r = pin.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && pin.contains(hit);
+          });
+          return { x: box.x, y: box.y, w: box.width, h: box.height, pins };
+        });
+        assert.deepEqual([layout.x, layout.y, layout.w, layout.h], [0,0,viewport.width,viewport.height]);
+        assert.deepEqual(layout.pins, Array(6).fill(true), 'all material hotspots must be in frame and clickable');
+        assert.equal(await page.getByRole('navigation', {name: '裁床体验导航'}).count(), 0);
         const frame = locator => locator.evaluate(el => el.toDataURL());
-        await run({ page, button, nav, frame, snap });
+        await run({ page, button, close, frame, snap });
         const overflow = await page.evaluate(() =>
           [document.documentElement, document.querySelector('.cp-brand-page')].some(el => el.scrollWidth > el.clientWidth + 1));
         assert.equal(overflow, false);
@@ -66,9 +78,10 @@ async function checkOverviewMotion(browser, base, check) {
     await snap('static-contours');
   });
 
-  await scenario('宽屏从导航切换门幅、服装与双图', { width: 1920, height: 1080 }, 'reduce',
-    async ({ page, nav, button, frame, snap }) => {
-      await nav('二维排料').click();
+  await scenario('宽屏从纸样试排门幅、服装与双图', { width: 1920, height: 1080 }, 'reduce',
+    async ({ page, button, frame, snap }) => {
+      await button('纸样排料').click();
+      await button('窗帘家纺').click();
       const canvas = page.getByTestId('brand-scenario-canvas');
       await button('2200 mm').click();
       assert.match(await canvas.getAttribute('aria-label'), /2200/);
@@ -82,27 +95,27 @@ async function checkOverviewMotion(browser, base, check) {
     });
 
   await scenario('手机从母卷切换刀组并进入窗帘算例', { width: 390, height: 844 }, 'reduce',
-    async ({ page, button, nav, snap }) => {
+    async ({ page, button, close, snap }) => {
       await snap('mobile-room');
-      assert.equal(await button('四条搭切').isVisible(), true);
+      assert.equal(await button('四条搭切').isVisible(), false);
       await button('母卷分切').click();
       const panel = page.getByRole('complementary', preview('一维搭切'));
       const readout = panel.locator('.cp-slit-readout dd');
       assert.deepEqual((await readout.allTextContents()).map(v => v.trim()), ['2700 mm', '20 / 20 mm', '60 mm']);
       await button('四条搭切').click();
       assert.deepEqual((await readout.allTextContents()).map(v => v.trim()), ['2760 mm', '20 / 20 mm', '0 mm']);
+      assert.match(await panel.locator('.cp-knife-positions').innerText(), /20 · 920 · 1700 · 2240 · 2780/);
       await snap('mobile-slitting');
       const link = panel.getByRole('link', { name: /打开一维算例/ });
       await link.click();
       await page.waitForURL('**/#/showcase/curtain');
       await page.locator('.mp-detail-h1').waitFor();
       await page.goto(base + '/app/#/overview');
-      await nav('裁床全景').click();
       await button('纸样排料').waitFor();
     });
 
   await scenario('深色主题下疵点、碰撞和生产流程可操作', desktop, 'reduce',
-    async ({ page, button, nav, snap }) => {
+    async ({ page, button, close, snap }) => {
       await button('疵点检查').click();
       await button('20 mm 避疵缓冲').click();
       assert.equal(await button('20 mm 避疵缓冲').getAttribute('aria-pressed'), 'false');
@@ -111,13 +124,57 @@ async function checkOverviewMotion(browser, base, check) {
       await probe.press('End');
       assert.equal(await probe.inputValue(), '100');
       await snap('dark-quality');
-      await nav('生产流程').click();
-      assert.equal(await page.locator('#cp-workflow li:visible').count(), 4);
-      await nav('一维搭切').click();
+      await close();
+      await button('随工单').click();
+      assert.equal(await page.locator('#cp-workflow .cp-workshop-flow li:visible').count(), 4);
+      await close();
+      await button('母卷分切').click();
       await snap('desktop-slitting');
-      await nav('裁床全景').click();
+      await close();
       await snap('dark-room');
     }, 'dark');
+  await scenario('原窗口铺满、随工单走刀、逐片回放与余料试排', {width:1250,height:1200}, 'reduce',
+    async ({page, button, close, snap}) => {
+      await snap('square-room');
+      await button('随工单').click();
+      await button('在裁床播放刀序 ↗').click();
+      const slider = page.getByRole('slider', {name: '刀路进度'});
+      assert.equal(await slider.inputValue(), '0');
+      await button('下一步').click();
+      assert.equal(await slider.inputValue(), '1');
+      await slider.press('End');
+      assert.equal(await slider.inputValue(), '4');
+      await snap('toolpath');
+      await button('重新回放').click();
+      await page.waitForFunction(() => Number(document.querySelector('#cp-cut-controls input')?.value) > 0);
+      await button('暂停回放').click();
+      const stopped = await slider.inputValue();
+      await page.waitForTimeout(180);
+      assert.equal(await slider.inputValue(), stopped);
+      await page.keyboard.press('Escape');
+      await button('余料试排').click();
+      assert.match(await page.locator('.cp-offcut-result').innerText(), /6.*片袋布/);
+      await button('绑带').click();
+      assert.match(await page.locator('.cp-offcut-result').innerText(), /14.*片绑带/);
+      await snap('offcut');
+      await close();
+      await page.waitForFunction(() => document.activeElement?.id === 'cp-room-pin-offcut');
+    });
+
+  for (const viewport of [{width:320,height:700}, {width:820,height:1180}, {width:850,height:1000}, {width:844,height:390}, {width:2560,height:800}]) {
+    await scenario('裁床构图和热点可达 ' + viewport.width + '×' + viewport.height, viewport, 'reduce',
+      async ({page,button,close}) => {
+        for (const title of ['母卷分切','纸样排料','疵点检查','余料试排','随工单']) {
+          await button(title).click();
+          assert.equal(await page.locator('.cp-room-inspector').isVisible(),true);
+          await close();
+        }
+        await button('刀路回放').click();
+        await button('下一步').click();
+        await button('关闭刀路并返回裁床全景').click();
+      });
+  }
+
 }
 
 module.exports = { checkOverviewMotion };
