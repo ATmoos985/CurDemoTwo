@@ -383,7 +383,8 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                         ce.bbox = computePathsBbox(ce.feasible);
                     }
                 }
-                if (ce.syncedCount < sol.placements.size()) {
+                // A single translation is checked against existing pieces by evalSpot below.
+                if (ce.syncedCount < sol.placements.size() && (ce.bbox.width() > 0 || ce.bbox.height() > 0)) {
                     Clipper2Lib::Paths64 batch;
                     for (size_t k = ce.syncedCount; k < sol.placements.size(); ++k) {
                         const auto& pk = sol.placements[k];
@@ -413,7 +414,7 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                                                    curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase,
                                                    floorY, &droppedMinY);
                 int checked = 0; size_t stoppedAt = cands.size();
-                int64_t lx = std::numeric_limits<int64_t>::min(), ly = lx;
+                int64_t lx = 0, ly = 0;
                 int64_t minValidYInOri = std::numeric_limits<int64_t>::max();
                 auto evalSpot = [&](const CandPt& cp) {
                     int64_t cx = cp.x, cy = cp.y;
@@ -436,7 +437,7 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                 };
                 for (size_t ci = 0; ci < cands.size(); ++ci) {
                     const auto& cp = cands[ci];
-                    if (std::abs(cp.x - lx) <= 1 && std::abs(cp.y - ly) <= 1) continue;
+                    if (ci > 0 && std::abs(cp.x - lx) <= 1 && std::abs(cp.y - ly) <= 1) continue;
                     lx = cp.x; ly = cp.y;
                     if (cp.baseScore - maxBonus >= bestScore) { stoppedAt = ci; break; }
                     evalSpot(cp); ++checked;

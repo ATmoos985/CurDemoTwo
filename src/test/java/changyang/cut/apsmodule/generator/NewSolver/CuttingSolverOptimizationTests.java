@@ -90,7 +90,7 @@ class CuttingSolverOptimizationTests {
     }
 
     @Test
-    void deterministicPlanSelectorPrioritizesWasteAndPatternCountBeforeSequenceGroups() {
+    void deterministicPlanSelectorPrioritizesSequenceGroupsThenPatternsThenWaste() {
         var selector = new changyang.cut.apsmodule.solver.kernel.DeterministicPlanSelector();
         var lowerSeqHigherWaste = new changyang.cut.apsmodule.solver.kernel.SolverCandidate<>(
                 "higher-waste", "higher-waste",
@@ -98,8 +98,8 @@ class CuttingSolverOptimizationTests {
         var higherSeqLowerWaste = new changyang.cut.apsmodule.solver.kernel.SolverCandidate<>(
                 "lower-waste", "lower-waste",
                 new changyang.cut.apsmodule.solver.kernel.PlanQuality(0, 10, 8, 2, 1, 2, 8, 1200, 1));
-        assertEquals("lower-waste", selector.selectBest(List.of(lowerSeqHigherWaste, higherSeqLowerWaste))
-                .orElseThrow().value(), "同超产同车数时更低废边（更高利用率）应优先于更少序列组数");
+        assertEquals("higher-waste", selector.selectBest(List.of(higherSeqLowerWaste, lowerSeqHigherWaste))
+                .orElseThrow().value(), "同超产同车数时先减少序号组");
 
         var fewerPatternsHigherSeq = new changyang.cut.apsmodule.solver.kernel.SolverCandidate<>(
                 "fewer-patterns", "fewer-patterns",
@@ -107,8 +107,12 @@ class CuttingSolverOptimizationTests {
         var morePatternsLowerSeq = new changyang.cut.apsmodule.solver.kernel.SolverCandidate<>(
                 "more-patterns", "more-patterns",
                 new changyang.cut.apsmodule.solver.kernel.PlanQuality(0, 10, 7, 0, 0, 0, 7, 1200, 0));
-        assertEquals("fewer-patterns", selector.selectBest(List.of(morePatternsLowerSeq, fewerPatternsHigherSeq))
-                .orElseThrow().value(), "同超产同车数同废边时更少排刀花型数应优先于更少序列组数");
+        assertEquals("more-patterns", selector.selectBest(List.of(fewerPatternsHigherSeq, morePatternsLowerSeq))
+                .orElseThrow().value(), "序号组优先于排刀花型数");
+        var tiedGroups = new changyang.cut.apsmodule.solver.kernel.PlanQuality(0, 10, 7, 0, 0, 0, 6, 2000, 1);
+        assertTrue(selector.isBetter(tiedGroups, morePatternsLowerSeq.quality()), "组数及车数组成相同时先减少刀型");
+        assertTrue(selector.isBetter(new changyang.cut.apsmodule.solver.kernel.PlanQuality(0, 10, 7, 0, 0, 0, 6, 1200, 1),
+                tiedGroups), "刀型数也相同时再减少废边");
     }
 
     private static SolverOrderItem item(String id, int width, int demand) {

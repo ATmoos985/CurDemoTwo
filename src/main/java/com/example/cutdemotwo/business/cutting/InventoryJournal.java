@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.business.cutting;
 
 import com.example.cutdemotwo.business.model.*;
+import com.example.cutdemotwo.persistence.InventoryConflictException;
 import com.example.cutdemotwo.persistence.InventorySnapshot;
 import com.example.cutdemotwo.persistence.InventoryStore;
 import tools.jackson.databind.*;
@@ -348,6 +349,10 @@ public final class InventoryJournal {
                     ? openingSnapshotMap.get(key)
                     : store.findLatestAggregateAfterJson(identity.type(), identity.id()).orElse(null);
             if (!Objects.equals(latestRecorded, expectedBefore)) {
+                Long currentRevision = store.currentRevision();
+                if (currentRevision != null && currentRevision != beforeRevision) {
+                    throw new InventoryConflictException();
+                }
                 throw new IllegalStateException("库存与流水不一致，拒绝继续记账：" + key);
             }
             var sources = changedReports.stream().filter(id -> touches(identity, afterReceipts.get(id))).toList();

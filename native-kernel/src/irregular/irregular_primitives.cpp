@@ -405,6 +405,7 @@ namespace {
 bool pointInFeasiblePaths(const Clipper2Lib::Point64& pt, const Clipper2Lib::Paths64& paths) {
     int winding = 0;
     for (const auto& ring : paths) {
+        if (ring.size() == 1 && ring.front() == pt) return true;
         auto r = Clipper2Lib::PointInPolygon(pt, ring);
         if (r == Clipper2Lib::PointInPolygonResult::IsOn) return true;
         if (r == Clipper2Lib::PointInPolygonResult::IsInside) winding += (Clipper2Lib::Area(ring) >= 0.0) ? 1 : -1;

@@ -55,9 +55,22 @@ RUN npm ci --ignore-scripts --prefix frontend \
     && node scripts/workflow-closure-audit.mjs --fail \
     && touch /frontend-tests-passed
 
+FROM ubuntu:24.04 AS slitting-python
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends python3-venv ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts/solver-python-requirements.txt /tmp/solver-requirements.txt
+RUN python3 -m venv /opt/slitting-python \
+    && /opt/slitting-python/bin/pip install --no-cache-dir --only-binary=:all: -r /tmp/solver-requirements.txt
+
 FROM maven:3.9-eclipse-temurin-17-noble AS build
 ARG REQUIRE_NATIVE_SOLVERS=true
 WORKDIR /workspace
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=slitting-python /opt/slitting-python /opt/slitting-python
+ENV HIGHS_PYTHON_PATH=/opt/slitting-python/bin/python
 COPY --from=solver /output /opt/solver
 COPY --from=cutkernel /output/cutkernel_guillotine /opt/solver/cutkernel_guillotine
 COPY --from=cutkernel /output/cutkernel_irregular /opt/solver/cutkernel_irregular
@@ -74,11 +87,13 @@ RUN mvn -B -Dcutdemo.requireNativeSolvers=${REQUIRE_NATIVE_SOLVERS} verify
 FROM eclipse-temurin:17-jre-noble
 WORKDIR /app
 RUN apt-get -o Acquire::Retries=5 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl libstdc++6 libgomp1 \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl libstdc++6 libgomp1 python3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system cutdemo && useradd --system --gid cutdemo cutdemo \
     && mkdir /app/data && chown cutdemo:cutdemo /app/data
 COPY --from=build /workspace/target/CutDemoTwo-0.0.1-SNAPSHOT.jar /app/app.jar
+COPY --from=slitting-python /opt/slitting-python /opt/slitting-python
+ENV HIGHS_PYTHON_PATH=/opt/slitting-python/bin/python
 COPY --from=solver /output /opt/solver
 COPY --from=cutkernel /output/cutkernel_guillotine /opt/solver/cutkernel_guillotine
 COPY --from=cutkernel /output/cutkernel_irregular /opt/solver/cutkernel_irregular

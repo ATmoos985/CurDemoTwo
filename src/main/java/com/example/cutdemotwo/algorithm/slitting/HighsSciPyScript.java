@@ -289,17 +289,11 @@ final class HighsSciPyScript {
                 total_rem = max(0.8, deadline - time.perf_counter())
                 rem_rank_a = np.argsort(-((2.0 * exact_hits + max_ratio + 0.2 * distinct) / slack_pen))
 
-                # 快捷预览零超产黄金路径：轻量 IR-L1 + LP 基列构造 400 列宽池，纯可行性 MIP 毫秒级定锚 0 超产最优车数，
-                # 然后在剩余极短预算内顺手轻量压刀组；绝不因压刀组失败而跌落阶段 2 吐出假超产。
+                # 快捷预览使用固定两轮 LP 构造候选池；同一输入不会因机器快慢而多选一组起点。
                 if is_fast and over_star == 0 and min_reps == 1:
-                    irl1_fast_deadline = time.perf_counter() + min(total_rem * 0.32, 2.5)
-                    fast_starts = [
-                        (1.0 / U,                            (0.5, 0.1), True),
-                        (slack_pen / U,                      (0.5, 0.1), True),
-                        (1.0 / (U * (1.0 + 0.5 * distinct)), (0.5, 0.1), True),
-                    ]
+                    fast_starts = [(1.0 / U, (0.5, 0.1), True)]
                     fin_a, all_a, sc_a, _, calls_a = run_irl1_family(
-                        A_ub, b_ub, A_eq, b_eq, bounds_lp, U, fast_starts, 0, rng, n, irl1_fast_deadline)
+                        A_ub, b_ub, A_eq, b_eq, bounds_lp, U, fast_starts, 0, rng, n, deadline)
                     lp_calls += calls_a
                     for ii in lp_supp_keep:
                         all_a.add(ii)
@@ -322,42 +316,24 @@ final class HighsSciPyScript {
                         anchor_x, anchor_st = solve_zero_over_anchor(
                             A, U, d, z_star, z_ub, used_pool, min(rem_anc3 * 0.85, 2.5), relax_z=True)
 
-                    best_x, best_pool, best_pats, best_dual = None, None, 10**9, 1
-                    if anchor_x is not None:
-                        anchor_nz = np.where(anchor_x > 0)[0]
-                        anchor_rolls = int(np.sum(anchor_x))
-                        anchor_mandatory = tuple(sorted(set(mandatory_keep) | set(int(used_pool[i]) for i in anchor_nz)))
-                        pool_a = pick_pool(fin_a, all_a, sc_a, U, rem_rank_a, max(220, len(anchor_mandatory)), mandatory=anchor_mandatory)
-                        rem_mip = max(0.0, deadline - time.perf_counter() - 0.2)
-                        if rem_mip >= 0.35:
-                            xa, pa, _, da = solve_y_mip(
-                                A[:, pool_a], U[pool_a], d, max(z_star, anchor_rolls), min(rem_mip * 0.75, 2.5),
-                                over_star=0, strips_s=strips_keep[pool_a], node_limit=60,
-                                min_reps=1, z_cap=max(z_ub, anchor_rolls))
-                            if xa is not None and pa > 0 and int(np.sum(xa)) <= anchor_rolls:
-                                best_x, best_pool, best_pats, best_dual = xa, pool_a, pa, max(1, da)
-                        if best_x is None:
-                            best_x = anchor_x
-                            best_pool = used_pool
-                            best_pats = int(len(anchor_nz))
-                            best_dual = 1
-                    if best_x is None:
+                    if anchor_x is None:
                         return None, lp_calls
-                    nz = np.where(best_x > 0)[0]
-                    orig_idx = [int(keep[best_pool[i]]) for i in nz]
-                    orig_rep = [int(best_x[i]) for i in nz]
+                    # 返回首个零超产锚点；限时压刀组的中间解由 QUALITY 档继续搜索。
+                    nz = np.where(anchor_x > 0)[0]
+                    orig_idx = [int(keep[used_pool[i]]) for i in nz]
+                    orig_rep = [int(anchor_x[i]) for i in nz]
                     tot_rolls = int(sum(orig_rep))
                     return dict(
                         status='FEASIBLE',
                         channel='CHANNEL_B',
                         rollsLowerBound=z_lb,
                         l1RollsOptimalProven=bool(l1_proven_flag and tot_rolls == z_lb),
-                        patternsLowerBound=int(max(1, best_dual)),
+                        patternsLowerBound=1,
                         l2PatternsOptimalProven=False,
                         totalRolls=tot_rolls,
                         totalOverproduced=0,
                         lpCalls=lp_calls,
-                        poolSize=int(len(best_pool)),
+                        poolSize=int(len(used_pool)),
                         selectedIndices=orig_idx,
                         selectedRepetitions=orig_rep
                     ), lp_calls
@@ -660,7 +636,12 @@ final class HighsSciPyScript {
                     )
 
                 # 1. 零超产连续 LP 可行：优先按零超产一遍出解（递进紧车数 z_try = z_base..z_cap，保底最小车数且 S_total 极紧）
-                if zero_over_lp_feasible:
+                # 整数排车的总产量是各刀型条数公约数的倍数。
+                strip_divisor = max(1, int(np.gcd.reduce(total_strips)))
+                over_lb = max(0, int(math.ceil(over_lp - 1e-6)))
+                over_lb += -(int(np.sum(demands)) + over_lb) % strip_divisor
+                zero_over_possible = zero_over_lp_feasible and over_lb == 0
+                if zero_over_possible:
                     if n0 <= ch_a_thresh:
                         rem = max(0.2, deadline - time.perf_counter())
                         res_z = milp(c=np.ones(n0), integrality=np.ones(n0), bounds=Bounds(0, np.inf),
@@ -729,7 +710,7 @@ final class HighsSciPyScript {
                                 return out_b
 
                 # 1.5 防倒挂复核：若零超产连续 LP 可行但阶段 1 受限池/预算未出解，先在 1200 列宽池上复核无 z_lb 锁定的 0 超产可行解
-                if zero_over_lp_feasible and min_reps == 1:
+                if zero_over_possible and min_reps == 1:
                     rem_wide = deadline - time.perf_counter() - 0.3
                     if rem_wide > 0.5:
                         by_util = np.argsort(-piece_w)
@@ -763,13 +744,12 @@ final class HighsSciPyScript {
                             )
 
                 # 2. 必须超产或零超产整数不可行，且 over_cap > 0 时：统一覆盖模型求最小超产 (O*, Z*) 并压组
-                if over_cap > 0 and ov_lp_feasible:
+                if over_cap > 0 and ov_lp_feasible and over_lb <= over_cap:
                     M_ov = float(max(10000, int(total_d) * 10 + 1000))
                     c_lex = M_ov * strips_f + 1.0
                     A_ov = vstack([A0, csc_matrix(strips_f.reshape(1, -1))], format='csc')
-                    bl_ov = np.append(d, total_d)
+                    bl_ov = np.append(d, total_d + over_lb)
                     bu_ov = np.append(np.full(m, np.inf), total_d + over_cap)
-                    over_lb = 0 if zero_over_lp_feasible else int(math.ceil(over_lp - 1e-6))
 
                     x_ov = None
                     ov_optimal = False
@@ -795,7 +775,8 @@ final class HighsSciPyScript {
                             x_ov = np.zeros(n0, dtype=np.int64)
                             x_ov[ov_sub_cols] = x_sub_local
                             over_sub = int(np.rint(strips_f @ x_ov - total_d))
-                            ov_optimal = bool(res_ov_sub.status == 0 and over_sub <= over_lb)
+                            rolls_lb = math.ceil((total_d + over_lb) / int(np.max(total_strips)))
+                            ov_optimal = over_sub == over_lb and int(np.sum(x_sub_local)) == rolls_lb
 
                     if not ov_optimal:
                         rem = max(0.3, deadline - time.perf_counter())
@@ -822,7 +803,11 @@ final class HighsSciPyScript {
                         over_star = int(np.rint(strips_f @ x_ov - total_d))
                         z_cap = resolve_z_cap(z_star)
                         l1_proven = ov_optimal
-                        for z_try in range(z_star, z_cap + 1):
+                        # 大池预览取得车数、超产双下界时直接使用已验证的整数解。
+                        refine_rolls = range(z_star, z_cap + 1)
+                        if is_fast and n0 > ch_a_thresh and min_reps == 1 and l1_proven:
+                            refine_rolls = ()
+                        for z_try in refine_rolls:
                             if time.perf_counter() >= deadline - 0.5:
                                 break
                             if n0 <= ch_a_thresh:

@@ -381,6 +381,14 @@ const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool
     int64_t chPad = (ctx_.effectiveGapMm <= 1e-6) ? 2 : 0;
 
     Clipper2Lib::Paths64 ifp;
+    // An exact fit has one translation and no polygonal area for Clipper to preserve.
+    if (domMinX == domMaxX && domMinY == domMaxY) {
+        if (isInsideMaterialExact(ctx_, ori, domMinX, domMinY) &&
+            verifySpotExactQuick(ctx_, {}, item, ori, domMinX, domMinY, avoidSoftDefects)) {
+            ifp.push_back({Clipper2Lib::Point64(domMinX, domMinY)});
+        }
+        return staticIfpCache_.insertOrGet(k, std::move(ifp));
+    }
     if (domMaxX >= domMinX && domMaxY >= domMinY) {
         auto domRect = rectPath64(domMinX - chPad, domMinY - chPad, domMaxX + chPad, domMaxY + chPad);
         if (ctx_.isRectMaterial) {
