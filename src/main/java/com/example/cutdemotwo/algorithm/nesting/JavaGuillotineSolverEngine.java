@@ -8,9 +8,10 @@ import com.example.cutdemotwo.algorithm.nesting.GuillotineSearchModel.FreeRect;
 import com.example.cutdemotwo.algorithm.nesting.GuillotineSearchModel.LayoutSolution;
 import com.example.cutdemotwo.algorithm.nesting.GuillotineSearchModel.PlacedRec;
 import com.example.cutdemotwo.algorithm.nesting.GuillotineSearchModel.RawCut;
+import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPackRule;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
-import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
 import com.example.cutdemotwo.algorithm.nesting.constraints.GrainGroupRule;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.algorithm.nesting.constraints.PatternRepeatRule;
 import com.example.cutdemotwo.algorithm.toolpath.CutBoundaryCompletionService;
 import com.example.cutdemotwo.algorithm.toolpath.ToolpathOptimizerService;
@@ -18,6 +19,7 @@ import com.example.cutdemotwo.contracts.geometry.CutStep;
 import com.example.cutdemotwo.contracts.geometry.Defect;
 import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
 import com.example.cutdemotwo.contracts.geometry.RemnantPiece;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,7 +97,8 @@ public class JavaGuillotineSolverEngine implements ICutSolverEngine {
 
         boolean isRemnantFeed = frame.isSheet();
         boolean horizontalFirst = !"vertical".equalsIgnoreCase(req.process().firstStageOrientation());
-        ConstraintPipeline pipeline = CurtainConstraintPack.forProblem(req);
+        ConstraintPipeline pipeline = IndustryConstraintPackRegistry.forProblem(req);
+        ConstraintPack pack = req.constraintPack();
 
         // 转换局部瑕疵安全框（相对于局部有效加工区 [0, activeL]）
         List<Defect> allDefects = EngineGeometry.defects(req);
@@ -118,19 +121,30 @@ public class JavaGuillotineSolverEngine implements ICutSolverEngine {
                 ComputationCancellation.check();
                 double localMinX = 0.0;
                 double localMaxX = rollW;
+                double localMinY = 0.0;
+                double localMaxY = activeL;
+                double edgeMm = ConstraintPackRule.resolveEdgeBandingMm(pack, p);
                 List<Defect> hardLocal = localDefects;
                 boolean patternMatch = false;
                 boolean patternMatchX = false;
                 boolean patternMatchY = false;
-                boolean partAllowRotation = p.allowRotation();
+                boolean partAllowRotation = !ConstraintPackRule.isGrainLocked(pack, p) && p.allowRotation();
                 if (!pipeline.isNoop()) {
-                    double[] physBounds = pipeline.clipXBounds(req, p, 0.0, rollW);
+                    double[] physXBounds = pipeline.clipXBounds(req, p, 0.0, rollW);
                     if (frame.isRightOrigin()) {
-                        localMinX = rollW - physBounds[1];
-                        localMaxX = rollW - physBounds[0];
+                        localMinX = rollW - physXBounds[1];
+                        localMaxX = rollW - physXBounds[0];
                     } else {
-                        localMinX = physBounds[0];
-                        localMaxX = physBounds[1];
+                        localMinX = physXBounds[0];
+                        localMaxX = physXBounds[1];
+                    }
+                    double[] physYBounds = pipeline.clipYBounds(req, p, 0.0, rollL);
+                    if (frame.isMirrorY()) {
+                        localMinY = Math.max(0.0, activeL - physYBounds[1]);
+                        localMaxY = Math.min(activeL, activeL - physYBounds[0]);
+                    } else {
+                        localMinY = Math.max(0.0, physYBounds[0] - trim);
+                        localMaxY = Math.min(activeL, physYBounds[1] - trim);
                     }
                     var hardRaw = pipeline.hardExclusionsFor(req, p);
                     hardLocal = new ArrayList<>(hardRaw.size());
@@ -146,12 +160,15 @@ public class JavaGuillotineSolverEngine implements ICutSolverEngine {
                         partAllowRotation = false;
                     }
                 }
+                double grossW = p.shape().width() + 2.0 * edgeMm;
+                double grossL = p.shape().height() + 2.0 * edgeMm;
                 int count = Math.max(0, p.quantity());
                 for (int c = 0; c < count; c++) {
                     ComputationCancellation.check();
                     items.add(new DemItem(
-                            itemSeq++, p.name(), p.shape().width(), p.shape().height(),
-                            partAllowRotation, p.id(), p, localMinX, localMaxX, hardLocal,
+                            itemSeq++, p.name(), grossW, grossL,
+                            partAllowRotation, p.id(), p, localMinX, localMaxX,
+                            localMinY, localMaxY, edgeMm, hardLocal,
                             patternMatch, patternMatchX, patternMatchY
                     ));
                 }
@@ -163,14 +180,36 @@ public class JavaGuillotineSolverEngine implements ICutSolverEngine {
                 req, frame, pipeline, rollW, activeL, horizontalFirst, localDefects, items
         );
 
-        // 映射裁片物理坐标（考虑起刀基准角镜像与卷头修齐偏移）
-        List<PlacedPiece> finalPieces = new ArrayList<>(best.pieces.size());
+        // 映射裁片物理坐标（考虑起刀基准角镜像、卷头修齐偏移与封边毛坯缩回净尺寸）
+        boolean hasEdgeBanding = false;
+        for (PlacedRec rec : best.pieces) {
+            if (items.get(rec.itemIdx).edgeBandingMm > EngineGeometry.COORDINATE_EPS_MM) {
+                hasEdgeBanding = true;
+                break;
+            }
+        }
+        List<PlacedPiece> grossPieces = new ArrayList<>(best.pieces.size());
+        List<PlacedPiece> finalPieces = hasEdgeBanding ? new ArrayList<>(best.pieces.size()) : grossPieces;
         for (PlacedRec rec : best.pieces) {
             ComputationCancellation.check();
             DemItem it = items.get(rec.itemIdx);
             double physX = frame.toPhysicalX(rec.x, rec.w);
             double physY = frame.toPhysicalY(rec.y, rec.l);
-            finalPieces.add(new PlacedPiece(it.id, it.name, physX, physY, rec.w, rec.l, rec.rotated, it.demandId));
+            PlacedPiece gross = new PlacedPiece(it.id, it.name, physX, physY, rec.w, rec.l, rec.rotated, it.demandId);
+            grossPieces.add(gross);
+            if (hasEdgeBanding) {
+                if (it.edgeBandingMm > EngineGeometry.COORDINATE_EPS_MM) {
+                    double netW = rec.rotated ? it.part.shape().height() : it.part.shape().width();
+                    double netL = rec.rotated ? it.part.shape().width() : it.part.shape().height();
+                    double netX = EngineGeometry.normalizeZero(Math.max(0.0, Math.min(Math.max(0.0, rollW - netW),
+                            frame.toPhysicalX(rec.x + it.edgeBandingMm, netW))));
+                    double netY = EngineGeometry.normalizeZero(Math.max(0.0, Math.min(Math.max(0.0, rollL - netL),
+                            frame.toPhysicalY(rec.y + it.edgeBandingMm, netL))));
+                    finalPieces.add(new PlacedPiece(it.id, it.name, netX, netY, netW, netL, rec.rotated, it.demandId));
+                } else {
+                    finalPieces.add(gross);
+                }
+            }
         }
 
         // 识别与提取可回收料头
@@ -228,7 +267,7 @@ public class JavaGuillotineSolverEngine implements ICutSolverEngine {
                 ? null
                 : req.process().maxStages() + stageOffset;
         List<CutStep> continuousCuts = GuillotinePostProcessor.completeAndOptimizeCuts(
-                cutBoundaryCompletionService, toolpathOptimizerService, finalPieces, remnants, mappedCuts,
+                cutBoundaryCompletionService, toolpathOptimizerService, grossPieces, remnants, mappedCuts,
                 frame, true, req.process().kerf(), allowedMaxStage
         );
 

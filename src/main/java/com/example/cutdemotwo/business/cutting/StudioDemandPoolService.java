@@ -160,13 +160,14 @@ final class StudioDemandPoolService {
             Boolean allowHalf = (!isSlit && hasPoly && Boolean.TRUE.equals(in.allowHalfTurn())) ? Boolean.TRUE : null;
 
             if (merging) {
-                int matchIdx = findMergeableLineIndex(lines, in.name(), w, l, shape, allowRot, allowHalf);
+                int matchIdx = findMergeableLineIndex(lines, in.name(), w, l, shape, allowRot, allowHalf, in.rule());
                 if (matchIdx >= 0) {
                     CuttingTask.Line old = lines.get(matchIdx);
                     lines.set(matchIdx, new CuttingTask.Line(
                             old.id(), old.name(), old.width(), old.length(),
                             old.quantity() + in.quantity(), old.allowRotation(), old.shape(),
-                            old.allowHalfTurn(), old.sizeLabel(), old.sourceTemplateId(), old.surfaceTreatment()
+                            old.allowHalfTurn(), old.sizeLabel(), old.sourceTemplateId(), old.surfaceTreatment(),
+                            old.rule()
                     ));
                     continue;
                 }
@@ -183,7 +184,8 @@ final class StudioDemandPoolService {
                     allowHalf,
                     blankToNull(in.sizeLabel()),
                     blankToNull(in.sourceTemplateId()),
-                    blankToNull(in.surfaceTreatment())
+                    blankToNull(in.surfaceTreatment()),
+                    in.rule()
             ));
         }
 
@@ -311,6 +313,9 @@ final class StudioDemandPoolService {
             lv.put("sourceTemplateId", line.sourceTemplateId());
             lv.put("surfaceTreatment", line.surfaceTreatment());
             lv.put("shape", line.shape());
+            if (line.rule() != null) {
+                lv.put("rule", line.rule());
+            }
             lineViews.add(lv);
         }
 
@@ -490,7 +495,8 @@ final class StudioDemandPoolService {
 
     private static int findMergeableLineIndex(
             List<CuttingTask.Line> lines, String name, double w, double l,
-            NestingProblem.Shape shape, boolean allowRot, Boolean allowHalf
+            NestingProblem.Shape shape, boolean allowRot, Boolean allowHalf,
+            NestingProblem.PartRule rule
     ) {
         for (int i = 0; i < lines.size(); i++) {
             CuttingTask.Line cur = lines.get(i);
@@ -499,7 +505,8 @@ final class StudioDemandPoolService {
                     && Math.abs(cur.length() - l) < 0.01
                     && Objects.equals(cur.shape(), shape)
                     && cur.allowRotation() == allowRot
-                    && Objects.equals(cur.allowHalfTurn(), allowHalf)) {
+                    && Objects.equals(cur.allowHalfTurn(), allowHalf)
+                    && Objects.equals(cur.rule(), rule)) {
                 return i;
             }
         }

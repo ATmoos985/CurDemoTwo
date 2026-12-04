@@ -4,12 +4,15 @@ import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.geometry.CoordinateFrame;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -59,6 +62,9 @@ final class GuillotineSearchModel {
         final NestingProblem.Part part;
         final double localMinX;
         final double localMaxX;
+        final double localMinY;
+        final double localMaxY;
+        final double edgeBandingMm;
         final List<Defect> hardLocalDefects;
         final boolean patternMatch;
         final boolean patternMatchX;
@@ -68,11 +74,21 @@ final class GuillotineSearchModel {
                 NestingProblem.Part part, double localMinX, double localMaxX,
                 List<Defect> hardLocalDefects, boolean patternMatch) {
             this(id, name, w, l, allowRotation, demandId, part, localMinX, localMaxX,
+                    0.0, Double.POSITIVE_INFINITY, 0.0,
                     hardLocalDefects, patternMatch, false, patternMatch);
         }
 
         DemItem(int id, String name, double w, double l, boolean allowRotation, Integer demandId,
                 NestingProblem.Part part, double localMinX, double localMaxX,
+                List<Defect> hardLocalDefects, boolean patternMatch, boolean patternMatchX, boolean patternMatchY) {
+            this(id, name, w, l, allowRotation, demandId, part, localMinX, localMaxX,
+                    0.0, Double.POSITIVE_INFINITY, 0.0,
+                    hardLocalDefects, patternMatch, patternMatchX, patternMatchY);
+        }
+
+        DemItem(int id, String name, double w, double l, boolean allowRotation, Integer demandId,
+                NestingProblem.Part part, double localMinX, double localMaxX,
+                double localMinY, double localMaxY, double edgeBandingMm,
                 List<Defect> hardLocalDefects, boolean patternMatch, boolean patternMatchX, boolean patternMatchY) {
             this.id = id;
             this.name = name;
@@ -83,6 +99,9 @@ final class GuillotineSearchModel {
             this.part = part;
             this.localMinX = localMinX;
             this.localMaxX = localMaxX;
+            this.localMinY = localMinY;
+            this.localMaxY = localMaxY;
+            this.edgeBandingMm = edgeBandingMm;
             this.hardLocalDefects = hardLocalDefects;
             this.patternMatch = patternMatch;
             this.patternMatchX = patternMatchX;
@@ -258,11 +277,48 @@ final class GuillotineSearchModel {
         for (int i = 0; i < n; i++) idx[i] = i;
 
         boolean hasConstraints = !ctx.pipeline.isNoop();
+        ConstraintPack pack = ctx.req != null ? ctx.req.constraintPack() : null;
+        boolean kitEnabled = pack != null && pack.kitBindingEnabled();
+        String[] kitGroupByIdx = kitEnabled ? new String[n] : null;
+        int[] kitRoundByIdx = kitEnabled ? new int[n] : null;
+        boolean hasAnyKit = false;
+        if (kitEnabled) {
+            Map<Integer, Integer> seenPerDemand = new HashMap<>();
+            for (int i = 0; i < n; i++) {
+                DemItem it = ctx.items.get(i);
+                if (it.part != null && it.part.rule() != null && it.part.rule().kitGroupId() != null) {
+                    String gid = it.part.rule().kitGroupId().trim();
+                    if (!gid.isEmpty()) {
+                        int ratio = (it.part.rule().kitRatio() != null && it.part.rule().kitRatio() >= 1)
+                                ? it.part.rule().kitRatio() : 1;
+                        int key = it.demandId != null ? it.demandId : it.id;
+                        int seq = seenPerDemand.merge(key, 1, Integer::sum) - 1;
+                        kitGroupByIdx[i] = gid;
+                        kitRoundByIdx[i] = seq / ratio;
+                        hasAnyKit = true;
+                    }
+                }
+            }
+        }
+        final boolean sortByKitRound = hasAnyKit;
         Arrays.sort(idx, (a, b) -> {
             DemItem ia = ctx.items.get(a);
             DemItem ib = ctx.items.get(b);
             if (hasConstraints && ia.patternMatch != ib.patternMatch) {
                 return ia.patternMatch ? -1 : 1;
+            }
+            if (sortByKitRound) {
+                boolean ka = kitGroupByIdx[a] != null;
+                boolean kb = kitGroupByIdx[b] != null;
+                if (ka != kb) {
+                    return ka ? -1 : 1;
+                }
+                if (ka) {
+                    int rc = Integer.compare(kitRoundByIdx[a], kitRoundByIdx[b]);
+                    if (rc != 0) return rc;
+                    int gc = kitGroupByIdx[a].compareTo(kitGroupByIdx[b]);
+                    if (gc != 0) return gc;
+                }
             }
             int cmp = switch (rule) {
                 case AREA_DESC -> Double.compare(ib.area(), ia.area());

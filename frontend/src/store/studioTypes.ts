@@ -8,6 +8,20 @@ export interface ShapeGeometry {
   holes?: { x: number; y: number }[][];
 }
 
+export interface PartRuleConfig {
+  role?: 'MAIN' | 'AUXILIARY';
+  patternMatch?: boolean;
+  patternAnchorYMm?: number;
+  patternAnchorXMm?: number;
+  patternToleranceMm?: number;
+  allowedAnglesDeg?: number[];
+  grainGroupId?: string;
+  kitGroupId?: string;
+  kitRatio?: number;
+  grainLocked?: boolean;
+  edgeBandingMm?: number;
+}
+
 export interface DemandItem {
   id: number;
   name: string;
@@ -31,6 +45,14 @@ export interface DemandItem {
   kitGroupId?: string;
   kitRatio?: number;
   grainGroupId?: string;
+  grainLocked?: boolean;
+  edgeBandingMm?: number;
+  role?: 'MAIN' | 'AUXILIARY';
+  patternMatch?: boolean;
+  patternAnchorYMm?: number;
+  patternAnchorXMm?: number;
+  patternToleranceMm?: number;
+  rule?: PartRuleConfig;
 }
 
 export interface ClusterTemplatePiece {
@@ -296,6 +318,17 @@ export interface DemandFamilySummary {
     sourceTemplateId?: string;
     surfaceTreatment?: string;
     shape?: ShapeGeometry;
+    kitGroupId?: string;
+    kitRatio?: number;
+    grainGroupId?: string;
+    grainLocked?: boolean;
+    edgeBandingMm?: number;
+    role?: 'MAIN' | 'AUXILIARY';
+    patternMatch?: boolean;
+    patternAnchorYMm?: number;
+    patternAnchorXMm?: number;
+    patternToleranceMm?: number;
+    rule?: PartRuleConfig;
   }[];
 }
 

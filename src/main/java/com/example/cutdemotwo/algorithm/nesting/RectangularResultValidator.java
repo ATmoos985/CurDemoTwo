@@ -4,7 +4,7 @@ import com.example.cutdemotwo.algorithm.geometry.EngineGeometry;
 
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
-import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
@@ -20,7 +20,7 @@ final class RectangularResultValidator {
     private static final double EPS = EngineGeometry.COORDINATE_EPS_MM;
     static String validate(NestingProblem input, EngineResult output) {
         ComputationCancellation.check();
-        ConstraintPipeline pipeline = CurtainConstraintPack.forProblem(input);
+        ConstraintPipeline pipeline = IndustryConstraintPackRegistry.forProblem(input);
         Map<Integer, NestingProblem.Part> demands = new HashMap<>();
         input.parts().forEach(p -> demands.put(p.id(), p));
         Map<Integer, Integer> counts = new HashMap<>();

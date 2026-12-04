@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { fmtN } from '../../lib/core/util.js';
+import { extractPartRule, formatPartRuleTags } from '../../lib/domain/nesting-request-adapter.js';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
 import { NumberInput } from '../../components/ui/NumberInput';
 import {
@@ -53,6 +54,16 @@ export const DemandSpecResultPanel: React.FC<DemandSpecResultPanelProps> = ({
   canWrite = true
 }) => {
   const [galleryCollapsed, setGalleryCollapsed] = useState(false);
+  const [craftExpanded, setCraftExpanded] = useState(false);
+
+  const craftRuleCount = !is1D
+    ? draftLines.filter((ln) => Boolean(extractPartRule(ln))).length
+    : 0;
+
+  const patchLine = (idx: number, patch: Partial<DraftLine>) => {
+    onMarkDirty();
+    onSetDraftLines((p) => p.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
+  };
 
   return (
     <section className="dc-pane" aria-label="本次需求识别结果与核对">
@@ -71,27 +82,39 @@ export const DemandSpecResultPanel: React.FC<DemandSpecResultPanelProps> = ({
             <span className="dc-stat-pill warn">{draftStats.oversizeCount} 项超当前幅宽</span>
           )}
         </div>
-        <button
-          type="button"
-          className="btn sm"
-          disabled={!canWrite}
-          onClick={() => {
-            onMarkDirty();
-            onSetDraftLines((prev) => [
-              ...prev,
-              {
-                name: `规格 #${prev.length + 1}`,
-                width: is1D ? 400 : 500,
-                length: is1D ? fixedLen1D : 800,
-                quantity: 5,
-                allowRotation: false,
-                allowHalfTurn: false
-              }
-            ]);
-          }}
-        >
-          ＋ 添加规格行
-        </button>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {!is1D && (
+            <button
+              type="button"
+              className={`btn sm ${craftExpanded ? 'soft-accent' : ''}`}
+              aria-expanded={craftExpanded}
+              onClick={() => setCraftExpanded((v) => !v)}
+            >
+              单件工艺{craftRuleCount > 0 ? ` (${craftRuleCount})` : ''}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn sm"
+            disabled={!canWrite}
+            onClick={() => {
+              onMarkDirty();
+              onSetDraftLines((prev) => [
+                ...prev,
+                {
+                  name: `规格 #${prev.length + 1}`,
+                  width: is1D ? 400 : 500,
+                  length: is1D ? fixedLen1D : 800,
+                  quantity: 5,
+                  allowRotation: false,
+                  allowHalfTurn: false
+                }
+              ]);
+            }}
+          >
+            ＋ 添加规格行
+          </button>
+        </div>
       </div>
 
       {isPristineDraft && draftLines.length > 0 && (
@@ -162,110 +185,197 @@ export const DemandSpecResultPanel: React.FC<DemandSpecResultPanelProps> = ({
                 draftLines.map((ln, idx) => {
                   const isPoly = ln.shape?.type === 'POLYGON';
                   const over = isLineOversize(ln);
+                  const ruleTags = !is1D ? formatPartRuleTags(ln) : [];
                   return (
-                    <tr key={idx}>
-                      <td className="num" style={{ color: 'var(--cp-ink-3)' }}>
-                        {idx + 1}
-                      </td>
-                      <td>
-                        <input
-                          className="dc-cell-in"
-                          disabled={!canWrite}
-                          value={ln.name}
-                          placeholder={`规格 #${idx + 1}`}
-                          onChange={(e) => {
-                            onMarkDirty();
-                            const v = e.target.value;
-                            onSetDraftLines((p) => p.map((x, i) => (i === idx ? { ...x, name: v } : x)));
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <span className={`tag ${isPoly ? 'run' : is1D ? 'kind' : 'ok'}`}>
-                          {is1D
-                            ? '一维条'
-                            : isPoly
-                            ? `异形(${ln.shape.vertices?.length || 0}点${ln.shape.holes?.length ? `·${ln.shape.holes.length}孔` : ''})`
-                            : '矩形'}
-                        </span>
-                      </td>
-                      <td>
-                        <NumberInput
-                          min={1}
-                          disabled={!canWrite}
-                          className="dc-cell-in num-in"
-                          style={over ? { borderColor: '#e11d48', color: '#be123c' } : undefined}
-                          value={ln.width}
-                          onValueChange={(v) => {
-                            onMarkDirty();
-                            onSetDraftLines((p) => p.map((x, i) => (i === idx ? { ...x, width: v } : x)));
-                          }}
-                        />
-                      </td>
-                      {!is1D && (
+                    <React.Fragment key={idx}>
+                      <tr>
+                        <td className="num" style={{ color: 'var(--cp-ink-3)' }}>
+                          {idx + 1}
+                        </td>
+                        <td>
+                          <input
+                            className="dc-cell-in"
+                            disabled={!canWrite}
+                            value={ln.name}
+                            placeholder={`规格 #${idx + 1}`}
+                            onChange={(e) => patchLine(idx, { name: e.target.value })}
+                          />
+                          {ruleTags.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                              {ruleTags.map((tag) => (
+                                <span key={tag} className="tag kind num" style={{ fontSize: 10 }}>
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`tag ${isPoly ? 'run' : is1D ? 'kind' : 'ok'}`}>
+                            {is1D
+                              ? '一维条'
+                              : isPoly
+                              ? `异形(${ln.shape.vertices?.length || 0}点${ln.shape.holes?.length ? `·${ln.shape.holes.length}孔` : ''})`
+                              : '矩形'}
+                          </span>
+                        </td>
                         <td>
                           <NumberInput
                             min={1}
                             disabled={!canWrite}
                             className="dc-cell-in num-in"
-                            value={ln.length}
-                            onValueChange={(v) => {
-                              onMarkDirty();
-                              onSetDraftLines((p) => p.map((x, i) => (i === idx ? { ...x, length: v } : x)));
-                            }}
+                            style={over ? { borderColor: '#e11d48', color: '#be123c' } : undefined}
+                            value={ln.width}
+                            onValueChange={(v) => patchLine(idx, { width: v })}
                           />
                         </td>
-                      )}
-                      <td>
-                        <NumberInput
-                          min={1}
-                          integer
-                          disabled={!canWrite}
-                          className="dc-cell-in num-in"
-                          value={ln.quantity}
-                          onValueChange={(v) => {
-                            onMarkDirty();
-                            onSetDraftLines((p) => p.map((x, i) => (i === idx ? { ...x, quantity: v } : x)));
-                          }}
-                        />
-                      </td>
-                      {!is1D && (
+                        {!is1D && (
+                          <td>
+                            <NumberInput
+                              min={1}
+                              disabled={!canWrite}
+                              className="dc-cell-in num-in"
+                              value={ln.length}
+                              onValueChange={(v) => patchLine(idx, { length: v })}
+                            />
+                          </td>
+                        )}
                         <td>
-                          <select
-                            className="dc-cell-in"
+                          <NumberInput
+                            min={1}
+                            integer
                             disabled={!canWrite}
-                            aria-label={`规格 ${idx + 1} 方向规则`}
-                            value={getDirectionMode(ln)}
-                            onChange={(e) => {
+                            className="dc-cell-in num-in"
+                            value={ln.quantity}
+                            onValueChange={(v) => patchLine(idx, { quantity: v })}
+                          />
+                        </td>
+                        {!is1D && (
+                          <td>
+                            <select
+                              className="dc-cell-in"
+                              disabled={!canWrite}
+                              aria-label={`规格 ${idx + 1} 方向规则`}
+                              value={getDirectionMode(ln)}
+                              onChange={(e) => {
+                                const mode = e.target.value as DirectionMode;
+                                onMarkDirty();
+                                onSetDraftLines((p) =>
+                                  p.map((x, i) => (i === idx ? applyDirectionMode(x, mode) : x))
+                                );
+                              }}
+                            >
+                              <option value="FIXED">0° 单向</option>
+                              <option value="HALF_180">允许 180°</option>
+                              <option value="ROTATE_90">允许 90°</option>
+                            </select>
+                          </td>
+                        )}
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            className="dc-del-btn"
+                            disabled={!canWrite}
+                            title="删除此规格行"
+                            aria-label={`删除规格 ${idx + 1}`}
+                            onClick={() => {
                               onMarkDirty();
-                              const mode = e.target.value as DirectionMode;
-                              onSetDraftLines((p) =>
-                                p.map((x, i) => (i === idx ? applyDirectionMode(x, mode) : x))
-                              );
+                              onSetDraftLines((p) => p.filter((_, i) => i !== idx));
                             }}
                           >
-                            <option value="FIXED">0° 单向</option>
-                            <option value="HALF_180">允许 180°</option>
-                            <option value="ROTATE_90">允许 90°</option>
-                          </select>
+                            ×
+                          </button>
                         </td>
+                      </tr>
+                      {!is1D && craftExpanded && (
+                        <tr>
+                          <td />
+                          <td colSpan={7} style={{ background: 'var(--panel-header, rgba(148,163,184,0.08))', padding: '6px 10px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 11.5 }}>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <span>角色</span>
+                                <select
+                                  className="dc-cell-in"
+                                  style={{ width: 82 }}
+                                  disabled={!canWrite}
+                                  value={ln.role ?? ln.rule?.role ?? 'MAIN'}
+                                  onChange={(e) => patchLine(idx, { role: e.target.value as 'MAIN' | 'AUXILIARY' })}
+                                >
+                                  <option value="MAIN">主片</option>
+                                  <option value="AUXILIARY">辅片</option>
+                                </select>
+                              </label>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <input
+                                  type="checkbox"
+                                  disabled={!canWrite}
+                                  checked={Boolean(ln.patternMatch ?? ln.rule?.patternMatch)}
+                                  onChange={(e) => patchLine(idx, { patternMatch: e.target.checked })}
+                                />
+                                <span>对花对齐</span>
+                              </label>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <input
+                                  type="checkbox"
+                                  disabled={!canWrite}
+                                  checked={Boolean(ln.grainLocked ?? ln.rule?.grainLocked)}
+                                  onChange={(e) => patchLine(idx, { grainLocked: e.target.checked })}
+                                />
+                                <span>顺纹锁0°</span>
+                              </label>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <span>封边mm</span>
+                                <NumberInput
+                                  min={0}
+                                  max={50}
+                                  step={0.5}
+                                  disabled={!canWrite}
+                                  className="dc-cell-in num-in"
+                                  style={{ width: 64 }}
+                                  value={ln.edgeBandingMm ?? ln.rule?.edgeBandingMm ?? 0}
+                                  onValueChange={(v) => patchLine(idx, { edgeBandingMm: v })}
+                                />
+                              </label>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <span>齐套组</span>
+                                <input
+                                  className="dc-cell-in"
+                                  style={{ width: 78 }}
+                                  disabled={!canWrite}
+                                  placeholder="如 KIT-A"
+                                  value={ln.kitGroupId ?? ln.rule?.kitGroupId ?? ''}
+                                  onChange={(e) => patchLine(idx, { kitGroupId: e.target.value })}
+                                />
+                              </label>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <span>比例</span>
+                                <NumberInput
+                                  min={1}
+                                  max={100}
+                                  integer
+                                  disabled={!canWrite}
+                                  className="dc-cell-in num-in"
+                                  style={{ width: 52 }}
+                                  value={ln.kitRatio ?? ln.rule?.kitRatio ?? 1}
+                                  onValueChange={(v) => patchLine(idx, { kitRatio: v })}
+                                />
+                              </label>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <span>倒顺毛组</span>
+                                <input
+                                  className="dc-cell-in"
+                                  style={{ width: 78 }}
+                                  disabled={!canWrite}
+                                  placeholder="如 G1"
+                                  value={ln.grainGroupId ?? ln.rule?.grainGroupId ?? ''}
+                                  onChange={(e) => patchLine(idx, { grainGroupId: e.target.value })}
+                                />
+                              </label>
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                      <td style={{ textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          className="dc-del-btn"
-                          disabled={!canWrite}
-                          title="删除此规格行"
-                          aria-label={`删除规格 ${idx + 1}`}
-                          onClick={() => {
-                            onMarkDirty();
-                            onSetDraftLines((p) => p.filter((_, i) => i !== idx));
-                          }}
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
+                    </React.Fragment>
                   );
                 })
               )}

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { requestJSON, toast } from '../lib/core/util.js';
-import { presets, matchPreset } from '../lib/domain/industry-profiles.js';
+import { fetchAndSyncConstraintPacks } from '../store/constraintPackSettings';
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_STUDIO_SETTINGS,
@@ -95,9 +95,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [healthInfo, setHealthInfo] = useState<any>(null);
   const [capLoading, setCapLoading] = useState(false);
   const [capError, setCapError] = useState<string | null>(null);
+  const [packCatalogSource, setPackCatalogSource] = useState<'server' | 'fallback' | 'loading'>('fallback');
   const fetchSeqRef = useRef(0);
 
-  const industryPresets = useMemo(() => presets() as any[], []);
   const adminVisible = canAccessAdminSecurity(auth);
 
   const workspaceTabs = useMemo(() => TABS.filter((t) => t.group === 'workspace'), []);
@@ -160,6 +160,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setHighlightedRowId(null);
       setActiveTab(initialTab);
       fetchRuntimeStatus();
+      setPackCatalogSource('loading');
+      fetchAndSyncConstraintPacks().then((res) => {
+        setPackCatalogSource(res.source);
+      });
     } else {
       fetchSeqRef.current += 1;
     }
@@ -270,38 +274,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const patchDraft = (patch: Partial<StudioSettings>) => {
     setValidationError(null);
     setDraft((prev) => ({ ...prev, ...patch }));
-  };
-
-  const matchedPresetId = useMemo(
-    () =>
-      matchPreset({
-        defectMargin: draft.defectMarginMm,
-        trimStart: draft.trimStartMm,
-        allowRotation: draft.defaultAllowRotation ? 1 : 0,
-        allowLongitudinal: 1,
-        minRemnantWidth: draft.minRemnantWidthMm,
-        minRemnantLength: draft.minRemnantLengthMm
-      }),
-    [
-      draft.defectMarginMm,
-      draft.trimStartMm,
-      draft.defaultAllowRotation,
-      draft.minRemnantWidthMm,
-      draft.minRemnantLengthMm
-    ]
-  );
-
-  const handleApplyIndustryPreset = (preset: any) => {
-    if (!preset?.values) return;
-    patchDraft({
-      defectMarginMm: Number(preset.values.defectMargin ?? 20),
-      trimStartMm: Number(preset.values.trimStart ?? 0),
-      defaultAllowRotation: Number(preset.values.allowRotation) === 1,
-      defaultDirectionMode: Number(preset.values.allowRotation) === 1 ? 'ROTATE_90' : 'FIXED',
-      minRemnantWidthMm: Number(preset.values.minRemnantWidth ?? 200),
-      minRemnantLengthMm: Number(preset.values.minRemnantLength ?? 300)
-    });
-    toast(`已套用「${preset.name}」参数模板`);
   };
 
   const handleRestoreDefaults = () => {
@@ -647,9 +619,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                   draft={draft}
                   patchDraft={patchDraft}
-                  industryPresets={industryPresets}
-                  matchedPresetId={matchedPresetId}
-                  onApplyIndustryPreset={handleApplyIndustryPreset}
+                  packCatalogSource={packCatalogSource}
                   highlightedRowId={highlightedRowId}
                 />
                 <SettingsRemnantTab
@@ -673,6 +643,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onRefreshStatus={fetchRuntimeStatus}
                   onToggleStrategy={handleToggleStrategy}
                   highlightedRowId={highlightedRowId}
+                  onSwitchTab={(tab) => setActiveTab(tab)}
                 />
                 <SettingsIntegrationTab
                   panelRef={(el) => {

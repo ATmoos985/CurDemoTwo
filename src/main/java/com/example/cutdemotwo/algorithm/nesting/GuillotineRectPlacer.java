@@ -107,7 +107,9 @@ final class GuillotineRectPlacer {
             boolean usedSoftDefect,
             int limit) {
         List<CandidatePlacement> cands = new ArrayList<>();
-        boolean constrained = !ctx.pipeline.isNoop();
+        boolean constrained = !ctx.pipeline.isNoop()
+                || it.localMinX > EPS || it.localMaxX < ctx.rollW - EPS
+                || it.localMinY > EPS || it.localMaxY < ctx.activeL - EPS;
 
         for (int rIdx = 0; rIdx < freeRects.size(); rIdx++) {
             ComputationCancellation.check();
@@ -533,28 +535,30 @@ final class GuillotineRectPlacer {
             List<Defect> defects) {
         double effMinX = Math.max(r.x, it.localMinX);
         double effMaxX = Math.min(r.x + r.w, it.localMaxX);
-        if (effMaxX - effMinX < pw - EPS || r.h < pl - EPS) {
+        double effMinY = Math.max(r.y, it.localMinY);
+        double effMaxY = Math.min(r.y + r.h, it.localMaxY);
+        if (effMaxX - effMinX < pw - EPS || effMaxY - effMinY < pl - EPS) {
             return null;
         }
         List<Defect> colliding = new ArrayList<>();
         for (Defect d : defects) {
             boolean inRect = !(effMaxX <= d.getX() + EPS || effMinX >= d.getX() + d.getW() - EPS
-                    || r.y + r.h <= d.getY() + EPS || r.y >= d.getY() + d.getH() - EPS);
+                    || effMaxY <= d.getY() + EPS || effMinY >= d.getY() + d.getH() - EPS);
             if (inRect) colliding.add(d);
         }
         List<Double> candX = new ArrayList<>();
         candX.add(effMinX);
         List<Double> candY = new ArrayList<>();
-        candY.add(r.y);
+        candY.add(effMinY);
         for (Defect d : colliding) {
             double rx = d.getX() + d.getW();
             if (rx >= effMinX - EPS && rx + pw <= effMaxX + EPS) candX.add(Math.max(effMinX, rx));
             double lx = d.getX() - pw;
             if (lx >= effMinX - EPS && lx + pw <= effMaxX + EPS) candX.add(Math.max(effMinX, lx));
             double by = d.getY() + d.getH();
-            if (by >= r.y - EPS && by + pl <= r.y + r.h + EPS) candY.add(Math.max(r.y, by));
+            if (by >= effMinY - EPS && by + pl <= effMaxY + EPS) candY.add(Math.max(effMinY, by));
             double ty = d.getY() - pl;
-            if (ty >= r.y - EPS && ty + pl <= r.y + r.h + EPS) candY.add(Math.max(r.y, ty));
+            if (ty >= effMinY - EPS && ty + pl <= effMaxY + EPS) candY.add(Math.max(effMinY, ty));
         }
         candX.sort(Double::compare);
         candY.sort(Double::compare);
@@ -564,15 +568,15 @@ final class GuillotineRectPlacer {
                 ComputationCancellation.check();
                 double cx = rawX;
                 if (it.patternMatchX) {
-                    cx = snapLocalX(ctx.req, ctx.frame, ctx.pipeline, it.part, angleDeg, cx, pw);
+                    cx = snapLocalX(ctx.req, ctx.frame, ctx.pipeline, it, angleDeg, cx, pw);
                 }
                 if (cx < effMinX - EPS || cx + pw > effMaxX + EPS) continue;
                 double cy = rawY;
                 for (int iter = 0; iter < 5; iter++) {
                     if (it.patternMatchY) {
-                        cy = snapLocalY(ctx.req, ctx.frame, ctx.pipeline, it.part, angleDeg, cy, pl);
+                        cy = snapLocalY(ctx.req, ctx.frame, ctx.pipeline, it, angleDeg, cy, pl);
                     }
-                    if (cy < r.y - EPS || cy + pl > r.y + r.h + EPS) {
+                    if (cy < effMinY - EPS || cy + pl > effMaxY + EPS) {
                         cy = Double.POSITIVE_INFINITY;
                         break;
                     }
@@ -596,21 +600,23 @@ final class GuillotineRectPlacer {
             NestingProblem req,
             CoordinateFrame frame,
             ConstraintPipeline pipeline,
-            NestingProblem.Part part,
+            DemItem it,
             int angleDeg,
             double localY,
             double pl) {
-        double physY = frame.toPhysicalY(localY, pl);
+        double edge = it.edgeBandingMm;
+        double netL = Math.max(0.0, pl - 2.0 * edge);
+        double physY = frame.toPhysicalY(localY + edge, netL);
         if (!frame.isMirrorY()) {
-            double snappedPhys = pipeline.snapY(req, part, angleDeg, physY);
-            return snappedPhys - frame.trimStart();
+            double snappedPhys = pipeline.snapY(req, it.part, angleDeg, physY);
+            return snappedPhys - frame.trimStart() - edge;
         }
-        if (PatternRepeatRule.isAlignedY(req, part, angleDeg, physY)) {
+        if (PatternRepeatRule.isAlignedY(req, it.part, angleDeg, physY)) {
             return localY;
         }
         double repeatY = req.material().fabricRule().repeatYMm();
         double phaseY = req.material().fabricRule().phaseYMm() == null ? 0.0 : req.material().fabricRule().phaseYMm();
-        double anchorY = PatternRepeatRule.transformedAnchor(part, angleDeg)[1];
+        double anchorY = PatternRepeatRule.transformedAnchor(it.part, angleDeg)[1];
         double rem = (((physY + anchorY - phaseY) % repeatY) + repeatY) % repeatY;
         return localY + rem;
     }
@@ -619,20 +625,22 @@ final class GuillotineRectPlacer {
             NestingProblem req,
             CoordinateFrame frame,
             ConstraintPipeline pipeline,
-            NestingProblem.Part part,
+            DemItem it,
             int angleDeg,
             double localX,
             double pw) {
-        double physX = frame.toPhysicalX(localX, pw);
+        double edge = it.edgeBandingMm;
+        double netW = Math.max(0.0, pw - 2.0 * edge);
+        double physX = frame.toPhysicalX(localX + edge, netW);
         if (!frame.isRightOrigin()) {
-            return pipeline.snapX(req, part, angleDeg, physX);
+            return pipeline.snapX(req, it.part, angleDeg, physX) - edge;
         }
-        if (PatternRepeatRule.isAlignedX(req, part, angleDeg, physX)) {
+        if (PatternRepeatRule.isAlignedX(req, it.part, angleDeg, physX)) {
             return localX;
         }
         double repeatX = req.material().fabricRule().repeatXMm();
         double phaseX = req.material().fabricRule().phaseXMm() == null ? 0.0 : req.material().fabricRule().phaseXMm();
-        double anchorX = PatternRepeatRule.transformedAnchor(part, angleDeg)[0];
+        double anchorX = PatternRepeatRule.transformedAnchor(it.part, angleDeg)[0];
         double rem = (((physX + anchorX - phaseX) % repeatX) + repeatX) % repeatX;
         return localX + rem;
     }

@@ -10,14 +10,13 @@ import {
   SettingsRow
 } from '../ui/SettingsPrimitives';
 import { StepperNumberInput } from './settingsMeta';
+import { SettingsConstraintPackSection } from './SettingsConstraintPackSection';
 
 export interface SettingsCraftTabProps {
   panelRef: (el: HTMLDivElement | null) => void;
   draft: StudioSettings;
   patchDraft: (patch: Partial<StudioSettings>) => void;
-  industryPresets: any[];
-  matchedPresetId: string | null | undefined;
-  onApplyIndustryPreset: (preset: any) => void;
+  packCatalogSource?: 'server' | 'fallback' | 'loading';
   highlightedRowId?: string | null;
 }
 
@@ -25,18 +24,12 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
   panelRef,
   draft,
   patchDraft,
-  industryPresets,
-  matchedPresetId,
-  onApplyIndustryPreset,
+  packCatalogSource = 'fallback',
   highlightedRowId
 }) => {
   const trimVis = Math.min(28, Math.max(0, Math.round(draft.trimStartMm / 8)));
   const marginVis = Math.min(18, Math.max(2, Math.round(draft.defectMarginMm / 4)));
   const gapVis = Math.min(16, Math.max(2, Math.round(2 + draft.pieceGapMm * 0.6)));
-
-  const matchedPresetName = matchedPresetId
-    ? industryPresets.find((p) => p.id === matchedPresetId)?.name
-    : null;
 
   return (
     <div
@@ -47,44 +40,12 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
     >
       <div className="sc-panel-inner">
         <div className="mp-cfg-stream">
-          <SettingsGroupCard
-            title="行业工艺预设"
-            titleId="cfg-group-presets"
-            badge={
-              <span className={`sc-state-chip ${matchedPresetId ? 'ok' : ''}`}>
-                {matchedPresetName ? `已匹配：${matchedPresetName}` : '自定义工艺组合'}
-              </span>
-            }
-          >
-            <SettingsRow
-              rowId="cfg-row-presets"
-              highlighted={highlightedRowId === 'cfg-row-presets'}
-              stacked
-              label="一键套用行业模板"
-              description="自动填充常用避疵外扩、卷头切头、默认旋转与余料回收门槛"
-            >
-              <div className="width-quick-pills" role="group" aria-label="行业工艺预设">
-                {industryPresets.map((preset: any) => {
-                  const active = matchedPresetId === preset.id;
-                  const v = preset.values || {};
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className={active ? 'on' : ''}
-                      aria-pressed={active}
-                      title={`避疵 ${v.defectMargin}mm · 切头 ${v.trimStart}mm · ${
-                        Number(v.allowRotation) === 1 ? '允许90°旋转' : '0°保经向'
-                      }`}
-                      onClick={() => onApplyIndustryPreset(preset)}
-                    >
-                      {preset.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </SettingsRow>
-          </SettingsGroupCard>
+          <SettingsConstraintPackSection
+            draft={draft}
+            patchDraft={patchDraft}
+            packCatalogSource={packCatalogSource}
+            highlightedRowId={highlightedRowId}
+          />
 
           <SettingsGroupCard
             title="几何安全容差"

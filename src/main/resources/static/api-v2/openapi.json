@@ -9006,6 +9006,25 @@
           },
           "kitBindingEnabled": {
             "type": "boolean"
+          },
+          "leadInMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "thermalSpreadRadiusMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "enforceWoodGrain": {
+            "type": "boolean"
+          },
+          "edgeBandingAllowanceMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "microJointMinEdgeMm": {
+            "type": "number",
+            "minimum": 0
           }
         },
         "required": [
@@ -11697,6 +11716,22 @@
             ],
             "minimum": 1,
             "description": "Optional quantity ratio per kit set when kitGroupId is specified."
+          },
+          "grainLocked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Optional per-part grain lock override (true locks 0 deg, false unlocks even when pack enforceWoodGrain is enabled)."
+          },
+          "edgeBandingMm": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Optional per-part edge banding allowance in mm [0, 100]."
           }
         }
       },
@@ -12862,6 +12897,16 @@
               "null"
             ],
             "minimum": 1
+          },
+          "rule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -12927,6 +12972,16 @@
           },
           "continueAcrossRolls": {
             "type": "boolean"
+          },
+          "constraintPack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConstraintPack"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -15290,6 +15345,16 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "rule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartRule"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }

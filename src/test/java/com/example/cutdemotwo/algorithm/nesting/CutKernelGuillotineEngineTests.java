@@ -433,8 +433,8 @@ class CutKernelGuillotineEngineTests {
         assertEquals(4020L, built.get("itemTypes").get(0).get("w").asLong());
         assertEquals(3020L, built.get("itemTypes").get(0).get("h").asLong());
 
-        // activeL=600mm, local (0,0,402,302) -> net local (1,1,400,300)
-        // right-bottom: physX = 1000 - 1 - 400 = 599, physY = 620 - 1 - 300 - 20 = 299
+        // activeL=600mm, local (100,100,402,302) -> net local (101,101,400,300)
+        // right-bottom: physX = 1000 - 101 - 400 = 499, physY = 620 - 101 - 300 - 20 = 199 (符合 board 四边 10mm 修边安全区)
         String respJson = """
                 {
                   "schemaVersion": "1",
@@ -444,22 +444,24 @@ class CutKernelGuillotineEngineTests {
                   "beamWidthReached": 2,
                   "message": "ok",
                   "pieces": [
-                    {"typeId": 0, "x": 0, "y": 0, "w": 4020, "h": 3020, "rotated": false}
+                    {"typeId": 0, "x": 1000, "y": 1000, "w": 4020, "h": 3020, "rotated": false}
                   ],
                   "cuts": [
-                    {"horizontal": true, "pos": 3020, "start": 0, "end": 10000, "stage": 1},
-                    {"horizontal": false, "pos": 4020, "start": 0, "end": 3020, "stage": 2}
+                    {"horizontal": true, "pos": 1000, "start": 0, "end": 10000, "stage": 1},
+                    {"horizontal": true, "pos": 4020, "start": 0, "end": 10000, "stage": 1},
+                    {"horizontal": false, "pos": 1000, "start": 1000, "end": 4020, "stage": 2},
+                    {"horizontal": false, "pos": 5020, "start": 1000, "end": 4020, "stage": 2}
                   ],
                   "remnants": [
-                    {"x": 0, "y": 3020, "w": 10000, "h": 2980}
+                    {"x": 0, "y": 4020, "w": 10000, "h": 1980}
                   ]
                 }
                 """;
         EngineResult result = engine.parseResponse(respJson, req, req.parts());
         assertTrue(result.isSuccess());
         assertEquals(1, result.getPieces().size());
-        assertEquals(599.0, result.getPieces().get(0).getX(), 1e-6);
-        assertEquals(299.0, result.getPieces().get(0).getY(), 1e-6);
+        assertEquals(499.0, result.getPieces().get(0).getX(), 1e-6);
+        assertEquals(199.0, result.getPieces().get(0).getY(), 1e-6);
         assertEquals(400.0, result.getPieces().get(0).getW(), 1e-6);
         assertEquals(300.0, result.getPieces().get(0).getL(), 1e-6);
         assertNull(RectangularResultValidator.validate(req, result));

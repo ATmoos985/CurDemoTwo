@@ -197,4 +197,191 @@ class GlobalPlanningApiTests {
         // 核心不变量：4 个规划/分析接口和异常测试全程绝对零写库
         assertArrayEquals(beforeAllReads, Files.readAllBytes(stateFile));
     }
+
+    @Test
+    void multiMaterialEndpointPropagatesConstraintPackAndPartRuleAndRejectsInvalidConstraintPack() throws Exception {
+        // 准备独立板材母卷，随后保存含 PartRule 的需求族
+        MotherRollInfo boardRoll = new MotherRollInfo(
+                "ROLL-API-BOARD-1", "BOARD-API-M", "BAT-AB1", "板厂", "实木板", "原木", 680.0, "木板", 1600.0, 12000.0, "B-A1");
+        var saveRollResp = post("/api/v2/rolls", json.writeValueAsString(boardRoll));
+        assertEquals(200, saveRollResp.statusCode(), saveRollResp.body());
+
+        String demandFamilyBody = """
+                {
+                  "name": "API单件规则测试需求族",
+                  "materialModel": "BOARD-API-M",
+                  "dimension": "RECT_2D",
+                  "demands": [
+                    {
+                      "id": 1,
+                      "name": "主柜门",
+                      "width": 500,
+                      "length": 800,
+                      "quantity": 2,
+                      "allowRotation": true,
+                      "rule": { "kitGroupId": "KIT-API", "kitRatio": 1, "grainLocked": true, "edgeBandingMm": 2.0 }
+                    },
+                    {
+                      "id": 2,
+                      "name": "侧隔板",
+                      "width": 400,
+                      "length": 600,
+                      "quantity": 2,
+                      "allowRotation": true,
+                      "rule": { "kitGroupId": "KIT-API", "kitRatio": 1, "grainLocked": true, "edgeBandingMm": 1.0 }
+                    }
+                  ]
+                }
+                """;
+        var savePoolResp = post("/api/v2/demand-pool", demandFamilyBody);
+        assertEquals(200, savePoolResp.statusCode(), savePoolResp.body());
+        JsonNode savedPool = json.readTree(savePoolResp.body());
+        String taskId = savedPool.get("id").asString();
+        assertEquals("KIT-API", savedPool.get("lines").get(0).get("rule").get("kitGroupId").asString());
+        assertEquals(2.0, savedPool.get("lines").get(0).get("rule").get("edgeBandingMm").asDouble(), 0.001);
+
+        Path stateFile = temp.resolve("api-inventory.json");
+        byte[] beforePlanning = Files.readAllBytes(stateFile);
+
+        // 1. 显式传递 constraintPack（board 四边 10mm 修边 + 顺纹锁角 + 封边留量）与 demands[].rule
+        String packReq = """
+                {
+                  "materialModel": "BOARD-API-M",
+                  "preferRemnants": false,
+                  "maxRemnants": 0,
+                  "candidateRollIds": ["ROLL-API-BOARD-1"],
+                  "timeBudgetMs": 4000,
+                  "pieceGapMm": 0,
+                  "trimStartMm": 0,
+                  "constraintPack": {
+                    "packId": "board",
+                    "name": "板材开料",
+                    "trimLeftMm": 10,
+                    "trimRightMm": 10,
+                    "trimTopMm": 10,
+                    "trimBottomMm": 10,
+                    "commonEdgeBonus": 1.0,
+                    "stagnationMs": 1200,
+                    "kitBindingEnabled": true,
+                    "leadInMm": 0,
+                    "thermalSpreadRadiusMm": 0,
+                    "enforceWoodGrain": true,
+                    "edgeBandingAllowanceMm": 1.0,
+                    "microJointMinEdgeMm": 0
+                  },
+                  "demands": [
+                    {
+                      "id": 1,
+                      "name": "主柜门",
+                      "width": 500,
+                      "length": 800,
+                      "quantity": 2,
+                      "allowRotation": true,
+                      "rule": { "kitGroupId": "KIT-API", "kitRatio": 1, "grainLocked": true, "edgeBandingMm": 2.0 }
+                    },
+                    {
+                      "id": 2,
+                      "name": "侧隔板",
+                      "width": 400,
+                      "length": 600,
+                      "quantity": 2,
+                      "allowRotation": true,
+                      "rule": { "kitGroupId": "KIT-API", "kitRatio": 1, "grainLocked": true, "edgeBandingMm": 1.0 }
+                    }
+                  ]
+                }
+                """;
+        var okResp = post("/api/v2/planning/multi-material", packReq);
+        assertEquals(200, okResp.statusCode(), okResp.body());
+        JsonNode okJson = json.readTree(okResp.body());
+        assertEquals(4, okJson.get("totalRequestedPieces").asInt());
+        assertEquals(4, okJson.get("placedByRoll").asInt());
+        assertEquals(0, okJson.get("unplacedPieces").asInt());
+        JsonNode opt = okJson.get("rollOptions").get(0);
+        double rollW = opt.get("widthMm").asDouble();
+        double cutLen = opt.get("estimatedCutLengthMm").asDouble();
+        for (JsonNode p : opt.get("placements")) {
+            assertEquals(0, p.get("rotationDegrees").asInt(), "board 顺纹锁角必须固定 0°");
+            assertFalse(p.get("rotated").asBoolean());
+            assertTrue(p.get("x").asDouble() >= 10.0 - 0.01);
+            assertTrue(p.get("x").asDouble() + p.get("w").asDouble() <= rollW - 10.0 + 0.01);
+            assertTrue(p.get("y").asDouble() >= 10.0 - 0.01);
+            assertTrue(p.get("y").asDouble() + p.get("l").asDouble() <= cutLen - 10.0 + 0.01);
+        }
+
+        // 2. 通过 taskId 自动拉取需求池中带 rule 的行并结合 constraintPack 求解
+        String byTaskReq = """
+                {
+                  "taskId": "%s",
+                  "preferRemnants": false,
+                  "maxRemnants": 0,
+                  "candidateRollIds": ["ROLL-API-BOARD-1"],
+                  "timeBudgetMs": 4000,
+                  "constraintPack": {
+                    "packId": "board",
+                    "name": "板材开料",
+                    "trimLeftMm": 10,
+                    "trimRightMm": 10,
+                    "trimTopMm": 10,
+                    "trimBottomMm": 10,
+                    "commonEdgeBonus": 1.0,
+                    "stagnationMs": 1200,
+                    "kitBindingEnabled": true,
+                    "enforceWoodGrain": true,
+                    "edgeBandingAllowanceMm": 1.0,
+                    "microJointMinEdgeMm": 0
+                  }
+                }
+                """.formatted(taskId);
+        var byTaskResp = post("/api/v2/planning/multi-material", byTaskReq);
+        assertEquals(200, byTaskResp.statusCode(), byTaskResp.body());
+        JsonNode byTaskJson = json.readTree(byTaskResp.body());
+        assertEquals(4, byTaskJson.get("placedByRoll").asInt());
+
+        // 3. 非法负数 constraintPack（负修边 / 负微连 / 空 packId）返回 400
+        String badTrimReq = """
+                {
+                  "materialModel": "BOARD-API-M",
+                  "constraintPack": {
+                    "packId": "board",
+                    "name": "非法负修边",
+                    "trimLeftMm": -10,
+                    "trimRightMm": 10,
+                    "trimTopMm": 10,
+                    "trimBottomMm": 10,
+                    "commonEdgeBonus": 1.0,
+                    "stagnationMs": 1200,
+                    "kitBindingEnabled": true
+                  },
+                  "demands": [
+                    { "id": 1, "name": "主柜门", "width": 500, "length": 800, "quantity": 1 }
+                  ]
+                }
+                """;
+        assertEquals(400, post("/api/v2/planning/multi-material", badTrimReq).statusCode());
+
+        String badMicroJointReq = """
+                {
+                  "materialModel": "BOARD-API-M",
+                  "constraintPack": {
+                    "packId": "sheet-metal",
+                    "name": "非法负微连",
+                    "trimLeftMm": 5,
+                    "trimRightMm": 5,
+                    "trimTopMm": 5,
+                    "trimBottomMm": 5,
+                    "commonEdgeBonus": 2.5,
+                    "stagnationMs": 1500,
+                    "kitBindingEnabled": false,
+                    "microJointMinEdgeMm": -2.0
+                  },
+                  "demands": [
+                    { "id": 1, "name": "金属片", "width": 300, "length": 400, "quantity": 1 }
+                  ]
+                }
+                """;
+        assertEquals(400, post("/api/v2/planning/multi-material", badMicroJointReq).statusCode());
+
+        assertArrayEquals(beforePlanning, Files.readAllBytes(stateFile));
+    }
 }

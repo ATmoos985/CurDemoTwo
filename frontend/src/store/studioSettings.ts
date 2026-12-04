@@ -7,9 +7,37 @@ import {
   resolveEffectiveTheme,
   saveAppearance
 } from './themeAppearance';
+import {
+  ConstraintPackId,
+  ConstraintPackOverrides,
+  DEFAULT_CONSTRAINT_PACK_OVERRIDES,
+  DEFAULT_DEFECT_GRADING_SETTINGS,
+  DEFAULT_FABRIC_CRAFT_RULE,
+  DefectAvoidancePolicy,
+  DefectGradingSettings,
+  FabricCraftRuleSettings,
+  loadConstraintPackSettings,
+  normalizeConstraintPackId,
+  persistConstraintPackSettings,
+  validateConstraintPackSettings
+} from './constraintPackSettings';
 
-export type { StudioAppearanceConfig };
-export { DEFAULT_APPEARANCE, applyAppearanceToDocument };
+export type {
+  ConstraintPackId,
+  ConstraintPackOverrides,
+  DefectAvoidancePolicy,
+  DefectGradingSettings,
+  FabricCraftRuleSettings,
+  StudioAppearanceConfig
+};
+export {
+  DEFAULT_APPEARANCE,
+  DEFAULT_CONSTRAINT_PACK_OVERRIDES,
+  DEFAULT_DEFECT_GRADING_SETTINGS,
+  DEFAULT_FABRIC_CRAFT_RULE,
+  applyAppearanceToDocument,
+  normalizeConstraintPackId
+};
 
 export type StartCornerType = 'left-top' | 'right-bottom' | 'right-top' | 'left-bottom';
 export type FirstStageOrientation = 'horizontal' | 'vertical';
@@ -33,7 +61,6 @@ export {
 } from './slittingPresets';
 export type StudioThemeMode = 'light' | 'dark';
 export type StudioAccentColor = 'indigo' | 'blue' | 'teal' | 'emerald' | 'amber' | 'rose' | 'slate';
-export type ConstraintPackId = 'none' | 'curtain' | 'board' | 'garment' | 'sheet-metal';
 
 export interface StudioAccentPreset {
   id: StudioAccentColor;
@@ -231,6 +258,9 @@ export interface StudioSettings {
   enabledStrategies2D: string[];
   constraintPackId: ConstraintPackId;
   stagnationMs: number;
+  constraintPackOverrides: ConstraintPackOverrides;
+  fabricCraftRule: FabricCraftRuleSettings;
+  defectGrading: DefectGradingSettings;
   slitProfile: SlittingProfile;
   slitEngine: SlittingEngineId;
   slitRunBothProfiles: boolean;
@@ -299,6 +329,9 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   enabledStrategies2D: ['PS_FIXED', 'PS_ROT'],
   constraintPackId: 'none',
   stagnationMs: 0,
+  constraintPackOverrides: { ...DEFAULT_CONSTRAINT_PACK_OVERRIDES },
+  fabricCraftRule: { ...DEFAULT_FABRIC_CRAFT_RULE },
+  defectGrading: { ...DEFAULT_DEFECT_GRADING_SETTINGS },
   ...DEFAULT_SLITTING_SOLVER_SETTINGS,
 
   exportPrefix: 'CutPlan',
@@ -356,22 +389,8 @@ export function extractSlittingSolverOptions(settings: StudioSettings): Slitting
 }
 
 const VALID_CORNERS: StartCornerType[] = ['left-top', 'right-bottom', 'right-top', 'left-bottom'];
-const VALID_CONSTRAINT_PACKS = new Set<ConstraintPackId>([
-  'none',
-  'curtain',
-  'board',
-  'garment',
-  'sheet-metal'
-]);
 const VALID_STRATEGY_IDS = new Set(WORKBENCH_STRATEGIES_2D.map((s) => s.id));
 const PREF_KEY = 'cutplan.app.prefs';
-
-export function normalizeConstraintPackId(raw: unknown): ConstraintPackId {
-  if (typeof raw === 'string' && VALID_CONSTRAINT_PACKS.has(raw as ConstraintPackId)) {
-    return raw as ConstraintPackId;
-  }
-  return DEFAULT_STUDIO_SETTINGS.constraintPackId;
-}
 
 function normalizeEnabledStrategies2D(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D];
@@ -490,15 +509,7 @@ export function loadStudioSettings(): StudioSettings {
           ? true
           : DEFAULT_STUDIO_SETTINGS.allowFallback,
       enabledStrategies2D: readEnabledStrategies2D(rawEnabledStrategies2D),
-      constraintPackId: normalizeConstraintPackId(
-        localStorage.getItem('cutplan.studio.constraintPackId')
-      ),
-      stagnationMs: readNumber(
-        localStorage.getItem('cutplan.studio.stagnationMs'),
-        DEFAULT_STUDIO_SETTINGS.stagnationMs,
-        0,
-        60000
-      ),
+      ...loadConstraintPackSettings(),
 
       slitProfile:
         localStorage.getItem('cutplan.slit.profile') === 'QUALITY'
@@ -508,115 +519,33 @@ export function loadStudioSettings(): StudioSettings {
         localStorage.getItem('cutplan.slit.engine') === 'highs-1d'
           ? 'highs-1d'
           : DEFAULT_STUDIO_SETTINGS.slitEngine,
-      slitRunBothProfiles:
-        localStorage.getItem('cutplan.slit.runBothProfiles') === '1'
-          ? true
-          : localStorage.getItem('cutplan.slit.runBothProfiles') === '0'
-          ? false
-          : DEFAULT_STUDIO_SETTINGS.slitRunBothProfiles,
-      slitTimeLimitSeconds: readNumber(
-        localStorage.getItem('cutplan.slit.timeLimitSeconds'),
-        DEFAULT_STUDIO_SETTINGS.slitTimeLimitSeconds,
-        1,
-        180
-      ),
-      slitTopK: readNumber(
-        localStorage.getItem('cutplan.slit.topK'),
-        DEFAULT_STUDIO_SETTINGS.slitTopK,
-        0,
-        50
-      ),
-      slitMaxIterations: readNumber(
-        localStorage.getItem('cutplan.slit.maxIterations'),
-        DEFAULT_STUDIO_SETTINGS.slitMaxIterations,
-        1,
-        5000
-      ),
-      slitMaxPatterns: readNumber(
-        localStorage.getItem('cutplan.slit.maxPatterns'),
-        DEFAULT_STUDIO_SETTINGS.slitMaxPatterns,
-        1,
-        20000
-      ),
-      slitMaxDistinctWidths: readNumber(
-        localStorage.getItem('cutplan.slit.maxDistinctWidths'),
-        DEFAULT_STUDIO_SETTINGS.slitMaxDistinctWidths,
-        1,
-        20
-      ),
-      slitStageTimeLimitMs: readNumber(
-        localStorage.getItem('cutplan.slit.stageTimeLimitMs'),
-        DEFAULT_STUDIO_SETTINGS.slitStageTimeLimitMs,
-        1000,
-        600000
-      ),
-      slitUseOptimizedAssignment:
-        localStorage.getItem('cutplan.slit.useOptimizedAssignment') === '0'
-          ? false
-          : localStorage.getItem('cutplan.slit.useOptimizedAssignment') === '1'
-          ? true
-          : DEFAULT_STUDIO_SETTINGS.slitUseOptimizedAssignment,
-      slitUnderPenalty: readNumber(
-        localStorage.getItem('cutplan.slit.underPenalty'),
-        DEFAULT_STUDIO_SETTINGS.slitUnderPenalty,
-        0,
-        1e12
-      ),
-      slitSeqGroupAlpha: readNumber(
-        localStorage.getItem('cutplan.slit.seqGroupAlpha'),
-        DEFAULT_STUDIO_SETTINGS.slitSeqGroupAlpha,
-        0,
-        1000
-      ),
-      slitSeqGroupBeta: readNumber(
-        localStorage.getItem('cutplan.slit.seqGroupBeta'),
-        DEFAULT_STUDIO_SETTINGS.slitSeqGroupBeta,
-        0,
-        1000
-      ),
-      slitLnsEnabled:
-        localStorage.getItem('cutplan.slit.lnsEnabled') === '1'
-          ? true
-          : localStorage.getItem('cutplan.slit.lnsEnabled') === '0'
-          ? false
-          : DEFAULT_STUDIO_SETTINGS.slitLnsEnabled,
+      slitRunBothProfiles: localStorage.getItem('cutplan.slit.runBothProfiles') === '1',
+      slitTimeLimitSeconds: readNumber(localStorage.getItem('cutplan.slit.timeLimitSeconds'), DEFAULT_STUDIO_SETTINGS.slitTimeLimitSeconds, 1, 180),
+      slitTopK: readNumber(localStorage.getItem('cutplan.slit.topK'), DEFAULT_STUDIO_SETTINGS.slitTopK, 0, 50),
+      slitMaxIterations: readNumber(localStorage.getItem('cutplan.slit.maxIterations'), DEFAULT_STUDIO_SETTINGS.slitMaxIterations, 1, 5000),
+      slitMaxPatterns: readNumber(localStorage.getItem('cutplan.slit.maxPatterns'), DEFAULT_STUDIO_SETTINGS.slitMaxPatterns, 1, 20000),
+      slitMaxDistinctWidths: readNumber(localStorage.getItem('cutplan.slit.maxDistinctWidths'), DEFAULT_STUDIO_SETTINGS.slitMaxDistinctWidths, 1, 20),
+      slitStageTimeLimitMs: readNumber(localStorage.getItem('cutplan.slit.stageTimeLimitMs'), DEFAULT_STUDIO_SETTINGS.slitStageTimeLimitMs, 1000, 600000),
+      slitUseOptimizedAssignment: localStorage.getItem('cutplan.slit.useOptimizedAssignment') !== '0',
+      slitUnderPenalty: readNumber(localStorage.getItem('cutplan.slit.underPenalty'), DEFAULT_STUDIO_SETTINGS.slitUnderPenalty, 0, 1e12),
+      slitSeqGroupAlpha: readNumber(localStorage.getItem('cutplan.slit.seqGroupAlpha'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupAlpha, 0, 1000),
+      slitSeqGroupBeta: readNumber(localStorage.getItem('cutplan.slit.seqGroupBeta'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupBeta, 0, 1000),
+      slitLnsEnabled: localStorage.getItem('cutplan.slit.lnsEnabled') === '1',
 
       exportPrefix: rawPrefix || DEFAULT_STUDIO_SETTINGS.exportPrefix,
-      ticketShowCuts:
-        rawTicketCuts === '0'
-          ? false
-          : rawTicketCuts === '1'
-          ? true
-          : DEFAULT_STUDIO_SETTINGS.ticketShowCuts,
-      cncCutFeed: readNumber(
-        localStorage.getItem('cutplan.studio.cncCutFeed'),
-        DEFAULT_STUDIO_SETTINGS.cncCutFeed,
-        100,
-        60000
-      ),
-      cncRapidFeed: readNumber(
-        localStorage.getItem('cutplan.studio.cncRapidFeed'),
-        DEFAULT_STUDIO_SETTINGS.cncRapidFeed,
-        500,
-        100000
-      ),
-      cncPlungeDelay: readNumber(
-        localStorage.getItem('cutplan.studio.cncPlungeDelay'),
-        DEFAULT_STUDIO_SETTINGS.cncPlungeDelay,
-        0,
-        10000
-      ),
-      cncRetractDelay: readNumber(
-        localStorage.getItem('cutplan.studio.cncRetractDelay'),
-        DEFAULT_STUDIO_SETTINGS.cncRetractDelay,
-        0,
-        10000
-      )
+      ticketShowCuts: rawTicketCuts !== '0',
+      cncCutFeed: readNumber(localStorage.getItem('cutplan.studio.cncCutFeed'), DEFAULT_STUDIO_SETTINGS.cncCutFeed, 100, 60000),
+      cncRapidFeed: readNumber(localStorage.getItem('cutplan.studio.cncRapidFeed'), DEFAULT_STUDIO_SETTINGS.cncRapidFeed, 500, 100000),
+      cncPlungeDelay: readNumber(localStorage.getItem('cutplan.studio.cncPlungeDelay'), DEFAULT_STUDIO_SETTINGS.cncPlungeDelay, 0, 10000),
+      cncRetractDelay: readNumber(localStorage.getItem('cutplan.studio.cncRetractDelay'), DEFAULT_STUDIO_SETTINGS.cncRetractDelay, 0, 10000)
     };
   } catch {
     return {
       ...DEFAULT_STUDIO_SETTINGS,
       appearance: { ...DEFAULT_APPEARANCE },
+      constraintPackOverrides: {},
+      fabricCraftRule: { ...DEFAULT_FABRIC_CRAFT_RULE },
+      defectGrading: { ...DEFAULT_DEFECT_GRADING_SETTINGS },
       enabledStrategies2D: [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D]
     };
   }
@@ -649,10 +578,8 @@ export function validateStudioSettings(draft: StudioSettings): string | null {
   if (!Number.isFinite(draft.timeLimitSeconds) || draft.timeLimitSeconds < 1 || draft.timeLimitSeconds > 60) {
     return '二维单作业默认求解时限须在 1–60 秒之间';
   }
-  const stagMs = draft.stagnationMs ?? 0;
-  if (!Number.isFinite(stagMs) || stagMs < 0 || stagMs > 60000) {
-    return '极速早停停滞阈值须在 0–60000 毫秒之间（0 表示不早停）';
-  }
+  const packErr = validateConstraintPackSettings(draft);
+  if (packErr) return packErr;
   if (
     !Number.isFinite(draft.slitTimeLimitSeconds) ||
     draft.slitTimeLimitSeconds < 1 ||
@@ -745,6 +672,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       : next.defaultAllowRotation
       ? 'ROTATE_90'
       : 'FIXED';
+  const packSaved = persistConstraintPackSettings(next);
   const sanitized: StudioSettings = {
     ...next,
     defaultDirectionMode: resolvedDirectionMode,
@@ -762,8 +690,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     minRemnantLengthMm: Math.round(next.minRemnantLengthMm * 10) / 10,
     timeLimitSeconds: Math.min(60, Math.max(1, Math.round(next.timeLimitSeconds))),
     enabledStrategies2D: normalizeEnabledStrategies2D(next.enabledStrategies2D),
-    constraintPackId: normalizeConstraintPackId(next.constraintPackId),
-    stagnationMs: Math.min(60000, Math.max(0, Math.round(Number(next.stagnationMs) || 0))),
+    ...packSaved,
     slitProfile: next.slitProfile === 'QUALITY' ? 'QUALITY' : 'FAST',
     slitEngine: next.slitEngine === 'highs-1d' ? 'highs-1d' : 'ortools-1d',
     slitRunBothProfiles: Boolean(next.slitRunBothProfiles),
@@ -799,63 +726,48 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       })
     );
     saveAppearance(sanitized.appearance);
-    localStorage.setItem('cutplan.studio.theme', sanitized.theme);
-    localStorage.setItem('cutplan.studio.accentColor', sanitized.accentColor);
-    localStorage.setItem('cutplan.studio.developerMode', sanitized.developerMode ? '1' : '0');
-    localStorage.setItem(
-      'cutplan.studio.expandInventoryNav',
-      sanitized.expandInventoryNav ? '1' : '0'
-    );
-    localStorage.setItem('cutplan.studio.showWorkflowGuide', sanitized.showWorkflowGuide ? '1' : '0');
-    localStorage.setItem('cam_origin', sanitized.startCorner);
-    localStorage.setItem('cam_margin', String(sanitized.defectMarginMm));
-    localStorage.setItem('cam_trim', String(sanitized.trimStartMm));
-    localStorage.setItem('cutplan.studio.pieceGapMm', String(sanitized.pieceGapMm));
-    localStorage.setItem('cam_first_stage', sanitized.firstStageOrientation);
-    localStorage.setItem('cam_rot', sanitized.defaultAllowRotation ? '1' : '0');
-    localStorage.setItem('cutplan.studio.defaultDirectionMode', sanitized.defaultDirectionMode);
-    localStorage.setItem('cam_min_rem_w', String(sanitized.minRemnantWidthMm));
-    localStorage.setItem('cam_min_rem_l', String(sanitized.minRemnantLengthMm));
-    localStorage.setItem('cam_timeout', String(sanitized.timeLimitSeconds));
-    localStorage.setItem('cutplan.studio.allowFallback', sanitized.allowFallback ? '1' : '0');
-    localStorage.setItem(
-      'cutplan.studio.enabledStrategies2D',
-      JSON.stringify(sanitized.enabledStrategies2D)
-    );
-    localStorage.setItem('cutplan.studio.constraintPackId', sanitized.constraintPackId);
-    localStorage.setItem('cutplan.studio.stagnationMs', String(sanitized.stagnationMs));
-    localStorage.setItem('cutplan.slit.profile', sanitized.slitProfile);
-    localStorage.setItem('cutplan.slit.engine', sanitized.slitEngine);
-    localStorage.setItem(
-      'cutplan.slit.runBothProfiles',
-      sanitized.slitRunBothProfiles ? '1' : '0'
-    );
-    localStorage.setItem('cutplan.slit.timeLimitSeconds', String(sanitized.slitTimeLimitSeconds));
-    localStorage.setItem('cutplan.slit.topK', String(sanitized.slitTopK));
-    localStorage.setItem('cutplan.slit.maxIterations', String(sanitized.slitMaxIterations));
-    localStorage.setItem('cutplan.slit.maxPatterns', String(sanitized.slitMaxPatterns));
-    localStorage.setItem(
-      'cutplan.slit.maxDistinctWidths',
-      String(sanitized.slitMaxDistinctWidths)
-    );
-    localStorage.setItem(
-      'cutplan.slit.stageTimeLimitMs',
-      String(sanitized.slitStageTimeLimitMs)
-    );
-    localStorage.setItem(
-      'cutplan.slit.useOptimizedAssignment',
-      sanitized.slitUseOptimizedAssignment ? '1' : '0'
-    );
-    localStorage.setItem('cutplan.slit.underPenalty', String(sanitized.slitUnderPenalty));
-    localStorage.setItem('cutplan.slit.seqGroupAlpha', String(sanitized.slitSeqGroupAlpha));
-    localStorage.setItem('cutplan.slit.seqGroupBeta', String(sanitized.slitSeqGroupBeta));
-    localStorage.setItem('cutplan.slit.lnsEnabled', sanitized.slitLnsEnabled ? '1' : '0');
-    localStorage.setItem('cutplan.studio.exportPrefix', sanitized.exportPrefix);
-    localStorage.setItem('cutplan.studio.ticketShowCuts', sanitized.ticketShowCuts ? '1' : '0');
-    localStorage.setItem('cutplan.studio.cncCutFeed', String(sanitized.cncCutFeed));
-    localStorage.setItem('cutplan.studio.cncRapidFeed', String(sanitized.cncRapidFeed));
-    localStorage.setItem('cutplan.studio.cncPlungeDelay', String(sanitized.cncPlungeDelay));
-    localStorage.setItem('cutplan.studio.cncRetractDelay', String(sanitized.cncRetractDelay));
+    const kvPairs: Array<[string, string]> = [
+      ['cutplan.studio.theme', sanitized.theme],
+      ['cutplan.studio.accentColor', sanitized.accentColor],
+      ['cutplan.studio.developerMode', sanitized.developerMode ? '1' : '0'],
+      ['cutplan.studio.expandInventoryNav', sanitized.expandInventoryNav ? '1' : '0'],
+      ['cutplan.studio.showWorkflowGuide', sanitized.showWorkflowGuide ? '1' : '0'],
+      ['cam_origin', sanitized.startCorner],
+      ['cam_margin', String(sanitized.defectMarginMm)],
+      ['cam_trim', String(sanitized.trimStartMm)],
+      ['cutplan.studio.pieceGapMm', String(sanitized.pieceGapMm)],
+      ['cam_first_stage', sanitized.firstStageOrientation],
+      ['cam_rot', sanitized.defaultAllowRotation ? '1' : '0'],
+      ['cutplan.studio.defaultDirectionMode', sanitized.defaultDirectionMode],
+      ['cam_min_rem_w', String(sanitized.minRemnantWidthMm)],
+      ['cam_min_rem_l', String(sanitized.minRemnantLengthMm)],
+      ['cam_timeout', String(sanitized.timeLimitSeconds)],
+      ['cutplan.studio.allowFallback', sanitized.allowFallback ? '1' : '0'],
+      ['cutplan.studio.enabledStrategies2D', JSON.stringify(sanitized.enabledStrategies2D)],
+      ['cutplan.slit.profile', sanitized.slitProfile],
+      ['cutplan.slit.engine', sanitized.slitEngine],
+      ['cutplan.slit.runBothProfiles', sanitized.slitRunBothProfiles ? '1' : '0'],
+      ['cutplan.slit.timeLimitSeconds', String(sanitized.slitTimeLimitSeconds)],
+      ['cutplan.slit.topK', String(sanitized.slitTopK)],
+      ['cutplan.slit.maxIterations', String(sanitized.slitMaxIterations)],
+      ['cutplan.slit.maxPatterns', String(sanitized.slitMaxPatterns)],
+      ['cutplan.slit.maxDistinctWidths', String(sanitized.slitMaxDistinctWidths)],
+      ['cutplan.slit.stageTimeLimitMs', String(sanitized.slitStageTimeLimitMs)],
+      ['cutplan.slit.useOptimizedAssignment', sanitized.slitUseOptimizedAssignment ? '1' : '0'],
+      ['cutplan.slit.underPenalty', String(sanitized.slitUnderPenalty)],
+      ['cutplan.slit.seqGroupAlpha', String(sanitized.slitSeqGroupAlpha)],
+      ['cutplan.slit.seqGroupBeta', String(sanitized.slitSeqGroupBeta)],
+      ['cutplan.slit.lnsEnabled', sanitized.slitLnsEnabled ? '1' : '0'],
+      ['cutplan.studio.exportPrefix', sanitized.exportPrefix],
+      ['cutplan.studio.ticketShowCuts', sanitized.ticketShowCuts ? '1' : '0'],
+      ['cutplan.studio.cncCutFeed', String(sanitized.cncCutFeed)],
+      ['cutplan.studio.cncRapidFeed', String(sanitized.cncRapidFeed)],
+      ['cutplan.studio.cncPlungeDelay', String(sanitized.cncPlungeDelay)],
+      ['cutplan.studio.cncRetractDelay', String(sanitized.cncRetractDelay)]
+    ];
+    for (const [k, v] of kvPairs) {
+      localStorage.setItem(k, v);
+    }
   } catch {}
 
   return sanitized;

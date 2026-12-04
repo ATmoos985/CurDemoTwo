@@ -5,7 +5,6 @@ import com.example.cutdemotwo.algorithm.geometry.NestingValidation;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
-import com.example.cutdemotwo.contracts.nesting.NestingResult;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +20,7 @@ import java.util.Optional;
  */
 public final class IndustryConstraintPackRegistry {
     private static final double EPS = EngineGeometry.COORDINATE_EPS_MM;
+    private static final ConstraintPackRule PACK_RULE = new ConstraintPackRule();
 
     private IndustryConstraintPackRegistry() {}
 
@@ -48,6 +48,7 @@ public final class IndustryConstraintPackRegistry {
         NestingValidation.require(isNonNegativeFinite(pack.leadInMm()), "引入线长度 leadInMm 必须为非负有限数值");
         NestingValidation.require(isNonNegativeFinite(pack.thermalSpreadRadiusMm()), "激光热影响分散半径 thermalSpreadRadiusMm 必须为非负有限数值");
         NestingValidation.require(isNonNegativeFinite(pack.edgeBandingAllowanceMm()), "板材封边留量 edgeBandingAllowanceMm 必须为非负有限数值");
+        NestingValidation.require(isNonNegativeFinite(pack.microJointMinEdgeMm()), "微连接最小边长 microJointMinEdgeMm 必须为非负有限数值");
     }
 
     /** 校验求解输入中的契约包、裁片成套齐套与封边参数合法性。 */
@@ -90,79 +91,72 @@ public final class IndustryConstraintPackRegistry {
     }
 
     /**
-     * 装配兼容既有 {@link CurtainConstraintPack} 的四阶段约束管线。
-     * 未携带任何契约包、齐套绑定或窗帘规则时直接返回 {@link ConstraintPipeline#NOOP}。
+     * 装配兼容既有 {@link CurtainConstraintPack} 与 {@link ConstraintPackRule} 的四阶段约束管线。
+     * 未携带任何契约包、齐套/顺纹/封边规则或窗帘规则时直接返回 {@link ConstraintPipeline#NOOP}。
      */
     public static ConstraintPipeline forProblem(NestingProblem problem) {
         if (problem == null || problem.material() == null) {
             return ConstraintPipeline.NOOP;
         }
         ConstraintPipeline base = CurtainConstraintPack.forProblem(problem);
-        boolean hasPackOrKit = problem.constraintPack() != null || hasAnyKitRule(problem);
-        if (!hasPackOrKit) {
+        boolean hasPackRule = ConstraintPackRule.hasAnyPackRule(problem);
+        if (!hasPackRule) {
             return base;
         }
         List<ProblemConstraintCheck> checks = new ArrayList<>(2);
-        checks.add(IndustryConstraintPackRegistry::validateProblem);
+        List<FeasibleDomainClipper> clippers = new ArrayList<>(2);
+        List<PlacementScorer> scorers = new ArrayList<>(1);
+        List<ResultConstraintVerifier> verifiers = new ArrayList<>(2);
+
+        checks.add(PACK_RULE);
+        clippers.add(PACK_RULE);
+        verifiers.add(PACK_RULE);
+
         if (!base.isNoop()) {
             checks.add(base::checkProblem);
+            FeasibleDomainClipper delegatedClipper = new FeasibleDomainClipper() {
+                @Override
+                public double[] clipXBounds(NestingProblem p, NestingProblem.Part part, double minX, double maxX) {
+                    return base.clipXBounds(p, part, minX, maxX);
+                }
+
+                @Override
+                public double[] clipYBounds(NestingProblem p, NestingProblem.Part part, double minY, double maxY) {
+                    return base.clipYBounds(p, part, minY, maxY);
+                }
+
+                @Override
+                public List<NestingProblem.Exclusion> hardExclusionsFor(NestingProblem p, NestingProblem.Part part) {
+                    return base.hardExclusionsFor(p, part);
+                }
+
+                @Override
+                public double snapY(NestingProblem p, NestingProblem.Part part, int angleDeg, double rawY) {
+                    return base.snapY(p, part, angleDeg, rawY);
+                }
+
+                @Override
+                public double snapX(NestingProblem p, NestingProblem.Part part, int angleDeg, double rawX) {
+                    return base.snapX(p, part, angleDeg, rawX);
+                }
+
+                @Override
+                public double snapYNearest(NestingProblem p, NestingProblem.Part part, int angleDeg,
+                                           double rawY, double minY, double maxY) {
+                    return base.snapYNearest(p, part, angleDeg, rawY, minY, maxY);
+                }
+
+                @Override
+                public double snapXNearest(NestingProblem p, NestingProblem.Part part, int angleDeg,
+                                           double rawX, double minX, double maxX) {
+                    return base.snapXNearest(p, part, angleDeg, rawX, minX, maxX);
+                }
+            };
+            clippers.add(delegatedClipper);
+            scorers.add(base::penalty);
+            verifiers.add(base::verifyResult);
         }
-        if (base.isNoop()) {
-            return new ConstraintPipeline(checks, List.of(), List.of(), List.of());
-        }
-        FeasibleDomainClipper delegatedClipper = new FeasibleDomainClipper() {
-            @Override
-            public double[] clipXBounds(NestingProblem p, NestingProblem.Part part, double minX, double maxX) {
-                return base.clipXBounds(p, part, minX, maxX);
-            }
-
-            @Override
-            public List<NestingProblem.Exclusion> hardExclusionsFor(NestingProblem p, NestingProblem.Part part) {
-                return base.hardExclusionsFor(p, part);
-            }
-
-            @Override
-            public double snapY(NestingProblem p, NestingProblem.Part part, int angleDeg, double rawY) {
-                return base.snapY(p, part, angleDeg, rawY);
-            }
-
-            @Override
-            public double snapX(NestingProblem p, NestingProblem.Part part, int angleDeg, double rawX) {
-                return base.snapX(p, part, angleDeg, rawX);
-            }
-
-            @Override
-            public double snapYNearest(NestingProblem p, NestingProblem.Part part, int angleDeg,
-                                       double rawY, double minY, double maxY) {
-                return base.snapYNearest(p, part, angleDeg, rawY, minY, maxY);
-            }
-
-            @Override
-            public double snapXNearest(NestingProblem p, NestingProblem.Part part, int angleDeg,
-                                       double rawX, double minX, double maxX) {
-                return base.snapXNearest(p, part, angleDeg, rawX, minX, maxX);
-            }
-        };
-        PlacementScorer delegatedScorer = base::penalty;
-        ResultConstraintVerifier delegatedVerifier = (p, placements, leftovers) -> base.verifyResult(p, placements, leftovers);
-        return new ConstraintPipeline(
-                checks,
-                List.of(delegatedClipper),
-                List.of(delegatedScorer),
-                List.of(delegatedVerifier)
-        );
-    }
-
-    private static boolean hasAnyKitRule(NestingProblem problem) {
-        for (NestingProblem.Part part : problem.parts()) {
-            if (part == null || part.rule() == null) continue;
-            if ((part.rule().kitGroupId() != null && !part.rule().kitGroupId().isBlank())
-                    || part.rule().kitRatio() != null
-                    || part.rule().edgeBandingMm() != null) {
-                return true;
-            }
-        }
-        return false;
+        return new ConstraintPipeline(checks, clippers, scorers, verifiers);
     }
 
     private static boolean isNonNegativeFinite(double value) {

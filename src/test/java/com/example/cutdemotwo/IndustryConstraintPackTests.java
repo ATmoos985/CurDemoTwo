@@ -3,6 +3,7 @@ package com.example.cutdemotwo;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.algorithm.geometry.NestingValidation;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
+import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPackRule;
 import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
 import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.business.cutting.RemnantService;
@@ -243,12 +244,22 @@ class IndustryConstraintPackTests {
         assertEquals(40.0, sheetMetal.thermalSpreadRadiusMm());
         assertFalse(sheetMetal.enforceWoodGrain());
         assertEquals(0.0, sheetMetal.edgeBandingAllowanceMm());
+        assertEquals(0.0, sheetMetal.microJointMinEdgeMm());
 
         ConstraintPack legacy9 = new ConstraintPack("custom", "兼容旧构造器", 5.0, 5.0, 0.0, 0.0, 1.0, 800L, true);
         assertEquals(0.0, legacy9.leadInMm());
         assertEquals(0.0, legacy9.thermalSpreadRadiusMm());
         assertFalse(legacy9.enforceWoodGrain());
         assertEquals(0.0, legacy9.edgeBandingAllowanceMm());
+        assertEquals(0.0, legacy9.microJointMinEdgeMm());
+
+        ConstraintPack legacy13 = new ConstraintPack(
+                "custom-13", "兼容13参构造器", 5.0, 5.0, 4.0, 4.0, 2.0, 900L, false, 2.5, 35.0, true, 1.5);
+        assertEquals(2.5, legacy13.leadInMm());
+        assertEquals(35.0, legacy13.thermalSpreadRadiusMm());
+        assertTrue(legacy13.enforceWoodGrain());
+        assertEquals(1.5, legacy13.edgeBandingAllowanceMm());
+        assertEquals(0.0, legacy13.microJointMinEdgeMm());
 
         ConstraintPackDescriptor boardDesc = IndustryConstraintPackRegistry.findById("board").orElseThrow();
         assertTrue(boardDesc.description().contains("顺纹"));
@@ -283,6 +294,20 @@ class IndustryConstraintPackTests {
         assertThrows(NestingValidation.Rejected.class,
                 () -> IndustryConstraintPackRegistry.validate(
                         new ConstraintPack("bad", "负封边留量", 0, 0, 0, 0, 0, 0, false, 0, 0, true, -1.0)));
+        assertThrows(NestingValidation.Rejected.class,
+                () -> IndustryConstraintPackRegistry.validate(
+                        new ConstraintPack("bad", "负微连接边长", 0, 0, 0, 0, 0, 0, false, 0, 0, false, 0, -0.5)));
+        assertThrows(NestingValidation.Rejected.class,
+                () -> IndustryConstraintPackRegistry.validate(
+                        new ConstraintPack("bad", "非有限微连接边长", 0, 0, 0, 0, 0, 0, false, 0, 0, false, 0, Double.NaN)));
+
+        ConstraintPack microPack = new ConstraintPack(
+                "sheet-micro", "带微连接钣金", 5.0, 5.0, 5.0, 5.0, 2.5, 1500L, false, 3.0, 40.0, false, 0.0, 25.0);
+        assertDoesNotThrow(() -> IndustryConstraintPackRegistry.validate(microPack));
+        ConstraintPack microRestored = strictJson.readValue(strictJson.writeValueAsString(microPack), ConstraintPack.class);
+        assertEquals(microPack, microRestored);
+        assertEquals(25.0, microRestored.microJointMinEdgeMm());
+        assertTrue(ConstraintPackRule.hasTrim(microPack));
 
         var mat = new Material("mat-board", Shape.rectangle(2440, 1220), List.of(), false);
         var process = new Process("GUILLOTINE", "SHEET", "left-top", "horizontal", 0, 200, 300, 4.0, "MAXIMIZE_PIECE_AREA");
@@ -390,5 +415,47 @@ class IndustryConstraintPackTests {
             @Override public List<NestingResult.Placement> validateContourAdjustment(NestingProblem p, List<PlacedPiece> pieces) { return List.of(); }
         };
         assertEquals(Optional.empty(), minimalSolver.solveMultiBin(problem));
+    }
+
+    @Test
+    void legacy9And13FieldConstraintPackJsonDeserializesSafelyWithoutMicroJointField() throws Exception {
+        String legacy13Json = """
+                {
+                  "packId": "board",
+                  "name": "板材开料",
+                  "trimLeftMm": 10.0,
+                  "trimRightMm": 10.0,
+                  "trimTopMm": 10.0,
+                  "trimBottomMm": 10.0,
+                  "commonEdgeBonus": 1.0,
+                  "stagnationMs": 1200,
+                  "kitBindingEnabled": true,
+                  "leadInMm": 0.0,
+                  "thermalSpreadRadiusMm": 0.0,
+                  "enforceWoodGrain": true,
+                  "edgeBandingAllowanceMm": 1.0
+                }
+                """;
+        ConstraintPack restored13 = strictJson.readValue(legacy13Json, ConstraintPack.class);
+        assertEquals(ConstraintPack.board(), restored13);
+        assertEquals(0.0, restored13.microJointMinEdgeMm());
+
+        String legacy9Json = """
+                {
+                  "packId": "curtain",
+                  "name": "窗帘 · 家纺",
+                  "trimLeftMm": 20.0,
+                  "trimRightMm": 20.0,
+                  "trimTopMm": 0.0,
+                  "trimBottomMm": 0.0,
+                  "commonEdgeBonus": 0.0,
+                  "stagnationMs": 1500,
+                  "kitBindingEnabled": false
+                }
+                """;
+        ConstraintPack restored9 = strictJson.readValue(legacy9Json, ConstraintPack.class);
+        assertEquals(ConstraintPack.curtain(), restored9);
+        assertEquals(0.0, restored9.microJointMinEdgeMm());
+        assertFalse(restored9.enforceWoodGrain());
     }
 }

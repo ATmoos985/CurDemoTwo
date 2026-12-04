@@ -11,6 +11,7 @@ import { requestJSON, toast, fmtN } from '../../lib/core/util.js';
 import type { LastConfirmSummary } from './workbenchTypes';
 import { formatSolverProgressText } from './solverProgressUtils';
 import { projectWindowDefectsForSolver } from './defectWindowUtils';
+import { resolveEffectiveConstraintPack } from '../../store/constraintPackSettings';
 import {
   buildMultiMaterialWorkbenchRequest,
   mapMultiMaterialResponseToSchemes2D,
@@ -71,7 +72,8 @@ export async function executeSolve2D(
       candidateRollIds: multiCandidateRollIds,
       pieceGapMm,
       trimStartMm,
-      timeBudgetMs: 6000
+      timeBudgetMs: 6000,
+      constraintPack: resolveEffectiveConstraintPack(settings)
     });
     if (builtReq.error || !builtReq.payload || !builtReq.effectiveDemands) {
       toast(builtReq.error || '多料联排参数无效', true);

@@ -3,7 +3,7 @@ import { loadSheetLib } from '../../lib/core/util.js';
 import { demandTemplateCsv } from '../../lib/domain/demand-import-model.js';
 import { csvCell } from '../../lib/domain/report-model.js';
 import { SegmentedOption } from '../../components/ui/MagpiePrimitives';
-import type { Scenario1DType, Scenario2DType } from '../../store/studioTypes';
+import type { PartRuleConfig, Scenario1DType, Scenario2DType } from '../../store/studioTypes';
 import { AuthSession, roleDisplayName } from '../../utils/authClient';
 import { canPerformAction } from '../../utils/rbacPermissions';
 
@@ -37,6 +37,17 @@ export interface DraftLine {
   sourceTemplateId?: string;
   surfaceTreatment?: string;
   shape?: any;
+  kitGroupId?: string;
+  kitRatio?: number;
+  grainGroupId?: string;
+  grainLocked?: boolean;
+  edgeBandingMm?: number;
+  role?: 'MAIN' | 'AUXILIARY';
+  patternMatch?: boolean;
+  patternAnchorYMm?: number;
+  patternAnchorXMm?: number;
+  patternToleranceMm?: number;
+  rule?: PartRuleConfig;
 }
 
 export interface ParsedFileContext {

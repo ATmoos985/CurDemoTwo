@@ -14,6 +14,11 @@ export interface ConstraintPackDef {
   commonEdgeBonus: number;
   stagnationMs: number;
   kitBindingEnabled: boolean;
+  leadInMm: number;
+  thermalSpreadRadiusMm: number;
+  enforceWoodGrain: boolean;
+  edgeBandingAllowanceMm: number;
+  microJointMinEdgeMm: number;
 }
 
 export const WORKBENCH_CONSTRAINT_PACKS: ConstraintPackDef[] =

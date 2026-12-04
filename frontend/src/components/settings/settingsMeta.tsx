@@ -263,15 +263,32 @@ export function formatEngineModeLabel(mode: string): string {
   return ENGINE_MODE_LABELS[mode] || mode;
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function deepSettingsEqual(va: unknown, vb: unknown): boolean {
+  if (Object.is(va, vb)) return true;
+  if (Array.isArray(va) && Array.isArray(vb)) {
+    return va.length === vb.length && va.every((item) => vb.includes(item));
+  }
+  if (isPlainObject(va) && isPlainObject(vb)) {
+    const keys = new Set([...Object.keys(va), ...Object.keys(vb)]);
+    for (const k of keys) {
+      const aVal = va[k];
+      const bVal = vb[k];
+      if (aVal === undefined && bVal === undefined) continue;
+      if (!deepSettingsEqual(aVal, bVal)) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 export function countChangedFields(a: StudioSettings, b: StudioSettings): number {
   let diff = 0;
   (Object.keys(DEFAULT_STUDIO_SETTINGS) as (keyof StudioSettings)[]).forEach((k) => {
-    const va = a[k];
-    const vb = b[k];
-    if (Array.isArray(va) && Array.isArray(vb)) {
-      const same = va.length === vb.length && va.every((item) => vb.includes(item));
-      if (!same) diff += 1;
-    } else if (va !== vb) {
+    if (!deepSettingsEqual(a[k], b[k])) {
       diff += 1;
     }
   });
@@ -301,7 +318,22 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-expand-inv', title: '默认展开工厂库存模块', keywords: '侧栏 导航 折叠 库存 车间' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-dev', title: '开发者模式', keywords: '开发者 dev 高级 调试 超参 引擎 契约' },
 
-  { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-presets', title: '行业工艺预设', keywords: '行业 预设 模板 光学膜 窗帘 板材 服装' },
+  {
+    tabId: 'craft',
+    tabLabel: '裁切工艺与预设',
+    rowId: 'cfg-row-presets',
+    title: '行业场景契约包（ConstraintPack）与全量原语精调',
+    keywords:
+      '行业 预设 契约包 模板 窗帘 板材 服装 钣金 修边 trimLeftMm trimRightMm trimTopMm trimBottomMm 共边 commonEdgeBonus 早停 stagnationMs 齐套 kitBindingEnabled 引入线 leadInMm 热分散 thermalSpreadRadiusMm 微连接 microJointMinEdgeMm 顺纹 enforceWoodGrain 封边 edgeBandingAllowanceMm'
+  },
+  {
+    tabId: 'craft',
+    tabLabel: '裁切工艺与预设',
+    rowId: 'cfg-row-fabric-defect',
+    title: '窗帘对花、布边与疵点分级策略',
+    keywords:
+      '窗帘 对花 花距 repeatY repeatX 相位 phaseY phaseX 布边 selvedge leftSelvedgeMm rightSelvedgeMm 辅片 疵点 分级 severity avoidancePolicy HARD_FORBID MUST_AVOID ALLOW_AUXILIARY PENETRABLE'
+  },
   { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-margin', title: '疵点避让外扩', keywords: '疵点 避让 外扩 安全 容差' },
   { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-trim', title: '卷头修边切头', keywords: '卷头 修边 切头 trim' },
   { tabId: 'craft', tabLabel: '裁切工艺与预设', rowId: 'cfg-row-gap', title: '裁片安全刀缝', keywords: '刀缝 间距 片距 kerf gap' },

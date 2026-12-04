@@ -57,13 +57,21 @@ public record CuttingTask(String id, String name, String materialModel, String e
                        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean allowHalfTurn,
                        @JsonInclude(JsonInclude.Include.NON_NULL) String sizeLabel,
                        @JsonInclude(JsonInclude.Include.NON_NULL) String sourceTemplateId,
-                       @JsonInclude(JsonInclude.Include.NON_NULL) String surfaceTreatment) {
+                       @JsonInclude(JsonInclude.Include.NON_NULL) String surfaceTreatment,
+                       @JsonInclude(JsonInclude.Include.NON_NULL)
+                       com.example.cutdemotwo.contracts.nesting.NestingProblem.PartRule rule) {
+        public Line(int id, String name, double width, double length, int quantity, boolean allowRotation,
+                    com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape shape,
+                    Boolean allowHalfTurn, String sizeLabel, String sourceTemplateId, String surfaceTreatment) {
+            this(id, name, width, length, quantity, allowRotation, shape,
+                    allowHalfTurn, sizeLabel, sourceTemplateId, surfaceTreatment, null);
+        }
         public Line(int id, String name, double width, double length, int quantity, boolean allowRotation,
                     com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape shape) {
-            this(id, name, width, length, quantity, allowRotation, shape, null, null, null, null);
+            this(id, name, width, length, quantity, allowRotation, shape, null, null, null, null, null);
         }
         public Line(int id, String name, double width, double length, int quantity, boolean allowRotation) {
-            this(id, name, width, length, quantity, allowRotation, null, null, null, null, null);
+            this(id, name, width, length, quantity, allowRotation, null, null, null, null, null, null);
         }
     }
     public record Process(double bedLength, double trimStart, String cutOrigin, String firstStageOrientation,

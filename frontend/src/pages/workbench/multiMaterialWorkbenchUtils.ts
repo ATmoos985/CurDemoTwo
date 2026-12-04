@@ -7,6 +7,7 @@ import type {
 } from '../../store/studioTypes';
 import type { BoardDefect } from '../../components/canvas/canvasTypes';
 import { rectangle, shapeArea } from '../../lib/canvas/nesting-scene.js';
+import { extractPartRule } from '../../lib/domain/nesting-request-adapter.js';
 import { csvCell } from '../../lib/domain/report-model.js';
 import { toast } from '../../lib/core/util.js';
 import type {
@@ -115,6 +116,7 @@ export interface BuildMultiMaterialRequestParams {
   pieceGapMm: number;
   trimStartMm: number;
   timeBudgetMs?: number;
+  constraintPack?: Record<string, any> | null;
 }
 
 export interface BuildMultiMaterialRequestResult {
@@ -168,7 +170,8 @@ export function buildMultiMaterialWorkbenchRequest(
     candidateRollIds = [],
     pieceGapMm,
     trimStartMm,
-    timeBudgetMs = 6000
+    timeBudgetMs = 6000,
+    constraintPack
   } = params;
 
   let effectiveDemands = (demands || []).filter(
@@ -230,8 +233,12 @@ export function buildMultiMaterialWorkbenchRequest(
   if (cleanedRollIds.length > 0) {
     payload.candidateRollIds = cleanedRollIds;
   }
+  if (constraintPack && typeof constraintPack === 'object') {
+    payload.constraintPack = constraintPack;
+  }
 
   payload.demands = effectiveDemands.map((d, idx) => {
+    const rule = extractPartRule(d);
     const item: Record<string, any> = {
       id: Number.isInteger(Number(d.id)) && Number(d.id) > 0 ? Number(d.id) : idx + 1,
       name: String(d.name || '').trim() || `裁片 #${idx + 1}`,
@@ -242,6 +249,9 @@ export function buildMultiMaterialWorkbenchRequest(
     };
     if (d.allowHalfTurn) {
       item.allowHalfTurn = true;
+    }
+    if (rule) {
+      item.rule = rule;
     }
     if (hasCustomShape(d.shape) && d.shape) {
       item.shape = {

@@ -3,11 +3,17 @@ import { toast, fmtN } from '../../lib/core/util.js';
 import {
   ConstraintPackId,
   DEFAULT_SLITTING_SOLVER_SETTINGS,
+  SettingsTabId,
   SlittingEngineId,
   SlittingProfile,
   StudioSettings,
   WORKBENCH_STRATEGIES_2D
 } from '../../store/studioSettings';
+import {
+  buildResetPackOverridesPatch,
+  hasPackOverrides,
+  resolveEffectiveConstraintPack
+} from '../../store/constraintPackSettings';
 import {
   listConstraintPacks,
   summarizeConstraintPackPrimitives
@@ -32,6 +38,7 @@ export interface SettingsEnginesTabProps {
   onRefreshStatus: () => void;
   onToggleStrategy: (strategyId: string, nextChecked: boolean) => void;
   highlightedRowId?: string | null;
+  onSwitchTab?: (tab: SettingsTabId) => void;
 }
 
 export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
@@ -44,7 +51,8 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
   allEngines,
   onRefreshStatus,
   onToggleStrategy,
-  highlightedRowId
+  highlightedRowId,
+  onSwitchTab
 }) => {
   return (
     <div
@@ -122,15 +130,20 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               highlighted={highlightedRowId === 'cfg-row-constraint-pack'}
               label="行业契约包 (ConstraintPack)"
               description={(() => {
-                const pills = summarizeConstraintPackPrimitives(draft.constraintPackId);
+                const effectivePack = resolveEffectiveConstraintPack(draft);
+                const pills = summarizeConstraintPackPrimitives(effectivePack);
+                const customized = hasPackOverrides(draft);
                 return (
                   <>
                     <div>按行业预设四边安全留边、顺纹封边、激光引入线/热分散与成套齐套约束，缺省保持纯几何求解</div>
                     <div
                       className="mp-cfg-pack-pills"
                       data-testid="constraint-pack-primitives"
-                      style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}
+                      style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6, alignItems: 'center' }}
                     >
+                      {customized && (
+                        <span className="sc-state-chip">已自定义</span>
+                      )}
                       {pills.length > 0 ? (
                         pills.map((text) => (
                           <span key={text} className="mp-cfg-sub-pill num">
@@ -139,6 +152,16 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                         ))
                       ) : (
                         <span className="mp-cfg-sub-pill">当前未启用（纯几何求解）</span>
+                      )}
+                      {onSwitchTab && (
+                        <button
+                          type="button"
+                          className="btn sm"
+                          style={{ marginLeft: 4 }}
+                          onClick={() => onSwitchTab('craft')}
+                        >
+                          前往裁切工艺精调原语 ↗
+                        </button>
                       )}
                     </div>
                   </>
@@ -157,13 +180,7 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
                   }))
                 ]}
                 onChange={(v) => {
-                  const matched = (listConstraintPacks() as any[]).find((pk) => pk.packId === v);
-                  patchDraft({
-                    constraintPackId: v,
-                    ...(matched && draft.stagnationMs === 0
-                      ? { stagnationMs: matched.stagnationMs }
-                      : {})
-                  });
+                  patchDraft(buildResetPackOverridesPatch(v));
                 }}
               />
             </SettingsRow>

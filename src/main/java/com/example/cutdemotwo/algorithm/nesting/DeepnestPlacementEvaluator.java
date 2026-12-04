@@ -227,23 +227,28 @@ final class DeepnestPlacementEvaluator {
 
         double minValidX = ctx.minValidX(ori.demandId());
         double maxValidXEdge = ctx.maxValidXEdge(ori.demandId());
-        if (maxValidXEdge - ori.width() < minValidX - 1e-6) return null;
+        double minValidY = ctx.minValidY(ori.demandId());
+        double maxValidYEdge = ctx.maxValidYEdge(ori.demandId());
+        if (maxValidXEdge - ori.width() < minValidX - 1e-6
+                || maxValidYEdge - ori.height() < minValidY - 1e-6) {
+            return null;
+        }
         double maxValidX = Math.max(minValidX, maxValidXEdge - ori.width());
-        double maxValidY = Math.max(0.0, ctx.matH - ori.height());
+        double maxValidY = Math.max(minValidY, maxValidYEdge - ori.height());
         Part part = ctx.pipeline.isNoop() ? null : ctx.partById.get(ori.demandId());
 
         if (placed.isEmpty()) {
             // First part on the sheet: place at extremal corner of sheetNfp (background.js:887-906)
             List<DeepnestNfpGeometry.Ring> rings = DeepnestNfpGeometry.extractRings(sheetNfp);
             List<Point> rawPts = new ArrayList<>();
-            rawPts.add(new Point(ctx.preferRight ? maxValidX : minValidX, ctx.preferBottom ? maxValidY : 0.0));
+            rawPts.add(new Point(ctx.preferRight ? maxValidX : minValidX, ctx.preferBottom ? maxValidY : minValidY));
             for (DeepnestNfpGeometry.Ring ring : rings) {
                 rawPts.addAll(ring.vertices());
             }
             if (!ctx.pipeline.isNoop() && part != null && part.isAuxiliary()
                     && ctx.hardObstaclesFor(ori.demandId()).size() < ctx.exclusions.size()) {
                 for (ExclusionObstacle obs : ctx.exclusions) {
-                    rawPts.add(new Point(obs.maxX, 0.0));
+                    rawPts.add(new Point(obs.maxX, minValidY));
                     rawPts.add(new Point(minValidX, obs.maxY));
                 }
             }
@@ -253,11 +258,11 @@ final class DeepnestPlacementEvaluator {
             for (Point pt : rawPts) {
                 ComputationCancellation.check();
                 double baseX = snapCoord(pt.x(), minValidX, maxValidX);
-                double baseY = snapCoord(pt.y(), 0.0, maxValidY);
+                double baseY = snapCoord(pt.y(), minValidY, maxValidY);
                 double[][] snappedPairs;
                 if (!ctx.pipeline.isNoop() && part != null && PatternRepeatRule.requiresPatternMatch(ctx.problem, part)) {
                     double nxNear = ctx.pipeline.snapXNearest(ctx.problem, part, ori.angle(), baseX, minValidX, maxValidX);
-                    double nyNear = ctx.pipeline.snapYNearest(ctx.problem, part, ori.angle(), baseY, 0.0, maxValidY);
+                    double nyNear = ctx.pipeline.snapYNearest(ctx.problem, part, ori.angle(), baseY, minValidY, maxValidY);
                     double nxFwd = ctx.pipeline.snapX(ctx.problem, part, ori.angle(), baseX);
                     double nyFwd = ctx.pipeline.snapY(ctx.problem, part, ori.angle(), baseY);
                     if (Math.abs(nxNear - nxFwd) > 1e-6 || Math.abs(nyNear - nyFwd) > 1e-6) {
@@ -271,7 +276,7 @@ final class DeepnestPlacementEvaluator {
                 for (double[] xy : snappedPairs) {
                     double cx = xy[0];
                     double cy = xy[1];
-                    if (cx < minValidX - 1e-6 || cx > maxValidX + 1e-6 || cy < -1e-6 || cy > maxValidY + 1e-6) continue;
+                    if (cx < minValidX - 1e-6 || cx > maxValidX + 1e-6 || cy < minValidY - 1e-6 || cy > maxValidY + 1e-6) continue;
                     double primaryY = ctx.preferBottom ? (ctx.matH - cy) : (cy + ori.height());
                     if (primaryY > maxAllowedExtentY) continue;
                     double secondaryX = ctx.preferRight ? (ctx.matW - cx) : (cx + ori.width());
@@ -345,7 +350,7 @@ final class DeepnestPlacementEvaluator {
             int vn = verts.size();
             for (int k = 0; k < vn; k++) {
                 Point p1 = verts.get(k);
-                addScoredCandidate(ctx, ori, mode, p1.x(), p1.y(), minValidX, maxValidX, maxValidY,
+                addScoredCandidate(ctx, ori, mode, p1.x(), p1.y(), minValidX, maxValidX, minValidY, maxValidY,
                         currentMinX, currentMaxX, currentMinY, currentMaxY,
                         maxAllowedExtentY, maxAllowedBaseScore, candidates);
 
@@ -354,14 +359,14 @@ final class DeepnestPlacementEvaluator {
                 if ((p1.y() - creaseY) * (p2.y() - creaseY) < -1e-12) {
                     double t = (creaseY - p1.y()) / (p2.y() - p1.y());
                     double ix = p1.x() + t * (p2.x() - p1.x());
-                    addScoredCandidate(ctx, ori, mode, ix, creaseY, minValidX, maxValidX, maxValidY,
+                    addScoredCandidate(ctx, ori, mode, ix, creaseY, minValidX, maxValidX, minValidY, maxValidY,
                             currentMinX, currentMaxX, currentMinY, currentMaxY,
                             maxAllowedExtentY, maxAllowedBaseScore, candidates);
                 }
                 if ((p1.x() - creaseX) * (p2.x() - creaseX) < -1e-12) {
                     double t = (creaseX - p1.x()) / (p2.x() - p1.x());
                     double iy = p1.y() + t * (p2.y() - p1.y());
-                    addScoredCandidate(ctx, ori, mode, creaseX, iy, minValidX, maxValidX, maxValidY,
+                    addScoredCandidate(ctx, ori, mode, creaseX, iy, minValidX, maxValidX, minValidY, maxValidY,
                             currentMinX, currentMaxX, currentMinY, currentMaxY,
                             maxAllowedExtentY, maxAllowedBaseScore, candidates);
                 }
@@ -371,16 +376,16 @@ final class DeepnestPlacementEvaluator {
         if (!ctx.pipeline.isNoop() && part != null && part.isAuxiliary()
                 && ctx.hardObstaclesFor(ori.demandId()).size() < ctx.exclusions.size()) {
             for (ExclusionObstacle obs : ctx.exclusions) {
-                addScoredCandidate(ctx, ori, mode, obs.maxX, 0.0, minValidX, maxValidX, maxValidY,
+                addScoredCandidate(ctx, ori, mode, obs.maxX, minValidY, minValidX, maxValidX, minValidY, maxValidY,
                         currentMinX, currentMaxX, currentMinY, currentMaxY,
                         maxAllowedExtentY, maxAllowedBaseScore, candidates);
-                addScoredCandidate(ctx, ori, mode, minValidX, obs.maxY, minValidX, maxValidX, maxValidY,
+                addScoredCandidate(ctx, ori, mode, minValidX, obs.maxY, minValidX, maxValidX, minValidY, maxValidY,
                         currentMinX, currentMaxX, currentMinY, currentMaxY,
                         maxAllowedExtentY, maxAllowedBaseScore, candidates);
-                addScoredCandidate(ctx, ori, mode, obs.maxX, currentMinY, minValidX, maxValidX, maxValidY,
+                addScoredCandidate(ctx, ori, mode, obs.maxX, currentMinY, minValidX, maxValidX, minValidY, maxValidY,
                         currentMinX, currentMaxX, currentMinY, currentMaxY,
                         maxAllowedExtentY, maxAllowedBaseScore, candidates);
-                addScoredCandidate(ctx, ori, mode, minValidX, currentMaxY, minValidX, maxValidX, maxValidY,
+                addScoredCandidate(ctx, ori, mode, minValidX, currentMaxY, minValidX, maxValidX, minValidY, maxValidY,
                         currentMinX, currentMaxX, currentMinY, currentMaxY,
                         maxAllowedExtentY, maxAllowedBaseScore, candidates);
             }
@@ -505,37 +510,38 @@ final class DeepnestPlacementEvaluator {
     private static void addScoredCandidate(ProblemContext ctx, OrientedPart ori,
                                            DeepnestGeneticAlgorithm.PlacementMode mode,
                                            double rawX, double rawY,
-                                           double minValidX, double maxValidX, double maxValidY,
+                                           double minValidX, double maxValidX,
+                                           double minValidY, double maxValidY,
                                            double currentMinX, double currentMaxX,
                                            double currentMinY, double currentMaxY,
                                            double maxAllowedExtentY,
                                            double maxAllowedBaseScore,
                                            List<CandidatePoint> out) {
         if (!Double.isFinite(rawX) || !Double.isFinite(rawY)) return;
-        if (rawX < minValidX - 0.05 || rawX > maxValidX + 0.05 || rawY < -0.05 || rawY > maxValidY + 0.05) return;
+        if (rawX < minValidX - 0.05 || rawX > maxValidX + 0.05 || rawY < minValidY - 0.05 || rawY > maxValidY + 0.05) return;
 
         double baseX = snapCoord(rawX, minValidX, maxValidX);
-        double baseY = snapCoord(rawY, 0.0, maxValidY);
+        double baseY = snapCoord(rawY, minValidY, maxValidY);
         if (!ctx.pipeline.isNoop()) {
             Part part = ctx.partById.get(ori.demandId());
             if (PatternRepeatRule.requiresPatternMatch(ctx.problem, part)) {
                 double nxNear = ctx.pipeline.snapXNearest(ctx.problem, part, ori.angle(), baseX, minValidX, maxValidX);
-                double nyNear = ctx.pipeline.snapYNearest(ctx.problem, part, ori.angle(), baseY, 0.0, maxValidY);
-                appendScoredPoint(ctx, ori, mode, part, nxNear, nyNear, minValidX, maxValidX, maxValidY,
+                double nyNear = ctx.pipeline.snapYNearest(ctx.problem, part, ori.angle(), baseY, minValidY, maxValidY);
+                appendScoredPoint(ctx, ori, mode, part, nxNear, nyNear, minValidX, maxValidX, minValidY, maxValidY,
                         currentMinX, currentMaxX, currentMinY, currentMaxY, maxAllowedExtentY, maxAllowedBaseScore, out);
                 double nxFwd = ctx.pipeline.snapX(ctx.problem, part, ori.angle(), baseX);
                 double nyFwd = ctx.pipeline.snapY(ctx.problem, part, ori.angle(), baseY);
                 if (Math.abs(nxFwd - nxNear) > 1e-6 || Math.abs(nyFwd - nyNear) > 1e-6) {
-                    appendScoredPoint(ctx, ori, mode, part, nxFwd, nyFwd, minValidX, maxValidX, maxValidY,
+                    appendScoredPoint(ctx, ori, mode, part, nxFwd, nyFwd, minValidX, maxValidX, minValidY, maxValidY,
                             currentMinX, currentMaxX, currentMinY, currentMaxY, maxAllowedExtentY, maxAllowedBaseScore, out);
                 }
                 return;
             }
-            appendScoredPoint(ctx, ori, mode, part, baseX, baseY, minValidX, maxValidX, maxValidY,
+            appendScoredPoint(ctx, ori, mode, part, baseX, baseY, minValidX, maxValidX, minValidY, maxValidY,
                     currentMinX, currentMaxX, currentMinY, currentMaxY, maxAllowedExtentY, maxAllowedBaseScore, out);
             return;
         }
-        appendScoredPoint(ctx, ori, mode, null, baseX, baseY, minValidX, maxValidX, maxValidY,
+        appendScoredPoint(ctx, ori, mode, null, baseX, baseY, minValidX, maxValidX, minValidY, maxValidY,
                 currentMinX, currentMaxX, currentMinY, currentMaxY, maxAllowedExtentY, maxAllowedBaseScore, out);
     }
 
@@ -543,13 +549,14 @@ final class DeepnestPlacementEvaluator {
                                           DeepnestGeneticAlgorithm.PlacementMode mode,
                                           Part part,
                                           double cx, double cy,
-                                          double minValidX, double maxValidX, double maxValidY,
+                                          double minValidX, double maxValidX,
+                                          double minValidY, double maxValidY,
                                           double currentMinX, double currentMaxX,
                                           double currentMinY, double currentMaxY,
                                           double maxAllowedExtentY,
                                           double maxAllowedBaseScore,
                                           List<CandidatePoint> out) {
-        if (cx < minValidX - 1e-6 || cx > maxValidX + 1e-6 || cy < -1e-6 || cy > maxValidY + 1e-6) return;
+        if (cx < minValidX - 1e-6 || cx > maxValidX + 1e-6 || cy < minValidY - 1e-6 || cy > maxValidY + 1e-6) return;
         double softPenalty = 0.0;
         if (!ctx.pipeline.isNoop() && part != null) {
             softPenalty = ctx.pipeline.penalty(ctx.problem, part, cx, cy, ori.angle(), ori.shape());
@@ -614,7 +621,8 @@ final class DeepnestPlacementEvaluator {
             PlacedInstance current = work.get(idx);
             double minValidX = ctx.minValidX(current.ori.demandId());
             double maxValidX = Math.max(minValidX, ctx.maxValidXEdge(current.ori.demandId()) - current.ori.width());
-            double maxValidY = Math.max(0.0, ctx.matH - current.ori.height());
+            double minValidY = ctx.minValidY(current.ori.demandId());
+            double maxValidY = Math.max(minValidY, ctx.maxValidYEdge(current.ori.demandId()) - current.ori.height());
             Part part = ctx.pipeline.isNoop() ? null : ctx.partById.get(current.ori.demandId());
             boolean lockYForPattern = !ctx.pipeline.isNoop() && PatternRepeatRule.requiresPatternMatchY(ctx.problem, part);
             boolean lockXForPattern = !ctx.pipeline.isNoop() && PatternRepeatRule.requiresPatternMatchX(ctx.problem, part);
@@ -633,7 +641,7 @@ final class DeepnestPlacementEvaluator {
                 if (!lockYForPattern) {
                     while (true) {
                         ComputationCancellation.check();
-                        double ny = snapCoord(bestY + dirY * step, 0.0, maxValidY);
+                        double ny = snapCoord(bestY + dirY * step, minValidY, maxValidY);
                         if (Math.abs(ny - bestY) < 1e-6) break;
                         if (isPlacementValid(ctx, bestX, ny, current.ori, work, currentBvh, idx)) {
                             if (!ctx.pipeline.isNoop() && ctx.pipeline.penalty(ctx.problem, part, bestX, ny, current.ori.angle(), current.ori.shape()) > curPenalty + 1e-6) {

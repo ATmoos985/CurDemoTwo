@@ -3,6 +3,130 @@ import {buildConstraintPackPayload} from './industry-profiles.js';
 
 const VALID_START_CORNERS = new Set(['left-top', 'right-top', 'left-bottom', 'right-bottom']);
 const VALID_FIRST_STAGE = new Set(['horizontal', 'vertical']);
+const VALID_PART_ROLES = new Set(['MAIN', 'AUXILIARY']);
+const VALID_AVOIDANCE_POLICIES = new Set([
+    'HARD_FORBID',
+    'MUST_AVOID',
+    'ALLOW_AUXILIARY',
+    'ALLOW_REMNANT',
+    'PENETRABLE'
+]);
+
+/** 提取并校验单件级工艺规则（PartRule），供工作台 2D、多料联排与建单持久化共用。 */
+export function extractPartRule(demand) {
+    if (!demand || typeof demand !== 'object') return null;
+    const baseRule = demand.rule && typeof demand.rule === 'object' ? demand.rule : null;
+    const pick = key => (demand[key] !== undefined ? demand[key] : baseRule?.[key]);
+
+    const out = {};
+    const rawRole = pick('role');
+    if (typeof rawRole === 'string') {
+        const up = rawRole.trim().toUpperCase();
+        if (VALID_PART_ROLES.has(up)) out.role = up;
+    }
+
+    const rawPatternMatch = pick('patternMatch');
+    if (typeof rawPatternMatch === 'boolean') {
+        out.patternMatch = rawPatternMatch;
+    }
+
+    const assignNonNeg01 = (key, targetKey = key) => {
+        const raw = pick(key);
+        if (raw === undefined || raw === null || raw === '' || typeof raw === 'boolean') return;
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 0) {
+            out[targetKey] = quantize01(n);
+        }
+    };
+    assignNonNeg01('patternAnchorYMm');
+    assignNonNeg01('patternAnchorXMm');
+    assignNonNeg01('patternToleranceMm');
+    assignNonNeg01('edgeBandingMm');
+
+    const rawAngles = pick('allowedAnglesDeg');
+    if (Array.isArray(rawAngles) && rawAngles.length > 0) {
+        const cleanAngles = Array.from(new Set(
+            rawAngles
+                .map(a => (typeof a === 'number' || (typeof a === 'string' && a.trim() !== '') ? Math.round(Number(a)) : NaN))
+                .filter(a => Number.isFinite(a))
+                .map(a => ((a % 360) + 360) % 360)
+        ));
+        if (cleanAngles.length > 0) out.allowedAnglesDeg = cleanAngles;
+    }
+
+    const rawGrainGroup = pick('grainGroupId');
+    if (typeof rawGrainGroup === 'string' && rawGrainGroup.trim()) {
+        out.grainGroupId = rawGrainGroup.trim();
+    }
+
+    const rawKitGroup = pick('kitGroupId');
+    if (typeof rawKitGroup === 'string' && rawKitGroup.trim()) {
+        out.kitGroupId = rawKitGroup.trim();
+    }
+
+    const rawKitRatio = pick('kitRatio');
+    if (rawKitRatio !== undefined && rawKitRatio !== null && rawKitRatio !== '' && typeof rawKitRatio !== 'boolean') {
+        const kr = Math.floor(Number(rawKitRatio));
+        if (Number.isInteger(kr) && kr > 0) {
+            out.kitRatio = kr;
+        }
+    }
+
+    const rawGrainLocked = pick('grainLocked');
+    if (typeof rawGrainLocked === 'boolean') {
+        out.grainLocked = rawGrainLocked;
+    }
+
+    return Object.keys(out).length > 0 ? out : null;
+}
+
+/** 生成单件级工艺契约的紧凑摘要标签列表，供工作台左侧需求行、概览弹窗与建单核对表共用。 */
+export function formatPartRuleTags(demand) {
+    const r = extractPartRule(demand);
+    if (!r) return [];
+    const tags = [];
+    if (r.role === 'AUXILIARY') tags.push('辅片');
+    if (r.patternMatch) tags.push('对花');
+    if (r.grainLocked) tags.push('顺纹0°');
+    if (r.edgeBandingMm != null && r.edgeBandingMm > 0) tags.push(`封边${r.edgeBandingMm}mm`);
+    if (r.kitGroupId) tags.push(`齐套:${r.kitGroupId}${r.kitRatio && r.kitRatio > 1 ? `×${r.kitRatio}` : ''}`);
+    if (r.grainGroupId) tags.push(`毛向:${r.grainGroupId}`);
+    return tags;
+}
+
+function buildMaterialFabricRule(rawRule) {
+    if (!rawRule || typeof rawRule !== 'object' || rawRule.enabled === false) return null;
+    const pickNonNeg = v => {
+        if (v === undefined || v === null || v === '' || typeof v === 'boolean') return null;
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? quantize01(n) : null;
+    };
+    const leftSelvedgeMm = pickNonNeg(rawRule.leftSelvedgeMm);
+    const rightSelvedgeMm = pickNonNeg(rawRule.rightSelvedgeMm);
+    const repeatYMm = pickNonNeg(rawRule.repeatYMm);
+    const phaseYMm = pickNonNeg(rawRule.phaseYMm);
+    const repeatXMm = pickNonNeg(rawRule.repeatXMm);
+    const phaseXMm = pickNonNeg(rawRule.phaseXMm);
+    const allowAux = typeof rawRule.allowAuxiliaryInSelvedge === 'boolean'
+        ? rawRule.allowAuxiliaryInSelvedge
+        : null;
+
+    const payload = {};
+    if (leftSelvedgeMm !== null && leftSelvedgeMm > 0) payload.leftSelvedgeMm = leftSelvedgeMm;
+    if (rightSelvedgeMm !== null && rightSelvedgeMm > 0) payload.rightSelvedgeMm = rightSelvedgeMm;
+    if (allowAux !== null && (payload.leftSelvedgeMm || payload.rightSelvedgeMm)) {
+        payload.allowAuxiliaryInSelvedge = allowAux;
+    }
+    if (repeatYMm !== null && repeatYMm > 0) {
+        payload.repeatYMm = repeatYMm;
+        if (phaseYMm !== null) payload.phaseYMm = phaseYMm;
+    }
+    if (repeatXMm !== null && repeatXMm > 0) {
+        payload.repeatXMm = repeatXMm;
+        if (phaseXMm !== null) payload.phaseXMm = phaseXMm;
+    }
+    return Object.keys(payload).length > 0 ? payload : null;
+}
 
 /** 量化至 0.1 mm 引擎坐标分辨率，消除浮点噪声与 0.01 mm 亚分辨率被拒问题。 */
 export function quantize01(value, fallback = 0) {
@@ -201,6 +325,7 @@ export function buildSafeNestingRequest2D({
     maxLengthCapMm = undefined,
     constraintPack = undefined,
     stagnationMs = undefined,
+    fabricRule = undefined,
     settings = {}
 }) {
     const validRaw = demands.filter(d => d && Number(d.quantity) > 0 && Number(d.width) > 0 && Number(d.length) > 0);
@@ -257,50 +382,14 @@ export function buildSafeNestingRequest2D({
             : rectangle(w01, l01);
         const allowRot90 = !lockZeroGrain && Boolean(d.allowRotation);
         const allowHalfTurn180 = !lockZeroGrain && Boolean(d.allowHalfTurn);
-        const rawKitGroup = d.kitGroupId ?? d.rule?.kitGroupId;
-        const kitGroupId = typeof rawKitGroup === 'string' && rawKitGroup.trim() ? rawKitGroup.trim() : null;
-        const rawKitRatio = d.kitRatio ?? d.rule?.kitRatio;
-        const kitRatioNum = rawKitRatio != null ? Math.floor(Number(rawKitRatio)) : null;
-        const validKitRatio = kitRatioNum !== null && Number.isInteger(kitRatioNum) && kitRatioNum > 0 ? kitRatioNum : null;
-        const rawGrainGroup = d.grainGroupId ?? d.rule?.grainGroupId;
-        const grainGroupId = typeof rawGrainGroup === 'string' && rawGrainGroup.trim() ? rawGrainGroup.trim() : null;
-        const rawGrainLocked = d.grainLocked ?? d.rule?.grainLocked;
-        const grainLocked = typeof rawGrainLocked === 'boolean' ? rawGrainLocked : null;
-        const rawEdgeBanding = d.edgeBandingMm ?? d.rule?.edgeBandingMm;
-        const edgeBandingNum = (
-            rawEdgeBanding !== undefined
-            && rawEdgeBanding !== null
-            && rawEdgeBanding !== ''
-            && typeof rawEdgeBanding !== 'boolean'
-        )
-            ? Number(rawEdgeBanding)
-            : NaN;
-        const validEdgeBandingMm = Number.isFinite(edgeBandingNum) && edgeBandingNum >= 0 ? edgeBandingNum : null;
-        const hasBaseRule = d.rule && typeof d.rule === 'object';
-        const mergedRule = (
-            hasBaseRule
-            || kitGroupId
-            || validKitRatio !== null
-            || grainGroupId
-            || grainLocked !== null
-            || validEdgeBandingMm !== null
-        )
-            ? {
-                ...(hasBaseRule ? d.rule : {}),
-                ...(grainGroupId ? {grainGroupId} : {}),
-                ...(kitGroupId ? {kitGroupId} : {}),
-                ...(validKitRatio !== null ? {kitRatio: validKitRatio} : {}),
-                ...(grainLocked !== null ? {grainLocked} : {}),
-                ...(validEdgeBandingMm !== null ? {edgeBandingMm: validEdgeBandingMm} : {})
-            }
-            : null;
+        const mergedRule = extractPartRule(d);
         return {
             id,
             name: String(d.name || `裁片 #${id}`),
             quantity: Math.max(1, Math.floor(Number(d.quantity))),
             allowRotation: allowRot90,
             ...(allowHalfTurn180 ? {allowHalfTurn: true} : {}),
-            ...(mergedRule && Object.keys(mergedRule).length > 0 ? {rule: mergedRule} : {}),
+            ...(mergedRule ? {rule: mergedRule} : {}),
             shape: baseShape
         };
     });
@@ -354,8 +443,18 @@ export function buildSafeNestingRequest2D({
         }))
         : origParts;
 
-    // 疵点裁剪、量化并分配唯一递增 ID
+    // 疵点裁剪、量化并分配唯一递增 ID（保留分级 severity 与 avoidancePolicy）
     const defaultDefectMargin = Math.max(0, quantize01(settings.defectMarginMm ?? 0));
+    const gradingSettings = settings.defectGrading && settings.defectGrading.enabled ? settings.defectGrading : null;
+    const defaultSeverityRaw = gradingSettings ? Math.floor(Number(gradingSettings.defaultSeverity)) : NaN;
+    const defaultSeverity = Number.isInteger(defaultSeverityRaw) && defaultSeverityRaw >= 1 && defaultSeverityRaw <= 4
+        ? defaultSeverityRaw
+        : null;
+    const defaultPolicyRaw = gradingSettings && typeof gradingSettings.defaultAvoidancePolicy === 'string'
+        ? gradingSettings.defaultAvoidancePolicy.trim().toUpperCase()
+        : '';
+    const defaultPolicy = VALID_AVOIDANCE_POLICIES.has(defaultPolicyRaw) ? defaultPolicyRaw : null;
+
     const exclusions = [];
     for (const d of defects || []) {
         if (!d) continue;
@@ -372,12 +471,22 @@ export function buildSafeNestingRequest2D({
         const ew = quantize01(x1 - x0);
         const eh = quantize01(y1 - y0);
         if (ew >= 0.1 && eh >= 0.1 && x0 < safeWidth && y0 < safeStartHeight) {
+            const rawSev = d.severity != null && d.severity !== '' && typeof d.severity !== 'boolean'
+                ? Math.floor(Number(d.severity))
+                : NaN;
+            const severity = Number.isInteger(rawSev) && rawSev >= 1 && rawSev <= 4 ? rawSev : defaultSeverity;
+            const rawPolicy = typeof (d.avoidancePolicy ?? d.avoidanceStrategy) === 'string'
+                ? String(d.avoidancePolicy ?? d.avoidanceStrategy).trim().toUpperCase()
+                : '';
+            const avoidancePolicy = VALID_AVOIDANCE_POLICIES.has(rawPolicy) ? rawPolicy : defaultPolicy;
             exclusions.push({
                 id: exclusions.length + 1,
                 x: x0,
                 y: y0,
                 shape: rectangle(ew, eh),
-                clearance: 0
+                clearance: 0,
+                ...(severity != null ? {severity} : {}),
+                ...(avoidancePolicy ? {avoidancePolicy} : {})
             });
         }
     }
@@ -404,10 +513,19 @@ export function buildSafeNestingRequest2D({
         : (VALID_FIRST_STAGE.has(settings.firstStageOrientation) ? settings.firstStageOrientation : 'horizontal');
     const minRemW = mode === 'CONTOUR' ? 0 : Math.max(0, quantize01(settings.minRemnantWidthMm ?? 200));
     const minRemH = mode === 'CONTOUR' ? 0 : Math.max(0, quantize01(settings.minRemnantLengthMm ?? 300));
+    const packOverrides = {
+        ...(settings.constraintPackOverrides && typeof settings.constraintPackOverrides === 'object'
+            ? settings.constraintPackOverrides
+            : {}),
+        ...(stagnationMs !== undefined && stagnationMs !== null
+            ? {stagnationMs}
+            : (Number(settings.stagnationMs) > 0 ? {stagnationMs: settings.stagnationMs} : {}))
+    };
     const resolvedConstraintPack = buildConstraintPackPayload(
         constraintPack ?? settings.constraintPack ?? settings.constraintPackId,
-        {stagnationMs: stagnationMs ?? settings.stagnationMs}
+        packOverrides
     );
+    const resolvedFabricRule = buildMaterialFabricRule(fabricRule ?? settings.fabricCraftRule);
 
     const problem = {
         schemaVersion: '1',
@@ -418,7 +536,8 @@ export function buildSafeNestingRequest2D({
             id: `CANVAS-${safeWidth}x${safeStartHeight}`,
             shape: rectangle(solverMaterialW, solverMaterialH),
             continuesAfterRegion: false,
-            exclusions: boundedExclusions
+            exclusions: boundedExclusions,
+            ...(resolvedFabricRule ? {fabricRule: resolvedFabricRule} : {})
         },
         parts: solverParts,
         process: {

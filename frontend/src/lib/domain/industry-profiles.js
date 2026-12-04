@@ -17,7 +17,7 @@ export const PRESET_FIELDS = Object.freeze([
 const rule = (name, value, status, where) => ({name, value, status, where});
 const scenario = (key, name, note) => ({key, name, note});
 
-/** 4 套标准行业契约包元数据（与后端 ConstraintPack 记录字段 100% 同构）。 */
+/** 4 套标准行业契约包元数据（与后端 ConstraintPack 记录 14 字段 100% 同构）。 */
 export const CONSTRAINT_PACKS = Object.freeze({
     curtain: Object.freeze({
         packId: 'curtain',
@@ -27,12 +27,13 @@ export const CONSTRAINT_PACKS = Object.freeze({
         trimTopMm: 0,
         trimBottomMm: 0,
         commonEdgeBonus: 0,
-        stagnationMs: 1800,
+        stagnationMs: 1500,
         kitBindingEnabled: false,
         leadInMm: 0,
         thermalSpreadRadiusMm: 0,
         enforceWoodGrain: false,
-        edgeBandingAllowanceMm: 0
+        edgeBandingAllowanceMm: 0,
+        microJointMinEdgeMm: 0
     }),
     board: Object.freeze({
         packId: 'board',
@@ -41,48 +42,176 @@ export const CONSTRAINT_PACKS = Object.freeze({
         trimRightMm: 10,
         trimTopMm: 10,
         trimBottomMm: 10,
-        commonEdgeBonus: 0.35,
-        stagnationMs: 1800,
-        kitBindingEnabled: false,
+        commonEdgeBonus: 1.0,
+        stagnationMs: 1200,
+        kitBindingEnabled: true,
         leadInMm: 0,
         thermalSpreadRadiusMm: 0,
         enforceWoodGrain: true,
-        edgeBandingAllowanceMm: 1.0
+        edgeBandingAllowanceMm: 1.0,
+        microJointMinEdgeMm: 0
     }),
     garment: Object.freeze({
         packId: 'garment',
-        name: '服装异形',
-        trimLeftMm: 0,
-        trimRightMm: 0,
+        name: '服装唛架',
+        trimLeftMm: 15,
+        trimRightMm: 15,
         trimTopMm: 0,
         trimBottomMm: 0,
         commonEdgeBonus: 0,
-        stagnationMs: 3500,
+        stagnationMs: 2000,
         kitBindingEnabled: true,
         leadInMm: 0,
         thermalSpreadRadiusMm: 0,
         enforceWoodGrain: false,
-        edgeBandingAllowanceMm: 0
+        edgeBandingAllowanceMm: 0,
+        microJointMinEdgeMm: 0
     }),
     'sheet-metal': Object.freeze({
         packId: 'sheet-metal',
-        name: '钣金 · 激光下料',
+        name: '钣金激光',
         trimLeftMm: 5,
         trimRightMm: 5,
         trimTopMm: 5,
         trimBottomMm: 5,
-        commonEdgeBonus: 0.85,
-        stagnationMs: 2000,
+        commonEdgeBonus: 2.5,
+        stagnationMs: 1500,
         kitBindingEnabled: false,
         leadInMm: 3.0,
         thermalSpreadRadiusMm: 40.0,
         enforceWoodGrain: false,
-        edgeBandingAllowanceMm: 0
+        edgeBandingAllowanceMm: 0,
+        microJointMinEdgeMm: 0
     })
 });
 
-export const constraintPack = id => (id && Object.prototype.hasOwnProperty.call(CONSTRAINT_PACKS, id) ? CONSTRAINT_PACKS[id] : null);
-export const listConstraintPacks = () => Object.values(CONSTRAINT_PACKS);
+const FALLBACK_CONSTRAINT_PACK_DESCRIPTORS = Object.freeze([
+    Object.freeze({
+        packId: 'curtain',
+        name: CONSTRAINT_PACKS.curtain.name,
+        description: '窗帘家纺契约包：提供左右布边修边（20mm/20mm），适配经纬双轴对花、疵点分级避让与同组倒顺毛。',
+        supportedModes: Object.freeze(['CROSSCUT', 'GUILLOTINE', 'CONTOUR']),
+        pack: CONSTRAINT_PACKS.curtain
+    }),
+    Object.freeze({
+        packId: 'board',
+        name: CONSTRAINT_PACKS.board.name,
+        description: '板材开料契约包：四边修边（10mm）、共边直切激励（1.0）、同单柜体成套齐套绑定、强制顺纹锁定旋转及封边留量（1.0mm）。',
+        supportedModes: Object.freeze(['GUILLOTINE', 'CROSSCUT']),
+        pack: CONSTRAINT_PACKS.board
+    }),
+    Object.freeze({
+        packId: 'garment',
+        name: CONSTRAINT_PACKS.garment.name,
+        description: '服装唛架契约包：左右布边修边（15mm/15mm）、同组倒顺毛方向一致性与同床成套齐套绑定。',
+        supportedModes: Object.freeze(['CONTOUR']),
+        pack: CONSTRAINT_PACKS.garment
+    }),
+    Object.freeze({
+        packId: 'sheet-metal',
+        name: CONSTRAINT_PACKS['sheet-metal'].name,
+        description: '钣金激光契约包：四边板边修边（5mm）、高权重共边切割激励（2.5）、引入线（3.0mm）与激光热影响分散半径（40.0mm），降低穿孔、空程与热变形。',
+        supportedModes: Object.freeze(['CONTOUR', 'GUILLOTINE']),
+        pack: CONSTRAINT_PACKS['sheet-metal']
+    })
+]);
+
+const roundPack01 = v => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    const q = Math.max(0, Math.round(n * 10) / 10);
+    return Object.is(q, -0) ? 0 : q;
+};
+
+const roundBonus = v => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    const q = Math.max(0, Math.round(n * 1000) / 1000);
+    return Object.is(q, -0) ? 0 : q;
+};
+
+function normalizePackRecord(raw, fallbackPack = null) {
+    if (!raw || typeof raw !== 'object') return fallbackPack;
+    const packId = String(raw.packId || fallbackPack?.packId || '').trim();
+    if (!packId) return fallbackPack;
+    const fb = fallbackPack || CONSTRAINT_PACKS[packId] || {};
+    const pickNum = (val, def, fn) => {
+        const has = val !== undefined && val !== null && val !== '' && typeof val !== 'boolean' && Number.isFinite(Number(val));
+        return fn(has ? Number(val) : (def ?? 0));
+    };
+    const pickInt = (val, def) => {
+        const has = val !== undefined && val !== null && val !== '' && typeof val !== 'boolean' && Number.isFinite(Number(val));
+        return Math.min(60000, Math.max(0, Math.round(has ? Number(val) : (def ?? 0))));
+    };
+    const pickBool = (val, def) => (typeof val === 'boolean' ? val : Boolean(def));
+    return Object.freeze({
+        packId,
+        name: String(raw.name || fb.name || packId),
+        trimLeftMm: pickNum(raw.trimLeftMm, fb.trimLeftMm, roundPack01),
+        trimRightMm: pickNum(raw.trimRightMm, fb.trimRightMm, roundPack01),
+        trimTopMm: pickNum(raw.trimTopMm, fb.trimTopMm, roundPack01),
+        trimBottomMm: pickNum(raw.trimBottomMm, fb.trimBottomMm, roundPack01),
+        commonEdgeBonus: pickNum(raw.commonEdgeBonus, fb.commonEdgeBonus, roundBonus),
+        stagnationMs: pickInt(raw.stagnationMs, fb.stagnationMs),
+        kitBindingEnabled: pickBool(raw.kitBindingEnabled, fb.kitBindingEnabled),
+        leadInMm: pickNum(raw.leadInMm, fb.leadInMm, roundPack01),
+        thermalSpreadRadiusMm: pickNum(raw.thermalSpreadRadiusMm, fb.thermalSpreadRadiusMm, roundPack01),
+        enforceWoodGrain: pickBool(raw.enforceWoodGrain, fb.enforceWoodGrain),
+        edgeBandingAllowanceMm: pickNum(raw.edgeBandingAllowanceMm, fb.edgeBandingAllowanceMm, roundPack01),
+        microJointMinEdgeMm: pickNum(raw.microJointMinEdgeMm, fb.microJointMinEdgeMm, roundPack01)
+    });
+}
+
+let syncedDescriptors = FALLBACK_CONSTRAINT_PACK_DESCRIPTORS;
+let syncedPacksMap = CONSTRAINT_PACKS;
+
+/** 同步后端 /api/v2/nesting/constraint-packs 下发的契约包目录，非法或空条目回退本地同构兜底。 */
+export function syncConstraintPackCatalog(descriptors) {
+    if (!Array.isArray(descriptors) || descriptors.length === 0) {
+        return getConstraintPackDescriptors();
+    }
+    const nextDescriptors = [];
+    const nextMap = {};
+    for (const item of descriptors) {
+        if (!item || typeof item !== 'object') continue;
+        const rawPack = item.pack && typeof item.pack === 'object' ? item.pack : item;
+        const packId = String(item.packId || rawPack.packId || '').trim();
+        if (!packId) continue;
+        const fallbackDesc = FALLBACK_CONSTRAINT_PACK_DESCRIPTORS.find(d => d.packId === packId);
+        const normalizedPack = normalizePackRecord({ ...rawPack, packId, name: rawPack.name || item.name }, fallbackDesc?.pack ?? null);
+        if (!normalizedPack) continue;
+        const modes = Array.isArray(item.supportedModes)
+            ? Object.freeze(item.supportedModes.map(m => String(m || '').trim()).filter(Boolean))
+            : (fallbackDesc?.supportedModes ?? Object.freeze([]));
+        nextMap[packId] = normalizedPack;
+        nextDescriptors.push(Object.freeze({
+            packId,
+            name: String(item.name || normalizedPack.name),
+            description: String(item.description || fallbackDesc?.description || ''),
+            supportedModes: modes,
+            pack: normalizedPack
+        }));
+    }
+    if (nextDescriptors.length === 0) {
+        return getConstraintPackDescriptors();
+    }
+    syncedDescriptors = Object.freeze(nextDescriptors);
+    syncedPacksMap = Object.freeze(nextMap);
+    return syncedDescriptors;
+}
+
+export function getConstraintPackDescriptors() {
+    return syncedDescriptors;
+}
+
+export function resetConstraintPackCatalog() {
+    syncedDescriptors = FALLBACK_CONSTRAINT_PACK_DESCRIPTORS;
+    syncedPacksMap = CONSTRAINT_PACKS;
+    return syncedDescriptors;
+}
+
+export const constraintPack = id => (id && Object.prototype.hasOwnProperty.call(syncedPacksMap, id) ? syncedPacksMap[id] : null);
+export const listConstraintPacks = () => Object.values(syncedPacksMap);
 
 /** 生成当前契约包生效的深度工艺原语摘要标签列表，供设置页与单测共用。 */
 export function summarizeConstraintPackPrimitives(packOrId) {
@@ -96,6 +225,7 @@ export function summarizeConstraintPackPrimitives(packOrId) {
     if (Number(pack.edgeBandingAllowanceMm) > 0) pills.push(`封边 ${Number(pack.edgeBandingAllowanceMm)}mm`);
     if (Number(pack.leadInMm) > 0) pills.push(`激光引入线 ${Number(pack.leadInMm)}mm`);
     if (Number(pack.thermalSpreadRadiusMm) > 0) pills.push(`热分散半径 ${Number(pack.thermalSpreadRadiusMm)}mm`);
+    if (Number(pack.microJointMinEdgeMm) > 0) pills.push(`微连接最小边 ${Number(pack.microJointMinEdgeMm)}mm`);
 
     const tl = Number(pack.trimLeftMm) || 0;
     const tr = Number(pack.trimRightMm) || 0;
@@ -114,56 +244,88 @@ export function summarizeConstraintPackPrimitives(packOrId) {
     return pills;
 }
 
-/** 将契约包标识/对象与可选覆盖项（如极速早停 stagnationMs）规范化为后端同构 ConstraintPack；未启用时返回 null。 */
+/** 将契约包标识/对象与全量 12 个可选覆盖项规范化为后端同构 ConstraintPack；未启用且无有效覆盖时返回 null。 */
 export function buildConstraintPackPayload(packOrId, overrides = {}) {
+    const normalizedId = typeof packOrId === 'string' ? packOrId.trim() : '';
     const base = typeof packOrId === 'string'
-        ? constraintPack(packOrId.trim())
+        ? (normalizedId && normalizedId !== 'none' ? constraintPack(normalizedId) : null)
         : (packOrId && typeof packOrId === 'object' ? packOrId : null);
+
+    const hasFinite = v => v !== undefined && v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
+    const pickNonNeg = (ov, bv) => roundPack01(hasFinite(ov) ? Number(ov) : (bv ?? 0));
+    const pickBonus = (ov, bv) => roundBonus(hasFinite(ov) ? Number(ov) : (bv ?? 0));
+    const pickBool = (ov, bv) => (typeof ov === 'boolean' ? ov : Boolean(bv));
     const rawStag = overrides?.stagnationMs;
-    const hasOverrideStag = rawStag !== undefined && rawStag !== null && Number.isFinite(Number(rawStag)) && Number(rawStag) > 0;
+    const hasOverrideStag = hasFinite(rawStag) && Number(rawStag) > 0;
     const overrideStagMs = hasOverrideStag ? Math.min(60000, Math.max(0, Math.round(Number(rawStag)))) : null;
 
-    if (!base && !hasOverrideStag) {
-        return null;
-    }
-    const q = v => Math.max(0, Math.round((Number(v) || 0) * 10) / 10);
-    const pickNonNeg = (ov, bv) => {
-        const hasOv = ov !== undefined && ov !== null && ov !== '' && typeof ov !== 'boolean' && Number.isFinite(Number(ov));
-        return q(hasOv ? Number(ov) : bv);
-    };
-    const pickBool = (ov, bv) => (typeof ov === 'boolean' ? ov : Boolean(bv));
     if (!base) {
+        const customCandidate = {
+            trimLeftMm: pickNonNeg(overrides?.trimLeftMm, 0),
+            trimRightMm: pickNonNeg(overrides?.trimRightMm, 0),
+            trimTopMm: pickNonNeg(overrides?.trimTopMm, 0),
+            trimBottomMm: pickNonNeg(overrides?.trimBottomMm, 0),
+            commonEdgeBonus: pickBonus(overrides?.commonEdgeBonus, 0),
+            stagnationMs: overrideStagMs ?? 0,
+            kitBindingEnabled: pickBool(overrides?.kitBindingEnabled, false),
+            leadInMm: pickNonNeg(overrides?.leadInMm, 0),
+            thermalSpreadRadiusMm: pickNonNeg(overrides?.thermalSpreadRadiusMm, 0),
+            enforceWoodGrain: pickBool(overrides?.enforceWoodGrain, false),
+            edgeBandingAllowanceMm: pickNonNeg(overrides?.edgeBandingAllowanceMm, 0),
+            microJointMinEdgeMm: pickNonNeg(overrides?.microJointMinEdgeMm, 0)
+        };
+        const hasAnyActive =
+            customCandidate.trimLeftMm > 0 ||
+            customCandidate.trimRightMm > 0 ||
+            customCandidate.trimTopMm > 0 ||
+            customCandidate.trimBottomMm > 0 ||
+            customCandidate.commonEdgeBonus > 0 ||
+            customCandidate.stagnationMs > 0 ||
+            customCandidate.kitBindingEnabled ||
+            customCandidate.leadInMm > 0 ||
+            customCandidate.thermalSpreadRadiusMm > 0 ||
+            customCandidate.enforceWoodGrain ||
+            customCandidate.edgeBandingAllowanceMm > 0 ||
+            customCandidate.microJointMinEdgeMm > 0;
+        if (!hasAnyActive) {
+            return null;
+        }
+        const onlyStag =
+            customCandidate.stagnationMs > 0 &&
+            customCandidate.trimLeftMm === 0 &&
+            customCandidate.trimRightMm === 0 &&
+            customCandidate.trimTopMm === 0 &&
+            customCandidate.trimBottomMm === 0 &&
+            customCandidate.commonEdgeBonus === 0 &&
+            !customCandidate.kitBindingEnabled &&
+            customCandidate.leadInMm === 0 &&
+            customCandidate.thermalSpreadRadiusMm === 0 &&
+            !customCandidate.enforceWoodGrain &&
+            customCandidate.edgeBandingAllowanceMm === 0 &&
+            customCandidate.microJointMinEdgeMm === 0;
         return {
             packId: 'custom',
-            name: '自定义早停策略',
-            trimLeftMm: 0,
-            trimRightMm: 0,
-            trimTopMm: 0,
-            trimBottomMm: 0,
-            commonEdgeBonus: 0,
-            stagnationMs: overrideStagMs,
-            kitBindingEnabled: false,
-            leadInMm: 0,
-            thermalSpreadRadiusMm: 0,
-            enforceWoodGrain: false,
-            edgeBandingAllowanceMm: 0
+            name: onlyStag ? '自定义早停策略' : '自定义工艺契约包',
+            ...customCandidate
         };
     }
-    const baseStag = Math.max(0, Math.round(Number(base.stagnationMs) || 0));
+
+    const baseStag = Math.min(60000, Math.max(0, Math.round(Number(base.stagnationMs) || 0)));
     return {
         packId: String(base.packId || 'custom'),
         name: String(base.name || base.packId || '行业契约包'),
-        trimLeftMm: q(base.trimLeftMm),
-        trimRightMm: q(base.trimRightMm),
-        trimTopMm: q(base.trimTopMm),
-        trimBottomMm: q(base.trimBottomMm),
-        commonEdgeBonus: Math.max(0, Number(base.commonEdgeBonus) || 0),
+        trimLeftMm: pickNonNeg(overrides?.trimLeftMm, base.trimLeftMm),
+        trimRightMm: pickNonNeg(overrides?.trimRightMm, base.trimRightMm),
+        trimTopMm: pickNonNeg(overrides?.trimTopMm, base.trimTopMm),
+        trimBottomMm: pickNonNeg(overrides?.trimBottomMm, base.trimBottomMm),
+        commonEdgeBonus: pickBonus(overrides?.commonEdgeBonus, base.commonEdgeBonus),
         stagnationMs: overrideStagMs !== null ? overrideStagMs : baseStag,
-        kitBindingEnabled: Boolean(base.kitBindingEnabled),
+        kitBindingEnabled: pickBool(overrides?.kitBindingEnabled, base.kitBindingEnabled),
         leadInMm: pickNonNeg(overrides?.leadInMm, base.leadInMm),
         thermalSpreadRadiusMm: pickNonNeg(overrides?.thermalSpreadRadiusMm, base.thermalSpreadRadiusMm),
         enforceWoodGrain: pickBool(overrides?.enforceWoodGrain, base.enforceWoodGrain),
-        edgeBandingAllowanceMm: pickNonNeg(overrides?.edgeBandingAllowanceMm, base.edgeBandingAllowanceMm)
+        edgeBandingAllowanceMm: pickNonNeg(overrides?.edgeBandingAllowanceMm, base.edgeBandingAllowanceMm),
+        microJointMinEdgeMm: pickNonNeg(overrides?.microJointMinEdgeMm, base.microJointMinEdgeMm)
     };
 }
 
@@ -209,7 +371,9 @@ export const INDUSTRIES = Object.freeze([
             rule('料头回收门槛', '默认宽 200 × 长 300 mm', 'ready', '设置 → 料头管理策略'),
             rule('连续送料', '母卷长于工位时自动接续', 'ready', '操作台 · 场景演示「连续送料工位」'),
             rule('机床代码 / DXF 导出', '导出机床代码或 DXF 文件', 'ready', '操作台 → 工具与设置'),
-            rule('对花 · 花型循环', '按花距对齐裁片', 'none', '')
+            rule('对花 · 花型循环', '支持经纬双轴花距 repeatY/repeatX 与相位 phaseY/phaseX 对齐，及辅片对花容差', 'ready', '设置 → 裁切工艺与预设 → 窗帘对花、布边与疵点策略'),
+            rule('布边留边与疵点分级', '契约包默认左右布边 20mm，支持 1–4 级疵点分级避让与辅片穿透策略', 'ready', '设置 → 裁切工艺与预设 → 行业场景契约包'),
+            rule('任意角度斜裁 · 弧线', '当前支持 0°/90°/180° 正交裁剪，未支持斜裁与弧线', 'none', '')
         ],
         presets: [{
             id: 'curtain', name: '窗帘 · 家纺',
@@ -228,14 +392,14 @@ export const INDUSTRIES = Object.freeze([
         lead: '裁片形状各异、多件混排：异形轮廓排料，经向固定，以实际利用率与未排数量评价。',
         cuts: ['异形轮廓排料', '多件混排', '经向固定'],
         rules: [
-            rule('轮廓排料', '简单多边形，曲边按折线近似', 'demo', '场景演示 · 服装'),
-            rule('布纹方向', '示例固定经向，不旋转', 'demo', '场景演示 · 服装'),
-            rule('90° 步进旋转', '引擎支持，示例默认关闭', 'demo', '场景演示 · 异形排料'),
-            rule('多件混排', '上衣、长裤、半裙及衣身袖片密排', 'demo', '场景演示 · 服装'),
+            rule('轮廓排料', '支持多边形与带内孔轮廓排料，自动扣除净面积', 'ready', '工作台 → DXF 导入 / 异形排料'),
+            rule('布纹方向', '支持 0° 保经向、180° 对倒与同组倒顺毛一致性（grainGroupId）', 'ready', '工作台 → 裁切方向规则'),
+            rule('90° 步进旋转', '支持单件配置允许 90° 旋转或自定义离散角度', 'ready', '工作台 / 建单 → 方向规则'),
+            rule('多件混排', '上衣、长裤、半裙及衣身袖片高密混排与同床成套齐套绑定', 'ready', '场景演示 · 服装 / 行业场景契约包'),
             rule('刀序 · 刀补', '轮廓只是裁片边界预览', 'none', ''),
             rule('任意角度旋转 · 弧线 · 孔洞', '', 'none', ''),
             rule('对条对格', '', 'none', ''),
-            rule('多材料 / 多床联合优化', '', 'none', '')
+            rule('多材料 / 多床联合优化', '支持多料头接力与多母卷联合对比排程（多料联排）', 'ready', '工作台 → 多料联排')
         ],
         presets: [{
             id: 'garment', name: '服装（矩形裁切参数）',
@@ -261,7 +425,7 @@ export const INDUSTRIES = Object.freeze([
             rule('余料回收', '按最小回收尺寸划分整板余料', 'ready', '设置 → 料头管理策略'),
             rule('锯缝补偿', '以裁片间距近似；引擎按 0 刀缝计算', 'demo', '操作台 → 机台与工艺参数'),
             rule('板边四边修边', '契约包默认四边各留 10 mm 修边，亦可配置首端修边', 'ready', '排料策略与时限 → 行业契约包'),
-            rule('多板联合排料 · 板材库存', '', 'none', ''),
+            rule('多板联合排料 · 板材库存', '支持在库余料接力与多板/多卷联合择优排料', 'ready', '工作台 → 多料联排'),
             rule('排钻 · 标签', '', 'none', '')
         ],
         presets: [

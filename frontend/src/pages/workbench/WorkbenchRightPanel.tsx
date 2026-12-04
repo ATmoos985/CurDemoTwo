@@ -20,14 +20,13 @@ import type {
 } from '../../store/studioSettings';
 import { fmtN } from '../../lib/core/util.js';
 import {
-  ConstraintPackId,
   LastConfirmSummary,
   OverviewStats,
   SCENARIOS_2D,
-  SolverStrategyDef,
-  WORKBENCH_CONSTRAINT_PACKS
+  SolverStrategyDef
 } from './workbenchTypes';
 import { openEngineSettings } from './workbenchUtils';
+import { WorkbenchConstraintPackBar } from './WorkbenchConstraintPackBar';
 import { CollapseRightIcon } from '../../components/ui/LayoutIcons';
 import { RoleGuardedButton } from '../../components/RoleGuardedAction';
 import type { AuthSession } from '../../utils/authClient';
@@ -544,7 +543,12 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 <span>落库方式</span>
                 <b>逐料预览 · 点选落库</b>
               </div>
-              {renderDirectionControl(6)}
+              <WorkbenchConstraintPackBar
+                settings={settings}
+                updateStudioSettings={updateStudioSettings}
+                topMargin={8}
+              />
+              {renderDirectionControl(8)}
             </div>
           ) : (
             <div className="wb-param-card">
@@ -570,53 +574,11 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 })}
               </div>
 
-              <div className="wb-param-head" style={{ marginTop: 10 }}>
-                <span>行业契约 &amp; 早停</span>
-                <span className="wb-param-badge num">
-                  {settings.stagnationMs > 0 ? `早停 ${settings.stagnationMs}ms` : '常规预算'}
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} role="group" aria-label="二维行业契约包与极速早停">
-                <select
-                  aria-label="二维行业契约包"
-                  className="field"
-                  style={{ flex: 1, minWidth: 0, height: 28, fontSize: 12 }}
-                  value={settings.constraintPackId}
-                  onChange={(e) => {
-                    const nextPackId = e.target.value as ConstraintPackId;
-                    const packDef = WORKBENCH_CONSTRAINT_PACKS.find((p) => p.packId === nextPackId);
-                    updateStudioSettings({
-                      ...settings,
-                      constraintPackId: nextPackId,
-                      ...(packDef && settings.stagnationMs === 0 ? { stagnationMs: packDef.stagnationMs } : {})
-                    });
-                  }}
-                >
-                  <option value="none">默认标准（无契约包）</option>
-                  {WORKBENCH_CONSTRAINT_PACKS.map((pk) => (
-                    <option key={pk.packId} value={pk.packId}>{pk.name}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className={`wb-goal-pill ${settings.stagnationMs > 0 ? 'on' : ''}`}
-                  style={{ flexShrink: 0, padding: '4px 8px', fontSize: 11.5 }}
-                  title={
-                    settings.stagnationMs > 0
-                      ? `已开启极速早停 (${settings.stagnationMs}ms)，点击关闭`
-                      : '开启极速早停 (2000ms)：连续停滞无提升自动收工'
-                  }
-                  onClick={() => {
-                    const packDef = WORKBENCH_CONSTRAINT_PACKS.find((p) => p.packId === settings.constraintPackId);
-                    updateStudioSettings({
-                      ...settings,
-                      stagnationMs: settings.stagnationMs > 0 ? 0 : packDef?.stagnationMs || 2000
-                    });
-                  }}
-                >
-                  {settings.stagnationMs > 0 ? '极速早停 ✓' : '极速早停'}
-                </button>
-              </div>
+              <WorkbenchConstraintPackBar
+                settings={settings}
+                updateStudioSettings={updateStudioSettings}
+                topMargin={10}
+              />
               {renderDirectionControl(10)}
             </div>
           )

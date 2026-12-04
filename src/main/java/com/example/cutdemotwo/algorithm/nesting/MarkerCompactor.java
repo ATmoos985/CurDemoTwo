@@ -2,7 +2,9 @@ package com.example.cutdemotwo.algorithm.nesting;
 
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
+import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPackRule;
 import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Point;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape;
@@ -216,8 +218,8 @@ final class MarkerCompactor {
     }
 
     static boolean supportsGapSearch(NestingProblem problem) {
-        boolean constraintOk = CurtainConstraintPack.forProblem(problem).isNoop()
-                || CurtainConstraintPack.isPureSelvedgeOnly(problem, true);
+        boolean constraintOk = IndustryConstraintPackRegistry.forProblem(problem).isNoop()
+                || (!ConstraintPackRule.hasAnyPackRule(problem) && CurtainConstraintPack.isPureSelvedgeOnly(problem, true));
         return "RECTANGLE".equals(problem.material().shape().type())
                 && !hasAnyHoles(problem)
                 && constraintOk
@@ -236,7 +238,8 @@ final class MarkerCompactor {
     static List<Placement> compact(NestingProblem problem, List<Placement> incumbent, long deadline) {
         if (!supportsGapSearch(problem))
             return AxisMarkerCompactor.compact(problem, incumbent, deadline);
-        if (!CurtainConstraintPack.forProblem(problem).isNoop()
+        if (!IndustryConstraintPackRegistry.forProblem(problem).isNoop()
+                && !ConstraintPackRule.hasAnyPackRule(problem)
                 && CurtainConstraintPack.isPureSelvedgeOnly(problem, true)) {
             double left = pureSelvedgeLeft(problem);
             NestingProblem netProb = stripPureSelvedgeProblem(problem);

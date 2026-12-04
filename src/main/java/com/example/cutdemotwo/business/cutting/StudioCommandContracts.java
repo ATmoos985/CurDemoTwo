@@ -29,6 +29,7 @@ public final class StudioCommandContracts {
         NestingProblem.Shape shape();
         String sourceTaskId();
         Integer sourceLineId();
+        default NestingProblem.PartRule rule() { return null; }
     }
 
     /** 保存或合并多维需求族命令只读视图。 */

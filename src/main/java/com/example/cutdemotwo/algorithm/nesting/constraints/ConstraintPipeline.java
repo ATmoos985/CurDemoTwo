@@ -69,6 +69,19 @@ public final class ConstraintPipeline {
         return new double[]{lo, hi};
     }
 
+    /** 阶段 2a-Y：裁剪裁片 Y 有效区间 [minY, maxY]。 */
+    public double[] clipYBounds(NestingProblem problem, NestingProblem.Part part, double minY, double maxY) {
+        if (noop || clippers.isEmpty()) return new double[]{minY, maxY};
+        double lo = minY;
+        double hi = maxY;
+        for (FeasibleDomainClipper clipper : clippers) {
+            double[] clipped = clipper.clipYBounds(problem, part, lo, hi);
+            lo = Math.max(lo, clipped[0]);
+            hi = Math.min(hi, clipped[1]);
+        }
+        return new double[]{lo, hi};
+    }
+
     /** 阶段 2b：获取该裁片必须硬避让的禁入区列表（多条规则取交集）。 */
     public List<NestingProblem.Exclusion> hardExclusionsFor(NestingProblem problem, NestingProblem.Part part) {
         List<NestingProblem.Exclusion> all = problem.material().exclusions();

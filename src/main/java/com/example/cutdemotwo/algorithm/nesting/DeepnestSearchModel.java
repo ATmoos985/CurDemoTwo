@@ -3,9 +3,11 @@ package com.example.cutdemotwo.algorithm.nesting;
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.geometry.EngineGeometry;
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
+import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPackRule;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
 import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
 import com.example.cutdemotwo.algorithm.nesting.constraints.GrainGroupRule;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.algorithm.nesting.constraints.PatternRepeatRule;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Exclusion;
@@ -170,6 +172,7 @@ final class DeepnestSearchModel {
         final AabbBvh exclusionBvh;
         final Map<Integer, Part> partById;
         final Map<Integer, double[]> xBoundsByDemand;
+        final Map<Integer, double[]> yBoundsByDemand;
         final Map<Integer, List<Exclusion>> hardRawExclusionsByDemand;
         final Map<Integer, List<ExclusionObstacle>> hardObstaclesByDemand;
         final Map<Integer, AabbBvh> hardObstacleBvhByDemand;
@@ -181,12 +184,13 @@ final class DeepnestSearchModel {
 
         ProblemContext(NestingProblem problem, boolean stripMode) {
             this.problem = problem;
-            this.pipeline = CurtainConstraintPack.forProblem(problem);
+            this.pipeline = IndustryConstraintPackRegistry.forProblem(problem);
             this.matShape = problem.material().shape();
             this.matArea = PolygonGeometry.region(matShape, 0, 0);
             this.matArea.getBounds2D();
             this.hasAnyHoles = MarkerCompactor.hasAnyHoles(problem);
-            this.pureSelvedgeForCompact = CurtainConstraintPack.isPureSelvedgeOnly(problem, true);
+            this.pureSelvedgeForCompact = !ConstraintPackRule.hasAnyPackRule(problem)
+                    && CurtainConstraintPack.isPureSelvedgeOnly(problem, true);
             this.isRectMat = "RECTANGLE".equals(matShape.type()) && !matShape.hasHoles();
             this.matW = matShape.width();
             this.matH = matShape.height();
@@ -207,6 +211,7 @@ final class DeepnestSearchModel {
 
             this.partById = new HashMap<>(problem.parts().size() * 2);
             this.xBoundsByDemand = new HashMap<>(problem.parts().size() * 2);
+            this.yBoundsByDemand = new HashMap<>(problem.parts().size() * 2);
             this.hardRawExclusionsByDemand = new HashMap<>(problem.parts().size() * 2);
             this.hardObstaclesByDemand = new HashMap<>(problem.parts().size() * 2);
             this.hardObstacleBvhByDemand = new HashMap<>(problem.parts().size() * 2);
@@ -222,6 +227,7 @@ final class DeepnestSearchModel {
                 this.partById.put(part.id(), part);
                 if (!this.pipeline.isNoop()) {
                     this.xBoundsByDemand.put(part.id(), this.pipeline.clipXBounds(problem, part, 0.0, this.matW));
+                    this.yBoundsByDemand.put(part.id(), this.pipeline.clipYBounds(problem, part, 0.0, this.matH));
                     List<Exclusion> hardRaw = this.pipeline.hardExclusionsFor(problem, part);
                     this.hardRawExclusionsByDemand.put(part.id(), hardRaw);
                     List<ExclusionObstacle> hardObs = new ArrayList<>(hardRaw.size());
@@ -233,9 +239,11 @@ final class DeepnestSearchModel {
                     this.hardObstacleBvhByDemand.put(part.id(), buildExclusionBvh(hardObs));
                 }
                 String grainGroupId = GrainGroupRule.normalizedGroupId(part);
-                List<Integer> angles = grainGroupId != null
-                        ? GrainGroupRule.allowedAnglesForPart(problem, part)
-                        : part.contourAngles();
+                List<Integer> angles = ConstraintPackRule.isGrainLocked(problem.constraintPack(), part)
+                        ? List.of(0)
+                        : (grainGroupId != null
+                                ? GrainGroupRule.allowedAnglesForPart(problem, part)
+                                : part.contourAngles());
                 if (angles.isEmpty()) {
                     continue;
                 }
@@ -290,6 +298,18 @@ final class DeepnestSearchModel {
             return bounds == null ? matW : bounds[1];
         }
 
+        double minValidY(int demandId) {
+            if (pipeline.isNoop()) return 0.0;
+            double[] bounds = yBoundsByDemand.get(demandId);
+            return bounds == null ? 0.0 : bounds[0];
+        }
+
+        double maxValidYEdge(int demandId) {
+            if (pipeline.isNoop()) return matH;
+            double[] bounds = yBoundsByDemand.get(demandId);
+            return bounds == null ? matH : bounds[1];
+        }
+
         List<ExclusionObstacle> hardObstaclesFor(int demandId) {
             if (pipeline.isNoop()) return exclusions;
             return hardObstaclesByDemand.getOrDefault(demandId, exclusions);
@@ -330,16 +350,22 @@ final class DeepnestSearchModel {
                     matShape, hardRaw, ori.shape(), ori.convexPieces()
             );
             if (!pipeline.isNoop() && !computed.isEmpty()) {
-                double lo = minValidX(ori.demandId());
-                double hi = maxValidXEdge(ori.demandId());
-                if (lo > 0.0 || hi < matW) {
-                    double maxStartX = hi - ori.width();
-                    if (maxStartX < lo - 1e-6) {
+                double loX = minValidX(ori.demandId());
+                double hiX = maxValidXEdge(ori.demandId());
+                double loY = minValidY(ori.demandId());
+                double hiY = maxValidYEdge(ori.demandId());
+                if (loX > 0.0 || hiX < matW || loY > 0.0 || hiY < matH) {
+                    double maxStartX = hiX - ori.width();
+                    double maxStartY = hiY - ori.height();
+                    if (maxStartX < loX - 1e-6 || maxStartY < loY - 1e-6) {
                         computed = DeepnestNfpGeometry.EMPTY_GEOM;
                     } else {
-                        Geometry xClip = DeepnestNfpGeometry.rectGeometry(
-                                lo - 1e-4, -1e-4, Math.max(2e-4, maxStartX - lo + 2e-4), matH + 2e-4);
-                        computed = DeepnestNfpGeometry.intersectionGeometry(computed, xClip);
+                        Geometry boundsClip = DeepnestNfpGeometry.rectGeometry(
+                                loX - 1e-4,
+                                loY - 1e-4,
+                                Math.max(2e-4, maxStartX - loX + 2e-4),
+                                Math.max(2e-4, maxStartY - loY + 2e-4));
+                        computed = DeepnestNfpGeometry.intersectionGeometry(computed, boundsClip);
                     }
                 }
             }
@@ -489,7 +515,10 @@ final class DeepnestSearchModel {
         double h = ori.height();
         double minValidX = ctx.minValidX(ori.demandId());
         double maxValidXEdge = ctx.maxValidXEdge(ori.demandId());
-        if (x < minValidX - 1e-7 || y < -1e-7 || x + w > maxValidXEdge + 1e-6 || y + h > ctx.matH + 1e-6) {
+        double minValidY = ctx.minValidY(ori.demandId());
+        double maxValidYEdge = ctx.maxValidYEdge(ori.demandId());
+        if (x < minValidX - 1e-7 || y < minValidY - 1e-7
+                || x + w > maxValidXEdge + 1e-6 || y + h > maxValidYEdge + 1e-6) {
             return false;
         }
         if (!ctx.pipeline.isNoop()) {

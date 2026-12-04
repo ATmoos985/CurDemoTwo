@@ -2,6 +2,7 @@ package com.example.cutdemotwo.business.cutting;
 
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
@@ -48,8 +49,24 @@ public class GlobalPlanningService {
             Boolean allowHalfTurn,
             NestingProblem.Shape shape,
             String sourceTaskId,
-            Integer sourceLineId
+            Integer sourceLineId,
+            NestingProblem.PartRule rule
     ) {
+        public DemandItem(
+                Integer id,
+                String name,
+                double width,
+                double length,
+                int quantity,
+                Boolean allowRotation,
+                Boolean allowHalfTurn,
+                NestingProblem.Shape shape,
+                String sourceTaskId,
+                Integer sourceLineId
+        ) {
+            this(id, name, width, length, quantity, allowRotation, allowHalfTurn, shape, sourceTaskId, sourceLineId, null);
+        }
+
         public DemandItem(
                 Integer id,
                 String name,
@@ -60,7 +77,7 @@ public class GlobalPlanningService {
                 Boolean allowHalfTurn,
                 NestingProblem.Shape shape
         ) {
-            this(id, name, width, length, quantity, allowRotation, allowHalfTurn, shape, null, null);
+            this(id, name, width, length, quantity, allowRotation, allowHalfTurn, shape, null, null, null);
         }
     }
 
@@ -76,8 +93,27 @@ public class GlobalPlanningService {
             Double pieceGapMm,
             Double trimStartMm,
             List<DemandItem> demands,
-            Boolean continueAcrossRolls
+            Boolean continueAcrossRolls,
+            ConstraintPack constraintPack
     ) {
+        public MultiMaterialPlanRequest(
+                String taskId,
+                String materialModel,
+                String requiredBatchNo,
+                String requiredColor,
+                Boolean preferRemnants,
+                Integer maxRemnants,
+                List<String> candidateRollIds,
+                Long timeBudgetMs,
+                Double pieceGapMm,
+                Double trimStartMm,
+                List<DemandItem> demands,
+                Boolean continueAcrossRolls
+        ) {
+            this(taskId, materialModel, requiredBatchNo, requiredColor, preferRemnants, maxRemnants,
+                    candidateRollIds, timeBudgetMs, pieceGapMm, trimStartMm, demands, continueAcrossRolls, null);
+        }
+
         public MultiMaterialPlanRequest(
                 String taskId,
                 String materialModel,
@@ -92,7 +128,7 @@ public class GlobalPlanningService {
                 List<DemandItem> demands
         ) {
             this(taskId, materialModel, requiredBatchNo, requiredColor, preferRemnants, maxRemnants,
-                    candidateRollIds, timeBudgetMs, pieceGapMm, trimStartMm, demands, null);
+                    candidateRollIds, timeBudgetMs, pieceGapMm, trimStartMm, demands, null, null);
         }
     }
 
@@ -235,6 +271,7 @@ public class GlobalPlanningService {
         if (request.trimStartMm() != null && (!Double.isFinite(request.trimStartMm()) || request.trimStartMm() < 0)) {
             throw new IllegalArgumentException("起切修齐长度 trimStartMm 不能为负数");
         }
+        validateConstraintPack(request.constraintPack());
 
         // 1. 仅在极短的只读事务中拷贝所有相关材料与任务上下文，绝不在读锁内调用求解器
         GlobalPlanningModels.PlanningContext ctx = snapshotSupport.loadReadOnlyContext(
@@ -247,7 +284,8 @@ public class GlobalPlanningService {
                 request.pieceGapMm(),
                 request.trimStartMm(),
                 toDemandSpecs(request.demands()),
-                Boolean.TRUE.equals(request.continueAcrossRolls())
+                Boolean.TRUE.equals(request.continueAcrossRolls()),
+                request.constraintPack()
         );
         List<String> warnings = new ArrayList<>(ctx.warnings());
 
@@ -275,13 +313,15 @@ public class GlobalPlanningService {
         double totalSavedAreaM2 = 0.0;
 
         if (preferRemnants && maxRemnants > 0 && !ctx.candidateRemnants().isEmpty()) {
-            List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants = solverSupport.rankRemnants(ctx.candidateRemnants(), ctx.demands());
+            List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants = solverSupport.rankRemnants(
+                    ctx.candidateRemnants(), ctx.demands(), ctx.constraintPack());
             boolean multiBinApplied = false;
             if (sortedRemnants.size() > 1 || maxRemnants > 1) {
                 long mbBudgetMs = Math.max(400L, (remnantDeadlineNanos - System.nanoTime()) / 1_000_000L);
                 int mbSec = Math.max(1, (int) Math.min(5L, (mbBudgetMs + 999L) / 1000L));
                 Optional<MultiBinResult> mbOpt = solverSupport.trySolveMultiBinRemnants(
-                        sortedRemnants, maxRemnants, ctx.demands(), ctx.isContour(), ctx.pieceGapMm(), mbSec
+                        sortedRemnants, maxRemnants, ctx.demands(), ctx.isContour(),
+                        ctx.pieceGapMm(), mbSec, ctx.constraintPack()
                 );
                 if (mbOpt.isPresent() && mbOpt.get().feasible() && !mbOpt.get().allocations().isEmpty()) {
                     double[] savedOut = new double[]{totalSavedAreaM2};
@@ -307,7 +347,8 @@ public class GlobalPlanningService {
                     break;
                 }
                 List<GlobalPlanningModels.NormalizedDemand> activeDemands = GlobalPlanningSolverSupport.currentRemainingDemands(ctx.demands(), remainingQty);
-                if (!GlobalPlanningSolverSupport.canFitAny(rem.width(), rem.length(), activeDemands, ctx.pieceGapMm())) {
+                if (!GlobalPlanningSolverSupport.canFitAny(
+                        rem.width(), rem.length(), activeDemands, ctx.pieceGapMm(), ctx.constraintPack())) {
                     continue;
                 }
                 evaluated++;
@@ -316,7 +357,8 @@ public class GlobalPlanningService {
                 int timeLimitSec = Math.max(1, (int) Math.min(2L, (remBudgetMs + 999L) / 1000L));
                 NestingResult res = solverSupport.solveForMaterial(
                         rem.id(), rem.width(), rem.length(), rem.defects(),
-                        activeDemands, ctx.isContour(), true, ctx.pieceGapMm(), 0.0, timeLimitSec
+                        activeDemands, ctx.isContour(), true, ctx.pieceGapMm(), 0.0, timeLimitSec,
+                        ctx.constraintPack()
                 );
                 if (!res.feasible() || res.placements() == null || res.placements().isEmpty()) {
                     continue;
@@ -352,7 +394,8 @@ public class GlobalPlanningService {
                                             GlobalPlanningSolverSupport.currentRemainingDemands(ctx.demands(), remMap);
                                     GlobalPlanningModels.RollTrialOutcome outcome = solverSupport.evaluateRoll(
                                             roll, activeDemands, activeTotal, ctx.isContour(),
-                                            ctx.pieceGapMm(), ctx.trimStartMm(), perRollSec, deadlineNanos
+                                            ctx.pieceGapMm(), ctx.trimStartMm(), perRollSec, deadlineNanos,
+                                            ctx.constraintPack()
                                     );
                                     List<Integer> placedDemandIds = outcome.placements().stream()
                                             .map(GlobalPlanningModels.PlacementData::demandId)
@@ -394,7 +437,7 @@ public class GlobalPlanningService {
                     long leftMs = Math.max(500L, (deadlineNanos - System.nanoTime()) / 1_000_000L);
                     int perRollSec = Math.max(1, (int) Math.min(2L, (leftMs + 999L) / 1000L));
                     trials.add(solverSupport.evaluateRoll(roll, remainingDemands, remainingTotal, ctx.isContour(),
-                            ctx.pieceGapMm(), ctx.trimStartMm(), perRollSec, deadlineNanos));
+                            ctx.pieceGapMm(), ctx.trimStartMm(), perRollSec, deadlineNanos, ctx.constraintPack()));
                 }
 
                 // 排序：可齐套优先 > 排入件数多优先 > 预计消耗面积最小（最省料） > 利用率最高 > rollId
@@ -449,7 +492,7 @@ public class GlobalPlanningService {
                 out.add(new GlobalPlanningModels.DemandSpec(
                         item.id(), item.name(), item.width(), item.length(), item.quantity(),
                         item.allowRotation(), item.allowHalfTurn(), item.shape(),
-                        item.sourceTaskId(), item.sourceLineId()
+                        item.sourceTaskId(), item.sourceLineId(), item.rule()
                 ));
             }
         }
@@ -594,6 +637,31 @@ public class GlobalPlanningService {
                 GlobalPlanningModels.blankToNull(rem.color())
         );
         return new RemnantBatch(allocation, batchPlaced, batchPiecesAreaM2);
+    }
+
+    private static void validateConstraintPack(ConstraintPack pack) {
+        if (pack == null) return;
+        if (pack.packId() == null || pack.packId().isBlank()) {
+            throw new IllegalArgumentException("契约包标识 packId 不能为空");
+        }
+        requireNonNegativeFinite(pack.trimLeftMm(), "左修边 trimLeftMm 必须为非负有限数值");
+        requireNonNegativeFinite(pack.trimRightMm(), "右修边 trimRightMm 必须为非负有限数值");
+        requireNonNegativeFinite(pack.trimTopMm(), "上修边 trimTopMm 必须为非负有限数值");
+        requireNonNegativeFinite(pack.trimBottomMm(), "下修边 trimBottomMm 必须为非负有限数值");
+        requireNonNegativeFinite(pack.commonEdgeBonus(), "共边激励 commonEdgeBonus 必须为非负有限数值");
+        if (pack.stagnationMs() < 0L) {
+            throw new IllegalArgumentException("停滞早停窗口 stagnationMs 不能为负数");
+        }
+        requireNonNegativeFinite(pack.leadInMm(), "引入线长度 leadInMm 必须为非负有限数值");
+        requireNonNegativeFinite(pack.thermalSpreadRadiusMm(), "激光热影响分散半径 thermalSpreadRadiusMm 必须为非负有限数值");
+        requireNonNegativeFinite(pack.edgeBandingAllowanceMm(), "板材封边留量 edgeBandingAllowanceMm 必须为非负有限数值");
+        requireNonNegativeFinite(pack.microJointMinEdgeMm(), "微连最小边长 microJointMinEdgeMm 必须为非负有限数值");
+    }
+
+    private static void requireNonNegativeFinite(double value, String message) {
+        if (!Double.isFinite(value) || value < 0.0) {
+            throw new IllegalArgumentException(message);
+        }
     }
 
     private static long elapsedMillis(long startNanos) {

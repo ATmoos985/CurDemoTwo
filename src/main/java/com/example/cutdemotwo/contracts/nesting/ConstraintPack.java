@@ -1,5 +1,8 @@
 package com.example.cutdemotwo.contracts.nesting;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 /**
  * 行业统一声明式约束契约包：封装四边修边、共边激励、停滞早停、成套齐套绑定及行业深度工艺原语。
  */
@@ -16,14 +19,51 @@ public record ConstraintPack(
         double leadInMm,
         double thermalSpreadRadiusMm,
         boolean enforceWoodGrain,
-        double edgeBandingAllowanceMm
+        double edgeBandingAllowanceMm,
+        double microJointMinEdgeMm
 ) {
     public static final String ID_CURTAIN = "curtain";
     public static final String ID_BOARD = "board";
     public static final String ID_GARMENT = "garment";
     public static final String ID_SHEET_METAL = "sheet-metal";
 
-    /** 向后兼容 9 参数构造器：默认关闭引入线、热分散半径、板材顺纹锁角与封边留量。 */
+    /** 反序列化兼容工厂：允许历史 9/13 字段归档 JSON 省略后续新增原语字段（按 0.0 / false 缺省）。 */
+    @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
+    public static ConstraintPack fromJson(
+            @JsonProperty("packId") String packId,
+            @JsonProperty("name") String name,
+            @JsonProperty("trimLeftMm") Double trimLeftMm,
+            @JsonProperty("trimRightMm") Double trimRightMm,
+            @JsonProperty("trimTopMm") Double trimTopMm,
+            @JsonProperty("trimBottomMm") Double trimBottomMm,
+            @JsonProperty("commonEdgeBonus") Double commonEdgeBonus,
+            @JsonProperty("stagnationMs") Long stagnationMs,
+            @JsonProperty("kitBindingEnabled") Boolean kitBindingEnabled,
+            @JsonProperty("leadInMm") Double leadInMm,
+            @JsonProperty("thermalSpreadRadiusMm") Double thermalSpreadRadiusMm,
+            @JsonProperty("enforceWoodGrain") Boolean enforceWoodGrain,
+            @JsonProperty("edgeBandingAllowanceMm") Double edgeBandingAllowanceMm,
+            @JsonProperty("microJointMinEdgeMm") Double microJointMinEdgeMm
+    ) {
+        return new ConstraintPack(
+                packId,
+                name,
+                trimLeftMm != null ? trimLeftMm : 0.0,
+                trimRightMm != null ? trimRightMm : 0.0,
+                trimTopMm != null ? trimTopMm : 0.0,
+                trimBottomMm != null ? trimBottomMm : 0.0,
+                commonEdgeBonus != null ? commonEdgeBonus : 0.0,
+                stagnationMs != null ? stagnationMs : 0L,
+                Boolean.TRUE.equals(kitBindingEnabled),
+                leadInMm != null ? leadInMm : 0.0,
+                thermalSpreadRadiusMm != null ? thermalSpreadRadiusMm : 0.0,
+                Boolean.TRUE.equals(enforceWoodGrain),
+                edgeBandingAllowanceMm != null ? edgeBandingAllowanceMm : 0.0,
+                microJointMinEdgeMm != null ? microJointMinEdgeMm : 0.0
+        );
+    }
+
+    /** 向后兼容 9 参数构造器：默认关闭引入线、热分散半径、板材顺纹锁角、封边留量与微连接最小边长。 */
     public ConstraintPack(
             String packId,
             String name,
@@ -48,6 +88,41 @@ public record ConstraintPack(
                 0.0,
                 0.0,
                 false,
+                0.0,
+                0.0
+        );
+    }
+
+    /** 向后兼容 13 参数构造器：默认关闭微连接最小边长（microJointMinEdgeMm = 0.0）。 */
+    public ConstraintPack(
+            String packId,
+            String name,
+            double trimLeftMm,
+            double trimRightMm,
+            double trimTopMm,
+            double trimBottomMm,
+            double commonEdgeBonus,
+            long stagnationMs,
+            boolean kitBindingEnabled,
+            double leadInMm,
+            double thermalSpreadRadiusMm,
+            boolean enforceWoodGrain,
+            double edgeBandingAllowanceMm
+    ) {
+        this(
+                packId,
+                name,
+                trimLeftMm,
+                trimRightMm,
+                trimTopMm,
+                trimBottomMm,
+                commonEdgeBonus,
+                stagnationMs,
+                kitBindingEnabled,
+                leadInMm,
+                thermalSpreadRadiusMm,
+                enforceWoodGrain,
+                edgeBandingAllowanceMm,
                 0.0
         );
     }
@@ -67,6 +142,7 @@ public record ConstraintPack(
                 0.0,
                 0.0,
                 false,
+                0.0,
                 0.0
         );
     }
@@ -86,7 +162,8 @@ public record ConstraintPack(
                 0.0,
                 0.0,
                 true,
-                1.0
+                1.0,
+                0.0
         );
     }
 
@@ -105,6 +182,7 @@ public record ConstraintPack(
                 0.0,
                 0.0,
                 false,
+                0.0,
                 0.0
         );
     }
@@ -124,6 +202,7 @@ public record ConstraintPack(
                 3.0,
                 40.0,
                 false,
+                0.0,
                 0.0
         );
     }

@@ -1,7 +1,7 @@
 package com.example.cutdemotwo.algorithm.nesting;
 
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
-import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
@@ -84,9 +84,9 @@ public class SolverFactory implements NestingSolver {
 
     private Selection select(NestingProblem problem, boolean allowFallback) {
         validate(problem);
-        var curtainConstraints = CurtainConstraintPack.forProblem(problem);
-        curtainConstraints.checkProblem(problem);
-        boolean hasCurtainConstraints = !curtainConstraints.isNoop();
+        var constraints = IndustryConstraintPackRegistry.forProblem(problem);
+        constraints.checkProblem(problem);
+        boolean hasPackOrCurtainConstraints = !constraints.isNoop();
         String mode = problem.process().mode();
         boolean hasKerf = problem.process().kerf() > 0;
         boolean hasRectPieceGap = !"CONTOUR".equals(mode) && problem.process().pieceGap() > 0;
@@ -95,9 +95,9 @@ public class SolverFactory implements NestingSolver {
                 || problem.parts().stream().anyMatch(part -> part.shape().hasHoles());
 
         boolean requiresAutonomousRect = "GUILLOTINE".equals(mode)
-                && (hasCurtainConstraints || hasKerf || hasRectPieceGap || hasMaxStages);
+                && (hasPackOrCurtainConstraints || hasKerf || hasRectPieceGap || hasMaxStages);
         boolean requiresAutonomousContour = "CONTOUR".equals(mode)
-                && (hasCurtainConstraints || hasKerf || hasHoles);
+                && (hasPackOrCurtainConstraints || hasKerf || hasHoles);
 
         String requested = problem.engine();
         boolean autoRequested = requested == null || requested.isBlank() || "auto".equals(requested);
@@ -146,7 +146,7 @@ public class SolverFactory implements NestingSolver {
                 }
             }
             ICutSolverEngine autonomous = autonomousId == null ? null : engineMap.get(autonomousId);
-            String constraintLabel = hasCurtainConstraints ? "窗帘工艺约束（布边/对花/倒顺毛/疵点分级）"
+            String constraintLabel = hasPackOrCurtainConstraints ? "行业契约包或窗帘工艺约束（修边/顺纹/封边/齐套/布边/对花/倒顺毛/疵点分级）"
                     : (hasHoles ? "带内孔洞套料约束" : "原生刀缝/裁片间距/通切阶数约束");
             supported(allowFallback && autonomous != null && autonomous.isAvailable(),
                     requested + " 不支持" + constraintLabel + "，请使用 " + autonomousId + " 或开启自动回退");
@@ -156,7 +156,7 @@ public class SolverFactory implements NestingSolver {
             checkSupport(problem, engine.capabilities());
         } else {
             if (requiresAutonomousRect && autoRequested && "javaguillotine".equals(requestedLower)) {
-                String constraintLabel = hasCurtainConstraints ? "窗帘工艺约束" : "原生刀缝/裁片间距/通切阶数约束";
+                String constraintLabel = hasPackOrCurtainConstraints ? "行业契约包或窗帘工艺约束" : "原生刀缝/裁片间距/通切阶数约束";
                 reason = "检测到" + constraintLabel + "，已自动跳过不支持该约束的原生引擎 packingsolver，路由至 javaguillotine 求解";
                 log.info("高级工艺约束自动路由：{}", reason);
             }

@@ -3,6 +3,7 @@ package com.example.cutdemotwo.business.cutting;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
 import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
@@ -24,10 +25,20 @@ final class GlobalPlanningSolverSupport {
             List<GlobalPlanningModels.RemnantSnapshot> remnants,
             List<GlobalPlanningModels.NormalizedDemand> demands
     ) {
+        return rankRemnants(remnants, demands, null);
+    }
+
+    List<GlobalPlanningModels.RemnantSnapshot> rankRemnants(
+            List<GlobalPlanningModels.RemnantSnapshot> remnants,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            ConstraintPack constraintPack
+    ) {
         List<GlobalPlanningModels.RemnantSnapshot> ranked = new ArrayList<>(remnants);
         ranked.sort((a, b) -> {
             // 1. 匹配度评分（能放下的需求行种数 + 无疵加分 + 幅宽贴合度）高者优先
-            int scoreCmp = Double.compare(remnantMatchScore(b, demands), remnantMatchScore(a, demands));
+            int scoreCmp = Double.compare(
+                    remnantMatchScore(b, demands, constraintPack),
+                    remnantMatchScore(a, demands, constraintPack));
             if (scoreCmp != 0) return scoreCmp;
             // 2. 同等匹配度下优先消纳较小可用面积的合适料头，避免切碎大块好料头
             int areaCmp = Double.compare(a.areaM2(), b.areaM2());
@@ -39,18 +50,27 @@ final class GlobalPlanningSolverSupport {
 
     private double remnantMatchScore(
             GlobalPlanningModels.RemnantSnapshot rem,
-            List<GlobalPlanningModels.NormalizedDemand> demands
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            ConstraintPack pack
     ) {
+        GlobalPlanningModels.TrimInsets trim = GlobalPlanningModels.trimInsets(pack);
+        double effW = rem.width() - trim.horizontal();
+        double effL = rem.length() - trim.vertical();
+        if (effW <= 0 || effL <= 0) return -1.0;
+
         int fitLines = 0;
         double bestWidthFit = 0.0;
         for (GlobalPlanningModels.NormalizedDemand d : demands) {
-            boolean fitsNormal = d.width() <= rem.width() + 0.001 && d.length() <= rem.length() + 0.001;
-            boolean fitsRot = d.allowRotation()
-                    && d.length() <= rem.width() + 0.001 && d.width() <= rem.length() + 0.001;
+            double edgePad = isContourDemand(d) ? 0.0 : 2.0 * resolveEdgeBandingMm(d, pack);
+            double pw = d.width() + edgePad;
+            double pl = d.length() + edgePad;
+            boolean fitsNormal = pw <= effW + 0.001 && pl <= effL + 0.001;
+            boolean fitsRot = isEffectiveRotationAllowed(d, pack)
+                    && pl <= effW + 0.001 && pw <= effL + 0.001;
             if (fitsNormal || fitsRot) {
                 fitLines++;
-                double usedW = fitsNormal ? d.width() : d.length();
-                double ratio = Math.min(1.0, usedW / rem.width());
+                double usedW = fitsNormal ? pw : pl;
+                double ratio = Math.min(1.0, usedW / effW);
                 bestWidthFit = Math.max(bestWidthFit, ratio);
             }
         }
@@ -69,8 +89,27 @@ final class GlobalPlanningSolverSupport {
             int perRollSec,
             long deadlineNanos
     ) {
+        return evaluateRoll(roll, demands, remainingTotal, isContour, pieceGapMm, trimStartMm, perRollSec, deadlineNanos, null);
+    }
+
+    GlobalPlanningModels.RollTrialOutcome evaluateRoll(
+            GlobalPlanningModels.RollSnapshot roll,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            int remainingTotal,
+            boolean isContour,
+            double pieceGapMm,
+            double trimStartMm,
+            int perRollSec,
+            long deadlineNanos,
+            ConstraintPack constraintPack
+    ) {
         double availLen = roll.availableLengthMm();
-        if (availLen <= trimStartMm + 1.0 || !canFitAny(roll.width(), availLen - trimStartMm, demands, pieceGapMm)) {
+        GlobalPlanningModels.TrimInsets trim = GlobalPlanningModels.trimInsets(constraintPack);
+        double usableW = roll.width() - trim.horizontal();
+        double effTopTrim = trim.topWithStart(trimStartMm);
+        double totalTrimY = effTopTrim + trim.bottom();
+        if (usableW <= 1e-6 || availLen <= totalTrimY + 1.0
+                || !canFitAny(roll.width(), availLen, demands, pieceGapMm, constraintPack, trimStartMm)) {
             return new GlobalPlanningModels.RollTrialOutcome(
                     roll.rollId(), roll.width(), availLen, 0.0, Double.POSITIVE_INFINITY, 0.0, 0, false,
                     roll.startY(), roll.totalLength(), List.of(), List.of(),
@@ -79,43 +118,51 @@ final class GlobalPlanningSolverSupport {
         }
 
         double totalDemandAreaMm2 = demands.stream().mapToDouble(d -> d.areaMm2() * d.quantity()).sum();
-        double maxPieceDimL = demands.stream().mapToDouble(d -> minLengthOnRollWidth(d, roll.width())).max().orElse(0.0);
+        double maxPieceDimL = demands.stream()
+                .mapToDouble(d -> minLengthOnRollWidth(d, roll.width(), constraintPack)).max().orElse(0.0);
         double maxRawL = demands.stream().mapToDouble(d -> {
-            if (d.allowRotation() && d.width() > roll.width() + 0.001 && d.length() <= roll.width() + 0.001) {
-                return d.width();
+            double edgePad = isContour ? 0.0 : 2.0 * resolveEdgeBandingMm(d, constraintPack);
+            double pw = d.width() + edgePad;
+            double pl = d.length() + edgePad;
+            if (isEffectiveRotationAllowed(d, constraintPack) && pw > usableW + 0.001 && pl <= usableW + 0.001) {
+                return pw;
             }
-            return d.length();
+            return pl;
         }).max().orElse(0.0);
-        double sumPieceLen = demands.stream().mapToDouble(d -> (Math.max(d.length(), d.width()) + pieceGapMm) * d.quantity()).sum();
+        double sumPieceLen = demands.stream().mapToDouble(d -> {
+            double edgePad = isContour ? 0.0 : 2.0 * resolveEdgeBandingMm(d, constraintPack);
+            return (Math.max(d.length(), d.width()) + edgePad + pieceGapMm) * d.quantity();
+        }).sum();
 
-        double theoreticalMinLen = Math.max(trimStartMm + maxPieceDimL, trimStartMm + totalDemandAreaMm2 / roll.width());
+        double theoreticalMinLen = Math.max(totalTrimY + maxPieceDimL, totalTrimY + totalDemandAreaMm2 / usableW);
         double initWindowLen = Math.min(availLen, Math.max(
-                trimStartMm + maxRawL + pieceGapMm,
-                Math.ceil((trimStartMm + (totalDemandAreaMm2 / roll.width()) * 1.30 + maxRawL * 0.5) / 10.0) * 10.0
+                totalTrimY + maxRawL + pieceGapMm,
+                Math.ceil((totalTrimY + (totalDemandAreaMm2 / usableW) * 1.30 + maxRawL * 0.5) / 10.0) * 10.0
         ));
-        initWindowLen = Math.max(initWindowLen, Math.min(availLen, trimStartMm + maxPieceDimL + 10.0));
+        initWindowLen = Math.max(initWindowLen, Math.min(availLen, totalTrimY + maxPieceDimL + 10.0));
 
         NestingResult best = solveForMaterial(
                 roll.rollId(), roll.width(), initWindowLen,
                 DefectWindowSupport.sliceForWindow(roll.defects(), roll.startY(), initWindowLen, roll.width()),
-                demands, isContour, false, pieceGapMm, trimStartMm, perRollSec
+                demands, isContour, false, pieceGapMm, trimStartMm, perRollSec, constraintPack
         );
         int bestPlaced = countPlaced(best);
-        double bestCutLen = bestPlaced > 0 ? computeOccupiedLengthMm(best, demands, isContour, pieceGapMm, trimStartMm) : 0.0;
+        double bestCutLen = bestPlaced > 0
+                ? computeOccupiedLengthMm(best, demands, isContour, pieceGapMm, trimStartMm, constraintPack) : 0.0;
 
         // 若首次紧凑窗口未能全齐套且卷上还有剩余长度，自动扩大窗口重排一次
         if (bestPlaced < remainingTotal && initWindowLen < availLen - 1.0 && System.nanoTime() < deadlineNanos) {
-            double expandedLen = Math.min(availLen, Math.max(initWindowLen * 2.0, trimStartMm + sumPieceLen + 500.0));
+            double expandedLen = Math.min(availLen, Math.max(initWindowLen * 2.0, totalTrimY + sumPieceLen + 500.0));
             NestingResult expanded = solveForMaterial(
                     roll.rollId(), roll.width(), expandedLen,
                     DefectWindowSupport.sliceForWindow(roll.defects(), roll.startY(), expandedLen, roll.width()),
-                    demands, isContour, false, pieceGapMm, trimStartMm, perRollSec
+                    demands, isContour, false, pieceGapMm, trimStartMm, perRollSec, constraintPack
             );
             int expPlaced = countPlaced(expanded);
             if (expPlaced > bestPlaced) {
                 best = expanded;
                 bestPlaced = expPlaced;
-                bestCutLen = computeOccupiedLengthMm(expanded, demands, isContour, pieceGapMm, trimStartMm);
+                bestCutLen = computeOccupiedLengthMm(expanded, demands, isContour, pieceGapMm, trimStartMm, constraintPack);
             }
         }
 
@@ -126,14 +173,14 @@ final class GlobalPlanningSolverSupport {
             double low = theoreticalMinLen;
             for (int iter = 0; iter < 2 && high - low > 30.0 && System.nanoTime() < deadlineNanos; iter++) {
                 double mid = Math.floor((high + low) * 0.5 / 10.0) * 10.0;
-                if (mid <= trimStartMm + 1.0 || mid >= high - 1.0) break;
+                if (mid <= totalTrimY + 1.0 || mid >= high - 1.0) break;
                 NestingResult trial = solveForMaterial(
                         roll.rollId(), roll.width(), mid,
                         DefectWindowSupport.sliceForWindow(roll.defects(), roll.startY(), mid, roll.width()),
-                        demands, isContour, false, pieceGapMm, trimStartMm, 1
+                        demands, isContour, false, pieceGapMm, trimStartMm, 1, constraintPack
                 );
                 if (countPlaced(trial) >= remainingTotal) {
-                    double trialLen = computeOccupiedLengthMm(trial, demands, isContour, pieceGapMm, trimStartMm);
+                    double trialLen = computeOccupiedLengthMm(trial, demands, isContour, pieceGapMm, trimStartMm, constraintPack);
                     if (trialLen < bestCutLen) {
                         best = trial;
                         bestCutLen = trialLen;
@@ -182,11 +229,13 @@ final class GlobalPlanningSolverSupport {
             );
         }
 
-        double maxSnapEndY = trimStartMm;
+        double maxSnapEndY = effTopTrim;
         for (GlobalPlanningModels.PlacementData ps : placements) {
-            maxSnapEndY = Math.max(maxSnapEndY, ps.y() + ps.l());
+            GlobalPlanningModels.NormalizedDemand d = demandById.get(ps.demandId());
+            double edge = isContour ? 0.0 : resolveEdgeBandingMm(d, constraintPack);
+            maxSnapEndY = Math.max(maxSnapEndY, ps.y() + ps.l() + edge);
         }
-        double finalCutLen = Math.min(availLen, Math.max(bestCutLen, GlobalPlanningModels.ceil1(maxSnapEndY)));
+        double finalCutLen = Math.min(availLen, Math.max(bestCutLen, GlobalPlanningModels.ceil1(maxSnapEndY + trim.bottom())));
         boolean finalFeasible = finalPlaced >= remainingTotal;
         List<Defect> windowDefects = DefectWindowSupport.sliceForWindow(roll.defects(), roll.startY(), finalCutLen, roll.width());
 
@@ -224,11 +273,30 @@ final class GlobalPlanningSolverSupport {
             double trimStartMm,
             int timeLimitSeconds
     ) {
+        return solveForMaterial(materialId, width, length, defects, demands, isContour, isRemnant,
+                pieceGapMm, trimStartMm, timeLimitSeconds, null);
+    }
+
+    NestingResult solveForMaterial(
+            String materialId,
+            double width,
+            double length,
+            List<Defect> defects,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            boolean isContour,
+            boolean isRemnant,
+            double pieceGapMm,
+            double trimStartMm,
+            int timeLimitSeconds,
+            ConstraintPack constraintPack
+    ) {
         double matW = GlobalPlanningModels.floor1(width);
         double matL = GlobalPlanningModels.floor1(length);
         double effTrim = isRemnant ? 0.0 : GlobalPlanningModels.ceil1(Math.max(0.0, trimStartMm));
         double effGap = GlobalPlanningModels.ceil1(Math.max(0.0, pieceGapMm));
-        if (demands.isEmpty() || matW <= 0 || matL <= 0 || (!isRemnant && effTrim >= matL)) {
+        GlobalPlanningModels.TrimInsets trim = GlobalPlanningModels.trimInsets(constraintPack);
+        if (demands.isEmpty() || matW <= trim.horizontal() + 1e-6 || matL <= trim.vertical() + 1e-6
+                || (!isRemnant && effTrim >= matL - trim.bottom() - 1e-6)) {
             return NestingResult.failure("NO_SOLUTION_FOUND", "有效加工区不足", "auto", 0);
         }
 
@@ -250,15 +318,7 @@ final class GlobalPlanningSolverSupport {
                 ));
             }
             List<NestingProblem.Part> parts = demands.stream()
-                    .map(d -> new NestingProblem.Part(
-                            d.id(),
-                            d.name(),
-                            d.shape() != null ? d.shape()
-                                    : NestingProblem.Shape.rectangle(GlobalPlanningModels.ceil1(d.width()), GlobalPlanningModels.ceil1(d.length())),
-                            d.quantity(),
-                            d.allowRotation(),
-                            d.allowHalfTurn()
-                    ))
+                    .map(d -> toNestingPart(d, true, 0.0))
                     .toList();
             NestingProblem problem = new NestingProblem(
                     "1", "mm",
@@ -267,7 +327,8 @@ final class GlobalPlanningSolverSupport {
                     new NestingProblem.Process("CONTOUR", "SHEET", "left-top", "none", 0.0, 0.0, 0.0, 0.0,
                             "MAXIMIZE_PIECE_AREA", effGap),
                     resolveAvailableEngine(true),
-                    timeLimitSeconds
+                    timeLimitSeconds,
+                    constraintPack
             );
             try {
                 return nestingSolver.solve(problem, true);
@@ -279,15 +340,7 @@ final class GlobalPlanningSolverSupport {
         // 矩形直刀（GUILLOTINE）：参照 FabricSolveAdapter 通过扩边等价实现 pieceGapMm（统一保守量化至 0.1 mm）
         double pad = effGap > 0 ? effGap : 0.0;
         List<NestingProblem.Part> parts = demands.stream()
-                .map(d -> new NestingProblem.Part(
-                        d.id(),
-                        d.name(),
-                        NestingProblem.Shape.rectangle(
-                                GlobalPlanningModels.round1(GlobalPlanningModels.ceil1(d.width()) + pad),
-                                GlobalPlanningModels.round1(GlobalPlanningModels.ceil1(d.length()) + pad)),
-                        d.quantity(),
-                        d.allowRotation()
-                ))
+                .map(d -> toNestingPart(d, false, pad))
                 .toList();
         NestingProblem.Material material = new NestingProblem.Material(
                 materialId,
@@ -308,7 +361,7 @@ final class GlobalPlanningSolverSupport {
                 0.0
         );
         NestingProblem problem = new NestingProblem("1", "mm", material, parts, process,
-                resolveAvailableEngine(false), timeLimitSeconds);
+                resolveAvailableEngine(false), timeLimitSeconds, constraintPack);
         try {
             return nestingSolver.solve(problem, true);
         } catch (IllegalArgumentException rejected) {
@@ -325,17 +378,31 @@ final class GlobalPlanningSolverSupport {
             double pieceGapMm,
             int timeLimitSeconds
     ) {
+        return trySolveMultiBinRemnants(sortedRemnants, maxRemnants, demands, isContour, pieceGapMm, timeLimitSeconds, null);
+    }
+
+    Optional<MultiBinResult> trySolveMultiBinRemnants(
+            List<GlobalPlanningModels.RemnantSnapshot> sortedRemnants,
+            int maxRemnants,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            boolean isContour,
+            double pieceGapMm,
+            int timeLimitSeconds,
+            ConstraintPack constraintPack
+    ) {
         if (sortedRemnants == null || sortedRemnants.isEmpty() || maxRemnants <= 0
                 || demands == null || demands.isEmpty()) {
             return Optional.empty();
         }
+        GlobalPlanningModels.TrimInsets trim = GlobalPlanningModels.trimInsets(constraintPack);
         int evalLimit = Math.min(sortedRemnants.size(), Math.max(maxRemnants * 2, 12));
         List<MultiBinProblem.BinInput> bins = new ArrayList<>(evalLimit);
         for (int i = 0; i < evalLimit; i++) {
             GlobalPlanningModels.RemnantSnapshot rem = sortedRemnants.get(i);
             double bw = GlobalPlanningModels.floor1(rem.width());
             double bh = GlobalPlanningModels.floor1(rem.length());
-            if (bw <= 0 || bh <= 0 || !canFitAny(bw, bh, demands, pieceGapMm)) {
+            if (bw <= trim.horizontal() + 1e-6 || bh <= trim.vertical() + 1e-6
+                    || !canFitAny(bw, bh, demands, pieceGapMm, constraintPack)) {
                 continue;
             }
             List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
@@ -355,25 +422,7 @@ final class GlobalPlanningSolverSupport {
             return Optional.empty();
         }
         List<NestingProblem.Part> parts = demands.stream()
-                .map(d -> isContour
-                        ? new NestingProblem.Part(
-                                d.id(),
-                                d.name(),
-                                d.shape() != null ? d.shape()
-                                        : NestingProblem.Shape.rectangle(
-                                                GlobalPlanningModels.ceil1(d.width()),
-                                                GlobalPlanningModels.ceil1(d.length())),
-                                d.quantity(),
-                                d.allowRotation(),
-                                d.allowHalfTurn())
-                        : new NestingProblem.Part(
-                                d.id(),
-                                d.name(),
-                                NestingProblem.Shape.rectangle(
-                                        GlobalPlanningModels.ceil1(d.width()),
-                                        GlobalPlanningModels.ceil1(d.length())),
-                                d.quantity(),
-                                d.allowRotation()))
+                .map(d -> toNestingPart(d, isContour, 0.0))
                 .toList();
         double effGap = GlobalPlanningModels.ceil1(Math.max(0.0, pieceGapMm));
         NestingProblem.Process process = isContour
@@ -390,7 +439,8 @@ final class GlobalPlanningSolverSupport {
                 parts,
                 process,
                 resolveAvailableEngine(isContour),
-                Math.max(1, timeLimitSeconds)
+                Math.max(1, timeLimitSeconds),
+                constraintPack
         );
         try {
             return nestingSolver.solveMultiBin(problem);
@@ -467,26 +517,65 @@ final class GlobalPlanningSolverSupport {
                 active.add(new GlobalPlanningModels.NormalizedDemand(
                         d.id(), d.name(), d.width(), d.length(), rem,
                         d.allowRotation(), d.allowHalfTurn(), d.shape(), d.areaMm2(),
-                        d.sourceTaskId(), d.sourceLineId()
+                        d.sourceTaskId(), d.sourceLineId(), d.rule()
                 ));
             }
         }
         return active;
     }
 
+    private static NestingProblem.Part toNestingPart(
+            GlobalPlanningModels.NormalizedDemand d,
+            boolean isContour,
+            double pad
+    ) {
+        NestingProblem.Shape shape = (isContour && d.shape() != null)
+                ? d.shape()
+                : NestingProblem.Shape.rectangle(
+                        GlobalPlanningModels.round1(GlobalPlanningModels.ceil1(d.width()) + pad),
+                        GlobalPlanningModels.round1(GlobalPlanningModels.ceil1(d.length()) + pad));
+        return new NestingProblem.Part(
+                d.id(), d.name(), shape, d.quantity(), d.allowRotation(), d.allowHalfTurn(), d.rule());
+    }
+
+    static boolean isGrainLocked(GlobalPlanningModels.NormalizedDemand d, ConstraintPack pack) {
+        return GlobalPlanningModels.isGrainLocked(d, pack);
+    }
+
+    static boolean isEffectiveRotationAllowed(GlobalPlanningModels.NormalizedDemand d, ConstraintPack pack) {
+        return GlobalPlanningModels.isEffectiveRotationAllowed(d, pack);
+    }
+
+    static double resolveEdgeBandingMm(GlobalPlanningModels.NormalizedDemand d, ConstraintPack pack) {
+        return GlobalPlanningModels.resolveEdgeBandingMm(d, pack);
+    }
+
+    private static boolean isContourDemand(GlobalPlanningModels.NormalizedDemand d) {
+        return GlobalPlanningModels.isContourDemand(d);
+    }
+
     static double minLengthOnRollWidth(GlobalPlanningModels.NormalizedDemand d, double rollWidth) {
-        if (!d.allowRotation()) {
-            return d.length();
+        return minLengthOnRollWidth(d, rollWidth, null);
+    }
+
+    static double minLengthOnRollWidth(
+            GlobalPlanningModels.NormalizedDemand d,
+            double rollWidth,
+            ConstraintPack pack
+    ) {
+        double usableW = rollWidth - GlobalPlanningModels.trimInsets(pack).horizontal();
+        double edgePad = isContourDemand(d) ? 0.0 : 2.0 * resolveEdgeBandingMm(d, pack);
+        double pw = d.width() + edgePad;
+        double pl = d.length() + edgePad;
+        if (!isEffectiveRotationAllowed(d, pack)) {
+            return pl;
         }
-        boolean fitsNormalW = d.width() <= rollWidth + 0.001;
-        boolean fitsRotatedW = d.length() <= rollWidth + 0.001;
+        boolean fitsNormalW = pw <= usableW + 0.001;
+        boolean fitsRotatedW = pl <= usableW + 0.001;
         if (fitsNormalW && fitsRotatedW) {
-            return Math.min(d.length(), d.width());
+            return Math.min(pl, pw);
         }
-        if (fitsRotatedW) {
-            return d.width();
-        }
-        return d.length();
+        return fitsRotatedW ? pw : pl;
     }
 
     static boolean canFitAny(
@@ -495,10 +584,37 @@ final class GlobalPlanningSolverSupport {
             List<GlobalPlanningModels.NormalizedDemand> demands,
             double pieceGapMm
     ) {
-        if (matW <= 0 || matL <= 0) return false;
+        return canFitAny(matW, matL, demands, pieceGapMm, null, 0.0);
+    }
+
+    static boolean canFitAny(
+            double matW,
+            double matL,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            double pieceGapMm,
+            ConstraintPack pack
+    ) {
+        return canFitAny(matW, matL, demands, pieceGapMm, pack, 0.0);
+    }
+
+    static boolean canFitAny(
+            double matW,
+            double matL,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            double pieceGapMm,
+            ConstraintPack pack,
+            double trimStartMm
+    ) {
+        GlobalPlanningModels.TrimInsets trim = GlobalPlanningModels.trimInsets(pack);
+        double effW = matW - trim.horizontal();
+        double effL = matL - trim.topWithStart(trimStartMm) - trim.bottom();
+        if (effW <= 0 || effL <= 0) return false;
         for (GlobalPlanningModels.NormalizedDemand d : demands) {
-            if (d.width() <= matW + 0.001 && d.length() <= matL + 0.001) return true;
-            if (d.allowRotation() && d.length() <= matW + 0.001 && d.width() <= matL + 0.001) return true;
+            double edgePad = isContourDemand(d) ? 0.0 : 2.0 * resolveEdgeBandingMm(d, pack);
+            double pw = d.width() + edgePad;
+            double pl = d.length() + edgePad;
+            if (pw <= effW + 0.001 && pl <= effL + 0.001) return true;
+            if (isEffectiveRotationAllowed(d, pack) && pl <= effW + 0.001 && pw <= effL + 0.001) return true;
         }
         return false;
     }
@@ -515,18 +631,30 @@ final class GlobalPlanningSolverSupport {
             double pieceGapMm,
             double trimStartMm
     ) {
+        return computeOccupiedLengthMm(result, demands, isContour, pieceGapMm, trimStartMm, null);
+    }
+
+    static double computeOccupiedLengthMm(
+            NestingResult result,
+            List<GlobalPlanningModels.NormalizedDemand> demands,
+            boolean isContour,
+            double pieceGapMm,
+            double trimStartMm,
+            ConstraintPack constraintPack
+    ) {
         if (result == null || !result.feasible() || result.placements() == null || result.placements().isEmpty()) {
             return 0.0;
         }
         Map<Integer, GlobalPlanningModels.NormalizedDemand> map = new HashMap<>();
         for (GlobalPlanningModels.NormalizedDemand d : demands) map.put(d.id(), d);
 
-        double maxEndY = trimStartMm;
+        GlobalPlanningModels.TrimInsets trim = GlobalPlanningModels.trimInsets(constraintPack);
+        double maxEndY = trim.topWithStart(trimStartMm);
         double pad = (!isContour && pieceGapMm > 0) ? pieceGapMm : 0.0;
         for (NestingResult.Placement p : result.placements()) {
+            GlobalPlanningModels.NormalizedDemand d = map.get(p.demandId());
             double h = p.shape() != null ? p.shape().height() : 0.0;
             if (pad > 0) {
-                GlobalPlanningModels.NormalizedDemand d = map.get(p.demandId());
                 if (d != null) {
                     boolean rotated = (p.rotationDegrees() % 180) != 0;
                     h = rotated ? d.width() : d.length();
@@ -534,9 +662,10 @@ final class GlobalPlanningSolverSupport {
                     h = Math.max(0.0, h - pad);
                 }
             }
-            maxEndY = Math.max(maxEndY, p.y() + h);
+            double edge = isContour ? 0.0 : resolveEdgeBandingMm(d, constraintPack);
+            maxEndY = Math.max(maxEndY, p.y() + h + edge);
         }
-        return maxEndY;
+        return maxEndY + trim.bottom();
     }
 
     static double computePlacedAreaMm2(

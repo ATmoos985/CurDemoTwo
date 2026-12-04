@@ -5,7 +5,7 @@ import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
 
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
-import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Point;
@@ -55,7 +55,7 @@ public final class PolygonResultValidator {
         double matH = materialShape.height();
         Area material = null;
 
-        ConstraintPipeline pipeline = CurtainConstraintPack.forProblem(input);
+        ConstraintPipeline pipeline = IndustryConstraintPackRegistry.forProblem(input);
         var expandedExclusions = new ArrayList<ContourGeometrySupport.ExpandedExclusion>(
                 input.material().exclusions().size());
         var expandedById = new HashMap<Integer, ContourGeometrySupport.ExpandedExclusion>(

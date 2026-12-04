@@ -31,6 +31,17 @@ function mapFamilyLineToDemand2D(
   overrideId?: number,
   prefixName = false
 ): DemandItem {
+  const r = l.rule;
+  const kitGroupId = l.kitGroupId ?? r?.kitGroupId;
+  const kitRatio = l.kitRatio ?? r?.kitRatio;
+  const grainGroupId = l.grainGroupId ?? r?.grainGroupId;
+  const grainLocked = l.grainLocked ?? r?.grainLocked;
+  const edgeBandingMm = l.edgeBandingMm ?? r?.edgeBandingMm;
+  const role = l.role ?? r?.role;
+  const patternMatch = l.patternMatch ?? r?.patternMatch;
+  const patternAnchorYMm = l.patternAnchorYMm ?? r?.patternAnchorYMm;
+  const patternAnchorXMm = l.patternAnchorXMm ?? r?.patternAnchorXMm;
+  const patternToleranceMm = l.patternToleranceMm ?? r?.patternToleranceMm;
   return {
     id: overrideId ?? l.id,
     name: prefixName ? `${family.name} · ${l.name}` : l.name,
@@ -47,7 +58,18 @@ function mapFamilyLineToDemand2D(
     sourceTaskId: family.id,
     sourceTaskName: family.name,
     sourceLineId: l.id,
-    sizeLabel: l.sizeLabel
+    sizeLabel: l.sizeLabel,
+    ...(kitGroupId ? { kitGroupId } : {}),
+    ...(kitRatio != null ? { kitRatio } : {}),
+    ...(grainGroupId ? { grainGroupId } : {}),
+    ...(typeof grainLocked === 'boolean' ? { grainLocked } : {}),
+    ...(edgeBandingMm != null ? { edgeBandingMm } : {}),
+    ...(role ? { role } : {}),
+    ...(typeof patternMatch === 'boolean' ? { patternMatch } : {}),
+    ...(patternAnchorYMm != null ? { patternAnchorYMm } : {}),
+    ...(patternAnchorXMm != null ? { patternAnchorXMm } : {}),
+    ...(patternToleranceMm != null ? { patternToleranceMm } : {}),
+    ...(r ? { rule: r } : {})
   };
 }
 

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { DemandItem, SlittingOrderLine } from '../../store/studioTypes';
 import { ModalDialog } from '../../components/ModalDialog';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { fmtN } from '../../lib/core/util.js';
+import { formatPartRuleTags } from '../../lib/domain/nesting-request-adapter.js';
 import { DemandRowView, OverviewStats } from './workbenchTypes';
 
 export interface DemandOverviewModalProps {
@@ -50,6 +51,9 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
   removeSlitOrder,
   addSlitOrder
 }) => {
+  const [craftEditOpen, setCraftEditOpen] = useState(false);
+  const demandById = new Map<number, DemandItem>(activeDemands2D.map((d) => [d.id, d]));
+
   return (
     <ModalDialog
       open={open}
@@ -244,6 +248,16 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                           <span className="muted" style={{ fontSize: 11.5 }}>
                             {r.kindText}
                           </span>
+                          {is2D && (() => {
+                            const tags = formatPartRuleTags(demandById.get(Number(r.rawId)));
+                            return tags.length > 0 ? (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginTop: 3 }}>
+                                {tags.map((t) => (
+                                  <span key={t} className="tag kind num" style={{ fontSize: 10 }}>{t}</span>
+                                ))}
+                              </div>
+                            ) : null;
+                          })()}
                         </td>
                         <td className="r num">{r.ordered}</td>
                         <td className="r num" style={{ color: '#059669', fontWeight: 600 }}>
@@ -348,6 +362,16 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                 >
                   {is2D ? '＋ 新增二维裁片规格' : '＋ 新增一维分条规格'}
                 </button>
+                {is2D && (
+                  <button
+                    type="button"
+                    className={`btn sm ${craftEditOpen ? 'soft-accent' : ''}`}
+                    aria-expanded={craftEditOpen}
+                    onClick={() => setCraftEditOpen((v) => !v)}
+                  >
+                    单件契约字段
+                  </button>
+                )}
               </div>
             </div>
             <div style={{ maxHeight: 420, overflowY: 'auto' }}>
@@ -367,96 +391,187 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                   <tbody>
                     {activeDemands2D.map((d, idx) => {
                       const isPoly = d.shape?.type === 'POLYGON';
+                      const ruleTags = formatPartRuleTags(d);
                       return (
-                        <tr key={d.id}>
-                          <td className="num muted">{idx + 1}</td>
-                          <td>
-                            <input
-                              className="field"
-                              style={{ width: '100%' }}
-                              value={d.name}
-                              onChange={(e) => updateDemand2D(d.id, { name: e.target.value })}
-                            />
-                          </td>
-                          <td className="r num">
-                            {isPoly ? (
-                              fmtN(d.width, 1)
-                            ) : (
-                              <NumberInput
-                                className="field num"
-                                style={{ width: 90, textAlign: 'right' }}
-                                min={1}
-                                value={d.width}
-                                onValueChange={(v) => updateDemand2D(d.id, { width: v })}
+                        <React.Fragment key={d.id}>
+                          <tr>
+                            <td className="num muted">{idx + 1}</td>
+                            <td>
+                              <input
+                                className="field"
+                                style={{ width: '100%' }}
+                                value={d.name}
+                                onChange={(e) => updateDemand2D(d.id, { name: e.target.value })}
                               />
-                            )}
-                          </td>
-                          <td className="r num">
-                            {isPoly ? (
-                              fmtN(d.length, 1)
-                            ) : (
+                              {ruleTags.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginTop: 3 }}>
+                                  {ruleTags.map((t) => (
+                                    <span key={t} className="tag kind num" style={{ fontSize: 10 }}>{t}</span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="r num">
+                              {isPoly ? (
+                                fmtN(d.width, 1)
+                              ) : (
+                                <NumberInput
+                                  className="field num"
+                                  style={{ width: 90, textAlign: 'right' }}
+                                  min={1}
+                                  value={d.width}
+                                  onValueChange={(v) => updateDemand2D(d.id, { width: v })}
+                                />
+                              )}
+                            </td>
+                            <td className="r num">
+                              {isPoly ? (
+                                fmtN(d.length, 1)
+                              ) : (
+                                <NumberInput
+                                  className="field num"
+                                  style={{ width: 90, textAlign: 'right' }}
+                                  min={1}
+                                  value={d.length}
+                                  onValueChange={(v) => updateDemand2D(d.id, { length: v })}
+                                />
+                              )}
+                            </td>
+                            <td className="r">
                               <NumberInput
+                                min={0}
+                                max={5000}
+                                fallback={0}
+                                integer
                                 className="field num"
-                                style={{ width: 90, textAlign: 'right' }}
-                                min={1}
-                                value={d.length}
-                                onValueChange={(v) => updateDemand2D(d.id, { length: v })}
+                                style={{ width: 84, textAlign: 'right' }}
+                                value={d.quantity}
+                                onValueChange={(nextQ) => {
+                                  const nextOrd = Math.max(
+                                    d.orderedQty || 0,
+                                    (d.completedQty || 0) + (d.plannedQty || 0) + nextQ
+                                  );
+                                  updateDemand2D(d.id, { quantity: nextQ, orderedQty: nextOrd });
+                                }}
                               />
-                            )}
-                          </td>
-                          <td className="r">
-                            <NumberInput
-                              min={0}
-                              max={5000}
-                              fallback={0}
-                              integer
-                              className="field num"
-                              style={{ width: 84, textAlign: 'right' }}
-                              value={d.quantity}
-                              onValueChange={(nextQ) => {
-                                const nextOrd = Math.max(
-                                  d.orderedQty || 0,
-                                  (d.completedQty || 0) + (d.plannedQty || 0) + nextQ
-                                );
-                                updateDemand2D(d.id, { quantity: nextQ, orderedQty: nextOrd });
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <select
-                              className="field"
-                              style={{ minWidth: 112 }}
-                              aria-label={`${d.name || `规格 ${idx + 1}`} 方向规则`}
-                              value={
-                                d.allowRotation
-                                  ? 'ROTATE_90'
-                                  : d.allowHalfTurn
-                                  ? 'HALF_180'
-                                  : 'FIXED'
-                              }
-                              onChange={(e) => {
-                                const mode = e.target.value;
-                                updateDemand2D(d.id, {
-                                  allowRotation: mode === 'ROTATE_90',
-                                  allowHalfTurn: mode === 'HALF_180'
-                                });
-                              }}
-                            >
-                              <option value="FIXED">0° 单向</option>
-                              <option value="HALF_180">允许 180°</option>
-                              <option value="ROTATE_90">允许 90°</option>
-                            </select>
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className="btn sm"
-                              onClick={() => removeDemand2D(d.id)}
-                            >
-                              删除
-                            </button>
-                          </td>
-                        </tr>
+                            </td>
+                            <td>
+                              <select
+                                className="field"
+                                style={{ minWidth: 112 }}
+                                aria-label={`${d.name || `规格 ${idx + 1}`} 方向规则`}
+                                value={
+                                  d.allowRotation
+                                    ? 'ROTATE_90'
+                                    : d.allowHalfTurn
+                                    ? 'HALF_180'
+                                    : 'FIXED'
+                                }
+                                onChange={(e) => {
+                                  const mode = e.target.value;
+                                  updateDemand2D(d.id, {
+                                    allowRotation: mode === 'ROTATE_90',
+                                    allowHalfTurn: mode === 'HALF_180'
+                                  });
+                                }}
+                              >
+                                <option value="FIXED">0° 单向</option>
+                                <option value="HALF_180">允许 180°</option>
+                                <option value="ROTATE_90">允许 90°</option>
+                              </select>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn sm"
+                                onClick={() => removeDemand2D(d.id)}
+                              >
+                                删除
+                              </button>
+                            </td>
+                          </tr>
+                          {craftEditOpen && (
+                            <tr>
+                              <td />
+                              <td colSpan={6} style={{ background: 'var(--panel-header, rgba(148,163,184,0.08))', padding: '6px 10px' }}>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 11.5 }}>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span>角色</span>
+                                    <select
+                                      className="field"
+                                      style={{ height: 26, fontSize: 11.5 }}
+                                      value={d.role ?? d.rule?.role ?? 'MAIN'}
+                                      onChange={(e) => updateDemand2D(d.id, { role: e.target.value as 'MAIN' | 'AUXILIARY' })}
+                                    >
+                                      <option value="MAIN">主片</option>
+                                      <option value="AUXILIARY">辅片</option>
+                                    </select>
+                                  </label>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(d.patternMatch ?? d.rule?.patternMatch)}
+                                      onChange={(e) => updateDemand2D(d.id, { patternMatch: e.target.checked })}
+                                    />
+                                    <span>对花</span>
+                                  </label>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(d.grainLocked ?? d.rule?.grainLocked)}
+                                      onChange={(e) => updateDemand2D(d.id, { grainLocked: e.target.checked })}
+                                    />
+                                    <span>顺纹锁0°</span>
+                                  </label>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span>封边mm</span>
+                                    <NumberInput
+                                      min={0}
+                                      max={50}
+                                      step={0.5}
+                                      className="field num"
+                                      style={{ width: 64, height: 26 }}
+                                      value={d.edgeBandingMm ?? d.rule?.edgeBandingMm ?? 0}
+                                      onValueChange={(v) => updateDemand2D(d.id, { edgeBandingMm: v })}
+                                    />
+                                  </label>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span>齐套组</span>
+                                    <input
+                                      className="field"
+                                      style={{ width: 82, height: 26, fontSize: 11.5 }}
+                                      placeholder="KIT-A"
+                                      value={d.kitGroupId ?? d.rule?.kitGroupId ?? ''}
+                                      onChange={(e) => updateDemand2D(d.id, { kitGroupId: e.target.value })}
+                                    />
+                                  </label>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span>比例</span>
+                                    <NumberInput
+                                      min={1}
+                                      max={100}
+                                      integer
+                                      className="field num"
+                                      style={{ width: 52, height: 26 }}
+                                      value={d.kitRatio ?? d.rule?.kitRatio ?? 1}
+                                      onValueChange={(v) => updateDemand2D(d.id, { kitRatio: v })}
+                                    />
+                                  </label>
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span>倒顺毛组</span>
+                                    <input
+                                      className="field"
+                                      style={{ width: 82, height: 26, fontSize: 11.5 }}
+                                      placeholder="G1"
+                                      value={d.grainGroupId ?? d.rule?.grainGroupId ?? ''}
+                                      onChange={(e) => updateDemand2D(d.id, { grainGroupId: e.target.value })}
+                                    />
+                                  </label>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>

@@ -111,7 +111,8 @@ test('SHEET_METAL profile and 4 standard CONSTRAINT_PACKS align with backend Con
         'leadInMm',
         'thermalSpreadRadiusMm',
         'enforceWoodGrain',
-        'edgeBandingAllowanceMm'
+        'edgeBandingAllowanceMm',
+        'microJointMinEdgeMm'
     ];
     for (const packId of ['curtain', 'board', 'garment', 'sheet-metal']) {
         const pk = CONSTRAINT_PACKS[packId];

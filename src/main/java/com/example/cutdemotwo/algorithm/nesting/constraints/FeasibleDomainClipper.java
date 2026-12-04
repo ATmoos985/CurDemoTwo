@@ -13,6 +13,11 @@ public interface FeasibleDomainClipper {
         return new double[]{minX, maxX};
     }
 
+    /** 裁剪该裁片可用的 Y 有效区间 [minY, maxY]（如上下修边禁区）。 */
+    default double[] clipYBounds(NestingProblem problem, NestingProblem.Part part, double minY, double maxY) {
+        return new double[]{minY, maxY};
+    }
+
     /** 过滤该裁片必须硬避让的禁入区列表（如辅片放行轻微/ALLOW_AUXILIARY 疵点）。 */
     default List<NestingProblem.Exclusion> hardExclusionsFor(NestingProblem problem, NestingProblem.Part part) {
         return problem.material().exclusions();

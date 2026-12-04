@@ -22,6 +22,7 @@ import com.example.cutdemotwo.business.model.SolveRequest;
 import com.example.cutdemotwo.business.model.SolveResponse;
 import com.example.cutdemotwo.contracts.geometry.Defect;
 import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.persistence.FileInventoryStore;
 import org.junit.jupiter.api.Test;
@@ -1643,5 +1644,169 @@ class GlobalPlanningAndCostTests {
         assertEquals(1, fallbackRes.placedByRoll());
         assertEquals(0, fallbackRes.unplacedPieces());
         assertArrayEquals(snapshotBefore, Files.readAllBytes(stateFile));
+    }
+
+    @Test
+    void multiMaterialPropagatesConstraintPackAndPartRuleThroughDemandPoolAndSolver() throws Exception {
+        Path stateFile = temp.resolve("constraint-pack-multi-material.json");
+        FileInventoryStore store = new FileInventoryStore(stateFile.toString());
+        RemnantService inv = new RemnantService(store, false);
+        SolverFactory delegateSolver = createSolver();
+        SchedulingStudioService studio = new SchedulingStudioService(inv, delegateSolver, new ToolpathOptimizerService());
+
+        // 1. 需求池持久化单件 PartRule，且无 rule 行不序列化/不输出 rule 字段，不同 rule 不误合并
+        var doorRule = new NestingProblem.PartRule(
+                null, null, null, null, null, null, null, "KIT-CAB", 1, Boolean.TRUE, 2.0);
+        var panelRule = new NestingProblem.PartRule(
+                null, null, null, null, null, null, null, "KIT-CAB", 2, Boolean.TRUE, 1.5);
+        Map<String, Object> savedFamily = studio.saveOrMergeDemandFamily(new SchedulingStudioService.SaveDemandFamilyCommand(
+                null, null, "板材成套衣柜单", "BOARD-M1", "SO-BOARD-01", "RECT_2D",
+                2440.0, 0.0, 0.0, null, null, null, null, null, null,
+                List.of(
+                        new SchedulingStudioService.DemandLineInput(
+                                1, "柜门板", 500, 800, 1, true, null, null, null, null, null, null, null, doorRule),
+                        new SchedulingStudioService.DemandLineInput(
+                                2, "层板", 400, 600, 2, true, null, null, null, null, null)
+                )
+        ));
+        String taskId = (String) savedFamily.get("id");
+
+        // 合并相同尺寸但不同 rule 的行应新增独立行，合并同 rule 的行应累加数量
+        studio.saveOrMergeDemandFamily(new SchedulingStudioService.SaveDemandFamilyCommand(
+                null, taskId, null, null, null, null,
+                null, null, null, null, null, null, null, null, null,
+                List.of(
+                        new SchedulingStudioService.DemandLineInput(
+                                null, "柜门板", 500, 800, 1, true, null, null, null, null, null, null, null, doorRule),
+                        new SchedulingStudioService.DemandLineInput(
+                                null, "层板", 400, 600, 2, true, null, null, null, null, null, null, null, panelRule)
+                )
+        ));
+
+        RemnantService reloadedInv = new RemnantService(new FileInventoryStore(stateFile.toString()), false);
+        SchedulingStudioService reloadedStudio = new SchedulingStudioService(reloadedInv, delegateSolver, new ToolpathOptimizerService());
+        Map<String, Object> fetched = reloadedStudio.getDemandFamily(taskId);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> lines = (List<Map<String, Object>>) fetched.get("lines");
+        assertEquals(3, lines.size(), "同尺寸不同 PartRule 不得误合并，同 rule 应正常合并");
+        assertEquals(2, ((Number) lines.get(0).get("orderedQty")).intValue());
+        assertEquals(doorRule, lines.get(0).get("rule"));
+        assertFalse(lines.get(1).containsKey("rule"), "未设置 rule 的旧式需求行 DTO 不应输出 rule 字段");
+        assertEquals(panelRule, lines.get(2).get("rule"));
+
+        // 2. 准备 1220mm 宽板材母卷 + 700mm 窄卷 + 800x1200 可用料头，捕获全部传递给 NestingSolver 的问题对象
+        inv.saveOrUpdateMotherRoll(new MotherRollInfo(
+                "ROLL-BOARD-1220", "BOARD-M1", "BAT-B1", "板厂", "实木颗粒板", "胡桃木", 700.0, "木板", 1220.0, 8000.0, "B-01"));
+        inv.saveOrUpdateMotherRoll(new MotherRollInfo(
+                "ROLL-BOARD-NARROW", "BOARD-NARROW", "BAT-B2", "板厂", "窄板", "胡桃木", 700.0, "木板", 700.0, 5000.0, "B-02"));
+        RemnantStock remBoard = new RemnantStock("REM-BOARD-1", 800, 1200, "RB-1", "BOARD-M1", "AVAILABLE", "ROLL-BOARD-1220", false, "");
+        remBoard.setBatchNo("BAT-B1");
+        remBoard.setColor("胡桃木");
+        inv.registerRemnant(remBoard);
+
+        List<NestingProblem> capturedSingleProblems = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<com.example.cutdemotwo.contracts.nesting.MultiBinProblem> capturedMultiBinProblems =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.example.cutdemotwo.algorithm.api.NestingSolver capturingSolver =
+                new com.example.cutdemotwo.algorithm.api.NestingSolver() {
+                    @Override public List<com.example.cutdemotwo.contracts.nesting.EngineCapabilities> capabilities() {
+                        return delegateSolver.capabilities();
+                    }
+                    @Override public String fallbackFor(String engine) { return delegateSolver.fallbackFor(engine); }
+                    @Override public com.example.cutdemotwo.contracts.jobs.ProblemCheck validateProblem(
+                            NestingProblem p, boolean allowFallback) {
+                        return delegateSolver.validateProblem(p, allowFallback);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult solve(
+                            NestingProblem p, boolean allowFallback) {
+                        capturedSingleProblems.add(p);
+                        return delegateSolver.solve(p, allowFallback);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult validateMarkerSeed(
+                            NestingProblem p, List<com.example.cutdemotwo.contracts.jobs.OptimizationRequest.InitialPlacement> poses) {
+                        return delegateSolver.validateMarkerSeed(p, poses);
+                    }
+                    @Override public com.example.cutdemotwo.contracts.nesting.NestingResult validateAdjustment(
+                            NestingProblem p, List<PlacedPiece> pieces) {
+                        return delegateSolver.validateAdjustment(p, pieces);
+                    }
+                    @Override public List<com.example.cutdemotwo.contracts.nesting.NestingResult.Placement> validateContourAdjustment(
+                            NestingProblem p, List<PlacedPiece> pieces) {
+                        return delegateSolver.validateContourAdjustment(p, pieces);
+                    }
+                    @Override public java.util.Optional<com.example.cutdemotwo.contracts.nesting.MultiBinResult> solveMultiBin(
+                            com.example.cutdemotwo.contracts.nesting.MultiBinProblem problem) {
+                        capturedMultiBinProblems.add(problem);
+                        return delegateSolver.solveMultiBin(problem);
+                    }
+                };
+
+        GlobalPlanningService planning = new GlobalPlanningService(inv, capturingSolver);
+        ConstraintPack boardPack = ConstraintPack.board();
+
+        // 3. 验证单卷 + 料头联合排产正确透传 constraintPack 与 demands[].rule 并严格执行 10mm 四边修边、0° 顺纹锁角与封边留量
+        var res = planning.planMultiMaterial(new GlobalPlanningService.MultiMaterialPlanRequest(
+                null, "BOARD-M1", "BAT-B1", "胡桃木", true, 2, List.of("ROLL-BOARD-1220"),
+                6000L, 0.0, 0.0,
+                List.of(
+                        new GlobalPlanningService.DemandItem(
+                                1, "柜门板", 500, 800, 2, true, null, null, null, null, doorRule),
+                        new GlobalPlanningService.DemandItem(
+                                2, "层板", 400, 600, 2, true, null, null, null, null, panelRule)
+                ),
+                false,
+                boardPack
+        ));
+
+        assertEquals(4, res.totalRequestedPieces());
+        assertEquals(0, res.unplacedPieces(), "应通过料头或 1220mm 母卷完成全部 4 件排产");
+        assertFalse(capturedSingleProblems.isEmpty(), "应调用 NestingSolver.solve");
+        assertTrue(capturedMultiBinProblems.stream().allMatch(mb -> boardPack.equals(mb.constraintPack())),
+                "多板料头调用必须透传 constraintPack");
+        for (NestingProblem p : capturedSingleProblems) {
+            assertEquals(boardPack, p.constraintPack(), "每次 NestingSolver.solve 都必须透传 constraintPack");
+            assertEquals(doorRule, p.parts().stream().filter(pt -> pt.id() == 1).findFirst().orElseThrow().rule());
+            assertEquals(panelRule, p.parts().stream().filter(pt -> pt.id() == 2).findFirst().orElseThrow().rule());
+        }
+        for (GlobalPlanningService.RemnantAllocation remAlloc : res.remnantAllocations()) {
+            for (GlobalPlanningService.PlacementSnapshot ps : remAlloc.placements()) {
+                assertEquals(0, ps.rotationDegrees(), "顺纹锁角后料头裁片必须保持 0°");
+                assertFalse(ps.rotated());
+                assertTrue(ps.x() >= 10.0 - 0.01 && ps.x() + ps.w() <= remAlloc.widthMm() - 10.0 + 0.01);
+                assertTrue(ps.y() >= 10.0 - 0.01 && ps.y() + ps.l() <= remAlloc.lengthMm() - 10.0 + 0.01);
+            }
+        }
+        for (GlobalPlanningService.RollOption rollOpt : res.rollOptions()) {
+            for (GlobalPlanningService.PlacementSnapshot ps : rollOpt.placements()) {
+                assertEquals(0, ps.rotationDegrees(), "顺纹锁角后母卷裁片必须保持 0°");
+                assertFalse(ps.rotated());
+                assertTrue(ps.x() >= 10.0 - 0.01 && ps.x() + ps.w() <= rollOpt.widthMm() - 10.0 + 0.01,
+                        "母卷裁片 X 须遵守左右 10mm 修边: " + ps);
+                assertTrue(ps.y() >= 10.0 - 0.01 && ps.y() + ps.l() <= rollOpt.estimatedCutLengthMm() - 10.0 + 0.01,
+                        "母卷裁片 Y 须遵守上下 10mm 修边: " + ps);
+            }
+        }
+
+        // 4. 对照验证：700mm 窄卷上宽 800 x 长 500 裁片虽然 allowRotation=true，但受 boardPack 顺纹锁角限制禁止 90° 旋转，必被拦截
+        var lockedNarrowRes = planning.planMultiMaterial(new GlobalPlanningService.MultiMaterialPlanRequest(
+                null, "BOARD-NARROW", null, null, false, 0, List.of("ROLL-BOARD-NARROW"),
+                3000L, 0.0, 0.0,
+                List.of(new GlobalPlanningService.DemandItem(
+                        1, "宽门板", 800, 500, 1, true, null, null, null, null, doorRule)),
+                false,
+                boardPack
+        ));
+        assertEquals(0, lockedNarrowRes.placedByRoll(), "顺纹锁角时 800mm 宽件不得旋转 90° 放入 700mm 窄卷");
+        assertEquals(1, lockedNarrowRes.unplacedPieces());
+
+        // 5. 非法负数 constraintPack 必须抛出 IllegalArgumentException（对应 HTTP 400）
+        assertThrows(IllegalArgumentException.class, () -> planning.planMultiMaterial(
+                new GlobalPlanningService.MultiMaterialPlanRequest(
+                        null, "BOARD-M1", null, null, false, 0, null, 2000L, 0.0, 0.0,
+                        List.of(new GlobalPlanningService.DemandItem(1, "门板", 400, 500, 1, false, null, null)),
+                        false,
+                        new ConstraintPack("bad", "负微连", 0, 0, 0, 0, 0, 1000L, false, 0, 0, false, 0, -0.5)
+                )
+        ));
     }
 }

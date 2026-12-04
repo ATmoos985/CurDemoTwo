@@ -12,7 +12,7 @@ import com.example.cutdemotwo.algorithm.nesting.CutKernelMultiBinCodec.ProtocolR
 import com.example.cutdemotwo.algorithm.nesting.CutKernelMultiBinCodec.ProtocolRequest;
 import com.example.cutdemotwo.algorithm.nesting.CutKernelMultiBinCodec.ProtocolResponse;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
-import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.algorithm.runtime.IsolatedProcessRunner;
 import com.example.cutdemotwo.algorithm.toolpath.CutBoundaryCompletionService;
 import com.example.cutdemotwo.algorithm.toolpath.ToolpathOptimizerService;
@@ -377,7 +377,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         long rollWUnits = CutKernelMultiBinCodec.nativeUnits(frame.width());
         long rollHUnits = CutKernelMultiBinCodec.nativeUnits(activeL);
         boolean horizontalFirst = !"vertical".equalsIgnoreCase(req.process().firstStageOrientation());
-        ConstraintPipeline pipeline = CurtainConstraintPack.forProblem(req);
+        ConstraintPipeline pipeline = IndustryConstraintPackRegistry.forProblem(req);
         NestingProblem.FabricRule fabricRule = req.material().fabricRule();
         ConstraintPack pack = req.constraintPack();
 

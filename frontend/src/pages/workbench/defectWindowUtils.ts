@@ -11,6 +11,9 @@ export interface RawRollDefect {
   typeName?: string | null;
   defectType?: string | null;
   label?: string | null;
+  severity?: number | null;
+  avoidanceStrategy?: string | null;
+  avoidancePolicy?: string | null;
 }
 
 /** 投影到工位局部坐标、已完成扩边裁切并可供求解器直接使用的疵点禁区。 */
@@ -21,6 +24,8 @@ export interface SolverWindowDefect {
   w: number;
   h: number;
   margin: 0;
+  severity?: number;
+  avoidanceStrategy?: string;
 }
 
 /** 消除二进制浮点尾数误差（如 0.30000000000000004 或 -0），保留 0.1mm 级及更高合法精度。 */
@@ -52,6 +57,8 @@ interface ClippedWindowDefect {
   fullyInsideWindow: boolean;
   bodyOutsideWindow: boolean;
   baseLabel: string;
+  severity?: number;
+  avoidanceStrategy?: string;
 }
 
 /**
@@ -105,6 +112,17 @@ function clipDefectsToWindow(
     const bodyOutsideWindow =
       dx + dw <= 0 || dx >= safeWidth || dy + dh <= safeStartY || dy >= endY;
 
+    const rawSev =
+      d.severity !== null && d.severity !== undefined && typeof d.severity !== 'boolean'
+        ? Math.floor(Number(d.severity))
+        : NaN;
+    const severity = Number.isInteger(rawSev) && rawSev >= 1 && rawSev <= 4 ? rawSev : undefined;
+    const rawStrategy = d.avoidanceStrategy ?? d.avoidancePolicy;
+    const avoidanceStrategy =
+      typeof rawStrategy === 'string' && rawStrategy.trim()
+        ? rawStrategy.trim().toUpperCase()
+        : undefined;
+
     projected.push({
       id: d.id ?? idx + 1,
       rawX: dx,
@@ -118,7 +136,9 @@ function clipDefectsToWindow(
       clipH,
       fullyInsideWindow,
       bodyOutsideWindow,
-      baseLabel: String(d.label || d.typeName || d.defectType || '疵点')
+      baseLabel: String(d.label || d.typeName || d.defectType || '疵点'),
+      ...(severity !== undefined ? { severity } : {}),
+      ...(avoidanceStrategy ? { avoidanceStrategy } : {})
     });
   }
 
@@ -144,7 +164,9 @@ export function projectWindowDefectsForSolver(
       y: item.clipLocalY,
       w: item.clipW,
       h: item.clipH,
-      margin: 0
+      margin: 0,
+      ...(item.severity !== undefined ? { severity: item.severity } : {}),
+      ...(item.avoidanceStrategy ? { avoidanceStrategy: item.avoidanceStrategy } : {})
     })
   );
 }

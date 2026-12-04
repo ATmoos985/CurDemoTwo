@@ -7,6 +7,8 @@ import {
   toBoardDefectsFromSchemeSnapshot,
   type MultiMaterialPlanResponse
 } from '../multiMaterialWorkbenchUtils';
+import { projectWindowDefectsForSolver } from '../defectWindowUtils';
+import { buildConstraintPackPayload } from '../../../lib/domain/industry-profiles.js';
 import type { DemandItem } from '../../../store/useStudioStore';
 
 const samplePolygonShape = {
@@ -141,6 +143,71 @@ describe('多料头 + 多母卷工作台联排请求构造', () => {
       trimStartMm: 0
     });
     expect(empty.error).toContain('裁片需求');
+  });
+
+  it('透传 constraintPack 与单件级 PartRule，defectWindowUtils 保留 severity 与 avoidanceStrategy', () => {
+    const pack = buildConstraintPackPayload('board', { microJointMinEdgeMm: 20 });
+    const built = buildMultiMaterialWorkbenchRequest({
+      demands: [
+        {
+          ...sampleDemands[1],
+          kitGroupId: 'KIT-CAB',
+          kitRatio: 2,
+          grainGroupId: 'OAK-1',
+          grainLocked: true,
+          edgeBandingMm: 1.5,
+          role: 'MAIN',
+          patternMatch: false
+        }
+      ],
+      preferRemnants: true,
+      maxRemnants: 4,
+      pieceGapMm: 2,
+      trimStartMm: 10,
+      constraintPack: pack
+    });
+
+    expect(built.error).toBeUndefined();
+    expect(built.payload!.constraintPack).toMatchObject({
+      packId: 'board',
+      enforceWoodGrain: true,
+      edgeBandingAllowanceMm: 1,
+      microJointMinEdgeMm: 20
+    });
+    expect(built.payload!.demands[0].rule).toEqual({
+      role: 'MAIN',
+      patternMatch: false,
+      grainGroupId: 'OAK-1',
+      kitGroupId: 'KIT-CAB',
+      kitRatio: 2,
+      grainLocked: true,
+      edgeBandingMm: 1.5
+    });
+
+    const defects = projectWindowDefectsForSolver(
+      [
+        {
+          id: 'D1',
+          x: 100,
+          y: 200,
+          w: 50,
+          h: 40,
+          margin: 10,
+          severity: 1,
+          avoidanceStrategy: 'ALLOW_AUXILIARY'
+        }
+      ],
+      0,
+      2000,
+      1500,
+      20
+    );
+    expect(defects).toHaveLength(1);
+    expect(defects[0]).toMatchObject({
+      id: 'D1',
+      severity: 1,
+      avoidanceStrategy: 'ALLOW_AUXILIARY'
+    });
   });
 });
 

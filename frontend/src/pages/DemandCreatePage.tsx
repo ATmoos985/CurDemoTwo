@@ -12,6 +12,7 @@ import type {
 } from '../store/studioTypes';
 import { requestJSON, toast } from '../lib/core/util.js';
 import { parseDemandJSON, importGroups } from '../lib/domain/demand-import-model.js';
+import { extractPartRule } from '../lib/domain/nesting-request-adapter.js';
 import { DxfImportWizardModal, ParsedDxfResult } from '../components/DxfImportWizardModal';
 import { NextStepBanner } from '../components/ui/NextStepBanner';
 import { AuthSession } from '../utils/authClient';
@@ -288,16 +289,20 @@ export const DemandCreatePage: React.FC<{
         : /\.dxf$/i.test(fileName) || hasPoly
         ? 'CONTOUR_2D'
         : 'RECT_2D';
-    const mapped: DraftLine[] = grp.demands.map((d: any, idx: number) => ({
-      name: d.name || `识别规格 #${idx + 1}`,
-      width: Number(d.width) || 0,
-      length: Number(d.length) || 0,
-      quantity: Math.max(1, Number(d.quantity || d.demand) || 1),
-      allowRotation: inferredDim !== 'SLITTING_1D' && Boolean(d.allowRotation),
-      allowHalfTurn: inferredDim !== 'SLITTING_1D' && Boolean(d.allowHalfTurn),
-      surfaceTreatment: d.surfaceTreatment || undefined,
-      shape: d.shape || undefined
-    }));
+    const mapped: DraftLine[] = grp.demands.map((d: any, idx: number) => {
+      const rule = extractPartRule(d);
+      return {
+        name: d.name || `识别规格 #${idx + 1}`,
+        width: Number(d.width) || 0,
+        length: Number(d.length) || 0,
+        quantity: Math.max(1, Number(d.quantity || d.demand) || 1),
+        allowRotation: inferredDim !== 'SLITTING_1D' && Boolean(d.allowRotation),
+        allowHalfTurn: inferredDim !== 'SLITTING_1D' && Boolean(d.allowHalfTurn),
+        surfaceTreatment: d.surfaceTreatment || undefined,
+        shape: d.shape || undefined,
+        ...(rule ? { ...rule, rule } : {})
+      };
+    });
     if (inferredDim === 'SLITTING_1D' && mapped[0]?.length > 0) {
       setFixedLen1D(mapped[0].length);
     }
@@ -471,19 +476,23 @@ export const DemandCreatePage: React.FC<{
         totalOverCap: is1D ? overCap1D : 0,
         pieceGapMm: is1D ? 0 : pieceGapMm,
         trimStartMm: is1D ? 0 : trimStartMm,
-        demands: valid.map((d, idx) => ({
-          id: idx + 1,
-          name: d.name || `规格 #${idx + 1}`,
-          width: Number(d.width),
-          length: is1D ? fixedLen1D : Number(d.length),
-          quantity: Number(d.quantity),
-          allowRotation: !is1D && Boolean(d.allowRotation),
-          allowHalfTurn: !is1D && Boolean(d.allowHalfTurn),
-          sizeLabel: d.sizeLabel || undefined,
-          sourceTemplateId: d.sourceTemplateId || undefined,
-          surfaceTreatment: d.surfaceTreatment || undefined,
-          shape: d.shape || undefined
-        }))
+        demands: valid.map((d, idx) => {
+          const rule = !is1D ? extractPartRule(d) : null;
+          return {
+            id: idx + 1,
+            name: d.name || `规格 #${idx + 1}`,
+            width: Number(d.width),
+            length: is1D ? fixedLen1D : Number(d.length),
+            quantity: Number(d.quantity),
+            allowRotation: !is1D && Boolean(d.allowRotation),
+            allowHalfTurn: !is1D && Boolean(d.allowHalfTurn),
+            sizeLabel: d.sizeLabel || undefined,
+            sourceTemplateId: d.sourceTemplateId || undefined,
+            surfaceTreatment: d.surfaceTreatment || undefined,
+            shape: d.shape || undefined,
+            ...(rule ? { rule } : {})
+          };
+        })
       });
 
       const launchPreset = buildLaunchPreset();

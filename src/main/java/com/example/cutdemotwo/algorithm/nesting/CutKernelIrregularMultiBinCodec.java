@@ -102,12 +102,14 @@ final class CutKernelIrregularMultiBinCodec {
         double thermalSpreadRadiusMm = pack != null && Double.isFinite(pack.thermalSpreadRadiusMm())
                 ? Math.max(0.0, pack.thermalSpreadRadiusMm()) : 0.0;
         double thermalPenaltyWeight = thermalSpreadRadiusMm > 0.0 ? 1.0 : 0.0;
+        double microJointMinEdgeMm = pack != null && Double.isFinite(pack.microJointMinEdgeMm())
+                ? Math.max(0.0, pack.microJointMinEdgeMm()) : 0.0;
 
         ProtocolMultiBinRequest payload = new ProtocolMultiBinRequest(
                 true,
                 problem.schemaVersion() != null && !problem.schemaVersion().isBlank() ? problem.schemaVersion() : "1",
                 mode, strategy, CutKernelIrregularEngine.nativeTimeLimitMs(timeLimitSec), threads,
-                pieceGap, kerf, commonEdgeBonus, leadInMm, thermalSpreadRadiusMm, thermalPenaltyWeight, 0.0,
+                pieceGap, kerf, commonEdgeBonus, leadInMm, thermalSpreadRadiusMm, thermalPenaltyWeight, microJointMinEdgeMm,
                 binSpecs, itemSpecs);
         return JSON.writeValueAsString(payload);
     }

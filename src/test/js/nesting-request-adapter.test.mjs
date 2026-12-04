@@ -421,18 +421,19 @@ test('constraintPack 与 kitGroupId/kitRatio 可选透传且缺省保持完全�
     assert.equal(withPackAndKit.error, null);
     assert.deepEqual(withPackAndKit.request.problem.constraintPack, {
         packId: 'sheet-metal',
-        name: '钣金 · 激光下料',
+        name: '钣金激光',
         trimLeftMm: 5,
         trimRightMm: 5,
         trimTopMm: 5,
         trimBottomMm: 5,
-        commonEdgeBonus: 0.85,
+        commonEdgeBonus: 2.5,
         stagnationMs: 1600,
         kitBindingEnabled: false,
         leadInMm: 3,
         thermalSpreadRadiusMm: 40,
         enforceWoodGrain: false,
-        edgeBandingAllowanceMm: 0
+        edgeBandingAllowanceMm: 0,
+        microJointMinEdgeMm: 0
     });
     assert.deepEqual(withPackAndKit.request.problem.parts[0].rule, {
         kitGroupId: 'DOOR-SET-A',

@@ -124,15 +124,26 @@ public class SchedulingStudioService {
             String surfaceTreatment,
             NestingProblem.Shape shape,
             String sourceTaskId,
-            Integer sourceLineId
+            Integer sourceLineId,
+            NestingProblem.PartRule rule
     ) implements StudioCommandContracts.DemandLineView {
+        public DemandLineInput(
+                Integer id, String name, double width, double length, int quantity,
+                Boolean allowRotation, Boolean allowHalfTurn, String sizeLabel,
+                String sourceTemplateId, String surfaceTreatment, NestingProblem.Shape shape,
+                String sourceTaskId, Integer sourceLineId
+        ) {
+            this(id, name, width, length, quantity, allowRotation, allowHalfTurn, sizeLabel,
+                    sourceTemplateId, surfaceTreatment, shape, sourceTaskId, sourceLineId, null);
+        }
+
         public DemandLineInput(
                 Integer id, String name, double width, double length, int quantity,
                 Boolean allowRotation, Boolean allowHalfTurn, String sizeLabel,
                 String sourceTemplateId, String surfaceTreatment, NestingProblem.Shape shape
         ) {
             this(id, name, width, length, quantity, allowRotation, allowHalfTurn, sizeLabel,
-                    sourceTemplateId, surfaceTreatment, shape, null, null);
+                    sourceTemplateId, surfaceTreatment, shape, null, null, null);
         }
     }
 

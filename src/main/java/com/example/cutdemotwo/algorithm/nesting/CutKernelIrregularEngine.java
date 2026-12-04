@@ -9,8 +9,8 @@ import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.
 import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.ProtocolPlacement;
 import com.example.cutdemotwo.algorithm.nesting.CutKernelIrregularMultiBinCodec.ProtocolPoint;
 import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
-import com.example.cutdemotwo.algorithm.nesting.constraints.CurtainConstraintPack;
 import com.example.cutdemotwo.algorithm.nesting.constraints.GrainGroupRule;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.algorithm.nesting.constraints.PatternRepeatRule;
 import com.example.cutdemotwo.algorithm.runtime.IsolatedProcessRunner;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
@@ -339,7 +339,8 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
 
         List<ProtocolExclusion> exclusions = CutKernelIrregularMultiBinCodec.buildExclusions(problem.material().exclusions());
 
-        ConstraintPipeline pipeline = CurtainConstraintPack.forProblem(problem);
+        ConstraintPipeline pipeline = IndustryConstraintPackRegistry.forProblem(problem);
+        ConstraintPack pack = problem.constraintPack();
         FabricRule fabricRule = problem.material().fabricRule();
         boolean useExplicitHardDefects = !pipeline.isNoop();
 
@@ -374,9 +375,11 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                     ? fabricRule.phaseYMm() : 0.0;
             double patternTolerance = PatternRepeatRule.toleranceMm(part);
 
-            List<Integer> allowedAngles = GrainGroupRule.normalizedGroupId(part) != null
-                    ? GrainGroupRule.allowedAnglesForPart(problem, part)
-                    : part.contourAngles();
+            List<Integer> allowedAngles = CutKernelMultiBinCodec.isGrainLocked(pack, part)
+                    ? List.of(0)
+                    : (GrainGroupRule.normalizedGroupId(part) != null
+                            ? GrainGroupRule.allowedAnglesForPart(problem, part)
+                            : part.contourAngles());
             List<ProtocolOrientation> orientations = CutKernelIrregularMultiBinCodec.buildOrientations(
                     part, allowedAngles, hasPattern);
 
@@ -402,7 +405,6 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             ));
         }
 
-        ConstraintPack pack = problem.constraintPack();
         double trimLeft = pack != null ? Math.max(0.0, pack.trimLeftMm()) : 0.0;
         double trimRight = pack != null ? Math.max(0.0, pack.trimRightMm()) : 0.0;
         double trimTop = pack != null ? Math.max(0.0, pack.trimTopMm()) : 0.0;
@@ -413,7 +415,8 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         double thermalSpreadRadiusMm = pack != null && Double.isFinite(pack.thermalSpreadRadiusMm())
                 ? Math.max(0.0, pack.thermalSpreadRadiusMm()) : 0.0;
         double thermalPenaltyWeight = thermalSpreadRadiusMm > 0.0 ? 1.0 : 0.0;
-        double microJointMinEdgeMm = 0.0;
+        double microJointMinEdgeMm = pack != null && Double.isFinite(pack.microJointMinEdgeMm())
+                ? Math.max(0.0, pack.microJointMinEdgeMm()) : 0.0;
         boolean streamIncumbents = IncumbentStreamContext.hasListener();
 
         ProtocolRequest payload = new ProtocolRequest(

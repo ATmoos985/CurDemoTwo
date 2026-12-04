@@ -2,8 +2,11 @@ import React, { RefObject, useEffect, useRef } from 'react';
 import type {
   DemandCluster,
   DemandFamilySummary,
+  DemandItem,
   ShapeGeometry
 } from '../../store/studioTypes';
+import { useStudioStore } from '../../store/useStudioStore';
+import { formatPartRuleTags } from '../../lib/domain/nesting-request-adapter.js';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { CollapseLeftIcon } from '../../components/ui/LayoutIcons';
 import { DemandRowView, OverviewStats } from './workbenchTypes';
@@ -96,6 +99,7 @@ export interface WorkbenchDemandSidebarProps {
   onToggleFilterLinkedOrdersOnly: () => void;
   onOpenOverview: (tab: 'progress' | 'edit') => void;
   onAddBlankDemand: () => void;
+  activeDemands2D?: DemandItem[];
 }
 
 export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
@@ -133,8 +137,12 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
   filterLinkedOrdersOnly,
   onToggleFilterLinkedOrdersOnly,
   onOpenOverview,
-  onAddBlankDemand
+  onAddBlankDemand,
+  activeDemands2D
 }) => {
+  const storeDemands2D = useStudioStore((s) => s.activeDemands2D);
+  const resolvedDemands2D = activeDemands2D ?? storeDemands2D;
+  const demandById = new Map<number, DemandItem>(resolvedDemands2D.map((d) => [d.id, d]));
   const demandListRef = useRef<HTMLDivElement | null>(null);
   const lastScrolledLinkedRef = useRef<string>('');
 
@@ -434,6 +442,7 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
               const isPinnedRow = isHighlightPinned && pinnedDemandKey === row.key;
               const isDimmedRow = isHighlightPinned && !isHighlighted;
               const badgeText = demandBadgeByKey.get(row.key);
+              const ruleTags = is2D ? formatPartRuleTags(demandById.get(Number(row.rawId))) : [];
               const displayFilled = settledRow + row.cand;
 
               return (
@@ -480,6 +489,11 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
                         )}
                         {isPinnedRow && <span className="wb-row-pin-tag">已固定</span>}
                         {badgeText && <span className="wb-row-alloc-pill">{badgeText}</span>}
+                        {ruleTags.map((tag) => (
+                          <span key={tag} className="wb-source-badge num" style={{ marginLeft: 4 }}>
+                            {tag}
+                          </span>
+                        ))}
                       </span>
                     </div>
                     <span

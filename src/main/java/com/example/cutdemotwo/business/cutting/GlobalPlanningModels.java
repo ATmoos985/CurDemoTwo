@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.business.cutting;
 
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 
 import java.util.ArrayList;
@@ -24,7 +25,8 @@ final class GlobalPlanningModels {
             Boolean allowHalfTurn,
             NestingProblem.Shape shape,
             String sourceTaskId,
-            Integer sourceLineId
+            Integer sourceLineId,
+            NestingProblem.PartRule rule
     ) {}
 
     record NormalizedDemand(
@@ -38,7 +40,8 @@ final class GlobalPlanningModels {
             NestingProblem.Shape shape,
             double areaMm2,
             String sourceTaskId,
-            Integer sourceLineId
+            Integer sourceLineId,
+            NestingProblem.PartRule rule
     ) {}
 
     record RemnantSnapshot(
@@ -73,7 +76,8 @@ final class GlobalPlanningModels {
             List<NormalizedDemand> demands,
             List<RemnantSnapshot> candidateRemnants,
             List<RollSnapshot> candidateRolls,
-            List<String> warnings
+            List<String> warnings,
+            ConstraintPack constraintPack
     ) {}
 
     record PlacementData(
@@ -180,6 +184,63 @@ final class GlobalPlanningModels {
 
     static double round4(double v) {
         return Math.rint(v * 10000.0) / 10000.0;
+    }
+
+    record TrimInsets(double left, double right, double top, double bottom) {
+        double horizontal() { return left + right; }
+        double vertical() { return top + bottom; }
+        double topWithStart(double trimStartMm) { return Math.max(Math.max(0.0, trimStartMm), top); }
+    }
+
+    static TrimInsets trimInsets(ConstraintPack pack) {
+        if (pack == null) return new TrimInsets(0.0, 0.0, 0.0, 0.0);
+        return new TrimInsets(
+                Math.max(0.0, pack.trimLeftMm()),
+                Math.max(0.0, pack.trimRightMm()),
+                Math.max(0.0, pack.trimTopMm()),
+                Math.max(0.0, pack.trimBottomMm())
+        );
+    }
+
+    static boolean isGrainLocked(NormalizedDemand d, ConstraintPack pack) {
+        Boolean partLock = (d != null && d.rule() != null) ? d.rule().grainLocked() : null;
+        if (Boolean.TRUE.equals(partLock)) return true;
+        return pack != null && pack.enforceWoodGrain() && !Boolean.FALSE.equals(partLock);
+    }
+
+    static boolean isEffectiveRotationAllowed(NormalizedDemand d, ConstraintPack pack) {
+        if (d == null || !d.allowRotation() || isGrainLocked(d, pack)) return false;
+        if (d.rule() != null) {
+            if (d.rule().grainGroupId() != null && !d.rule().grainGroupId().isBlank()) return false;
+            if (d.rule().allowedAnglesDeg() != null && !d.rule().allowedAnglesDeg().isEmpty()) {
+                boolean hasQuarterTurn = false;
+                for (Integer deg : d.rule().allowedAnglesDeg()) {
+                    if (deg != null) {
+                        int norm = Math.floorMod(deg, 360);
+                        if (norm == 90 || norm == 270) {
+                            hasQuarterTurn = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasQuarterTurn) return false;
+            }
+        }
+        return true;
+    }
+
+    static double resolveEdgeBandingMm(NormalizedDemand d, ConstraintPack pack) {
+        if (d != null && d.rule() != null && d.rule().edgeBandingMm() != null) {
+            double v = d.rule().edgeBandingMm();
+            return Double.isFinite(v) ? Math.max(0.0, v) : 0.0;
+        }
+        return (pack != null && Double.isFinite(pack.edgeBandingAllowanceMm()))
+                ? Math.max(0.0, pack.edgeBandingAllowanceMm()) : 0.0;
+    }
+
+    static boolean isContourDemand(NormalizedDemand d) {
+        return d != null && d.shape() != null
+                && ("POLYGON".equals(d.shape().type()) || d.shape().hasHoles());
     }
 
     static double cleanCoord(double v) {

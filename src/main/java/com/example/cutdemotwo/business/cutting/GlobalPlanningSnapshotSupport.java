@@ -6,6 +6,7 @@ import com.example.cutdemotwo.business.model.ExecutionOrder;
 import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 
 import java.util.*;
@@ -37,6 +38,25 @@ final class GlobalPlanningSnapshotSupport {
             Double trimStartMmReq,
             List<GlobalPlanningModels.DemandSpec> rawDemands,
             boolean continueAcrossRolls
+    ) {
+        return loadReadOnlyContext(
+                taskId, materialModel, requiredBatchNo, requiredColor, preferRemnants,
+                candidateRollIds, pieceGapMmReq, trimStartMmReq, rawDemands, continueAcrossRolls, null
+        );
+    }
+
+    GlobalPlanningModels.PlanningContext loadReadOnlyContext(
+            String taskId,
+            String materialModel,
+            String requiredBatchNo,
+            String requiredColor,
+            boolean preferRemnants,
+            List<String> candidateRollIds,
+            Double pieceGapMmReq,
+            Double trimStartMmReq,
+            List<GlobalPlanningModels.DemandSpec> rawDemands,
+            boolean continueAcrossRolls,
+            ConstraintPack constraintPack
     ) {
         return statePort.inRead(tx -> {
             List<String> warnings = new ArrayList<>();
@@ -156,7 +176,8 @@ final class GlobalPlanningSnapshotSupport {
                     List.copyOf(demands),
                     List.copyOf(candidateRemnants),
                     List.copyOf(candidateRolls),
-                    List.copyOf(warnings)
+                    List.copyOf(warnings),
+                    constraintPack
             );
         });
     }
@@ -195,16 +216,19 @@ final class GlobalPlanningSnapshotSupport {
                     throw new IllegalArgumentException("单次联合排产最多处理 " + MAX_TOTAL_PIECES + " 件裁片");
                 }
                 double areaMm2 = shape != null ? PolygonGeometry.area(shape) : w * l;
+                String partName = GlobalPlanningModels.blankToNull(item.name()) != null ? item.name().trim() : ("裁片 #" + id);
+                validatePartRule(item.rule(), partName);
                 out.add(new GlobalPlanningModels.NormalizedDemand(
                         id,
-                        GlobalPlanningModels.blankToNull(item.name()) != null ? item.name().trim() : ("裁片 #" + id),
+                        partName,
                         w, l, item.quantity(),
                         Boolean.TRUE.equals(item.allowRotation()),
                         Boolean.TRUE.equals(item.allowHalfTurn()) ? Boolean.TRUE : null,
                         shape,
                         areaMm2,
                         GlobalPlanningModels.blankToNull(item.sourceTaskId()),
-                        item.sourceLineId()
+                        item.sourceLineId(),
+                        item.rule()
                 ));
             }
             if (out.isEmpty()) {
@@ -230,6 +254,7 @@ final class GlobalPlanningSnapshotSupport {
                 throw new IllegalArgumentException("任务未排需求超过单次联合排产上限 " + MAX_TOTAL_PIECES + " 件");
             }
             double areaMm2 = line.shape() != null ? PolygonGeometry.area(line.shape()) : line.width() * line.length();
+            validatePartRule(line.rule(), line.name());
             out.add(new GlobalPlanningModels.NormalizedDemand(
                     line.id(),
                     line.name(),
@@ -241,7 +266,8 @@ final class GlobalPlanningSnapshotSupport {
                     line.shape(),
                     areaMm2,
                     task.id(),
-                    line.id()
+                    line.id(),
+                    line.rule()
             ));
         }
         if (out.isEmpty()) {
@@ -418,5 +444,26 @@ final class GlobalPlanningSnapshotSupport {
             }
         }
         return counts;
+    }
+
+    private static void validatePartRule(NestingProblem.PartRule rule, String partName) {
+        if (rule == null) return;
+        if (rule.kitRatio() != null) {
+            if (rule.kitRatio() < 1) {
+                throw new IllegalArgumentException("裁片成套配比 kitRatio 必须为 >= 1 的正整数：" + partName);
+            }
+            if (rule.kitGroupId() == null || rule.kitGroupId().isBlank()) {
+                throw new IllegalArgumentException("声明 kitRatio 时必须同时指定非空 kitGroupId：" + partName);
+            }
+        }
+        if (rule.kitGroupId() != null && rule.kitGroupId().trim().length() > 128) {
+            throw new IllegalArgumentException("kitGroupId 长度不能超过 128 个字符：" + partName);
+        }
+        if (rule.edgeBandingMm() != null) {
+            double edgeBanding = rule.edgeBandingMm();
+            if (!Double.isFinite(edgeBanding) || edgeBanding < 0.0 || edgeBanding > 100.0) {
+                throw new IllegalArgumentException("单件封边留量 edgeBandingMm 必须为 [0, 100.0] mm 范围内的有限数值：" + partName);
+            }
+        }
     }
 }
