@@ -128,7 +128,13 @@ export function isLocalSandboxSession(auth?: AuthSession | null): boolean {
 }
 
 export function isDemoShowcaseSession(auth?: AuthSession | null): boolean {
-  if (!auth?.enabled || !auth.authenticated || isAgentSession(auth)) {
+  if (!auth || isAgentSession(auth)) {
+    return false;
+  }
+  if (auth.isGuest) {
+    return true;
+  }
+  if (!auth.enabled || !auth.authenticated) {
     return false;
   }
   return normalizeUserRole(auth.role) === 'DEMO';

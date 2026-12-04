@@ -481,6 +481,40 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
                   </tbody>
                 </table>
               </div>
+              {!slit && Array.isArray(p.material?.exclusions) && p.material.exclusions.length > 0 && (
+                <>
+                  <div className="sec" style={{ marginTop: 10 }}>
+                    疵点禁入区记录 ({p.material.exclusions.length})
+                  </div>
+                  <div className="mp-table-scroll">
+                    <table className="t">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>X / Y mm</th>
+                          <th>宽×长 mm</th>
+                          <th>外扩</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {p.material.exclusions.map((ex: any, idx: number) => (
+                          <tr key={ex.id ?? idx}>
+                            <td className="num">#{ex.id ?? idx + 1}</td>
+                            <td className="num">
+                              {fmtN(ex.x, 0)} / {fmtN(ex.y, 0)}
+                            </td>
+                            <td className="num">
+                              {fmtN(ex.shape?.width ?? ex.w ?? 0, 0)}×
+                              {fmtN(ex.shape?.height ?? ex.h ?? 0, 0)}
+                            </td>
+                            <td className="num">{fmtN(ex.clearance ?? 0, 0)} mm</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

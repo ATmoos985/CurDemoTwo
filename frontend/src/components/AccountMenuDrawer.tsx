@@ -113,16 +113,23 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
   onCloseRef.current = onCloseDrawer;
 
   const isAgent = String(auth.actorType || 'USER').toUpperCase() === 'AGENT';
+  const isGuest = Boolean(auth.isGuest);
   const adminVisible = canAccessAdminSecurity(auth);
   const roleTone = resolveRoleTone(auth);
-  const displayName = !auth.enabled
+  const displayName = isGuest
+    ? '游客'
+    : !auth.enabled
     ? '免登沙盒'
     : auth.authenticated
     ? auth.displayName || auth.username || '操作员'
     : '未登录';
-  const avatarChar = !auth.enabled ? 'S' : (auth.displayName || auth.username || 'L').slice(0, 1).toUpperCase();
-  const roleText = roleDisplayName(auth.role);
-  const pillText = !auth.enabled ? `免登沙盒 · ${roleText}` : roleText;
+  const avatarChar = isGuest
+    ? '游'
+    : !auth.enabled
+    ? 'S'
+    : (auth.displayName || auth.username || 'L').slice(0, 1).toUpperCase();
+  const roleText = isGuest ? '游客模式' : roleDisplayName(auth.role);
+  const pillText = isGuest ? '游客' : !auth.enabled ? `免登沙盒 · ${roleText}` : roleText;
   const formattedExpiry = auth.expiresAt
     ? new Date(auth.expiresAt).toLocaleString('zh-CN', { hour12: false })
     : '长期有效';
@@ -246,7 +253,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
       ? window.location.hash
       : '#/workbench';
     await onLogout();
-    window.location.hash = `#/login?redirect=${encodeURIComponent(currentHash)}`;
+    window.location.hash = isGuest ? '#/login' : `#/login?redirect=${encodeURIComponent(currentHash)}`;
   };
 
   const handleJumpSection = (sec: (typeof PROFILE_SECTIONS)[number]) => {
@@ -275,8 +282,8 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
           data-testid="account-menu-trigger"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          aria-label="个人中心与账号菜单"
-          title={`${displayName} (${roleText}) · 点击打开个人中心菜单`}
+          aria-label={demoOnly ? '用户账号菜单' : '个人中心与账号菜单'}
+          title={demoOnly ? `${displayName} (${roleText})` : `${displayName} (${roleText}) · 点击打开个人中心菜单`}
           onClick={() => setMenuOpen((v) => !v)}
         >
           <span className={`mp-account-avatar tone-${roleTone}`} aria-hidden="true">
@@ -317,140 +324,119 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                 <div className="mp-account-popover-title">
                   <strong>{displayName}</strong>
                   <span className={`tag ${auth.authenticated ? 'ok' : !auth.enabled ? 'warn' : 'warn'}`}>
-                    {!auth.enabled ? '免登沙盒' : auth.authenticated ? '在线' : '未认证'}
+                    {isGuest ? '游客预览' : !auth.enabled ? '免登沙盒' : auth.authenticated ? '在线' : '未认证'}
                   </span>
                 </div>
                 <div className="mp-account-popover-sub num">
                   @{auth.username || 'LOCAL'} · {roleText}
                   {isAgent ? ' · AI AGENT' : ''}
                 </div>
-                {auth.enabled && auth.authenticated && (
+                {auth.enabled && auth.authenticated && !isGuest && (
                   <div className="mp-account-popover-exp num">令牌有效至 {formattedExpiry}</div>
                 )}
               </div>
             </div>
 
-            <div className="mp-account-popover-list">
-              {demoOnly ? (
-                onToggleTheme && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mp-menu-item"
-                    data-testid="demo-toggle-theme-btn"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onToggleTheme();
-                    }}
-                  >
-                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="8" cy="8" r="3.2" />
-                      <path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1" />
-                    </svg>
-                    <span>{theme === 'dark' ? '切换浅色桌面主题' : '切换暗色车间主题'}</span>
-                  </button>
-                )
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mp-menu-item"
-                    data-testid="account-open-profile"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenDrawer();
-                    }}
-                  >
-                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="8" cy="5.5" r="2.5" />
-                      <path d="M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4" />
-                    </svg>
-                    <span>个人中心与权限矩阵</span>
-                    <span className="mp-menu-hint">▸</span>
-                  </button>
+            {!demoOnly && (
+              <div className="mp-account-popover-list">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mp-menu-item"
+                  data-testid="account-open-profile"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenDrawer();
+                  }}
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="8" cy="5.5" r="2.5" />
+                    <path d="M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4" />
+                  </svg>
+                  <span>个人中心与权限矩阵</span>
+                  <span className="mp-menu-hint">▸</span>
+                </button>
 
-                  <a
-                    href="#/ai-hub"
-                    role="menuitem"
-                    className="mp-menu-item"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="2.5" y="3" width="11" height="10" rx="2" />
-                      <path d="M5.5 6.8h5M5.5 9.5h3.2" />
-                    </svg>
-                    <span>AI 协作与 MCP 接入中心</span>
-                    <span className="mp-menu-hint">25</span>
-                  </a>
+                <a
+                  href="#/ai-hub"
+                  role="menuitem"
+                  className="mp-menu-item"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="2.5" y="3" width="11" height="10" rx="2" />
+                    <path d="M5.5 6.8h5M5.5 9.5h3.2" />
+                  </svg>
+                  <span>AI 协作与 MCP 接入中心</span>
+                  <span className="mp-menu-hint">25</span>
+                </a>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mp-menu-item"
-                    disabled={refreshing}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void handleRefreshSession();
-                    }}
-                  >
-                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.8v2.6h-2.6" />
-                    </svg>
-                    <span>{refreshing ? '正在刷新会话…' : '刷新会话状态'}</span>
-                  </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mp-menu-item"
+                  disabled={refreshing}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleRefreshSession();
+                  }}
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.8v2.6h-2.6" />
+                  </svg>
+                  <span>{refreshing ? '正在刷新会话…' : '刷新会话状态'}</span>
+                </button>
 
-                  {adminVisible && (
-                    <>
-                      <div className="mp-menu-divider" role="separator" />
-                      <a
-                        href="#/users"
-                        role="menuitem"
-                        className="mp-menu-item"
-                        onClick={() => setMenuOpen(false)}
-                      >
-                        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M8 2.1 13 4v3.8c0 3-2 5-5 6.1-3-1.1-5-3.1-5-6.1V4l5-1.9Z" />
-                          <circle cx="8" cy="7.2" r="1.4" />
-                        </svg>
-                        <span>用户与 Agent 管理</span>
-                      </a>
-                      <a
-                        href="#/audit-logs"
-                        role="menuitem"
-                        className="mp-menu-item"
-                        onClick={() => setMenuOpen(false)}
-                      >
-                        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <rect x="2.6" y="2.4" width="10.8" height="11.2" rx="1.4" />
-                          <path d="M5.2 5.8h5.6M5.2 8.4h5.6M5.2 11h3.6" />
-                        </svg>
-                        <span>全站操作审计</span>
-                      </a>
-                    </>
-                  )}
+                {adminVisible && (
+                  <>
+                    <div className="mp-menu-divider" role="separator" />
+                    <a
+                      href="#/users"
+                      role="menuitem"
+                      className="mp-menu-item"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M8 2.1 13 4v3.8c0 3-2 5-5 6.1-3-1.1-5-3.1-5-6.1V4l5-1.9Z" />
+                        <circle cx="8" cy="7.2" r="1.4" />
+                      </svg>
+                      <span>用户与 Agent 管理</span>
+                    </a>
+                    <a
+                      href="#/audit-logs"
+                      role="menuitem"
+                      className="mp-menu-item"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="2.6" y="2.4" width="10.8" height="11.2" rx="1.4" />
+                        <path d="M5.2 5.8h5.6M5.2 8.4h5.6M5.2 11h3.6" />
+                      </svg>
+                      <span>全站操作审计</span>
+                    </a>
+                  </>
+                )}
 
-                  <div className="mp-menu-divider" role="separator" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="mp-menu-item"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenSettings('general');
-                    }}
-                  >
-                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M8 2.1 13.1 5v6L8 13.9 2.9 11V5L8 2.1Z" />
-                      <circle cx="8" cy="8" r="2.1" />
-                    </svg>
-                    <span>系统与引擎设置</span>
-                  </button>
-                </>
-              )}
-            </div>
+                <div className="mp-menu-divider" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mp-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenSettings('general');
+                  }}
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M8 2.1 13.1 5v6L8 13.9 2.9 11V5L8 2.1Z" />
+                    <circle cx="8" cy="8" r="2.1" />
+                  </svg>
+                  <span>系统与引擎设置</span>
+                </button>
+              </div>
+            )}
 
-            {auth.enabled && auth.authenticated ? (
+            {(auth.enabled && auth.authenticated) || isGuest ? (
               <div className="mp-account-popover-foot">
                 <button
                   type="button"
@@ -462,7 +448,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                   <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M3 5.5h8.8M9.5 3.2 12 5.5 9.5 7.8M13 10.5H4.2M6.5 8.2 4 10.5l2.5 2.3" />
                   </svg>
-                  <span>切换操作员账号</span>
+                  <span>{isGuest ? '登录正式账号' : '切换操作员账号'}</span>
                 </button>
                 <button
                   type="button"
@@ -477,7 +463,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                   <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M6.5 13.5H3.8a1.3 1.3 0 0 1-1.3-1.3V3.8a1.3 1.3 0 0 1 1.3-1.3h2.7M10.5 11l3-3-3-3M13.5 8H6.2" />
                   </svg>
-                  <span>退出登录并吊销令牌</span>
+                  <span>{isGuest ? '退出游客模式' : '退出登录并吊销令牌'}</span>
                 </button>
               </div>
             ) : (
@@ -501,8 +487,10 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
         )}
       </div>
 
-      {/* 居中原生 <dialog> 个人中心弹窗 */}
-      <dialog
+      {/* 居中原生 <dialog> 个人中心与认证指引弹窗（游客/演示模式彻底省略） */}
+      {!demoOnly && (
+        <>
+          <dialog
         ref={dialogRef}
         id="account-profile-dialog"
         closedby="any"
@@ -658,6 +646,8 @@ java -jar target/cutdemotwo-*.jar`}
           </div>
         </div>
       </dialog>
+        </>
+      )}
     </>
   );
 };

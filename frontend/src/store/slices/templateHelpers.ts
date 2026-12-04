@@ -241,7 +241,7 @@ export function createInitialClusters(): DemandCluster[] {
   };
 
   const buildRealFilmSlitCluster = (
-    scenarioKey: 'film-t29-50' | 'film-t10-17' | 'film-t29-85',
+    scenarioKey: 'film-real-1' | 'film-real-2' | 'film-real-3',
     id: string,
     name: string,
     code: string,
@@ -281,30 +281,30 @@ export function createInitialClusters(): DemandCluster[] {
   };
 
   const slittingT2950Cluster = buildRealFilmSlitCluster(
-    'film-t29-50',
-    'CLUSTER_SLIT_T29_50',
-    '反射膜 T29_DJY 实单分条模板 (50单·3111卷)',
-    'SLIT-T29-50',
-    '反射膜_T29_DJY_188',
-    '188µm 反射膜 T29_DJY 50 条真实客户委托（宽 730–1480mm，长 1350m，不电晕/不涂布），4600mm 母卷合卷搭切'
+    'film-real-1',
+    'CLUSTER_SLIT_REAL_1',
+    '卷材分条真实示例 1 (50单·3111卷)',
+    'SLIT-REAL-1',
+    'ROLL_REAL_01',
+    '50 条宽幅卷材分条需求（宽 730–1480mm，长 1350m，不电晕/不涂布），4600mm 母卷合卷搭切'
   );
 
   const slittingT1017Cluster = buildRealFilmSlitCluster(
-    'film-t10-17',
-    'CLUSTER_SLIT_T10_17',
-    '反射膜 T10_ESY 实单分条模板 (17单·591卷)',
-    'SLIT-T10-17',
-    '反射膜_T10_ESY_188',
-    '188µm 反射膜 T10_ESY 17 条真实客户委托（宽 860–1480mm，长 1350m，不电晕/不涂布），4600mm 母卷合卷搭切'
+    'film-real-2',
+    'CLUSTER_SLIT_REAL_2',
+    '卷材分条真实示例 2 (17单·591卷)',
+    'SLIT-REAL-2',
+    'ROLL_REAL_02',
+    '17 条宽幅卷材分条需求（宽 860–1480mm，长 1350m，不电晕/不涂布），4600mm 母卷合卷搭切'
   );
 
   const slittingT2985Cluster = buildRealFilmSlitCluster(
-    'film-t29-85',
-    'CLUSTER_SLIT_T29_85',
-    '反射膜 T29_DJY 多客合单模板 (85单·2501卷)',
-    'SLIT-T29-85',
-    '反射膜_T29_DJY_188',
-    '188µm 反射膜 T29_DJY 85 条多客户合单（宽 740–1480mm，长 1350m，不电晕/不涂布），大规模 4600mm 母卷搭切'
+    'film-real-3',
+    'CLUSTER_SLIT_REAL_3',
+    '卷材分条真实示例 3 (85单·2501卷)',
+    'SLIT-REAL-3',
+    'ROLL_REAL_03',
+    '85 条多规格卷材合单需求（宽 740–1480mm，长 1350m，不电晕/不涂布），大规模 4600mm 母卷搭切'
   );
 
   return [

@@ -61,10 +61,12 @@ export {
 export const GarmentWidthPage: React.FC<{
   exampleId?: string;
   embedded?: boolean;
+  demoOnly?: boolean;
   auth?: AuthSession;
 }> = ({
   exampleId: routeExampleId,
   embedded = false,
+  demoOnly = false,
   auth
 }) => {
   const initialEx = resolveInitialExample(routeExampleId);
@@ -562,6 +564,7 @@ export const GarmentWidthPage: React.FC<{
               }}
               onExportJson={handleExportJson}
               onToStudio2D={handleToStudio2D}
+              demoOnly={demoOnly}
             />
           </div>
 

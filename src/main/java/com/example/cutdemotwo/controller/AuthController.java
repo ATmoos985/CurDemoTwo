@@ -103,6 +103,30 @@ public class AuthController {
         return ResponseEntity.ok(login);
     }
 
+    @PostMapping("/guest")
+    public ResponseEntity<AuthService.LoginResult> guestLogin(HttpServletRequest httpRequest) {
+        String ip = httpRequest == null ? null : httpRequest.getRemoteAddr();
+        AuthService.LoginResult guest = authService.issueGuestSession();
+        if (auditService != null) {
+            auditService.recordRaw(
+                    guest.username(),
+                    AuthContext.ACTOR_USER,
+                    guest.role(),
+                    null,
+                    "AUTH_GUEST_LOGIN",
+                    "USER",
+                    guest.username(),
+                    "POST",
+                    "/api/v2/auth/guest",
+                    "SUCCESS",
+                    200,
+                    ip,
+                    Map.of("role", guest.role(), "guest", true)
+            );
+        }
+        return ResponseEntity.ok(guest);
+    }
+
     @PostMapping("/logout")
     public ResponseEntity<Map<String, Object>> logout(
             @RequestHeader(value = "Authorization", required = false) String authorization,

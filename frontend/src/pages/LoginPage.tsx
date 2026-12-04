@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { toast } from '../lib/core/util.js';
 import {
   AuthSession,
+  loginAsGuest,
   loginWithCredentials,
-  roleDisplayName
+  roleDisplayName,
+  setLocalGuestMode
 } from '../utils/authClient';
 import {
   ROLE_RESPONSIBILITIES,
@@ -87,6 +89,49 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       window.location.replace(isDemoUser ? '#/overview' : targetHash);
     } catch (err: any) {
       setErrorMsg(err?.message || '登录验证未通过，请核对账号与密码后重试');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGuestLogin = async () => {
+    if (submitting) return;
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      if (!auth.enabled) {
+        setLocalGuestMode(true);
+        onAuthenticated({
+          enabled: false,
+          authenticated: true,
+          username: 'guest',
+          displayName: '游客',
+          role: 'DEMO',
+          roles: ['DEMO'],
+          actorType: 'USER',
+          agentId: null,
+          scopes: [],
+          isGuest: true
+        });
+      } else {
+        const res = await loginAsGuest();
+        onAuthenticated({
+          enabled: true,
+          authenticated: true,
+          username: res.username,
+          displayName: res.displayName || '游客',
+          role: res.role || 'DEMO',
+          roles: [res.role || 'DEMO'],
+          actorType: 'USER',
+          agentId: null,
+          scopes: [],
+          expiresAt: res.expiresAt,
+          isGuest: true
+        });
+      }
+      window.location.replace('#/overview');
+    } catch (err: any) {
+      setErrorMsg(err?.message || '进入游客模式失败，请稍后重试');
     } finally {
       setSubmitting(false);
     }
@@ -176,6 +221,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   >
                     进入工作台
                   </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    data-testid="login-guest-btn"
+                    disabled={submitting}
+                    onClick={() => void handleGuestLogin()}
+                  >
+                    游客模式进入
+                  </button>
                   <a className="btn sm" href="#/ai-hub">
                     AI 协同中心
                   </a>
@@ -213,7 +267,7 @@ CUTDEMO_AUTH_ENABLED=true CUTDEMO_AUTH_SECRET=<随机密钥>`}
                     window.location.replace(isDemoShowcaseSession(auth) ? '#/overview' : targetHash)
                   }
                 >
-                  {isDemoShowcaseSession(auth) ? '进入 CutPlan 演示主页' : '前往目标页面'}
+                  {isDemoShowcaseSession(auth) ? '进入宣传页' : '前往目标页面'}
                 </button>
                 {!isDemoShowcaseSession(auth) && (
                   <a className="btn sm" href="#/profile">
@@ -286,6 +340,22 @@ CUTDEMO_AUTH_ENABLED=true CUTDEMO_AUTH_SECRET=<随机密钥>`}
               >
                 {submitting ? '正在验证身份…' : '登录并进入系统'}
               </button>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="login-guest-btn"
+                  disabled={submitting}
+                  style={{ width: '100%', height: 34 }}
+                  onClick={() => void handleGuestLogin()}
+                >
+                  游客模式进入（仅看宣传页与示例库）
+                </button>
+                <span className="muted" style={{ fontSize: 11.5, textAlign: 'center' }}>
+                  无需账号密码，直达产品宣传页与示例库体验
+                </span>
+              </div>
             </form>
           )}
         </section>

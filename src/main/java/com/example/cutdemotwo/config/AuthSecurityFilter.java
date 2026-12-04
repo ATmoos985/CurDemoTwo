@@ -212,7 +212,8 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 || path.startsWith("/actuator/health/")) {
             return true;
         }
-        if ("/api/v2/auth/login".equals(path) || "/api/v2/auth/me".equals(path)) {
+        if ("/api/v2/auth/login".equals(path) || "/api/v2/auth/me".equals(path)
+                || ("POST".equals(method) && "/api/v2/auth/guest".equals(path))) {
             return true;
         }
         if ("/api/v2/integration-deliveries".equals(path) || path.startsWith("/api/v2/integration-deliveries/")) {
@@ -258,7 +259,8 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 return false;
             }
             if (("POST".equals(method) && "/api/v2/auth/logout".equals(path))
-                    || ("PUT".equals(method) && "/api/v2/auth/password".equals(path))) {
+                    || ("PUT".equals(method) && "/api/v2/auth/password".equals(path)
+                    && !AuthService.GUEST_USERNAME.equals(principal.username()))) {
                 return true;
             }
             if ("GET".equals(method) || "HEAD".equals(method)) {

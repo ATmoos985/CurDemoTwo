@@ -50,9 +50,14 @@ export {
   buildSlittingCompareRows
 } from './showcase/showcaseEvaluation';
 
-export const ShowcasePage: React.FC<{ params?: string[]; groupQuery?: string }> = ({
+export const ShowcasePage: React.FC<{
+  params?: string[];
+  groupQuery?: string;
+  demoOnly?: boolean;
+}> = ({
   params = [],
-  groupQuery = ''
+  groupQuery = '',
+  demoOnly = false
 }) => {
   const [caseId] = params;
   const selected = useMemo(
@@ -347,6 +352,7 @@ export const ShowcasePage: React.FC<{ params?: string[]; groupQuery?: string }> 
         batchProgressText={batchProgressText}
         onBatchVerify={handleBatchVerify}
         onCancelBatch={handleCancel}
+        demoOnly={demoOnly}
       />
     );
   }

@@ -170,7 +170,7 @@ export async function downloadDemandTemplate(kind: 'csv' | 'xlsx' | 'bom_xlsx'):
     const ws2d = XLSX.utils.aoa_to_sheet([
       ['材料型号', '产品类型', '裁片名称', '宽度(mm)', '长度(mm)', '数量', '表面处理', '允许旋转', '订单编号'],
       ['TC涤棉-B2026', '2D', '客厅主帘', 2170, 3250, 2, '', '否', 'SO-0001'],
-      ['反射膜_T29', '1D', '光膜分条A', 1200, 1350000, 6, '不涂布', '否', 'SO-0002']
+      ['卷材_01', '1D', '光膜分条A', 1200, 1350000, 6, '不涂布', '否', 'SO-0002']
     ]);
     XLSX.utils.book_append_sheet(wb, ws2d, '标准需求表(2D_1D混排)');
     XLSX.writeFile(wb, 'CutPlan-标准需求导入模板.xlsx');

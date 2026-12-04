@@ -382,22 +382,36 @@ export const App: React.FC = () => {
       setExpandedCats((prev) => ({ ...prev, 'demo-showcase': true }));
     }
     refreshHealth();
-    toast(`欢迎回来，${session.displayName}（${roleDisplayName(session.role)}）`);
+    toast(
+      session.isGuest
+        ? '已进入游客预览模式（仅开放产品宣传页与示例库）'
+        : `欢迎回来，${session.displayName}（${roleDisplayName(session.role)}）`
+    );
   };
 
   const handleLogout = async () => {
+    const wasGuest = Boolean(auth.isGuest);
     await logoutServer();
-    setAuth((prev) => ({
-      ...prev,
-      authenticated: false,
-      username: '',
-      displayName: '未登录',
-      actorType: 'USER',
-      agentId: null,
-      scopes: []
-    }));
-    setAuthNotice('您已退出当前企业账号，请重新登录');
-    if (auth.enabled) {
+    if (!auth.enabled) {
+      setAuth({ ...LOCAL_FALLBACK_SESSION });
+    } else {
+      setAuth((prev) => ({
+        ...prev,
+        authenticated: false,
+        username: '',
+        displayName: '未登录',
+        actorType: 'USER',
+        agentId: null,
+        scopes: [],
+        isGuest: false
+      }));
+    }
+    setAuthNotice(
+      wasGuest
+        ? '已退出游客模式，请登录账号或重新以游客进入'
+        : '您已退出当前企业账号，请重新登录'
+    );
+    if (auth.enabled || wasGuest) {
       window.location.replace('#/login');
     }
   };
@@ -559,6 +573,7 @@ export const App: React.FC = () => {
           <ShowcasePage
             params={effectiveRoute.params}
             groupQuery={effectiveRoute.groupQuery}
+            demoOnly={isDemoMode}
           />
         );
       case 'users':
@@ -599,6 +614,20 @@ export const App: React.FC = () => {
   if (showPresentation) {
     return (
       <main className="cp-room-host">
+        {isDemoMode && (
+          <div className="cp-room-user-corner">
+            <AccountMenuDrawer
+              auth={auth}
+              drawerOpen={false}
+              demoOnly={true}
+              onOpenDrawer={openProfileDrawer}
+              onCloseDrawer={handleProfileClose}
+              onRefreshAuth={handleRefreshAuth}
+              onLogout={handleLogout}
+              onOpenSettings={openSettings}
+            />
+          </div>
+        )}
         <Suspense fallback={<RouteLoadingFallback />}>
           <OverviewDashboardPage auth={auth} health={health} onRefreshHealth={refreshHealth} />
         </Suspense>
@@ -778,6 +807,7 @@ export const App: React.FC = () => {
             tabs={workspaceTabs}
             activeTabId={activeTabId}
             navCollapsed={navCollapsed}
+            demoOnly={isDemoMode}
             onToggleNavCollapsed={toggleNavCollapsed}
             onSelectTab={handleSelectWorkspaceTab}
             onCloseTab={handleCloseWorkspaceTab}

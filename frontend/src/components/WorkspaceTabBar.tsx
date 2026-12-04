@@ -5,6 +5,7 @@ export interface WorkspaceTabBarProps {
   tabs: WorkspaceTabItem[];
   activeTabId: string;
   navCollapsed: boolean;
+  demoOnly?: boolean;
   onToggleNavCollapsed: () => void;
   onSelectTab: (tab: WorkspaceTabItem) => void;
   onCloseTab: (tabId: string) => void;
@@ -17,6 +18,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
   tabs,
   activeTabId,
   navCollapsed,
+  demoOnly = false,
   onToggleNavCollapsed,
   onSelectTab,
   onCloseTab,
@@ -233,7 +235,8 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
         <span className="cp-tab-indicator" aria-hidden="true" />
       </div>
 
-      <div className="mp-tabs-more-wrap" ref={moreWrapRef}>
+      {!demoOnly && (
+        <div className="mp-tabs-more-wrap" ref={moreWrapRef}>
         <button
           type="button"
           className={`mp-tabs-more-btn ${moreOpen ? 'is-open' : ''}`}
@@ -292,6 +295,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

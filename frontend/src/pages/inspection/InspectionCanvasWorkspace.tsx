@@ -73,6 +73,7 @@ export interface InspectionCanvasWorkspaceProps {
   onCanvasDefectSelect: (key: string) => void;
   onCanvasDefectDraw: (box: { u: number; v: number; du: number; dv: number }) => void;
   onCanvasDefectEdit: (key: string, box: { u: number; v: number; du: number; dv: number }) => void;
+  footerHint?: string;
 }
 
 export const InspectionCanvasWorkspace: React.FC<InspectionCanvasWorkspaceProps> = ({
@@ -134,7 +135,8 @@ export const InspectionCanvasWorkspace: React.FC<InspectionCanvasWorkspaceProps>
   onCanvasCursor,
   onCanvasDefectSelect,
   onCanvasDefectDraw,
-  onCanvasDefectEdit
+  onCanvasDefectEdit,
+  footerHint
 }) => {
   return (
     <>
@@ -623,7 +625,7 @@ export const InspectionCanvasWorkspace: React.FC<InspectionCanvasWorkspaceProps>
             )}
           </div>
           <div className="mp-insp-side-foot">
-            本次记录保存在本机；点击右上角「保存到母卷」入档后用于裁切避让，已有方案需重新核对。
+            {footerHint || '本次记录保存在本机；点击右上角「保存到母卷」入档后用于裁切避让，已有方案需重新核对。'}
           </div>
         </section>
       </div>

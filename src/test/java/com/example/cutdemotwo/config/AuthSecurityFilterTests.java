@@ -109,6 +109,7 @@ class AuthSecurityFilterTests {
                 new String[]{"GET", "/actuator/health/readiness"},
                 new String[]{"GET", "/api/v2/auth/me"},
                 new String[]{"POST", "/api/v2/auth/login"},
+                new String[]{"POST", "/api/v2/auth/guest"},
                 new String[]{"GET", "/api/v2/integration-deliveries"},
                 new String[]{"POST", "/api/v2/integration-deliveries/claims"}
         );
@@ -764,6 +765,52 @@ class AuthSecurityFilterTests {
             assertEquals(403, invoke(filter, "POST", forbiddenPost, demoToken).getStatus(),
                     "DEMO 演示账号必须被严格拦截业务/安全写接口: " + forbiddenPost);
         }
+    }
+
+    @Test
+    void guestLoginIssuesDemoScopedTokenAndSupportsRevocation() throws Exception {
+        InMemorySecurityCredentialStore store = new InMemorySecurityCredentialStore();
+        AuthService service = new AuthService(true, TEST_SECRET, "", 12, Clock.systemUTC(), store);
+        AuthSecurityFilter filter = new AuthSecurityFilter(service, 2_097_152L, 600, Clock.systemUTC());
+        AuthController controller = new AuthController(service);
+
+        var guestRes = controller.guestLogin(null);
+        assertEquals(200, guestRes.getStatusCode().value());
+        var guestLogin = assertInstanceOf(AuthService.LoginResult.class, guestRes.getBody());
+        assertEquals("guest", guestLogin.username());
+        assertEquals("游客", guestLogin.displayName());
+        assertEquals("DEMO", guestLogin.role());
+        assertNotNull(guestLogin.token());
+
+        String guestBearer = "Bearer " + guestLogin.token();
+        AuthService.MeResponse me = controller.me(guestBearer);
+        assertTrue(me.enabled());
+        assertTrue(me.authenticated());
+        assertEquals("guest", me.username());
+        assertEquals("DEMO", me.role());
+
+        assertEquals(200, invoke(filter, "GET", "/api/v2/capabilities", guestBearer).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/optimization-jobs", guestBearer).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/nesting/solve", guestBearer).getStatus());
+
+        assertEquals(403, invoke(filter, "PUT", "/api/v2/auth/password", guestBearer).getStatus());
+        for (String forbiddenPost : List.of(
+                "/api/v2/demand-pool",
+                "/api/v2/schemes/confirm",
+                "/api/v2/workbench/drafts",
+                "/api/v2/inventory-receipts",
+                "/api/v2/auth/my-agents",
+                "/api/v2/users",
+                "/api/v2/exports/batch-zip",
+                "/api/v2/mes/orders"
+        )) {
+            assertEquals(403, invoke(filter, "POST", forbiddenPost, guestBearer).getStatus(),
+                    "游客会话必须严格拦截写操作: " + forbiddenPost);
+        }
+
+        assertEquals(200, invoke(filter, "POST", "/api/v2/auth/logout", guestBearer).getStatus());
+        controller.logout(guestBearer, null);
+        assertEquals(401, invoke(filter, "GET", "/api/v2/capabilities", guestBearer).getStatus());
     }
 
     private MockHttpServletResponse invoke(AuthSecurityFilter filter, String method, String uri, String authHeader) throws Exception {

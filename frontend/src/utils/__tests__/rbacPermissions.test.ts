@@ -2,6 +2,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { RoleGuardedButton, RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
+import { AccountMenuDrawer } from '../../components/AccountMenuDrawer';
+import { WorkspaceTabBar } from '../../components/WorkspaceTabBar';
 import type { AuthSession } from '../authClient';
 import {
   ALL_USER_ROLES,
@@ -159,6 +161,52 @@ describe('rbacPermissions 权限单一事实源（对齐 AuthSecurityFilter.java
     expect(isDemoShowcaseSession(makeSession({ role: 'DEMO' }))).toBe(true);
     expect(isDemoShowcaseSession(makeSession({ role: 'PLANNER' }))).toBe(false);
     expect(isDemoShowcaseSession(makeSession({ enabled: false, authenticated: false, role: 'DEMO' }))).toBe(false);
+    expect(isDemoShowcaseSession(makeSession({ enabled: false, authenticated: true, username: 'guest', role: 'DEMO', isGuest: true }))).toBe(true);
+    expect(isDemoShowcaseSession(makeSession({ enabled: true, authenticated: true, username: 'guest', role: 'DEMO', isGuest: true }))).toBe(true);
+  });
+
+  it('游客/演示模式下右上角 AccountMenuDrawer 与 WorkspaceTabBar 仅保留用户与页签，隐藏设置和额外项目菜单', () => {
+    const guestSession = makeSession({
+      enabled: true,
+      authenticated: true,
+      username: 'guest',
+      displayName: '游客',
+      role: 'DEMO',
+      isGuest: true
+    });
+    const accountHtml = renderToStaticMarkup(
+      React.createElement(AccountMenuDrawer, {
+        auth: guestSession,
+        drawerOpen: false,
+        demoOnly: true,
+        onOpenDrawer: () => {},
+        onCloseDrawer: () => {},
+        onRefreshAuth: async () => {},
+        onLogout: () => {},
+        onOpenSettings: () => {}
+      })
+    );
+    expect(accountHtml).toContain('游客');
+    expect(accountHtml).not.toContain('demo-toggle-theme-btn');
+    expect(accountHtml).not.toContain('系统与引擎设置');
+    expect(accountHtml).not.toContain('个人中心');
+    expect(accountHtml).not.toContain('AI 协作');
+
+    const tabBarHtml = renderToStaticMarkup(
+      React.createElement(WorkspaceTabBar, {
+        tabs: [{ id: 'overview', label: 'CutPlan 概览', href: '#/overview', pinned: true }],
+        activeTabId: 'overview',
+        navCollapsed: true,
+        demoOnly: true,
+        onToggleNavCollapsed: () => {},
+        onSelectTab: () => {},
+        onCloseTab: () => {},
+        onCloseOthers: () => {},
+        onCloseAll: () => {},
+        renderIcon: () => null
+      })
+    );
+    expect(tabBarHtml).not.toContain('mp-tabs-more-wrap');
   });
 
   it('describeCapabilityGuard 与 RoleGuardedButton / RoleReadOnlyBanner 输出准确的权限说明', () => {

@@ -24,6 +24,7 @@ interface GarmentWidthResultsPanelProps {
   onSelectSource: (src: SelectedSource) => void;
   onExportJson: () => void;
   onToStudio2D: () => void;
+  demoOnly?: boolean;
 }
 
 export const GarmentWidthResultsPanel: React.FC<GarmentWidthResultsPanelProps> = ({
@@ -40,7 +41,8 @@ export const GarmentWidthResultsPanel: React.FC<GarmentWidthResultsPanelProps> =
   canvasRef,
   onSelectSource,
   onExportJson,
-  onToStudio2D
+  onToStudio2D,
+  demoOnly = false
 }) => {
   const {
     validRows,
@@ -274,14 +276,16 @@ export const GarmentWidthResultsPanel: React.FC<GarmentWidthResultsPanelProps> =
           >
             导出唛架 JSON
           </button>
-          <button
-            type="button"
-            className="mp-cad-btn accent"
-            disabled={!displayedRow?.result?.layout}
-            onClick={onToStudio2D}
-          >
-            送入二维自由画布
-          </button>
+          {!demoOnly && (
+            <button
+              type="button"
+              className="mp-cad-btn accent"
+              disabled={!displayedRow?.result?.layout}
+              onClick={onToStudio2D}
+            >
+              送入二维自由画布
+            </button>
+          )}
         </div>
         <div id="garment-canvas" className="demo-canvas" aria-label="当前候选唛架">
           <CadCanvasView

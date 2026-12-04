@@ -1,6 +1,7 @@
 import { createUuid, idempotentPost, pendingWrite } from '../lib/core/util.js';
 
 export const AUTH_TOKEN_STORAGE_KEY = 'cutplan.auth.token';
+export const GUEST_SESSION_STORAGE_KEY = 'cutplan.auth.guest.local';
 
 export interface AuthSession {
   enabled: boolean;
@@ -13,6 +14,7 @@ export interface AuthSession {
   agentId?: string | null;
   scopes?: string[];
   expiresAt?: string;
+  isGuest?: boolean;
 }
 
 export interface LoginResult {
@@ -74,6 +76,27 @@ export function clearAuthToken(): void {
   }
 }
 
+export function isLocalGuestMode(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(GUEST_SESSION_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setLocalGuestMode(active: boolean): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (active) {
+      sessionStorage.setItem(GUEST_SESSION_STORAGE_KEY, '1');
+    } else {
+      sessionStorage.removeItem(GUEST_SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // 忽略隐私模式或存储配额异常
+  }
+}
+
 /** 提取请求目标路径，判断是否为应附带企业认证令牌的同源 /api/ 请求 */
 export function resolveRequestPath(input: RequestInfo | URL, baseOrigin?: string): string | null {
   try {
@@ -99,7 +122,7 @@ export function resolveRequestPath(input: RequestInfo | URL, baseOrigin?: string
 export function shouldAttachAuthToken(input: RequestInfo | URL, baseOrigin?: string): boolean {
   const path = resolveRequestPath(input, baseOrigin);
   if (!path || !path.startsWith('/api/')) return false;
-  if (path === '/api/v2/auth/login') return false;
+  if (path === '/api/v2/auth/login' || path === '/api/v2/auth/guest') return false;
   return true;
 }
 
@@ -206,6 +229,20 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
       headers
     });
     if (res.status === 404 || res.status === 405) {
+      if (isLocalGuestMode()) {
+        return {
+          enabled: false,
+          authenticated: true,
+          username: 'guest',
+          displayName: '游客',
+          role: 'DEMO',
+          roles: ['DEMO'],
+          actorType: 'USER',
+          agentId: null,
+          scopes: [],
+          isGuest: true
+        };
+      }
       return { ...LOCAL_FALLBACK_SESSION };
     }
     if (!res.ok) {
@@ -213,21 +250,53 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
     }
     const data = await res.json();
     const enabled = Boolean(data?.enabled);
+    if (!enabled && isLocalGuestMode()) {
+      return {
+        enabled: false,
+        authenticated: true,
+        username: 'guest',
+        displayName: '游客',
+        role: 'DEMO',
+        roles: ['DEMO'],
+        actorType: 'USER',
+        agentId: null,
+        scopes: [],
+        isGuest: true
+      };
+    }
     const role = String(data?.role || 'ADMIN');
     const roles = Array.isArray(data?.roles) && data.roles.length ? data.roles.map(String) : [role];
+    const username = String(data?.username || (enabled ? '' : 'LOCAL'));
+    const authenticated = Boolean(data?.authenticated);
+    const isGuest = enabled && authenticated && username.toLowerCase() === 'guest';
     return {
       enabled,
-      authenticated: Boolean(data?.authenticated),
-      username: String(data?.username || (enabled ? '' : 'LOCAL')),
+      authenticated,
+      username,
       displayName: String(data?.displayName || data?.username || (enabled ? '未登录' : '本机免登')),
       role,
       roles,
       actorType: data?.actorType ? String(data.actorType) : 'USER',
       agentId: data?.agentId ? String(data.agentId) : null,
       scopes: Array.isArray(data?.scopes) ? data.scopes.map(String) : [],
-      expiresAt: data?.expiresAt ? String(data.expiresAt) : undefined
+      expiresAt: data?.expiresAt ? String(data.expiresAt) : undefined,
+      ...(isGuest ? { isGuest: true } : {})
     };
   } catch {
+    if (isLocalGuestMode()) {
+      return {
+        enabled: false,
+        authenticated: true,
+        username: 'guest',
+        displayName: '游客',
+        role: 'DEMO',
+        roles: ['DEMO'],
+        actorType: 'USER',
+        agentId: null,
+        scopes: [],
+        isGuest: true
+      };
+    }
     return { ...LOCAL_FALLBACK_SESSION };
   }
 }
@@ -260,6 +329,7 @@ export async function loginWithCredentials(
   if (!token) {
     throw new Error('登录响应缺少有效访问令牌');
   }
+  setLocalGuestMode(false);
   setAuthToken(token);
   return {
     token,
@@ -270,7 +340,38 @@ export async function loginWithCredentials(
   };
 }
 
+/** 免密获取受限游客会话令牌，仅用于宣传页与示例库试排 */
+export async function loginAsGuest(fetchImpl: FetchFn = globalThis.fetch): Promise<LoginResult> {
+  const res = await fetchImpl('/api/v2/auth/guest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' }
+  });
+  let payload: any = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+  if (!res.ok) {
+    throw new Error(payload?.message || '无法进入游客模式，请稍后重试');
+  }
+  const token = String(payload?.token || '').trim();
+  if (!token) {
+    throw new Error('游客登录响应缺少有效访问令牌');
+  }
+  setLocalGuestMode(false);
+  setAuthToken(token);
+  return {
+    token,
+    username: String(payload.username || 'guest'),
+    displayName: String(payload.displayName || '游客'),
+    role: String(payload.role || 'DEMO'),
+    expiresAt: payload.expiresAt ? String(payload.expiresAt) : undefined
+  };
+}
+
 export function logoutAuth(): void {
+  setLocalGuestMode(false);
   clearAuthToken();
 }
 
@@ -290,6 +391,7 @@ export async function logoutServer(fetchImpl: FetchFn = globalThis.fetch): Promi
   } catch {
     // 忽略登出网络异常，确保本地会话必然退出
   } finally {
+    setLocalGuestMode(false);
     clearAuthToken();
   }
 }

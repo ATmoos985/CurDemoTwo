@@ -1,4 +1,4 @@
-export type ShowcaseMainTab = 'lab' | 'scenario' | 'garment';
+export type ShowcaseMainTab = 'lab' | 'scenario' | 'garment' | 'inspection';
 export type CapabilityCategory =
   | 'all'
   | '2d-guillotine'
@@ -128,6 +128,47 @@ export const CASE_META: Record<string, CaseMeta> = {
     smoke: true,
     minUtilization: 76
   },
+  GARMENT_DEFECT_AVOID: {
+    capGroup: '2d-contour',
+    capLabel: '异形与密排',
+    featureTag: '异形避疵',
+    thumb: 'defect',
+    algorithm: '2D 自研异形内核 · 织疵外扩 20mm 禁入区自动避让',
+    scenario: '1600×3200 mm 服装精纺面料含 2 处织疵禁入区（20 mm 避疵缓冲）的 M/L 上衣异形避疵排料',
+    why: '与宣传页「工艺检查 · 疵点避让」保持一致，展示非矩形衣片在存在织疵与安全外扩时自动绕让，零干涉完排。',
+    verifyRule: '全部衣片绕开两处 20mm 外扩织疵禁入区，无任何裁片压疵。',
+    smoke: true
+  },
+  GARMENT_GRAIN_LOCK: {
+    capGroup: 'boundary',
+    capLabel: '边界对照',
+    featureTag: '0° 顺毛锁向',
+    thumb: 'grain-lock',
+    algorithm: '2D 经向硬约束 · 严格 0° 顺毛方向锁定',
+    scenario: '1500×3000 mm 顺毛/倒顺毛面料严格锁定 0° 经向的上衣裁片排料',
+    why: '与「允许 180° 对插省料对照」成对对照，对应宣传页「经向锁定 · 锁定 0°」，确保所有衣片保持同一顺毛朝向。',
+    verifyRule: '所有衣片旋转角均为 0°，严格保持同一经向方向。'
+  },
+  GARMENT_HALF_TURN: {
+    capGroup: 'boundary',
+    capLabel: '边界对照',
+    featureTag: '180° 对插省料',
+    thumb: 'rotate-ok',
+    algorithm: '2D 经向约束放宽 · 允许 180° 对插互补嵌套',
+    scenario: '同批 M/L 上衣裁片放开 180° 半转对插的省料对照排料',
+    why: '与「0° 严格顺毛锁向」使用同一批需求，对应宣传页「经向锁定 · 允许 180°」，展示平纹无倒顺毛面料的对插省料空间。',
+    verifyRule: '衣片保持经向平行（0° 或 180°），通过袖笼/领口对插缩短占用长度。'
+  },
+  GARMENT_OFFCUT_FILL: {
+    capGroup: '2d-guillotine',
+    capLabel: '二维套裁与避疵',
+    featureTag: '余布补排',
+    thumb: 'remnant',
+    algorithm: '2D 短幅余布多规格小件套裁（含 5mm 安全间距）',
+    scenario: '1200×900 mm 服装短幅余布混排袋布（160×160）、长系绑带（260×45）、贴袋与腰头贴片',
+    why: '对应宣传页「余料试排 · 袋布/绑带」，展示主件裁剪后对剩余边角余布的高密小件回收利用。',
+    verifyRule: '多规格袋布与绑带在 5mm 安全间距下高密填满余布，零干涉排入。'
+  },
   CONTOUR: {
     capGroup: '2d-contour',
     capLabel: '异形与密排',
@@ -235,34 +276,34 @@ export const CASE_META: Record<string, CaseMeta> = {
     verifyRule: '订单 100% 齐套（COMPLETE），搭切车数显著低于逐规格独立分切基线。',
     smoke: true
   },
-  'film-t29-50': {
+  'film-real-1': {
     capGroup: '1d-slitting',
     capLabel: '一维分切搭切',
-    featureTag: '50单·3111卷实单',
+    featureTag: '50单·3111卷',
     thumb: 'slitting',
-    algorithm: '1D 大规模真实反射膜订单列生成 + 整数规划搭切',
-    scenario: '188µm 反射膜 T29_DJY（4600mm 母卷、1350m 定长、不电晕/不涂布），50 条真实客户委托共 3,111 卷合卷分切',
-    why: '面向真实光学膜大批量订单（730–1480mm 多档幅宽），在 4200–4400mm 组合宽度区间内自动压榨母卷利用率至 95%+ 并压低超产。',
+    algorithm: '1D 大规模宽幅卷材订单列生成 + 整数规划搭切',
+    scenario: '工业卷材真实示例 1（4600mm 母卷、1350m 定长、不电晕/不涂布），50 条订单共 3,111 卷合卷分切',
+    why: '面向真实大批量卷材订单（730–1480mm 多档幅宽），在 4200–4400mm 组合宽度区间内自动压榨母卷利用率至 95%+ 并压低超产。',
     verifyRule: '50 条订单 3,111 卷 100% COMPLETE 齐套，零缺口，母卷得率 ≥ 94%。'
   },
-  'film-t10-17': {
+  'film-real-2': {
     capGroup: '1d-slitting',
     capLabel: '一维分切搭切',
-    featureTag: '17单·591卷实单',
+    featureTag: '17单·591卷',
     thumb: 'slitting',
-    algorithm: '1D 反射膜中批量订单列生成 + 整数规划搭切',
-    scenario: '188µm 反射膜 T10_ESY（4600mm 母卷、1350m 定长、不电晕/不涂布），17 条真实客户委托共 591 卷合卷分切',
-    why: '验证中批量反射膜订单（860–1480mm 宽幅）在 2 秒内快速收敛至 95% 母卷得率且零超产。',
+    algorithm: '1D 中批量宽幅卷材订单列生成 + 整数规划搭切',
+    scenario: '工业卷材真实示例 2（4600mm 母卷、1350m 定长、不电晕/不涂布），17 条订单共 591 卷合卷分切',
+    why: '验证中批量卷材订单（860–1480mm 宽幅）在 2 秒内快速收敛至 95% 母卷得率且零超产。',
     verifyRule: '17 条订单 591 卷 100% COMPLETE 齐套，母卷得率 ≥ 94%。'
   },
-  'film-t29-85': {
+  'film-real-3': {
     capGroup: '1d-slitting',
     capLabel: '一维分切搭切',
-    featureTag: '85单·2501卷多客',
+    featureTag: '85单·2501卷',
     thumb: 'slitting',
-    algorithm: '1D 高维度多客户反射膜订单列生成 + 整数规划搭切',
-    scenario: '188µm 反射膜 T29_DJY 多客户合单（4600mm 母卷、1350m 定长），85 条真实委托共 2,501 卷高密组合优化',
-    why: '模拟真实生产计划中 85 条跨客户、27 种不同幅宽（740–1480mm）同材质同卷长合单排刀，检验大规模一维求解器稳定性与收敛质量。',
+    algorithm: '1D 高维度多规格卷材订单列生成 + 整数规划搭切',
+    scenario: '工业卷材真实示例 3（4600mm 母卷、1350m 定长），85 条多规格订单共 2,501 卷高密组合优化',
+    why: '模拟真实生产计划中 85 条订单、27 种不同幅宽（740–1480mm）同材质同卷长合单排刀，检验大规模一维求解器稳定性与收敛质量。',
     verifyRule: '85 条订单 2,501 卷 100% COMPLETE 齐套，超产严格受控，母卷得率 ≥ 94%。'
   },
   curtain: {

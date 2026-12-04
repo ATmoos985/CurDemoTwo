@@ -18,6 +18,14 @@ export const SHOWCASE_CASES = [
         note: '真实 1226.dxf 纸样 110–160 全 6 码 9 件卫衣（36 片镜像曲线裁片）180° 对插高密紧排。'},
     {id: 'GARMENT_MULTI_ORDER_MIX', name: '服装 · 多订单跨款合床超密混排', group: '服装', kind: 'nesting',
         note: '订单 A 上衣 + 订单 B 短裤 + 订单 C 备用袋布/领条共 72 片跨款混排，大小件互补填满死角。'},
+    {id: 'GARMENT_DEFECT_AVOID', name: '服装 · 异形衣片避疵排料', group: '服装', kind: 'nesting',
+        note: '1600×3200 mm 面料含 2 处织疵禁入区（20 mm 避疵缓冲），M/L 异形上衣裁片自动绕疵密排。'},
+    {id: 'GARMENT_GRAIN_LOCK', name: '服装 · 0° 严格顺毛锁向', group: '服装', kind: 'nesting',
+        note: '1500×3000 mm 顺毛面料严格锁定 0° 经向（禁止 90° 与 180° 对插），与下一对照用例比较用布。'},
+    {id: 'GARMENT_HALF_TURN', name: '服装 · 允许 180° 对插省料对照', group: '服装', kind: 'nesting',
+        note: '同一批 M/L 异形衣片放开 180° 半转对插，直接对照宣传页工艺实验室的省料压缩效果。'},
+    {id: 'GARMENT_OFFCUT_FILL', name: '服装 · 余布补排袋布与绑带', group: '服装', kind: 'nesting',
+        note: '1200×900 mm 短幅余布（5 mm 片间安全距）混排袋布、绑带、贴袋与腰头贴片，复用边角料。'},
     {id: 'board-2m', name: '板条 2000 mm · 整米对照', group: '卷材 · 薄膜', kind: 'slitting', note: '同一组条宽改为明确的 2000 mm 示例，比较逐规格分切与搭切。'},
     ...MARKER_STYLES.map(s => ({id: 'marker-' + s.id, name: s.name + ' M / L 齐套唛架', group: '服装齐套',
         note: s.description + '；大批量 M/L 混码开启 180° 对插与死角小片补缝，逐轮压短用布长度。', kind: 'marker'})),
@@ -129,6 +137,59 @@ export function showcaseRequest(id, profile = 'FAST') {
                 firstStageOrientation: 'none', trimStart: 0,
                 minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
                 objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'GARMENT_DEFECT_AVOID') {
+        const base = markerExample(1600, 'GARMENT_SHIRT', {M: 2, L: 1});
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 8,
+            material: {
+                id: 'DEMO-GARMENT-DEFECT-AVOID',
+                shape: rectangle(1600, 3200),
+                continuesAfterRegion: false,
+                exclusions: [
+                    {id: 1, x: 420, y: 520, shape: rectangle(150, 110), clearance: 20},
+                    {id: 2, x: 980, y: 1680, shape: rectangle(140, 130), clearance: 20}
+                ]
+            },
+            parts: base.parts.map(pt => ({...pt, allowHalfTurn: true})),
+            process: {
+                mode: 'CONTOUR', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'GARMENT_GRAIN_LOCK' || id === 'GARMENT_HALF_TURN') {
+        const base = markerExample(1500, 'GARMENT_SHIRT', {M: 2, L: 1});
+        const allowHalfTurn = id === 'GARMENT_HALF_TURN';
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 8,
+            material: {id: `DEMO-${id}`, shape: rectangle(1500, 3000), continuesAfterRegion: false, exclusions: []},
+            parts: base.parts.map(pt => ({...pt, allowRotation: false, allowHalfTurn})),
+            process: {
+                mode: 'CONTOUR', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'GARMENT_OFFCUT_FILL') {
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 5,
+            material: {id: 'DEMO-GARMENT-OFFCUT', shape: rectangle(1200, 900), continuesAfterRegion: false, exclusions: []},
+            parts: [
+                {id: 1, name: '袋布方片', shape: rectangle(160, 160), quantity: 8, allowRotation: true},
+                {id: 2, name: '长系绑带', shape: rectangle(260, 45), quantity: 16, allowRotation: true},
+                {id: 3, name: '前贴袋片', shape: rectangle(180, 190), quantity: 4, allowRotation: false},
+                {id: 4, name: '腰头贴片', shape: rectangle(340, 80), quantity: 4, allowRotation: true},
+                {id: 5, name: '门襟衬条', shape: rectangle(65, 240), quantity: 6, allowRotation: true}
+            ],
+            process: {
+                mode: 'GUILLOTINE', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'horizontal', trimStart: 0,
+                minReusableWidth: 150, minReusableHeight: 200, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 5
             }
         };
     } else if (['CROSSCUT', 'GUILLOTINE', 'CONTOUR'].includes(id)) problem = basicExample(id);

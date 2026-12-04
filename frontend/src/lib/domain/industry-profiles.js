@@ -286,15 +286,15 @@ export const INDUSTRIES = Object.freeze([
             rule('超产上限', '示例均为 30 卷', 'ready', '分切工作台 → 组合宽度'),
             rule('快速计算 / 精细优化', '精细优化耗时更长，不承诺全局最优', 'ready', '分切工作台 · 搭切对比'),
             rule('选组重切 · 撤销调整', '只重算勾选的组合', 'ready', '分切工作台'),
-            rule('Excel 导入 / 导出', '支持长阳 APS 与线下模板，导出保留输出模板', 'ready', '分切工作台'),
+            rule('Excel 导入 / 导出', '支持标准 ERP/APS 与线下模板，导出保留输出模板', 'ready', '分切工作台'),
             rule('刀缝补偿', '条宽需已含锯缝', 'none', '')
         ],
         presets: [],
         scenarios: [
-            scenario('film', '光学膜', '10 家客户 168 卷、同卷长 6000m 幅宽混搭合卷分切'),
-            scenario('film-t29-50', '反射膜 T29_DJY（50单·3111卷）', '188µm 反射膜 T29_DJY 50条真实客户委托（宽 730–1480 mm，卷长 1350 m），大批量合卷搭切'),
-            scenario('film-t10-17', '反射膜 T10_ESY（17单·591卷）', '188µm 反射膜 T10_ESY 17条真实客户委托（宽 860–1480 mm，卷长 1350 m），中批量合卷搭切'),
-            scenario('film-t29-85', '反射膜 T29_DJY 多客合单（85单·2501卷）', '188µm 反射膜 T29_DJY 85条多客户合单（宽 740–1480 mm，卷长 1350 m），高复杂度多客搭切'),
+            scenario('film', '光学膜', '10 组规格 168 卷、同卷长 6000m 幅宽混搭合卷分切'),
+            scenario('film-real-1', '真实示例 1', '50 条宽幅卷材订单（宽 730–1480 mm，卷长 1350 m，共 3,111 卷）大批量合卷搭切'),
+            scenario('film-real-2', '真实示例 2', '17 条宽幅卷材订单（宽 860–1480 mm，卷长 1350 m，共 591 卷）中批量合卷搭切'),
+            scenario('film-real-3', '真实示例 3', '85 条多规格卷材订单（宽 740–1480 mm，卷长 1350 m，共 2,501 卷）高复杂度合单搭切'),
             scenario('curtain', '卷帘面料', '9 类规格 196 卷涂层面料开条，条宽跨度大组合搭切'),
             scenario('board', '板条开条', '9 类规格 210 条 1220 × 2440 整板开条，锯缝已含在条宽内')
         ]
@@ -321,7 +321,7 @@ export const CAPABILITIES = Object.freeze([
     {id: 'profile', dimension: '一维', name: '快速计算 / 精细优化', status: 'ready', engines: [], link: '/linear-demo.html',
         text: '快速通常数秒内出方案，精细优化搜索更久；两者都不承诺全局最优。'},
     {id: 'recut', dimension: '一维', name: '选组重切与 Excel 导出', status: 'ready', engines: [], link: '/linear.html',
-        text: '只重算勾选的组合，可撤销；方案导出 Excel 并保留长阳输出模板。'}
+        text: '只重算勾选的组合，可撤销；方案导出 Excel 并保留标准输出模板。'}
 ]);
 
 export const industry = id => INDUSTRIES.find(item => item.id === id) ?? null;

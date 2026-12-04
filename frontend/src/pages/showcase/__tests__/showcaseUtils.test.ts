@@ -14,7 +14,9 @@ import {
 } from '../../ShowcasePage';
 import { CaseThumbSvg } from '../ShowcaseThumbnails';
 import { ShowcaseDetailPanel } from '../ShowcaseDetailPanel';
+import { ShowcaseInspectionSandbox } from '../ShowcaseInspectionSandbox';
 import { SHOWCASE_CASES, showcaseRequest } from '../../../lib/model/showcase.js';
+import { LINEAR_SCENARIOS } from '../../../lib/domain/linear-scenarios.js';
 import type { ThumbKind } from '../showcaseCaseMeta';
 
 describe('ShowcasePage 1D 分切草稿与参数校验', () => {
@@ -292,6 +294,49 @@ describe('ShowcasePage 元数据、算例评估与对比表', () => {
     expect(overviewHtml).toContain('id="case-search"');
     expect(overviewHtml).toContain('id="case-tabs"');
     expect(overviewHtml).toContain('id="case-catalogue"');
+    expect(overviewHtml).toContain('疵点记录');
+
+    const sandboxHtml = renderToStaticMarkup(React.createElement(ShowcaseInspectionSandbox, {}));
+    expect(sandboxHtml).toContain('showcase-inspection-sandbox');
+    expect(sandboxHtml).toContain('sandbox-solve-defects-btn');
+    expect(sandboxHtml).toContain('窗帘宽幅卷 (2000mm×12m)');
+    expect(sandboxHtml).toContain('污渍 / 斑点');
+
+    const defectAvoidCase = SHOWCASE_CASES.find((c: any) => c.id === 'GARMENT_DEFECT_AVOID');
+    const defectAvoidReq = showcaseRequest('GARMENT_DEFECT_AVOID');
+    const defectDetailHtml = renderToStaticMarkup(
+      React.createElement(ShowcaseDetailPanel, {
+        selected: defectAvoidCase,
+        request: defectAvoidReq,
+        result: null,
+        errorText: null,
+        cancelledHint: false,
+        busy: false,
+        stateText: '待计算',
+        patternIndex: 0,
+        onChangePatternIndex: () => {},
+        vertical: true,
+        onToggleVertical: () => {},
+        showPath: false,
+        onToggleShowPath: () => {},
+        selectionText: '提示',
+        detailTab: 'data',
+        onChangeDetailTab: () => {},
+        activeScene: null,
+        canvasRef: { current: null },
+        onContextInspect: () => {},
+        slitRuns: {},
+        slitDraft: null,
+        onPatchSlitDraft: () => {},
+        onResetSlitDraft: () => {},
+        caseInputSummaries: { [defectAvoidCase.id]: summarizeCaseInput(defectAvoidCase) },
+        verifications: {},
+        onDownloadJson: () => {},
+        onCancel: () => {},
+        onRun: () => {}
+      })
+    );
+    expect(defectDetailHtml).toContain('疵点禁入区记录 (2)');
 
     const filmCase = SHOWCASE_CASES.find((c: any) => c.id === 'film');
     const filmReq = showcaseRequest('film');
@@ -346,5 +391,36 @@ describe('ShowcasePage 元数据、算例评估与对比表', () => {
     ]) {
       expect(detailHtml).toContain(id);
     }
+  });
+
+  it('一维真实示例已脱敏命名为真实示例 1/2/3 且新增宣传页对齐算例输入契约有效', () => {
+    expect(SHOWCASE_CASES.filter((c: any) => ['film-real-1', 'film-real-2', 'film-real-3'].includes(c.id)).map((c: any) => c.name)).toEqual([
+      '真实示例 1',
+      '真实示例 2',
+      '真实示例 3'
+    ]);
+    for (const key of ['film-real-1', 'film-real-2', 'film-real-3'] as const) {
+      const orders = LINEAR_SCENARIOS[key].input.orderItems;
+      expect(orders.length).toBeGreaterThan(10);
+      for (const item of orders) {
+        expect(item.messageText).toMatch(/^需求 #\d+$/);
+      }
+    }
+    const serialized = JSON.stringify(SHOWCASE_CASES) + JSON.stringify(LINEAR_SCENARIOS);
+    expect(serialized).not.toMatch(/反射膜|T29_DJY|T10_ESY|Samsung|诚誉兴|长阳/);
+
+    const defectReq: any = showcaseRequest('GARMENT_DEFECT_AVOID');
+    expect(defectReq.problem.material.exclusions).toHaveLength(2);
+    expect(defectReq.problem.process.mode).toBe('CONTOUR');
+
+    const lockReq: any = showcaseRequest('GARMENT_GRAIN_LOCK');
+    const halfReq: any = showcaseRequest('GARMENT_HALF_TURN');
+    expect(lockReq.problem.parts.every((pt: any) => pt.allowRotation === false && pt.allowHalfTurn === false)).toBe(true);
+    expect(halfReq.problem.parts.every((pt: any) => pt.allowRotation === false && pt.allowHalfTurn === true)).toBe(true);
+
+    const offcutReq: any = showcaseRequest('GARMENT_OFFCUT_FILL');
+    expect(offcutReq.problem.process.pieceGap).toBe(5);
+    expect(offcutReq.problem.parts.some((pt: any) => pt.name.includes('袋布'))).toBe(true);
+    expect(offcutReq.problem.parts.some((pt: any) => pt.name.includes('绑带'))).toBe(true);
   });
 });

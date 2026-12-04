@@ -1745,6 +1745,24 @@
         }
       }
     },
+    "/api/v2/auth/guest": {
+      "post": {
+        "summary": "免密签发受限游客会话令牌，仅允许只读与无状态纯计算试排",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "游客会话签发成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/auth/logout": {
       "post": {
         "summary": "主动登出并吊销当前 Bearer 访问令牌（jti）",

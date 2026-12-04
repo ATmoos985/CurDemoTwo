@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { SHOWCASE_CASES } from '../../lib/model/showcase.js';
 import { SegmentedControl, SegmentedOption } from '../../components/ui/MagpiePrimitives';
 import { GarmentWidthPage } from '../GarmentWidthPage';
+import { ShowcaseInspectionSandbox } from './ShowcaseInspectionSandbox';
 import {
   CAP_GROUPS,
   CAP_GROUP_TITLES,
@@ -36,6 +37,7 @@ interface ShowcaseOverviewPanelProps {
   batchProgressText: string;
   onBatchVerify: (targetCases: any[]) => void;
   onCancelBatch: () => void;
+  demoOnly?: boolean;
 }
 
 export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
@@ -56,7 +58,8 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
   batchRunning,
   batchProgressText,
   onBatchVerify,
-  onCancelBatch
+  onCancelBatch,
+  demoOnly = false
 }) => {
   const filterOpts = {
     mainTab,
@@ -89,6 +92,11 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
     {
       value: 'garment',
       label: '多门幅对比'
+    },
+    {
+      value: 'inspection',
+      label: '疵点记录',
+      accent: 'emerald'
     }
   ];
 
@@ -232,12 +240,12 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
           options={mainTabOptions}
           value={mainTab}
           onChange={onChangeMainTab}
-          ariaLabel="切换算法能力、行业场景与多门幅对比"
+          ariaLabel="切换算法能力、行业场景、多门幅对比与疵点记录"
         />
 
         <span className="sp" />
 
-        {mainTab !== 'garment' && (
+        {(mainTab === 'lab' || mainTab === 'scenario') && (
           <div className="mp-sc-quick-actions">
             <div className="mp-search-wrap">
               <span className="mp-search-ico" aria-hidden="true">
@@ -296,8 +304,10 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
 
       {mainTab === 'garment' ? (
         <div className="mp-sc-garment-host">
-          <GarmentWidthPage embedded />
+          <GarmentWidthPage embedded demoOnly={demoOnly} />
         </div>
+      ) : mainTab === 'inspection' ? (
+        <ShowcaseInspectionSandbox />
       ) : (
         <div className="mp-page-shell mp-sc-overview-shell">
           <div className="mp-sc-filter-bar" id="case-tabs">

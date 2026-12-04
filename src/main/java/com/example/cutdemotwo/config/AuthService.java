@@ -34,6 +34,9 @@ import java.util.UUID;
  */
 @Service
 public class AuthService {
+    public static final String GUEST_USERNAME = "guest";
+    public static final String GUEST_DISPLAY_NAME = "游客";
+
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final String HMAC_ALGORITHM = "HmacSHA256";
     private static final String DEFAULT_USERS = String.join(";",
@@ -160,6 +163,28 @@ public class AuthService {
         ));
     }
 
+    public LoginResult issueGuestSession() {
+        Instant now = clock.instant();
+        Instant expiresAt = now.plusSeconds(tokenTtlSeconds);
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("jti", UUID.randomUUID().toString());
+        claims.put("sub", GUEST_USERNAME);
+        claims.put("name", GUEST_DISPLAY_NAME);
+        claims.put("actorType", AuthContext.ACTOR_USER);
+        claims.put("role", AuthContext.ROLE_DEMO);
+        claims.put("guest", true);
+        claims.put("ver", 1L);
+        claims.put("iat", now.getEpochSecond());
+        claims.put("exp", expiresAt.getEpochSecond());
+        return new LoginResult(
+                encodeJwt(claims),
+                GUEST_USERNAME,
+                GUEST_DISPLAY_NAME,
+                AuthContext.ROLE_DEMO,
+                expiresAt.toString()
+        );
+    }
+
     public String issueAgentToken(SecurityCredentialStore.AgentRecord agent, long ttlSeconds) {
         Instant now = clock.instant();
         long effectiveTtl = ttlSeconds > 0 ? ttlSeconds : tokenTtlSeconds;
@@ -205,6 +230,9 @@ public class AuthService {
     public void changePassword(String username, String currentPassword, String newPassword) {
         if (username == null || username.isBlank() || AuthContext.LOCAL_PRINCIPAL.username().equals(username)) {
             throw new IllegalArgumentException("当前会话未绑定可修改密码的用户");
+        }
+        if (GUEST_USERNAME.equalsIgnoreCase(username.trim())) {
+            throw new IllegalArgumentException("游客会话不支持修改密码");
         }
         if (currentPassword == null || currentPassword.isEmpty()) {
             throw new IllegalArgumentException("请输入当前密码");
@@ -307,6 +335,24 @@ public class AuthService {
         String tokenRole = payload.path("role").asString("").toUpperCase(Locale.ROOT);
         if (!AuthContext.ALL_ROLES.contains(tokenRole)) {
             return Optional.empty();
+        }
+        if (GUEST_USERNAME.equals(sub) && AuthContext.ROLE_DEMO.equals(tokenRole) && payload.path("guest").asBoolean(false)) {
+            if (ver != 1L) {
+                return Optional.empty();
+            }
+            AuthContext.Principal guestPrincipal = new AuthContext.Principal(
+                    GUEST_USERNAME,
+                    GUEST_DISPLAY_NAME,
+                    AuthContext.ROLE_DEMO,
+                    List.of(AuthContext.ROLE_DEMO),
+                    true,
+                    AuthContext.ACTOR_USER,
+                    null,
+                    List.of(),
+                    jti.isBlank() ? null : jti,
+                    1L
+            );
+            return Optional.of(new VerifiedClaims(guestPrincipal, exp));
         }
         Optional<SecurityCredentialStore.UserRecord> found = credentialStore.findUser(sub);
         if (found.isEmpty()) {
