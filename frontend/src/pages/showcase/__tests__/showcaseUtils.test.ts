@@ -15,7 +15,14 @@ import {
 import { CaseThumbSvg } from '../ShowcaseThumbnails';
 import { ShowcaseDetailPanel } from '../ShowcaseDetailPanel';
 import { ShowcaseInspectionSandbox } from '../ShowcaseInspectionSandbox';
-import { SHOWCASE_CASES, showcaseRequest } from '../../../lib/model/showcase.js';
+import { ShowcaseKernelBenchmarkPanel } from '../ShowcaseKernelBenchmarkPanel';
+import {
+  KERNEL_BENCHMARK_SUITES,
+  computeAbHeadline,
+  extractSuiteSnapshot,
+  summarizeBenchmarkDashboard
+} from '../kernelBenchmarkSuites';
+import { SHOWCASE_CASES, showcaseRequest, showcaseScene } from '../../../lib/model/showcase.js';
 import { LINEAR_SCENARIOS } from '../../../lib/domain/linear-scenarios.js';
 import type { ThumbKind } from '../showcaseCaseMeta';
 
@@ -281,7 +288,7 @@ describe('ShowcasePage 元数据、算例评估与对比表', () => {
 
   it('ShowcaseThumbnails & ShowcasePage & ShowcaseDetailPanel SSR 渲染保留关键 DOM ID', () => {
     const thumbs: ThumbKind[] = [
-      'crosscut', 'defect', 'remnant', 'guillotine', 'window', 'contour',
+      'orthogonal', 'perf-speed', 'crosscut', 'defect', 'remnant', 'guillotine', 'window', 'contour',
       'marker', 'grain-lock', 'grain-free', 'slitting', 'block', 'rotate-ok', 'gap'
     ];
     for (const kind of thumbs) {
@@ -422,5 +429,104 @@ describe('ShowcasePage 元数据、算例评估与对比表', () => {
     expect(offcutReq.problem.process.pieceGap).toBe(5);
     expect(offcutReq.problem.parts.some((pt: any) => pt.name.includes('袋布'))).toBe(true);
     expect(offcutReq.problem.parts.some((pt: any) => pt.name.includes('绑带'))).toBe(true);
+  });
+
+  it('新增 6 个内核性能基准算例契约有效、支持非通切/36角/条序重排且无敏感词', () => {
+    const perfIds = [
+      'PERF_PINWHEEL_ORTHO',
+      'PERF_ORTHO_MIX200',
+      'PERF_GUILLOTINE_2000',
+      'PERF_IRREGULAR_FREE36',
+      'PERF_IRREGULAR_200',
+      'PERF_SLIT_JOINT_MOSP'
+    ];
+    for (const id of perfIds) {
+      const c = SHOWCASE_CASES.find((item: any) => item.id === id);
+      expect(c).toBeDefined();
+      expect(getCaseMeta(c).capGroup).toBe('kernel-perf');
+      const req = showcaseRequest(id);
+      expect(req.schemaVersion).toBe('2.0');
+    }
+
+    const pinwheelCase = SHOWCASE_CASES.find((c: any) => c.id === 'PERF_PINWHEEL_ORTHO');
+    expect(summarizeCaseInput(pinwheelCase).engineBadge).toBe('2D 非通切');
+    const pinwheelReq: any = showcaseRequest('PERF_PINWHEEL_ORTHO');
+    expect(pinwheelReq.problem.process.mode).toBe('ORTHOGONAL');
+    expect(pinwheelReq.problem.process.firstStageOrientation).toBe('none');
+
+    const free36Req: any = showcaseRequest('PERF_IRREGULAR_FREE36');
+    expect(free36Req.problem.material.shape.height).toBeGreaterThanOrEqual(400);
+    expect(free36Req.problem.parts[0].rule.allowedAnglesDeg).toHaveLength(36);
+
+    const slitJointReq: any = showcaseRequest('PERF_SLIT_JOINT_MOSP');
+    expect(slitJointReq.problem.knifeSequenceMode).toBe('JOINT_STRIP_MOSP');
+    const slitDraft = buildSlitDraftFromRequest(slitJointReq);
+    expect(slitDraft.knifeSequenceMode).toBe('JOINT_STRIP_MOSP');
+    const appliedLegacy = applySlitDraftToRequest(
+      slitJointReq,
+      { ...slitDraft, knifeSequenceMode: 'LEGACY', maxOpenStacks: 0 },
+      'FAST'
+    );
+    expect(appliedLegacy.problem).not.toHaveProperty('knifeSequenceMode');
+
+    // 1D showcaseScene 优先按物理 stripOrderMm 渲染
+    const scene = showcaseScene(
+      slitJointReq,
+      {
+        slitting: {
+          patterns: [
+            {
+              lengthMm: 1350,
+              stations: [{ widthMm: 700, countPerRepetition: 1 }, { widthMm: 900, countPerRepetition: 1 }],
+              stripOrderMm: [900, 700]
+            }
+          ]
+        }
+      },
+      0
+    );
+    expect(scene.segments[0].pieces.map((p: any) => p.dv)).toEqual([900, 700]);
+  });
+
+  it('内核性能实时对标实验室套件度量、A/B 摘要与 SSR 渲染通过', () => {
+    expect(KERNEL_BENCHMARK_SUITES).toHaveLength(6);
+    const pwSuite = KERNEL_BENCHMARK_SUITES[0];
+    const priSnap = extractSuiteSnapshot(
+      pwSuite.buildPrimaryRequest(),
+      {
+        fulfillmentStatus: 'COMPLETE',
+        layout: { engine: 'cutkernel-orthogonal', status: 'FEASIBLE', elapsedMs: 4, placements: [1, 2, 3, 4, 5] },
+        metrics: [{ name: 'processingAreaUtilization', value: 100.0 }]
+      },
+      35
+    );
+    const baseSnap = extractSuiteSnapshot(
+      pwSuite.buildBaselineRequest!(),
+      {
+        fulfillmentStatus: 'INCOMPLETE',
+        layout: { engine: 'cutkernel-guillotine', status: 'FEASIBLE', elapsedMs: 1200, placements: [1, 2, 3, 4] },
+        metrics: [{ name: 'processingAreaUtilization', value: 76.0 }]
+      },
+      1230
+    );
+    expect(priSnap.kernelElapsedMs).toBe(4);
+    expect(computeAbHeadline(pwSuite, priSnap, baseSnap)).toContain('+24 pp');
+
+    const dash = summarizeBenchmarkDashboard({
+      'pinwheel-ortho-vs-guillotine': { status: 'done', primary: priSnap, baseline: baseSnap }
+    });
+    expect(dash.completedCount).toBe(1);
+    expect(dash.pinwheelText).toContain('+24 pp');
+    expect(dash.mix200Text).toBe('待实测');
+
+    const benchHtml = renderToStaticMarkup(
+      React.createElement(ShowcaseKernelBenchmarkPanel, {
+        verifications: {},
+        onCacheVerification: () => {}
+      })
+    );
+    expect(benchHtml).toContain('id="kernel-benchmark-panel"');
+    expect(benchHtml).toContain('id="kb-run-all-btn"');
+    expect(benchHtml).toContain('风车非通切 vs 直刀通切');
   });
 });

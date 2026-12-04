@@ -3,6 +3,8 @@ import { SHOWCASE_CASES } from '../../lib/model/showcase.js';
 import { SegmentedControl, SegmentedOption } from '../../components/ui/MagpiePrimitives';
 import { GarmentWidthPage } from '../GarmentWidthPage';
 import { ShowcaseInspectionSandbox } from './ShowcaseInspectionSandbox';
+import { ShowcaseKernelBenchmarkPanel } from './ShowcaseKernelBenchmarkPanel';
+import { KERNEL_BENCHMARK_SUITES } from './kernelBenchmarkSuites';
 import {
   CAP_GROUPS,
   CAP_GROUP_TITLES,
@@ -37,6 +39,7 @@ interface ShowcaseOverviewPanelProps {
   batchProgressText: string;
   onBatchVerify: (targetCases: any[]) => void;
   onCancelBatch: () => void;
+  onCacheVerification: (caseId: string, record: VerificationRecord) => void;
   demoOnly?: boolean;
 }
 
@@ -59,6 +62,7 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
   batchProgressText,
   onBatchVerify,
   onCancelBatch,
+  onCacheVerification,
   demoOnly = false
 }) => {
   const filterOpts = {
@@ -85,6 +89,12 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
       accent: 'indigo'
     },
     {
+      value: 'benchmark',
+      label: '内核性能',
+      count: KERNEL_BENCHMARK_SUITES.length,
+      accent: 'emerald'
+    },
+    {
       value: 'scenario',
       label: '按行业场景',
       count: SCENARIO_DOMAINS.length
@@ -103,6 +113,11 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
   const capFilterOptions: { value: CapabilityCategory; label: string; count: number }[] = useMemo(
     () => [
       { value: 'all', label: '全部算例', count: SHOWCASE_CASES.length },
+      {
+        value: 'kernel-perf',
+        label: '内核性能',
+        count: SHOWCASE_CASES.filter((c: any) => getCaseMeta(c).capGroup === 'kernel-perf').length
+      },
       {
         value: '2d-guillotine',
         label: '二维套裁与避疵',
@@ -302,7 +317,12 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
         )}
       </div>
 
-      {mainTab === 'garment' ? (
+      {mainTab === 'benchmark' ? (
+        <ShowcaseKernelBenchmarkPanel
+          verifications={verifications}
+          onCacheVerification={onCacheVerification}
+        />
+      ) : mainTab === 'garment' ? (
         <div className="mp-sc-garment-host">
           <GarmentWidthPage embedded demoOnly={demoOnly} />
         </div>

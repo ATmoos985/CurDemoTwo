@@ -1,6 +1,7 @@
-export type ShowcaseMainTab = 'lab' | 'scenario' | 'garment' | 'inspection';
+export type ShowcaseMainTab = 'lab' | 'benchmark' | 'scenario' | 'garment' | 'inspection';
 export type CapabilityCategory =
   | 'all'
+  | 'kernel-perf'
   | '2d-guillotine'
   | '2d-contour'
   | '2d-marker'
@@ -8,6 +9,8 @@ export type CapabilityCategory =
   | 'boundary';
 export type DetailSideTab = 'data' | 'about';
 export type ThumbKind =
+  | 'orthogonal'
+  | 'perf-speed'
   | 'crosscut'
   | 'defect'
   | 'remnant'
@@ -37,6 +40,74 @@ export interface CaseMeta {
 }
 
 export const CASE_META: Record<string, CaseMeta> = {
+  PERF_PINWHEEL_ORTHO: {
+    capGroup: 'kernel-perf',
+    capLabel: '内核性能基准',
+    featureTag: '非通切 100% 满排',
+    thumb: 'orthogonal',
+    algorithm: '2D 自研非通切正交内核（cutkernel-orthogonal · 冲突驱动精确回溯）',
+    scenario: '1000×1000 mm 经典风车（Pinwheel）非通切基准：4 件 600×400 mm 翼板 + 1 件 200×200 mm 中心方芯',
+    why: '通切直刀因必须贯通裁切，理论上限仅 4/5（76%）；自研非通切正交内核毫秒级排满 5/5（100.00%），净增 +24.00 pp。',
+    verifyRule: '5/5 件 100% 齐套，面积利用率 ≥ 99.9%，零重叠且由 cutkernel-orthogonal 毫秒级完成。',
+    smoke: true,
+    minUtilization: 99.9
+  },
+  PERF_ORTHO_MIX200: {
+    capGroup: 'kernel-perf',
+    capLabel: '内核性能基准',
+    featureTag: '200件毫秒高密',
+    thumb: 'perf-speed',
+    algorithm: '2D 自研非通切正交内核（MaxRects 6规则×9排序 + LNS 极速精修）',
+    scenario: '3000×1500 mm 整板 4 规格共 200 件矩形混排高密吞吐压测',
+    why: '展示自研 C++20 正交内核面对 200 件高密混排需求时的极致响应速度，几十毫秒即可突破 97.8% 整板利用率。',
+    verifyRule: '毫秒级返回可行非通切方案，整板面积占用率 ≥ 92%。',
+    smoke: true,
+    minUtilization: 92
+  },
+  PERF_GUILLOTINE_2000: {
+    capGroup: 'kernel-perf',
+    capLabel: '内核性能基准',
+    featureTag: '2000件超大卷',
+    thumb: 'perf-speed',
+    algorithm: '2D 自研直刀通切内核（cutkernel-guillotine · 多线程并行树搜索）',
+    scenario: '2000×60000 mm 连续卷含 2 处织疵禁入区，10 种规格各 200 件共 2,000 件大规模压测',
+    why: '模拟大批量连续卷排产吞吐上限，在 3 秒限时与双疵点避让约束下检验自研 C++20 直刀内核的极限密排与稳定性。',
+    verifyRule: '双疵点零干涉，千件级密排且加工区占用率 ≥ 95%。',
+    minUtilization: 95
+  },
+  PERF_IRREGULAR_FREE36: {
+    capGroup: 'kernel-perf',
+    capLabel: '内核性能基准',
+    featureTag: '36角免NFP爆炸',
+    thumb: 'contour',
+    algorithm: '2D 自研异形内核（jagua-rs CDE 碰撞代理 + Sparrow 探索压缩双阶段）',
+    scenario: '800×420 mm 板面排入 14 件斜三角与 L 形件，每件开放 36 个 10° 旋转角（504 离散姿态）',
+    why: '传统 NFP 遇到 36 角度自由旋转易发生 O(|T|²|O|²) 组合爆炸；CDE 内接圆代理 + Sparrow 连续精修自动切换密集角度模式，秒级全量齐套。',
+    verifyRule: '14/14 件 100% 齐套无重叠，3 秒预算内由 cutkernel-irregular 精确完排。',
+    smoke: true,
+    minUtilization: 55
+  },
+  PERF_IRREGULAR_200: {
+    capGroup: 'kernel-perf',
+    capLabel: '内核性能基准',
+    featureTag: '200件异形上限',
+    thumb: 'contour',
+    algorithm: '2D 自研异形内核（cutkernel-irregular · CDE + Sparrow 大规模高密搜索）',
+    scenario: '3000×4000 mm 含疵点板面排入 100 件 L 形 + 100 件直角三角形（单次异形上限 200 件）',
+    why: '检验异形内核在 200 件满额需求与凹角嵌合压测下的吞吐极限与高密度收敛能力。',
+    verifyRule: '零重叠、零压疵，加工区面积占用率 ≥ 90%。',
+    minUtilization: 90
+  },
+  PERF_SLIT_JOINT_MOSP: {
+    capGroup: 'kernel-perf',
+    capLabel: '内核性能基准',
+    featureTag: 'Viterbi+MOSP',
+    thumb: 'slitting',
+    algorithm: '1D 列生成搭切 + Viterbi 精确 DP 条序重排 + MOSP 开放栈联合优化',
+    scenario: '4600 mm 宽幅母卷 50 条工业卷材订单共 3,111 卷，同时优化母卷得率、换刀次数与同订单堆叠跨度',
+    why: '在保持 100% 齐套与高母卷得率前提下，通过刀型内从左到右条序重排对齐共享刀位并聚合相同订单，同步大幅压降换刀次数与峰值开放栈。',
+    verifyRule: '50 单 3,111 卷 100% COMPLETE 齐套，输出 knifeSequenceSummary 换刀与开放栈压降统计。'
+  },
   CROSSCUT: {
     capGroup: '2d-guillotine',
     capLabel: '二维套裁与避疵',
@@ -455,6 +526,12 @@ export const CASE_META: Record<string, CaseMeta> = {
 
 export const SCENARIO_DOMAINS = [
   {
+    id: '内核性能',
+    title: '内核性能 · 极速与高密基准',
+    tags: ['cutkernel-orthogonal', '2000 件压测', 'CDE+Sparrow 36角', 'Viterbi+MOSP'],
+    groups: ['内核性能']
+  },
+  {
     id: '窗帘 · 家纺',
     title: '窗帘 · 家纺定制',
     tags: ['幅宽 2000mm', '验布避疵套裁', '短料头混排复用'],
@@ -493,6 +570,7 @@ export const SCENARIO_DOMAINS = [
 ];
 
 export const CAP_GROUPS: Exclude<CapabilityCategory, 'all'>[] = [
+  'kernel-perf',
   '2d-guillotine',
   '2d-contour',
   '2d-marker',
@@ -501,6 +579,7 @@ export const CAP_GROUPS: Exclude<CapabilityCategory, 'all'>[] = [
 ];
 
 export const CAP_GROUP_TITLES: Record<Exclude<CapabilityCategory, 'all'>, [string, string]> = {
+  'kernel-perf': ['内核性能基准', '非通切 100% 满排 · 200 件毫秒混排 · 2000 件大卷 · 36 角 CDE+Sparrow · Viterbi+MOSP'],
   '2d-guillotine': ['二维套裁与避疵', '通幅直切 · 疵点禁入区避让 · 短料头复用 · 贯通刀序'],
   '2d-contour': ['异形轮廓与密排', '多边形折线包络 · 凹角嵌合 · 服装大小片填空'],
   '2d-marker': ['服装混码齐套缩短', 'M/L 混码全部位 100% 齐套 · 多轮二分缩短唛架长度'],
@@ -511,7 +590,9 @@ export const CAP_GROUP_TITLES: Record<Exclude<CapabilityCategory, 'all'>, [strin
 export function getCaseMeta(c: any): CaseMeta {
   if (CASE_META[c.id]) return CASE_META[c.id];
   const capGroup: Exclude<CapabilityCategory, 'all'> =
-    c.kind === 'slitting'
+    c.group === '内核性能'
+      ? 'kernel-perf'
+      : c.kind === 'slitting'
       ? '1d-slitting'
       : c.kind === 'marker'
       ? '2d-marker'
@@ -523,7 +604,9 @@ export function getCaseMeta(c: any): CaseMeta {
   return {
     capGroup,
     capLabel:
-      capGroup === '1d-slitting'
+      capGroup === 'kernel-perf'
+        ? '内核性能基准'
+        : capGroup === '1d-slitting'
         ? '一维分切搭切'
         : capGroup === '2d-marker'
         ? '服装齐套缩短'

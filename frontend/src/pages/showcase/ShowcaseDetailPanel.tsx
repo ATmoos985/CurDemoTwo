@@ -140,6 +140,21 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
                 : '未齐套'}
             </strong>
           </div>
+          {!slit && layout && (
+            <div>
+              <small>内核实测耗时</small>
+              <b className="num">
+                {typeof layout.elapsedMs === 'number' ? layout.elapsedMs : '—'}
+                <em>ms</em>
+              </b>
+            </div>
+          )}
+          {!slit && layout?.engine && (
+            <div>
+              <small>实际求解内核</small>
+              <strong className="num">{layout.engine}</strong>
+            </div>
+          )}
         </div>
         {(layout?.message || result.fulfillmentStatus !== 'COMPLETE') && (
           <div className="demo-note">
@@ -189,22 +204,42 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
 
         {s && (
           <>
+            {s.knifeSequenceSummary && (
+              <div className="demo-note" data-testid="showcase-knife-seq-summary">
+                <strong>Viterbi 条序 + MOSP 联合优化</strong>
+                <div className="num" style={{ marginTop: 4 }}>
+                  换刀：{s.knifeSequenceSummary.originalKnifeChanges} →{' '}
+                  <b>{s.knifeSequenceSummary.estimatedKnifeChanges}</b> 次（省{' '}
+                  <b>{s.knifeSequenceSummary.knifeChangesSaved}</b> 次）
+                </div>
+                <div className="num">
+                  峰值开放栈：{s.knifeSequenceSummary.baselineMaxOpenStacks} →{' '}
+                  <b>{s.knifeSequenceSummary.maxOpenStacks}</b> 栈 · 重排刀型{' '}
+                  <b>{s.knifeSequenceSummary.stripReorderedPatterns}</b> 组
+                </div>
+              </div>
+            )}
             <div className="sec">分切组合（单车示意）</div>
-            {s.patterns.map((pat: any, i: number) => (
-              <button
-                key={pat.id || i}
-                type="button"
-                className={`btn demo-pattern ${patternIndex === i ? 'on' : ''}`}
-                data-pattern={i}
-                onClick={() => onChangePatternIndex(i)}
-              >
-                {i + 1}.{' '}
-                {pat.stations
-                  .map((v: any) => `${v.widthMm}×${v.countPerRepetition}`)
-                  .join(' + ')}{' '}
-                · {pat.repetitions} 车
-              </button>
-            ))}
+            {s.patterns.map((pat: any, i: number) => {
+              const hasStripOrder = Array.isArray(pat.stripOrderMm) && pat.stripOrderMm.length > 0;
+              const stripLabel = hasStripOrder
+                ? pat.stripOrderMm.join(' + ')
+                : pat.stations
+                    .map((v: any) => `${v.widthMm}×${v.countPerRepetition}`)
+                    .join(' + ');
+              return (
+                <button
+                  key={pat.id || i}
+                  type="button"
+                  className={`btn demo-pattern ${patternIndex === i ? 'on' : ''}`}
+                  data-pattern={i}
+                  onClick={() => onChangePatternIndex(i)}
+                >
+                  {i + 1}. {stripLabel} · {pat.repetitions} 车
+                  {hasStripOrder ? ' · 物理条序' : ''}
+                </button>
+              );
+            })}
             <div id="demo-compare">
               <div className="sec">同一输入对比</div>
               <div className="mp-table-scroll">
@@ -320,7 +355,15 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
         <CodeBadge>{selected.id}</CodeBadge>
         <span className="tag kind">{activeSummary?.engineBadge}</span>
         <span className="tag ok" title="默认优先直连 CutPlan 自研 C++20 / 分切求解内核">
-          {slit ? '自研分切内核' : activeSummary?.engineBadge === '2D 矩排' ? '自研直刀内核' : '自研异形内核'}
+          {result?.layout?.engine ||
+            result?.slitting?.engine ||
+            (slit
+              ? '自研分切内核'
+              : p.process?.mode === 'ORTHOGONAL'
+              ? '自研正交内核'
+              : activeSummary?.engineBadge === '2D 矩排'
+              ? '自研直刀内核'
+              : '自研异形内核')}
         </span>
         <span className="mp-cc3-feature">{activeMeta.featureTag}</span>
         <span className="mp-sc-sub num">
@@ -334,7 +377,10 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
             className={`tag ${activeVerification.pass ? 'ok' : 'warn'} num`}
             title={activeVerification.detailText}
           >
-            {activeVerification.badgeText} · {activeVerification.elapsedMs} ms
+            {activeVerification.badgeText} ·{' '}
+            {activeVerification.kernelElapsedMs != null
+              ? `内核 ${activeVerification.kernelElapsedMs} ms`
+              : `${activeVerification.elapsedMs} ms`}
           </span>
         ) : (
           <span className="tag">计算预览 · 不扣库存</span>

@@ -24,6 +24,8 @@ export interface ShowcaseSlitDraft {
   seqGroupAlpha: number;
   seqGroupBeta: number;
   lnsEnabled: boolean;
+  knifeSequenceMode: 'JOINT_STRIP_MOSP' | 'LEGACY';
+  maxOpenStacks: number;
 }
 
 export function buildSlitDraftFromRequest(req: any): ShowcaseSlitDraft {
@@ -52,7 +54,13 @@ export function buildSlitDraftFromRequest(req: any): ShowcaseSlitDraft {
     underPenalty: p.underPenalty != null ? Number(p.underPenalty) : adv.underPenalty,
     seqGroupAlpha: p.seqGroupAlpha != null ? Number(p.seqGroupAlpha) : adv.seqGroupAlpha,
     seqGroupBeta: p.seqGroupBeta != null ? Number(p.seqGroupBeta) : adv.seqGroupBeta,
-    lnsEnabled: p.lnsEnabled != null ? Boolean(p.lnsEnabled) : adv.lnsEnabled
+    lnsEnabled: p.lnsEnabled != null ? Boolean(p.lnsEnabled) : adv.lnsEnabled,
+    knifeSequenceMode:
+      p.knifeSequenceMode === 'JOINT_STRIP_MOSP' ? 'JOINT_STRIP_MOSP' : 'LEGACY',
+    maxOpenStacks:
+      p.maxOpenStacks != null && Number.isFinite(Number(p.maxOpenStacks))
+        ? Math.max(0, Math.min(500, Math.floor(Number(p.maxOpenStacks))))
+        : 0
   };
 }
 
@@ -75,34 +83,46 @@ export function applySlitDraftToRequest(baseReq: any, draft: ShowcaseSlitDraft, 
     Math.max(1, profile === 'QUALITY' ? Math.max(rawTime, orderCount >= 40 ? 180 : 60) : rawTime)
   );
   const rawDistinct = Math.min(20, Math.max(1, Math.floor(Number(draft.maxDistinctWidths) || 6)));
+  const maxOpenStacks = Math.min(500, Math.max(0, Math.floor(Number(draft.maxOpenStacks) || 0)));
+  const nextProblem: Record<string, any> = {
+    ...(baseReq?.problem || {}),
+    motherWidthMm: motherW,
+    leftTrimMm: leftTrim,
+    rightTrimMm: rightTrim,
+    minWidthMm: minW,
+    maxWidthMm: maxW,
+    widthStepMm: step,
+    totalOverCap: overCap,
+    profile,
+    timeLimitSeconds: effTime,
+    topK: Math.min(50, Math.max(0, Math.floor(Number(draft.topK) || 0))),
+    maxIterations: Math.min(5000, Math.max(1, Math.floor(Number(draft.maxIterations) || 300))),
+    maxPatterns: Math.min(20000, Math.max(1, Math.floor(Number(draft.maxPatterns) || 800))),
+    maxDistinctWidths: rawDistinct,
+    stageTimeLimitMs: Math.min(
+      600000,
+      Math.max(1000, Math.floor(Number(draft.stageTimeLimitMs) || 120000))
+    ),
+    useOptimizedAssignment: Boolean(draft.useOptimizedAssignment),
+    underPenalty: Math.max(0, Number(draft.underPenalty) || 0),
+    seqGroupAlpha: Math.max(0, Number(draft.seqGroupAlpha) || 0),
+    seqGroupBeta: Math.max(0, Number(draft.seqGroupBeta) || 0),
+    lnsEnabled: Boolean(draft.lnsEnabled)
+  };
+  if (draft.knifeSequenceMode === 'JOINT_STRIP_MOSP') {
+    nextProblem.knifeSequenceMode = 'JOINT_STRIP_MOSP';
+  } else {
+    delete nextProblem.knifeSequenceMode;
+  }
+  if (maxOpenStacks >= 1) {
+    nextProblem.maxOpenStacks = maxOpenStacks;
+  } else {
+    delete nextProblem.maxOpenStacks;
+  }
 
   return {
     ...baseReq,
-    problem: {
-      ...(baseReq?.problem || {}),
-      motherWidthMm: motherW,
-      leftTrimMm: leftTrim,
-      rightTrimMm: rightTrim,
-      minWidthMm: minW,
-      maxWidthMm: maxW,
-      widthStepMm: step,
-      totalOverCap: overCap,
-      profile,
-      timeLimitSeconds: effTime,
-      topK: Math.min(50, Math.max(0, Math.floor(Number(draft.topK) || 0))),
-      maxIterations: Math.min(5000, Math.max(1, Math.floor(Number(draft.maxIterations) || 300))),
-      maxPatterns: Math.min(20000, Math.max(1, Math.floor(Number(draft.maxPatterns) || 800))),
-      maxDistinctWidths: rawDistinct,
-      stageTimeLimitMs: Math.min(
-        600000,
-        Math.max(1000, Math.floor(Number(draft.stageTimeLimitMs) || 120000))
-      ),
-      useOptimizedAssignment: Boolean(draft.useOptimizedAssignment),
-      underPenalty: Math.max(0, Number(draft.underPenalty) || 0),
-      seqGroupAlpha: Math.max(0, Number(draft.seqGroupAlpha) || 0),
-      seqGroupBeta: Math.max(0, Number(draft.seqGroupBeta) || 0),
-      lnsEnabled: Boolean(draft.lnsEnabled)
-    }
+    problem: nextProblem
   };
 }
 

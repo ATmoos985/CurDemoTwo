@@ -352,6 +352,9 @@ export const ShowcasePage: React.FC<{
         batchProgressText={batchProgressText}
         onBatchVerify={handleBatchVerify}
         onCancelBatch={handleCancel}
+        onCacheVerification={(id, record) =>
+          setVerifications((prev) => ({ ...prev, [id]: record }))
+        }
         demoOnly={demoOnly}
       />
     );

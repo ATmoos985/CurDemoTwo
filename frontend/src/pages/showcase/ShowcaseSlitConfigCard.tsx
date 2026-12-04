@@ -252,6 +252,30 @@ export const ShowcaseSlitConfigCard: React.FC<ShowcaseSlitConfigCardProps> = ({
             />
             <span>精细优化启用深度邻域搜索</span>
           </label>
+          <label className="slit-both-toggle span-2">
+            <input
+              type="checkbox"
+              checked={slitDraft.knifeSequenceMode === 'JOINT_STRIP_MOSP'}
+              onChange={(e) =>
+                onPatch({
+                  knifeSequenceMode: e.target.checked ? 'JOINT_STRIP_MOSP' : 'LEGACY'
+                })
+              }
+            />
+            <span>Viterbi 条序重排 + MOSP 开放栈联合优化</span>
+          </label>
+          <label className="slit-cfg-field span-2">
+            <span>开放栈上限 MOSP（0 不限）</span>
+            <NumberInput
+              min={0}
+              max={500}
+              fallback={0}
+              integer
+              className="field num"
+              value={slitDraft.maxOpenStacks}
+              onValueChange={(v) => onPatch({ maxOpenStacks: v })}
+            />
+          </label>
         </div>
       </details>
     </div>

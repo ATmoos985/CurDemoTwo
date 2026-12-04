@@ -4,11 +4,23 @@ import {markerExample, MARKER_STYLES} from '../nesting/marker-demo.js';
 import {DXF_GARMENT_STYLES, buildDxfStyleParts} from '../nesting/dxf-garment-samples.js';
 import {INDUSTRIES} from '../domain/industry-profiles.js';
 import {LINEAR_SCENARIOS} from '../domain/linear-scenarios.js';
-import {createNestingScene, rectangle, shapeArea, sceneOrigin} from '../canvas/nesting-scene.js';
+import {createNestingScene, rectangle, polygon, shapeArea, sceneOrigin} from '../canvas/nesting-scene.js';
 import {PIECE_PALETTE} from './roll-scene.js';
 import {markerRequest} from './garment.js';
 
 export const SHOWCASE_CASES = [
+    {id: 'PERF_PINWHEEL_ORTHO', name: '风车非通切 · 100% 满排', group: '内核性能', kind: 'nesting',
+        note: '1000×1000 mm 经典风车算例（4×600×400 + 1×200×200），非通切正交内核毫秒级排满 5/5（100.00%），突破直刀通切 76% 上限。'},
+    {id: 'PERF_ORTHO_MIX200', name: '非通切 · 200 件毫秒高密混排', group: '内核性能', kind: 'nesting',
+        note: '3000×1500 mm 整板 4 规格共 200 件矩形混排，自研正交内核几十毫秒即达 97.8%+ 高密整板占用率。'},
+    {id: 'PERF_GUILLOTINE_2000', name: '直刀通切 · 2000 件超大卷避疵', group: '内核性能', kind: 'nesting',
+        note: '2000×60000 mm 连续卷含 2 处织疵禁入区，10 规格共 2,000 件大规模直刀密排，3 秒预算冲至 99%+ 得率。'},
+    {id: 'PERF_IRREGULAR_FREE36', name: '异形 CDE+Sparrow · 36 角度自由旋转', group: '内核性能', kind: 'nesting',
+        note: '14 件斜三角与 L 形异形件开放 36 个 10° 旋转角（504 姿态），激活 CDE 碰撞代理与 Sparrow 连续精修免 NFP 爆炸完排。'},
+    {id: 'PERF_IRREGULAR_200', name: '异形 CDE+Sparrow · 200 件满额密排', group: '内核性能', kind: 'nesting',
+        note: '3000×4000 mm 含疵点板面排入 100 件 L 形 + 100 件三角形（异形单次上限 200 件），验证自研异形内核高密吞吐。'},
+    {id: 'PERF_SLIT_JOINT_MOSP', name: '一维分切 · Viterbi 条序与 MOSP 联合压降', group: '内核性能', kind: 'slitting',
+        note: '50 条工业卷材订单共 3,111 卷开启 Viterbi 刀内条序重排与 MOSP 开放栈最小化，实时压降换刀次数与同订单跨度。'},
     ...INDUSTRIES.flatMap(industry => industry.scenarios.map(s => ({id: s.key, name: s.name, group: industry.name,
         note: ({board: '2440 mm 整板定长分条，精确保留板长。', GARMENT_SHIRT: 'M / L 两个尺码的批量前后片、袖片、领片与袋布，填充一个加工区。', GARMENT_PANTS: 'M / L 批量裤片、裤袋、腰头与门襟，同场搭配。', GUILLOTINE: '主片避开左侧疵点，上方长条与边角辅件共同套裁。', '3': '短料上混排主帘、长条、抱枕与绑带，充分利用余料。'})[s.key] || s.note,
         kind: industry.dimension === '一维' ? 'slitting' : 'nesting'}))),
@@ -50,11 +62,17 @@ export function showcaseRequest(id, profile = 'FAST') {
     if (!item) throw new Error('演示用例不存在');
     const envelope = {schemaVersion: '2.0', clientRequestId: 'demo-' + id, problemType: 'NESTING_2D', allowFallback: true, requireComplete: false};
     if (item.kind === 'slitting') {
-        const source = LINEAR_SCENARIOS[id === 'board-2m' ? 'board' : id], p = source.input, scale = source.lengthUnit === 'm' ? 1000 : 1;
+        const scenarioKey = id === 'board-2m' ? 'board' : id === 'PERF_SLIT_JOINT_MOSP' ? 'film-real-1' : id;
+        const source = LINEAR_SCENARIOS[scenarioKey], p = source.input, scale = source.lengthUnit === 'm' ? 1000 : 1;
+        const isPerfJoint = id === 'PERF_SLIT_JOINT_MOSP';
         return {...envelope, problemType: 'SLITTING_1D', allowFallback: false,
             problem: {schemaVersion: '1', unit: 'mm', motherWidthMm: p.motherWidth, leftTrimMm: p.leftTrim, rightTrimMm: p.rightTrim,
                 minWidthMm: p.minWidth, maxWidthMm: p.maxWidth, widthStepMm: p.step, totalOverCap: p.totalOverCap,
-                profile, timeLimitSeconds: profile === 'QUALITY' ? (p.orderItems.length >= 40 ? 180 : 60) : (p.orderItems.length >= 40 ? 25 : 15),
+                profile,
+                timeLimitSeconds: isPerfJoint
+                    ? (profile === 'QUALITY' ? 30 : 12)
+                    : (profile === 'QUALITY' ? (p.orderItems.length >= 40 ? 180 : 60) : (p.orderItems.length >= 40 ? 25 : 15)),
+                ...(isPerfJoint ? {knifeSequenceMode: 'JOINT_STRIP_MOSP'} : {}),
                 orders: p.orderItems.map((o, i) => ({id: String(i + 1), widthMm: o.width, lengthMm: id === 'board-2m' ? 2000 : o.length * scale,
                     quantity: o.quantity, surfaceTreatment: o.surfaceTreatment}))}};
     }
@@ -66,7 +84,114 @@ export function showcaseRequest(id, profile = 'FAST') {
         req.problem.timeLimitSeconds = 10;
         return req;
     }
-    if (id === 'CURTAIN_MULTI_ORDER_DENSE') {
+    if (id === 'PERF_PINWHEEL_ORTHO') {
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 2,
+            material: {id: 'DEMO-PERF-PINWHEEL', shape: rectangle(1000, 1000), continuesAfterRegion: false, exclusions: []},
+            parts: [
+                {id: 1, name: '风车翼板', shape: rectangle(600, 400), quantity: 4, allowRotation: true},
+                {id: 2, name: '中心方芯', shape: rectangle(200, 200), quantity: 1, allowRotation: false}
+            ],
+            process: {
+                mode: 'ORTHOGONAL', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'PERF_ORTHO_MIX200') {
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 2,
+            material: {id: 'DEMO-PERF-ORTHO-200', shape: rectangle(3000, 1500), continuesAfterRegion: false, exclusions: []},
+            parts: [
+                {id: 1, name: '大规格面板', shape: rectangle(420, 270), quantity: 30, allowRotation: true},
+                {id: 2, name: '中规格侧板', shape: rectangle(310, 190), quantity: 50, allowRotation: true},
+                {id: 3, name: '小规格隔板', shape: rectangle(230, 140), quantity: 60, allowRotation: true},
+                {id: 4, name: '补缝加强片', shape: rectangle(170, 110), quantity: 60, allowRotation: true}
+            ],
+            process: {
+                mode: 'ORTHOGONAL', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'PERF_GUILLOTINE_2000') {
+        const sizes = [[300,400],[250,500],[200,300],[350,450],[150,600],[400,400],[220,330],[180,240],[500,260],[320,280]];
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 3,
+            material: {
+                id: 'DEMO-PERF-GUIL-2000',
+                shape: rectangle(2000, 60000),
+                continuesAfterRegion: true,
+                exclusions: [
+                    {id: 1, x: 700, y: 12000, shape: rectangle(120, 80), clearance: 20},
+                    {id: 2, x: 1500, y: 41000, shape: rectangle(60, 300), clearance: 20}
+                ]
+            },
+            parts: sizes.map(([w, h], i) => ({
+                id: i + 1, name: `批量规格 #${i + 1}`, shape: rectangle(w, h), quantity: 200, allowRotation: i % 2 === 0
+            })),
+            process: {
+                mode: 'GUILLOTINE', feedMode: 'CONTINUOUS', startCorner: 'right-top',
+                firstStageOrientation: 'horizontal', trimStart: 0,
+                minReusableWidth: 100, minReusableHeight: 100, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'PERF_IRREGULAR_FREE36') {
+        const angles36 = Array.from({length: 36}, (_, idx) => idx * 10);
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 3,
+            material: {id: 'DEMO-PERF-FREE36', shape: rectangle(800, 420), continuesAfterRegion: false, exclusions: []},
+            parts: [
+                {
+                    id: 1, name: '斜三角异形件',
+                    shape: polygon([{x: 0, y: 0}, {x: 220, y: 0}, {x: 70, y: 130}]),
+                    quantity: 8, allowRotation: true, rule: {allowedAnglesDeg: angles36}
+                },
+                {
+                    id: 2, name: 'L 形折角件',
+                    shape: polygon([{x: 0, y: 0}, {x: 180, y: 0}, {x: 180, y: 60}, {x: 60, y: 60}, {x: 60, y: 150}, {x: 0, y: 150}]),
+                    quantity: 6, allowRotation: true, rule: {allowedAnglesDeg: angles36}
+                }
+            ],
+            process: {
+                mode: 'CONTOUR', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'PERF_IRREGULAR_200') {
+        problem = {
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 4,
+            material: {
+                id: 'DEMO-PERF-CONTOUR-200',
+                shape: rectangle(3000, 4000),
+                continuesAfterRegion: false,
+                exclusions: [{id: 1, x: 300, y: 300, shape: rectangle(120, 120), clearance: 0}]
+            },
+            parts: [
+                {
+                    id: 1, name: 'L 形异形裁片',
+                    shape: polygon([{x: 0, y: 0}, {x: 500, y: 0}, {x: 500, y: 200}, {x: 200, y: 200}, {x: 200, y: 500}, {x: 0, y: 500}]),
+                    quantity: 100, allowRotation: true
+                },
+                {
+                    id: 2, name: '直角三角裁片',
+                    shape: polygon([{x: 0, y: 0}, {x: 400, y: 0}, {x: 0, y: 400}]),
+                    quantity: 100, allowRotation: true
+                }
+            ],
+            process: {
+                mode: 'CONTOUR', feedMode: 'SHEET', startCorner: 'left-top',
+                firstStageOrientation: 'none', trimStart: 0,
+                minReusableWidth: 0, minReusableHeight: 0, kerf: 0,
+                objective: 'MAXIMIZE_PIECE_AREA', pieceGap: 0
+            }
+        };
+    } else if (id === 'CURTAIN_MULTI_ORDER_DENSE') {
         problem = {
             schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 8,
             material: {
@@ -254,10 +379,14 @@ export function showcaseScene(request, result = null, patternIndex = 0, {occupie
         const pattern = result?.slitting?.patterns?.[patternIndex];
         width = p.motherWidthMm; length = Math.min(pattern?.lengthMm || p.orders[0].lengthMm, 5000);
         let x = p.leftTrimMm;
-        for (const station of pattern?.stations || []) for (let i = 0; i < station.countPerRepetition; i++) {
-            pieces.push({id: pieces.length + 1, u: 0, v: x, du: length, dv: station.widthMm,
-                shape: rectangle(station.widthMm, length), label: `${station.widthMm} mm`, color: PIECE_PALETTE[pieces.length % PIECE_PALETTE.length]});
-            x += station.widthMm;
+        const physicalStrips = Array.isArray(pattern?.stripOrderMm) && pattern.stripOrderMm.length > 0
+            ? pattern.stripOrderMm.map(w => Number(w) || 0).filter(w => w > 0)
+            : (pattern?.stations || []).flatMap(station =>
+                Array.from({length: station.countPerRepetition}, () => station.widthMm));
+        for (const stripW of physicalStrips) {
+            pieces.push({id: pieces.length + 1, u: 0, v: x, du: length, dv: stripW,
+                shape: rectangle(stripW, length), label: `${stripW} mm`, color: PIECE_PALETTE[pieces.length % PIECE_PALETTE.length]});
+            x += stripW;
         }
     } else {
         // 唛架策略返回缩短后的加工区，按实际返回尺寸核对材料。

@@ -54,7 +54,14 @@ export function summarizeCaseInput(c: any): CaseInputSummary {
     return {
       specText: `${fmtN(w)} × ${fmtN(h)} mm`,
       pieceSummary: `${parts.length} 类 · ${totalPcs} 件`,
-      engineBadge: c.kind === 'marker' ? '齐套缩短' : p.process?.mode === 'CONTOUR' ? '2D 异形' : '2D 矩排'
+      engineBadge:
+        c.kind === 'marker'
+          ? '齐套缩短'
+          : p.process?.mode === 'CONTOUR'
+          ? '2D 异形'
+          : p.process?.mode === 'ORTHOGONAL'
+          ? '2D 非通切'
+          : '2D 矩排'
     };
   } catch {
     return {
@@ -72,6 +79,10 @@ export interface VerificationRecord {
   detailText: string;
   utilizationValue: number | null;
   elapsedMs: number;
+  kernelElapsedMs?: number | null;
+  engine?: string | null;
+  placedCount?: number | null;
+  requestedCount?: number | null;
   result: any;
   request: any;
 }
@@ -96,6 +107,14 @@ export function evaluateCaseResult(
     primaryMetric && Number.isFinite(Number(primaryMetric.value))
       ? Number(primaryMetric.value)
       : null;
+  const kernelElapsedMs =
+    typeof layout?.elapsedMs === 'number' && Number.isFinite(layout.elapsedMs)
+      ? Math.max(0, Math.round(layout.elapsedMs))
+      : null;
+  const engine = (layout?.engine || s?.engine || null) as string | null;
+  const requestedCount = s
+    ? (req?.problem?.orders || []).reduce((sum: number, o: any) => sum + (Number(o.quantity) || 0), 0)
+    : (req?.problem?.parts || []).reduce((sum: number, pt: any) => sum + (Number(pt.quantity) || 0), 0);
 
   if (meta.expectUnplaced) {
     const placedCount = layout?.placements?.length ?? 0;
@@ -109,6 +128,10 @@ export function evaluateCaseResult(
         : `预期排入 0 件，实际排入 ${placedCount} 件。`,
       utilizationValue: utilVal,
       elapsedMs,
+      kernelElapsedMs,
+      engine,
+      placedCount,
+      requestedCount,
       result: res,
       request: req
     };
@@ -120,6 +143,10 @@ export function evaluateCaseResult(
       0
     );
     const pass = res?.fulfillmentStatus === 'COMPLETE' && totalCars > 0;
+    const ks = s.knifeSequenceSummary;
+    const ksNote = ks
+      ? `，换刀 ${ks.originalKnifeChanges}→${ks.estimatedKnifeChanges} 次（省 ${ks.knifeChangesSaved} 次），峰值开放栈 ${ks.baselineMaxOpenStacks}→${ks.maxOpenStacks}`
+      : '';
     return {
       caseId: c.id,
       pass,
@@ -127,10 +154,14 @@ export function evaluateCaseResult(
         ? `✓ ${totalCars} 车${utilVal != null ? ` · ${fmtN(utilVal, 1)}%` : ''}`
         : `未齐套 · ${totalCars} 车`,
       detailText: pass
-        ? `验证通过：共 ${s.patterns.length} 组刀位组合、合计 ${totalCars} 车完成全部订单齐套（${elapsedMs} ms）。`
-        : `计算结束：生成 ${totalCars} 车方案，存在部分未满足条数（${elapsedMs} ms）。`,
+        ? `验证通过：共 ${s.patterns.length} 组刀位组合、合计 ${totalCars} 车完成全部订单齐套${ksNote}（${elapsedMs} ms）。`
+        : `计算结束：生成 ${totalCars} 车方案，存在部分未满足条数${ksNote}（${elapsedMs} ms）。`,
       utilizationValue: utilVal,
       elapsedMs,
+      kernelElapsedMs: null,
+      engine,
+      placedCount: totalCars,
+      requestedCount,
       result: res,
       request: req
     };
@@ -141,6 +172,10 @@ export function evaluateCaseResult(
     meta.minUtilization == null || (utilVal != null && utilVal >= meta.minUtilization);
   const pass = placedCount > 0 && minUtilOk;
   const utilStr = utilVal != null ? `${fmtN(utilVal, 1)}%` : `${placedCount} 件`;
+  const timingNote =
+    kernelElapsedMs != null
+      ? `内核 ${kernelElapsedMs} ms · 总耗时 ${elapsedMs} ms`
+      : `${elapsedMs} ms`;
   return {
     caseId: c.id,
     pass,
@@ -152,12 +187,16 @@ export function evaluateCaseResult(
           res?.marker?.occupiedLengthMm != null
             ? `，最短齐套唛架 ${fmtN(res.marker.occupiedLengthMm)} mm`
             : ''
-        }（${elapsedMs} ms）。`
+        }（${timingNote}）。`
       : `计算完成：排入 ${placedCount} 件${
           utilVal != null ? `，利用率 ${fmtN(utilVal, 2)}%` : ''
-        }（${elapsedMs} ms）。`,
+        }（${timingNote}）。`,
     utilizationValue: utilVal,
     elapsedMs,
+    kernelElapsedMs,
+    engine,
+    placedCount,
+    requestedCount,
     result: res,
     request: req
   };

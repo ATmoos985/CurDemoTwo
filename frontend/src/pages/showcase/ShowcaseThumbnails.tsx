@@ -8,6 +8,32 @@ export interface CaseThumbSvgProps {
 
 const GalleryThumbSvg: React.FC<{ kind: ThumbKind }> = ({ kind }) => {
   switch (kind) {
+    case 'orthogonal':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="64" y="7" width="88" height="72" rx="4" fill="rgba(16,185,129,0.06)" stroke="rgba(16,185,129,0.55)" strokeWidth="1.2" />
+          <rect x="68" y="11" width="48" height="27" rx="2" fill="rgba(99,102,241,0.22)" stroke="#6366f1" strokeWidth="1.2" />
+          <rect x="118" y="11" width="30" height="40" rx="2" fill="rgba(59,130,246,0.22)" stroke="#3b82f6" strokeWidth="1.2" />
+          <rect x="100" y="53" width="48" height="22" rx="2" fill="rgba(16,185,129,0.22)" stroke="#10b981" strokeWidth="1.2" />
+          <rect x="68" y="40" width="30" height="35" rx="2" fill="rgba(245,158,11,0.22)" stroke="#d97706" strokeWidth="1.2" />
+          <rect x="100" y="40" width="16" height="11" rx="1.5" fill="rgba(236,72,153,0.24)" stroke="#ec4899" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'perf-speed':
+      return (
+        <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
+          <rect x="14" y="9" width="188" height="68" rx="4" fill="rgba(148,163,184,0.08)" stroke="rgba(100,116,139,0.45)" strokeWidth="1.2" />
+          <rect x="19" y="14" width="38" height="26" rx="2" fill="rgba(16,185,129,0.22)" stroke="#10b981" strokeWidth="1.1" />
+          <rect x="60" y="14" width="28" height="26" rx="2" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.1" />
+          <rect x="91" y="14" width="44" height="16" rx="2" fill="rgba(99,102,241,0.2)" stroke="#6366f1" strokeWidth="1.1" />
+          <rect x="91" y="33" width="44" height="17" rx="2" fill="rgba(245,158,11,0.2)" stroke="#d97706" strokeWidth="1.1" />
+          <rect x="138" y="14" width="29" height="36" rx="2" fill="rgba(16,185,129,0.22)" stroke="#10b981" strokeWidth="1.1" />
+          <rect x="170" y="14" width="27" height="36" rx="2" fill="rgba(139,92,246,0.2)" stroke="#8b5cf6" strokeWidth="1.1" />
+          <rect x="19" y="43" width="69" height="29" rx="2" fill="rgba(99,102,241,0.18)" stroke="#6366f1" strokeWidth="1.1" />
+          <rect x="91" y="53" width="52" height="19" rx="2" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" strokeWidth="1.1" />
+          <rect x="146" y="53" width="51" height="19" rx="2" fill="rgba(16,185,129,0.22)" stroke="#10b981" strokeWidth="1.1" />
+        </svg>
+      );
     case 'crosscut':
       return (
         <svg viewBox="0 0 216 86" className="mp-case-thumb-gallery" aria-hidden="true">
@@ -134,6 +160,28 @@ export const CaseThumbSvg: React.FC<CaseThumbSvgProps> = ({ kind, variant = 'com
   }
 
   switch (kind) {
+    case 'orthogonal':
+      return (
+        <svg viewBox="0 0 52 36" className="mp-case-thumb" aria-hidden="true">
+          <rect x="8" y="2" width="36" height="32" rx="3" fill="#ecfdf5" stroke="#10b981" />
+          <rect x="10" y="4" width="19" height="11" rx="1" fill="#e0e7ff" stroke="#6366f1" />
+          <rect x="30" y="4" width="12" height="17" rx="1" fill="#dbeafe" stroke="#3b82f6" />
+          <rect x="23" y="22" width="19" height="10" rx="1" fill="#d1fae5" stroke="#10b981" />
+          <rect x="10" y="16" width="12" height="16" rx="1" fill="#fef3c7" stroke="#d97706" />
+          <rect x="23" y="16" width="6" height="5" rx="1" fill="#fce7f3" stroke="#ec4899" />
+        </svg>
+      );
+    case 'perf-speed':
+      return (
+        <svg viewBox="0 0 52 36" className="mp-case-thumb" aria-hidden="true">
+          <rect x="2" y="2" width="48" height="32" rx="3" fill="#f4f5f8" stroke="#d4d8e1" />
+          <rect x="4" y="4" width="14" height="12" rx="1" fill="#d1fae5" stroke="#10b981" />
+          <rect x="20" y="4" width="12" height="12" rx="1" fill="#dbeafe" stroke="#3b82f6" />
+          <rect x="34" y="4" width="14" height="12" rx="1" fill="#e0e7ff" stroke="#6366f1" />
+          <rect x="4" y="18" width="20" height="14" rx="1" fill="#e0e7ff" stroke="#6366f1" />
+          <rect x="26" y="18" width="22" height="14" rx="1" fill="#d1fae5" stroke="#10b981" />
+        </svg>
+      );
     case 'crosscut':
       return (
         <svg viewBox="0 0 52 36" className="mp-case-thumb" aria-hidden="true">
