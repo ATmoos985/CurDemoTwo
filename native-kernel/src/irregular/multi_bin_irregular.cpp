@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <numeric>
 #include <set>
 #include <string>
@@ -35,6 +36,10 @@ struct PlanSummary {
     double totalCost = 0.0, totalConsumedMm2 = 0.0, totalPlacedMm2 = 0.0, overallUtilPct = 0.0;
 };
 struct MultiBinPlan { std::vector<AllocatedBin> allocs; PlanSummary summary; };
+struct BinTemplate {
+    PreparedContext ctx;
+    std::unique_ptr<NfpCache> staticNfp;
+};
 struct SolverContext {
     const IrregularMultiBinRequest& req;
     Clock::time_point startTime, deadline;
@@ -45,11 +50,16 @@ struct SolverContext {
     std::unordered_map<int, int> typeIdToIdx;
     int totalRequested = 0;
     bool hasCostInfo = false;
+    PreparedContext masterCtx;
+    std::unique_ptr<NfpCache> masterNfp;
+    mutable std::vector<std::unique_ptr<BinTemplate>> binTemplates;
+
     int64_t remainingMs() const {
         auto now = Clock::now();
         return (now >= deadline) ? 0 : std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
     }
     bool timeUp() const { return Clock::now() >= deadline; }
+    const NfpCache* getBinStaticNfp(int poolIdx) const;
 };
 enum class OrderingMode { StrategyPrimary, RemnantSmallFirst, RemnantLargeFirst, CostPerAreaAsc, UnitCostAsc, FitMatch };
 
@@ -76,6 +86,43 @@ std::pair<double, double> computeOriDims(const OrientationSpec& ori) {
     IRect b = computeBbox(p);
     return {toMm(b.width()), toMm(b.height())};
 }
+
+IrregularRequest buildSingleReq(const SolverContext& ctx, const BinPoolEntry& bin,
+                                const std::vector<int>& qtyVec, int64_t timeMs) {
+    IrregularRequest sreq{ctx.req.schemaVersion, ctx.req.mode, std::max<int64_t>(50, timeMs), ctx.req.threads,
+                          false, 0, bin.effWidth, bin.effHeight, bin.spec.materialOuter, bin.spec.materialHoles,
+                          clampPos(bin.spec.trimLeft), clampPos(bin.spec.trimRight),
+                          clampPos(bin.spec.trimTop), clampPos(bin.spec.trimBottom),
+                          clampPos(ctx.req.pieceGap), clampPos(ctx.req.kerf), ctx.req.commonEdgeBonus,
+                          false, false, clampPos(ctx.req.leadInMm), clampPos(ctx.req.thermalSpreadRadiusMm),
+                          clampPos(ctx.req.thermalPenaltyWeight), clampPos(ctx.req.microJointMinEdgeMm),
+                          bin.spec.exclusions, {}};
+    for (size_t i = 0; i < ctx.items.size(); ++i) {
+        if (qtyVec[i] <= 0) continue;
+        IrregularItemType it = ctx.items[i];
+        it.qty = qtyVec[i]; it.netArea = ctx.itemNetAreaMm2[i];
+        it.minX = std::clamp(it.minX, 0.0, bin.effWidth);
+        it.maxX = (it.maxX > 0.0) ? std::min(it.maxX, bin.effWidth) : bin.effWidth;
+        if (it.minX < it.maxX - 1e-6) sreq.itemTypes.push_back(std::move(it));
+    }
+    return sreq;
+}
+
+const NfpCache* SolverContext::getBinStaticNfp(int poolIdx) const {
+    if (poolIdx < 0 || poolIdx >= static_cast<int>(binTemplates.size()) || !masterNfp) return nullptr;
+    if (!binTemplates[poolIdx]) {
+        const auto& bin = pool[poolIdx];
+        std::vector<int> allOne(items.size(), 1);
+        IrregularRequest tmplReq = buildSingleReq(*this, bin, allOne, 500);
+        auto bt = std::make_unique<BinTemplate>();
+        bt->ctx = buildBinPreparedContextFromMaster(masterCtx, tmplReq);
+        bt->staticNfp = std::make_unique<NfpCache>(bt->ctx, masterNfp.get(), false);
+        bt->staticNfp->prewarmAll(!bin.spec.exclusions.empty(), 1);
+        binTemplates[poolIdx] = std::move(bt);
+    }
+    return binTemplates[poolIdx]->staticNfp.get();
+}
+
 bool pieceFitsBin(const BinPoolEntry& bin, const SolverContext& ctx, size_t itemIdx) {
     const auto& it = ctx.items[itemIdx];
     double xLo = std::max(clampPos(bin.spec.trimLeft), std::clamp(it.minX, 0.0, bin.effWidth));
@@ -108,24 +155,12 @@ bool solveSingleBin(const SolverContext& ctx, int poolIdx, int copyIndex,
                     const std::vector<int>& qtyVec, int64_t timeMs, AllocatedBin& outBin) {
     const auto& bin = ctx.pool[poolIdx];
     if (!canFitAny(bin, ctx, qtyVec)) return false;
-    IrregularRequest sreq{ctx.req.schemaVersion, ctx.req.mode, std::max<int64_t>(50, timeMs), ctx.req.threads,
-                          false, 0, bin.effWidth, bin.effHeight, bin.spec.materialOuter, bin.spec.materialHoles,
-                          clampPos(bin.spec.trimLeft), clampPos(bin.spec.trimRight),
-                          clampPos(bin.spec.trimTop), clampPos(bin.spec.trimBottom),
-                          clampPos(ctx.req.pieceGap), clampPos(ctx.req.kerf), ctx.req.commonEdgeBonus,
-                          false, false, clampPos(ctx.req.leadInMm), clampPos(ctx.req.thermalSpreadRadiusMm),
-                          clampPos(ctx.req.thermalPenaltyWeight), clampPos(ctx.req.microJointMinEdgeMm),
-                          bin.spec.exclusions, {}};
-    for (size_t i = 0; i < ctx.items.size(); ++i) {
-        if (qtyVec[i] <= 0) continue;
-        IrregularItemType it = ctx.items[i];
-        it.qty = qtyVec[i]; it.netArea = ctx.itemNetAreaMm2[i];
-        it.minX = std::clamp(it.minX, 0.0, bin.effWidth);
-        it.maxX = (it.maxX > 0.0) ? std::min(it.maxX, bin.effWidth) : bin.effWidth;
-        if (it.minX < it.maxX - 1e-6) sreq.itemTypes.push_back(std::move(it));
-    }
+    IrregularRequest sreq = buildSingleReq(ctx, bin, qtyVec, timeMs);
     if (sreq.itemTypes.empty()) return false;
-    IrregularResponse sres = solve(sreq);
+
+    IrregularResponse sres = ctx.masterNfp
+        ? solveWithSharedNfp(ctx.masterCtx, *ctx.masterNfp, ctx.getBinStaticNfp(poolIdx), sreq)
+        : solve(sreq);
     if (sres.status != "FEASIBLE" || sres.placements.empty()) return false;
 
     outBin = AllocatedBin{poolIdx, {bin.spec.binId, copyIndex, bin.effWidth, bin.effHeight, sres.usedLengthMm,
@@ -228,7 +263,7 @@ void fillSequential(const SolverContext& ctx, std::vector<int>& copyUsed, std::v
         }
         bool placed = false;
         int64_t remPhase = std::chrono::duration_cast<std::chrono::milliseconds>(phaseEnd - Clock::now()).count();
-        int64_t budget = std::max<int64_t>(50, std::min<int64_t>(350, std::min(ctx.remainingMs(), remPhase > 0 ? remPhase : ctx.remainingMs())));
+        int64_t budget = std::max<int64_t>(50, std::min<int64_t>(300, std::min(ctx.remainingMs(), remPhase > 0 ? remPhase : ctx.remainingMs())));
         for (int poolIdx : candidates) {
             if (ctx.timeUp()) break;
             AllocatedBin alloc;
@@ -245,6 +280,13 @@ std::vector<int> computeCopyUsed(const SolverContext& ctx, const MultiBinPlan& p
     std::vector<int> used(ctx.pool.size(), 0);
     for (const auto& a : plan.allocs) used[a.poolIdx] += 1;
     return used;
+}
+
+std::vector<int> computeRemainingQty(const SolverContext& ctx, const MultiBinPlan& plan) {
+    std::vector<int> rem(ctx.items.size(), 0);
+    for (size_t i = 0; i < ctx.items.size(); ++i) rem[i] = ctx.items[i].qty;
+    for (const auto& a : plan.allocs) subCounts(rem, a.counts);
+    return rem;
 }
 
 bool tryReplaceBinsWithOne(const SolverContext& ctx, MultiBinPlan& bestPlan, size_t idxA, size_t idxB, int64_t subMs) {
@@ -292,31 +334,88 @@ bool tryReplaceBinsWithOne(const SolverContext& ctx, MultiBinPlan& bestPlan, siz
     return false;
 }
 
-bool tryReallocatePair(const SolverContext& ctx, MultiBinPlan& bestPlan, size_t idxA, size_t idxB, int64_t subMs) {
-    auto copyUsed = computeCopyUsed(ctx, bestPlan);
-    copyUsed[bestPlan.allocs[idxA].poolIdx] -= 1; copyUsed[bestPlan.allocs[idxB].poolIdx] -= 1;
-    std::vector<int> mergedQty(ctx.items.size(), 0);
-    for (size_t i = 0; i < ctx.items.size(); ++i) mergedQty[i] = ctx.items[i].qty;
-    for (const auto& a : bestPlan.allocs) subCounts(mergedQty, a.counts);
-    for (size_t i = 0; i < ctx.items.size(); ++i) mergedQty[i] += bestPlan.allocs[idxA].counts[i] + bestPlan.allocs[idxB].counts[i];
+bool trySwallowTailBin(const SolverContext& ctx, MultiBinPlan& bestPlan, size_t tailIdx, int64_t subMs) {
+    if (bestPlan.allocs.size() < 2 || tailIdx >= bestPlan.allocs.size()) return false;
+    MultiBinPlan cand = bestPlan;
+    std::vector<int> looseQty = computeRemainingQty(ctx, bestPlan);
+    for (size_t i = 0; i < ctx.items.size(); ++i) looseQty[i] += cand.allocs[tailIdx].counts[i];
+    cand.allocs.erase(cand.allocs.begin() + static_cast<ptrdiff_t>(tailIdx));
+
+    std::vector<size_t> hosts(cand.allocs.size());
+    std::iota(hosts.begin(), hosts.end(), 0);
+    std::sort(hosts.begin(), hosts.end(), [&](size_t a, size_t b) {
+        return (cand.allocs[a].consumedAreaMm2 - cand.allocs[a].placedAreaMm2)
+             > (cand.allocs[b].consumedAreaMm2 - cand.allocs[b].placedAreaMm2);
+    });
+
     int tried = 0;
-    for (int p1 : rankCandidateBins(ctx, copyUsed, mergedQty, OrderingMode::FitMatch)) {
-        if (ctx.timeUp() || ++tried > 2) break;
-        AllocatedBin firstBin;
-        if (!solveSingleBin(ctx, p1, 1, mergedQty, subMs, firstBin)) continue;
-        std::vector<int> remAfter = mergedQty; subCounts(remAfter, firstBin.counts);
-        MultiBinPlan cand = bestPlan;
-        cand.allocs[std::min(idxA, idxB)] = std::move(firstBin);
-        cand.allocs.erase(cand.allocs.begin() + static_cast<ptrdiff_t>(std::max(idxA, idxB)));
-        auto nextCopyUsed = copyUsed; nextCopyUsed[p1] += 1;
-        fillSequential(ctx, nextCopyUsed, remAfter, OrderingMode::StrategyPrimary, ctx.deadline, cand.allocs, nullptr);
+    for (size_t hi : hosts) {
+        if (ctx.timeUp() || sumQty(looseQty) == 0 || ++tried > 4) break;
+        double hostSlack = cand.allocs[hi].consumedAreaMm2 - cand.allocs[hi].placedAreaMm2;
+        if (hostSlack < 100.0) break;
+        std::vector<int> combined(ctx.items.size(), 0);
+        for (size_t i = 0; i < ctx.items.size(); ++i) combined[i] = cand.allocs[hi].counts[i] + looseQty[i];
+        AllocatedBin rep;
+        if (!solveSingleBin(ctx, cand.allocs[hi].poolIdx, 1, combined, subMs, rep)) continue;
+        if (rep.placedAreaMm2 > cand.allocs[hi].placedAreaMm2 + 1.0) {
+            for (size_t i = 0; i < ctx.items.size(); ++i) looseQty[i] = combined[i] - rep.counts[i];
+            cand.allocs[hi] = std::move(rep);
+        }
+    }
+    if (sumQty(looseQty) == 0) return acceptIfBetter(cand, bestPlan, ctx.hasCostInfo);
+    if (sumDemandAreaMm2(ctx, looseQty) < bestPlan.allocs[tailIdx].placedAreaMm2 - 1.0) {
+        auto copyUsed = computeCopyUsed(ctx, cand);
+        fillSequential(ctx, copyUsed, looseQty, OrderingMode::CostPerAreaAsc, ctx.deadline, cand.allocs, nullptr);
         if (acceptIfBetter(cand, bestPlan, ctx.hasCostInfo)) return true;
     }
     return false;
 }
 
+bool tryRuinAndRecreate(const SolverContext& ctx, MultiBinPlan& bestPlan,
+                        const std::vector<size_t>& targets, int forbidPoolIdx,
+                        OrderingMode mode, int64_t subMs) {
+    if (targets.empty() || targets.size() > bestPlan.allocs.size()) return false;
+    std::vector<uint8_t> dropped(bestPlan.allocs.size(), 0);
+    for (size_t ti : targets) dropped[ti] = 1;
+
+    MultiBinPlan cand;
+    std::vector<int> poolQty = computeRemainingQty(ctx, bestPlan);
+    for (size_t i = 0; i < bestPlan.allocs.size(); ++i) {
+        if (dropped[i]) {
+            for (size_t t = 0; t < ctx.items.size(); ++t) poolQty[t] += bestPlan.allocs[i].counts[t];
+        } else {
+            cand.allocs.push_back(bestPlan.allocs[i]);
+        }
+    }
+    auto copyUsed = computeCopyUsed(ctx, cand);
+    auto candidates = rankCandidateBins(ctx, copyUsed, poolQty, mode);
+    int tried = 0;
+    for (int p1 : candidates) {
+        if (ctx.timeUp() || tried >= 2) break;
+        if (p1 == forbidPoolIdx && candidates.size() > 1) continue;
+        ++tried;
+        AllocatedBin firstBin;
+        if (!solveSingleBin(ctx, p1, copyUsed[p1] + 1, poolQty, subMs, firstBin)) continue;
+        MultiBinPlan trial = cand;
+        std::vector<int> remAfter = poolQty;
+        subCounts(remAfter, firstBin.counts);
+        trial.allocs.push_back(std::move(firstBin));
+        auto nextUsed = copyUsed;
+        nextUsed[p1] += 1;
+        if (bestPlan.summary.totalPlaced == ctx.totalRequested && ctx.hasCostInfo) {
+            double curCost = 0.0;
+            for (const auto& a : trial.allocs) curCost += a.out.unitCost;
+            if (curCost > bestPlan.summary.totalCost + 1e-6) continue;
+        }
+        fillSequential(ctx, nextUsed, remAfter, mode, ctx.deadline, trial.allocs, nullptr);
+        if (acceptIfBetter(trial, bestPlan, ctx.hasCostInfo)) return true;
+    }
+    return false;
+}
+
 void improveWithLns(const SolverContext& ctx, MultiBinPlan& bestPlan) {
-    for (int pass = 0; pass < 4 && !bestPlan.allocs.empty() && !ctx.timeUp(); ++pass) {
+    const OrderingMode rrModes[3] = {OrderingMode::FitMatch, OrderingMode::CostPerAreaAsc, OrderingMode::UnitCostAsc};
+    for (int pass = 0; pass < 6 && !bestPlan.allocs.empty() && !ctx.timeUp(); ++pass) {
         bool improved = false;
         std::vector<size_t> order(bestPlan.allocs.size());
         std::iota(order.begin(), order.end(), 0);
@@ -324,16 +423,28 @@ void improveWithLns(const SolverContext& ctx, MultiBinPlan& bestPlan) {
             double ua = bestPlan.allocs[a].out.utilizationPct, ub = bestPlan.allocs[b].out.utilizationPct;
             return std::abs(ua - ub) > 1e-6 ? (ua < ub) : (bestPlan.allocs[a].out.unitCost > bestPlan.allocs[b].out.unitCost);
         });
-        int64_t subMs = std::max<int64_t>(50, std::min<int64_t>(300, ctx.remainingMs()));
+        int64_t subMs = std::max<int64_t>(50, std::min<int64_t>(260, ctx.remainingMs()));
         for (size_t idx : order)
             if (!ctx.timeUp() && tryReplaceBinsWithOne(ctx, bestPlan, idx, static_cast<size_t>(-1), subMs)) { improved = true; break; }
         for (size_t i = 0; i < order.size() && !improved && !ctx.timeUp(); ++i)
             for (size_t j = i + 1; j < order.size() && !improved && !ctx.timeUp(); ++j)
                 if (tryReplaceBinsWithOne(ctx, bestPlan, order[i], order[j], subMs)) { improved = true; break; }
-        size_t tailCount = std::min<size_t>(order.size(), 3);
-        for (size_t i = 0; i < tailCount && !improved && !ctx.timeUp(); ++i)
-            for (size_t j = i + 1; j < tailCount && !improved && !ctx.timeUp(); ++j)
-                if (tryReallocatePair(ctx, bestPlan, order[i], order[j], subMs)) { improved = true; break; }
+        if (!improved && !ctx.timeUp() && trySwallowTailBin(ctx, bestPlan, order.front(), subMs)) improved = true;
+        if (!improved && order.size() >= 2 && !ctx.timeUp()) {
+            size_t tailCount = std::min<size_t>(order.size(), 3);
+            for (size_t i = 0; i < tailCount && !improved && !ctx.timeUp(); ++i) {
+                for (size_t j = i + 1; j < tailCount && !improved && !ctx.timeUp(); ++j) {
+                    int forbidP = (pass % 2 == 1) ? bestPlan.allocs[order[i]].poolIdx : -1;
+                    if (tryRuinAndRecreate(ctx, bestPlan, {order[i], order[j]}, forbidP, rrModes[pass % 3], subMs)) {
+                        improved = true; break;
+                    }
+                }
+            }
+            if (!improved && order.size() >= 3 && !ctx.timeUp()) {
+                improved = tryRuinAndRecreate(ctx, bestPlan, {order[0], order[1], order[2]},
+                                              bestPlan.allocs[order[0]].poolIdx, rrModes[(pass + 1) % 3], subMs);
+            }
+        }
         if (!improved) break;
     }
 }
@@ -395,9 +506,26 @@ IrregularMultiBinResponse solveMultiBin(const IrregularMultiBinRequest& req) {
     int64_t totalBudgetMs = std::max<int64_t>(50, req.timeLimitMs);
     int64_t reserveMs = std::min<int64_t>(200, std::max<int64_t>(15, totalBudgetMs / 12));
     auto deadline = startTime + std::chrono::milliseconds(std::max<int64_t>(35, totalBudgetMs - reserveMs));
+
+    IrregularRequest masterReq{req.schemaVersion, req.mode, totalBudgetMs, req.threads, false, 0,
+                               1e6, 1e6, {}, {}, 0, 0, 0, 0, clampPos(req.pieceGap), clampPos(req.kerf),
+                               req.commonEdgeBonus, false, false, clampPos(req.leadInMm),
+                               clampPos(req.thermalSpreadRadiusMm), clampPos(req.thermalPenaltyWeight),
+                               clampPos(req.microJointMinEdgeMm), {}, {}};
+    for (size_t i = 0; i < items.size(); ++i) {
+        IrregularItemType it = items[i];
+        it.netArea = itemNetAreaMm2[i]; it.minX = 0.0; it.maxX = 1e6;
+        masterReq.itemTypes.push_back(std::move(it));
+    }
+    PreparedContext masterCtx = buildPreparedContext(masterReq);
+    auto masterNfp = std::make_unique<NfpCache>(masterCtx);
+    masterNfp->prewarmAll(false, resolveWorkerThreads(req.threads));
+    std::vector<std::unique_ptr<BinTemplate>> binTemplates(pool.size());
+
     SolverContext ctx{req, startTime, deadline, std::move(pool), std::move(items), std::move(itemNetAreaMm2),
-                      std::move(itemOriDims), std::move(typeIdToIdx), totalRequested, hasCostInfo};
-    auto constructDeadline = std::min(deadline, startTime + std::chrono::milliseconds(std::max<int64_t>(30, (totalBudgetMs - reserveMs) * 55 / 100)));
+                      std::move(itemOriDims), std::move(typeIdToIdx), totalRequested, hasCostInfo,
+                      std::move(masterCtx), std::move(masterNfp), std::move(binTemplates)};
+    auto constructDeadline = std::min(deadline, startTime + std::chrono::milliseconds(std::max<int64_t>(30, (totalBudgetMs - reserveMs) * 48 / 100)));
     const OrderingMode modes[] = {OrderingMode::StrategyPrimary, OrderingMode::RemnantSmallFirst, OrderingMode::RemnantLargeFirst,
                                   OrderingMode::CostPerAreaAsc, OrderingMode::UnitCostAsc, OrderingMode::FitMatch};
     MultiBinPlan bestPlan; std::set<int> seenFirst;

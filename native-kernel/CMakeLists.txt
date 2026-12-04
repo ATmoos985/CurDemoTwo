@@ -26,6 +26,7 @@ endif()
 add_library(cutkernel_guillotine_lib STATIC
     src/guillotine/guillotine_solver.cpp
     src/guillotine/multi_bin_solver.cpp
+    src/guillotine/multi_bin_gdrr.cpp
     src/guillotine/branching_scheme.cpp
     src/guillotine/beam_search.cpp
     src/guillotine/greedy_refill.cpp
@@ -60,10 +61,12 @@ add_library(cutkernel_irregular_lib STATIC
     src/irregular/nfp_engine.cpp
     src/irregular/gls_compactor.cpp
     src/irregular/strip_compactor.cpp
+    src/irregular/strip_ils.cpp
     src/irregular/strip_tiling.cpp
     src/irregular/irregular_refine.cpp
     src/irregular/irregular_primitives.cpp
     src/irregular/laser_primitives.cpp
+    src/irregular/irregular_ga.cpp
     src/irregular/irregular_solver.cpp
     src/irregular/multi_bin_irregular.cpp
 )

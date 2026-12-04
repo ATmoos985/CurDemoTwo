@@ -372,6 +372,181 @@ function buildMultiBinStressCases() {
     ];
 }
 
+function buildMultiBinIrregularStressCases() {
+    const rectMat = (w, h) => ([{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }]);
+    const lPts = [{ x: 0, y: 0 }, { x: 460, y: 0 }, { x: 460, y: 180 }, { x: 180, y: 180 }, { x: 180, y: 460 }, { x: 0, y: 460 }];
+    const tPts = [{ x: 0, y: 0 }, { x: 440, y: 0 }, { x: 440, y: 150 }, { x: 290, y: 150 }, { x: 290, y: 400 }, { x: 150, y: 400 }, { x: 150, y: 150 }, { x: 0, y: 150 }];
+    const rng = mulberry32(2026120401);
+    const bodice = buildIrregularGarmentTemplate(rng, 0);
+    const sleeve = buildIrregularGarmentTemplate(rng, 1);
+    const angles4 = [0, 90, 180, 270];
+
+    const remHoleBin = {
+        binId: 'IRR-REM-HOLE',
+        width: 1400,
+        height: 1100,
+        maxCopies: 1,
+        unitCost: 22,
+        isRemnant: true,
+        priority: 10,
+        materialOuter: [{ x: 0, y: 0 }, { x: 1400, y: 0 }, { x: 1400, y: 780 }, { x: 960, y: 1100 }, { x: 0, y: 1100 }],
+        materialHoles: [[{ x: 540, y: 360 }, { x: 740, y: 360 }, { x: 740, y: 540 }, { x: 540, y: 540 }]],
+        trimLeft: 10,
+        trimRight: 10,
+        trimTop: 10,
+        trimBottom: 10,
+        exclusions: []
+    };
+    const remLBin = {
+        binId: 'IRR-REM-L',
+        width: 1300,
+        height: 1100,
+        maxCopies: 1,
+        unitCost: 20,
+        isRemnant: true,
+        priority: 8,
+        materialOuter: [{ x: 0, y: 0 }, { x: 1300, y: 0 }, { x: 1300, y: 620 }, { x: 760, y: 620 }, { x: 760, y: 1100 }, { x: 0, y: 1100 }],
+        materialHoles: [],
+        trimLeft: 10,
+        trimRight: 10,
+        trimTop: 10,
+        trimBottom: 10,
+        exclusions: []
+    };
+    const stdMBin = {
+        binId: 'IRR-STD-M',
+        width: 1800,
+        height: 1300,
+        maxCopies: 6,
+        unitCost: 115,
+        isRemnant: false,
+        priority: 0,
+        materialOuter: rectMat(1800, 1300),
+        materialHoles: [],
+        trimLeft: 10,
+        trimRight: 10,
+        trimTop: 10,
+        trimBottom: 10,
+        exclusions: [{ id: 1, outer: rectMat(110, 90).map(p => ({ x: p.x + 820, y: p.y + 560 })) }]
+    };
+    const stdLBin = {
+        binId: 'IRR-STD-L',
+        width: 2400,
+        height: 1500,
+        maxCopies: 6,
+        unitCost: 175,
+        isRemnant: false,
+        priority: 0,
+        materialOuter: rectMat(2400, 1500),
+        materialHoles: [],
+        trimLeft: 10,
+        trimRight: 10,
+        trimTop: 10,
+        trimBottom: 10,
+        exclusions: []
+    };
+
+    const req = {
+        schemaVersion: '1',
+        multiBin: true,
+        mode: 'KNAPSACK',
+        timeLimitMs: 3000,
+        threads: 0,
+        strategy: 'REMNANT_FIRST',
+        pieceGap: 0,
+        kerf: 0,
+        bins: [remHoleBin, remLBin, stdMBin, stdLBin],
+        itemTypes: [
+            { typeId: 1, qty: 10, netArea: polygonAreaMm2(lPts), minX: 0, maxX: 0, useExplicitHardDefects: false, hardDefectIds: [], orientations: angles4.map(a => makeOri(lPts, [], a)) },
+            { typeId: 2, qty: 10, netArea: polygonAreaMm2(tPts), minX: 0, maxX: 0, useExplicitHardDefects: false, hardDefectIds: [], orientations: angles4.map(a => makeOri(tPts, [], a)) },
+            { typeId: 3, qty: 10, netArea: polygonAreaMm2(bodice), minX: 0, maxX: 0, useExplicitHardDefects: false, hardDefectIds: [], orientations: angles4.map(a => makeOri(bodice, [], a)) },
+            { typeId: 4, qty: 10, netArea: polygonAreaMm2(sleeve), minX: 0, maxX: 0, useExplicitHardDefects: false, hardDefectIds: [], orientations: angles4.map(a => makeOri(sleeve, [], a)) }
+        ]
+    };
+    return [
+        { name: 'i-multibin-mixed', desc: '2异形带孔料头+2标准母板×40件混排', req }
+    ];
+}
+
+function validateMultiBinIrregularResult(req, res) {
+    const errs = [];
+    if (res.status !== 'FEASIBLE') errs.push(`status=${res.status}`);
+    const binMap = new Map(req.bins.map(b => [b.binId, b]));
+    const typeMap = new Map(req.itemTypes.map(it => [it.typeId, it]));
+    const countByType = new Map();
+    const usedCopyMap = new Map();
+    const allocations = res.allocations ?? [];
+
+    if ((res.binsUsed ?? 0) !== allocations.length || allocations.length === 0) {
+        errs.push(`binsUsed=${res.binsUsed} vs allocations=${allocations.length}`);
+    }
+
+    for (let ai = 0; ai < allocations.length; ai++) {
+        const alloc = allocations[ai];
+        const bin = binMap.get(alloc.binId);
+        if (!bin) { errs.push(`未知binId=${alloc.binId}`); break; }
+        const copySet = usedCopyMap.get(alloc.binId) ?? new Set();
+        if (alloc.copyIndex < 1 || (bin.maxCopies > 0 && alloc.copyIndex > bin.maxCopies) || copySet.has(alloc.copyIndex)) {
+            errs.push(`非法copyIndex=${alloc.binId}#${alloc.copyIndex}`); break;
+        }
+        copySet.add(alloc.copyIndex);
+        usedCopyMap.set(alloc.binId, copySet);
+
+        const placements = alloc.placements ?? [];
+        if (placements.length === 0) { errs.push(`空板分配=${alloc.binId}#${alloc.copyIndex}`); break; }
+        const trimL = bin.trimLeft ?? 0;
+        const trimR = bin.trimRight ?? 0;
+        const trimT = bin.trimTop ?? 0;
+        const trimB = bin.trimBottom ?? 0;
+        const worldShapes = [];
+
+        for (let i = 0; i < placements.length; i++) {
+            const p = placements[i];
+            const it = typeMap.get(p.typeId);
+            if (!it) { errs.push(`未知typeId=${p.typeId}`); break; }
+            countByType.set(p.typeId, (countByType.get(p.typeId) ?? 0) + 1);
+            const ori = it.orientations.find(o => o.angleDeg === p.angleDeg) ?? it.orientations[0];
+            if (!ori) { errs.push(`缺少朝向angle=${p.angleDeg}`); break; }
+            const bb = bboxOf(ori.outer);
+            const x1 = p.x + bb.minX;
+            const x2 = p.x + bb.maxX;
+            const y1 = p.y + bb.minY;
+            const y2 = p.y + bb.maxY;
+            if (x1 < trimL - 0.15 || y1 < trimT - 0.15 || x2 > bin.width - trimR + 0.15 || y2 > bin.height - trimB + 0.15) {
+                errs.push(`越界或侵占修边#${ai}:${i}`); break;
+            }
+            worldShapes.push({
+                idx: i, x1, x2, y1, y2,
+                outer: ori.outer.map(pt => ({ x: p.x + pt.x, y: p.y + pt.y })),
+                holes: (ori.holes ?? []).map(ring => ring.map(pt => ({ x: p.x + pt.x, y: p.y + pt.y })))
+            });
+        }
+        if (errs.length === 0 && worldShapes.length > 1) {
+            const sorted = [...worldShapes].sort((a, b) => a.x1 - b.x1);
+            for (let i = 0; i < sorted.length; i++) {
+                const a = sorted[i];
+                for (let j = i + 1; j < sorted.length; j++) {
+                    const b = sorted[j];
+                    if (b.x1 >= a.x2 - 0.05) break;
+                    if (polygonsOverlapStrict(a, b)) {
+                        errs.push(`板内多边形重叠#${ai}:${a.idx}&${b.idx}`); break;
+                    }
+                }
+                if (errs.length > 0) break;
+            }
+        }
+        if (errs.length > 0) break;
+    }
+
+    for (const [tid, cnt] of countByType) {
+        if (cnt > (typeMap.get(tid)?.qty ?? 0)) {
+            errs.push(`跨板超产typeId=${tid} (${cnt} > ${typeMap.get(tid)?.qty ?? 0})`); break;
+        }
+    }
+    if ((res.totalPlaced ?? 0) <= 0) errs.push('totalPlaced=0');
+    return errs;
+}
+
 function validateMultiBinResult(req, res) {
     const errs = [];
     if (res.status !== 'FEASIBLE') errs.push(`status=${res.status}`);
@@ -1023,6 +1198,45 @@ function runMultiBinSuite(workDir) {
     return rows;
 }
 
+function runMultiBinIrregularSuite(workDir) {
+    if (!existsSync(IRREGULAR_EXE)) {
+        throw new Error(`找不到自主异形可执行文件：${IRREGULAR_EXE}`);
+    }
+    const cases = buildMultiBinIrregularStressCases();
+    const rows = [];
+    for (const c of cases) {
+        const inPath = path.join(workDir, `${c.name}.in.json`);
+        const outPath = path.join(workDir, `${c.name}.out.json`);
+        writeFileSync(inPath, JSON.stringify(c.req));
+        const proc = runNativeCliWithPeakMemory(IRREGULAR_EXE, inPath, outPath, c.req.timeLimitMs);
+        let parsed = null;
+        if (existsSync(outPath)) {
+            try { parsed = JSON.parse(readFileSync(outPath, 'utf8')); } catch { parsed = null; }
+        }
+        const totalReq = c.req.itemTypes.reduce((s, it) => s + it.qty, 0);
+        const valErrs = parsed ? validateMultiBinIrregularResult(c.req, parsed) : ['无输出JSON'];
+        rows.push({
+            name: c.name,
+            desc: c.desc,
+            strategy: c.req.strategy,
+            budgetMs: c.req.timeLimitMs,
+            elapsedMs: parsed?.elapsedMs ?? proc.wallMs ?? -1,
+            wallMs: proc.wallMs,
+            peakRssMb: proc.peakRssMb,
+            exitCode: proc.exitCode,
+            status: parsed?.status ?? 'CRASH',
+            binsUsed: parsed?.binsUsed ?? 0,
+            totalCost: round(parsed?.totalCost ?? 0, 2),
+            overallUtilizationPct: round(parsed?.overallUtilizationPct ?? 0, 2),
+            placed: parsed?.totalPlaced ?? 0,
+            requested: parsed?.totalRequested ?? totalReq,
+            valid: proc.exitCode === 0 && valErrs.length === 0,
+            errors: valErrs
+        });
+    }
+    return rows;
+}
+
 function percentile(sortedArr, p) {
     if (sortedArr.length === 0) return 0;
     const idx = Math.min(sortedArr.length - 1, Math.max(0, Math.ceil((p / 100) * sortedArr.length) - 1));
@@ -1154,6 +1368,15 @@ function formatReport(report) {
         }
         lines.push('');
     }
+    if (report.multiBinIrregular) {
+        lines.push('## 三-B、多板异形联合求解 CLI 压测（cutkernel_irregular multiBin）', '');
+        lines.push('| 用例 | 说明 | 策略 | 预算(ms) | 内核耗时(ms) | 墙钟(ms) | 峰值RSS(MB) | 用板数(binsUsed) | 总成本(totalCost) | 齐套/放置 | 总利用率(overallUtilizationPct) | 状态 |');
+        lines.push('| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+        for (const r of report.multiBinIrregular) {
+            lines.push(`| ${r.name} | ${r.desc} | ${r.strategy} | ${r.budgetMs} | ${r.elapsedMs} | ${r.wallMs ?? 'N/A'} | ${r.peakRssMb ?? 'N/A'} | ${r.binsUsed} | ${r.totalCost} | ${r.placed}/${r.requested} | ${r.overallUtilizationPct}% | ${r.valid ? 'PASS' : `FAIL(${r.errors.join(';')})`} |`);
+        }
+        lines.push('');
+    }
     if (report.http) {
         lines.push('## 四、HTTP 8080 并发压力风暴', '');
         lines.push('| 压测组 | 并发数 | 成功 | 失败 | 超时 | 降级 | 总墙钟(ms) | 吞吐(QPS) | P50(ms) | P95(ms) | Max(ms) | 平均利用率 |');
@@ -1191,6 +1414,7 @@ async function main() {
             report.guillotine = runGuillotineSuite(workDir);
             report.multiBin = runMultiBinSuite(workDir);
             report.irregular = runIrregularSuite(workDir);
+            report.multiBinIrregular = runMultiBinIrregularSuite(workDir);
         }
         if (mode === 'http' || mode === 'all') {
             report.http = await runHttpSuite(base);

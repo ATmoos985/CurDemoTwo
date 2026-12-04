@@ -94,6 +94,7 @@ bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
     for (int ti = 0; ti < static_cast<int>(ctx.itemTypes.size()); ++ti) {
         const auto& item = ctx.itemTypes[ti];
         rem[ti] = item.qty;
+        if (item.qty <= 0) continue;
         for (int oi = 0; oi < static_cast<int>(item.orientations.size()); ++oi) {
             const auto& ori = item.orientations[oi];
             for (int oy = 0; oy < gh; ++oy) for (int ox = 0; ox < gw; ++ox) {
@@ -121,7 +122,11 @@ bool exactGridBacktrack(const PreparedContext& ctx, SolutionState& outBest,
         }
     }
     int minReqBits = 0;
-    for (size_t ti = 0; ti < rem.size(); ++ti) { if (minBits[ti] >= 9999) return false; minReqBits += rem[ti] * minBits[ti]; }
+    for (size_t ti = 0; ti < rem.size(); ++ti) {
+        if (rem[ti] <= 0) continue;
+        if (minBits[ti] >= 9999) return false;
+        minReqBits += rem[ti] * minBits[ti];
+    }
     int spareQ = validQ - minReqBits;
     if (spareQ < 0) return false;
 

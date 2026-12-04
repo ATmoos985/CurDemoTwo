@@ -48,16 +48,40 @@ bool isValidMoveInState(const PreparedContext& ctx, const std::vector<PlacementS
     return true;
 }
 
-bool binarySlideOne(const PreparedContext& ctx, std::vector<PlacementState>& ps,
-                    size_t idx, int64_t dxDir, int64_t dyDir, int64_t maxLen64, double baseSoftPen) {
+bool isValidMoveInStateGrid(const PreparedContext& ctx, const std::vector<PlacementState>& ps,
+                            const DynamicPlacementGrid& grid, size_t idx, int oriIdx,
+                            int64_t nx, int64_t ny, int64_t maxLen64, double maxSoftPen) {
+    const auto& item = ctx.itemTypes[ps[idx].typeIdx];
+    const auto& ori = item.orientations[oriIdx];
+    if (nx + ori.exactBbox.minX < item.minX64 || nx + ori.exactBbox.maxX > item.maxX64 ||
+        ny + ori.exactBbox.minY < ctx.minY64 || ny + ori.exactBbox.maxY > std::min(maxLen64, ctx.maxY64) ||
+        !isPlacementDomainFeasible(ctx, item, ori, nx, ny)) return false;
+
+    double softPen = 0.0;
+    if (obstacleCollisionPenalty(ctx, item, ori, nx, ny, &softPen) > 0.0) return false;
+    if (softPen > maxSoftPen + 1e-6) return false;
+
+    IRect box{ori.collBbox.minX + nx, ori.collBbox.minY + ny, ori.collBbox.maxX + nx, ori.collBbox.maxY + ny};
+    return !grid.queryStoppable(box, [&](size_t j) {
+        if (j == idx) return false;
+        const auto& oriB = ctx.itemTypes[ps[j].typeIdx].orientations[ps[j].oriIdx];
+        return pairCollisionPenalty(ctx, ori, nx, ny, oriB, ps[j].x64, ps[j].y64) > 0.0;
+    });
+}
+
+namespace {
+
+template <typename ValidFn>
+bool binarySlideImpl(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                     size_t idx, int64_t dxDir, int64_t dyDir, int64_t maxLen64,
+                     ValidFn&& isValid) {
     const auto& item = ctx.itemTypes[ps[idx].typeIdx];
     const auto& ori = item.orientations[ps[idx].oriIdx];
     if ((dxDir != 0 && item.patternMatchX) || (dyDir != 0 && item.patternMatchY)) {
         int64_t stepP = toI64((dyDir != 0 && item.patternMatchY) ? item.patternPeriodY : item.patternPeriodX);
         if (stepP <= 0) return false;
         bool moved = false;
-        while (isValidMoveInState(ctx, ps, idx, ps[idx].oriIdx,
-                ps[idx].x64 + dxDir * stepP, ps[idx].y64 + dyDir * stepP, maxLen64, baseSoftPen)) {
+        while (isValid(ps[idx].x64 + dxDir * stepP, ps[idx].y64 + dyDir * stepP)) {
             ps[idx].x64 += dxDir * stepP; ps[idx].y64 += dyDir * stepP;
             updatePlacementBox(ctx, ps[idx]); moved = true;
         }
@@ -76,26 +100,42 @@ bool binarySlideOne(const PreparedContext& ctx, std::vector<PlacementState>& ps,
     }
     if (maxStep <= 1) return false;
 
-    if (isValidMoveInState(ctx, ps, idx, ps[idx].oriIdx,
-            ps[idx].x64 + dxDir * maxStep, ps[idx].y64 + dyDir * maxStep, maxLen64, baseSoftPen)) {
+    if (isValid(ps[idx].x64 + dxDir * maxStep, ps[idx].y64 + dyDir * maxStep)) {
         ps[idx].x64 += dxDir * maxStep; ps[idx].y64 += dyDir * maxStep;
         updatePlacementBox(ctx, ps[idx]); return true;
     }
     int64_t lo = 0, probe = 1;
-    while (probe <= maxStep && isValidMoveInState(ctx, ps, idx, ps[idx].oriIdx,
-            ps[idx].x64 + dxDir * probe, ps[idx].y64 + dyDir * probe, maxLen64, baseSoftPen)) {
+    while (probe <= maxStep && isValid(ps[idx].x64 + dxDir * probe, ps[idx].y64 + dyDir * probe)) {
         lo = probe; probe *= 2;
     }
     int64_t hi = std::min(maxStep, probe);
     while (lo + 1 < hi) {
         int64_t mid = lo + (hi - lo) / 2;
-        if (isValidMoveInState(ctx, ps, idx, ps[idx].oriIdx,
-                ps[idx].x64 + dxDir * mid, ps[idx].y64 + dyDir * mid, maxLen64, baseSoftPen)) lo = mid;
+        if (isValid(ps[idx].x64 + dxDir * mid, ps[idx].y64 + dyDir * mid)) lo = mid;
         else hi = mid;
     }
     if (lo <= 0) return false;
     ps[idx].x64 += dxDir * lo; ps[idx].y64 += dyDir * lo;
     updatePlacementBox(ctx, ps[idx]); return true;
+}
+
+} // namespace
+
+bool binarySlideOne(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                    size_t idx, int64_t dxDir, int64_t dyDir, int64_t maxLen64, double baseSoftPen) {
+    return binarySlideImpl(ctx, ps, idx, dxDir, dyDir, maxLen64, [&](int64_t nx, int64_t ny) {
+        return isValidMoveInState(ctx, ps, idx, ps[idx].oriIdx, nx, ny, maxLen64, baseSoftPen);
+    });
+}
+
+bool binarySlideOneGrid(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                        DynamicPlacementGrid& grid, size_t idx, int64_t dxDir, int64_t dyDir,
+                        int64_t maxLen64, double baseSoftPen) {
+    bool moved = binarySlideImpl(ctx, ps, idx, dxDir, dyDir, maxLen64, [&](int64_t nx, int64_t ny) {
+        return isValidMoveInStateGrid(ctx, ps, grid, idx, ps[idx].oriIdx, nx, ny, maxLen64, baseSoftPen);
+    });
+    if (moved) grid.update(idx, ps[idx].collBbox);
+    return moved;
 }
 
 namespace {
@@ -104,133 +144,178 @@ struct GlsState {
     const PreparedContext& ctx;
     std::vector<PlacementState> ps;
     int64_t maxLen64 = 0;
-    std::vector<double> pairPen, pairWeight, obsPen, softPen, itemRawPen;
-    std::vector<std::pair<uint16_t, uint16_t>> activePairs;
-    std::vector<int32_t> pairActivePos;
+    DynamicPlacementGrid grid;
+    std::vector<std::vector<std::pair<uint32_t, double>>> adj;
+    SparseWeightMap weights;
+    std::vector<double> obsPen, softPen, itemRawPen;
     std::vector<size_t> collidingBuf;
     double totalRawPen = 0.0;
+    double maxObservedWeight = 1.0;
+    int weightUpdateCount = 0;
 
     GlsState(const PreparedContext& c, std::vector<PlacementState> init, int64_t targetLen)
         : ctx(c), ps(std::move(init)), maxLen64(targetLen) {
         size_t n = ps.size();
-        pairPen.assign(n * n, 0.0); pairWeight.assign(n * n, 1.0);
-        pairActivePos.assign(n * n, -1);
-        obsPen.assign(n, 0.0); softPen.assign(n, 0.0); itemRawPen.assign(n, 0.0);
+        adj.resize(n);
+        obsPen.assign(n, 0.0);
+        softPen.assign(n, 0.0);
+        itemRawPen.assign(n, 0.0);
         collidingBuf.reserve(n);
         recompute();
     }
 
-    void setPairPen(size_t i, size_t j, double p) {
-        size_t a = std::min(i, j), b = std::max(i, j), n = ps.size();
-        pairPen[a * n + b] = pairPen[b * n + a] = p;
-        int32_t pos = pairActivePos[a * n + b];
-        if (p > 0.0) {
-            if (pos < 0) {
-                pairActivePos[a * n + b] = static_cast<int32_t>(activePairs.size());
-                activePairs.emplace_back(static_cast<uint16_t>(a), static_cast<uint16_t>(b));
+    static void eraseNeighbor(std::vector<std::pair<uint32_t, double>>& vec, uint32_t target) {
+        for (size_t k = 0; k < vec.size(); ++k) {
+            if (vec[k].first == target) {
+                vec[k] = vec.back();
+                vec.pop_back();
+                return;
             }
-        } else if (pos >= 0) {
-            auto last = activePairs.back();
-            activePairs[pos] = last;
-            pairActivePos[static_cast<size_t>(last.first) * n + last.second] = pos;
-            activePairs.pop_back();
-            pairActivePos[a * n + b] = -1;
         }
     }
 
     void recompute() {
         size_t n = ps.size();
-        std::fill(pairPen.begin(), pairPen.end(), 0.0);
-        std::fill(pairActivePos.begin(), pairActivePos.end(), -1);
-        activePairs.clear();
-        std::fill(itemRawPen.begin(), itemRawPen.end(), 0.0);
         totalRawPen = 0.0;
         for (size_t i = 0; i < n; ++i) {
+            adj[i].clear();
             updatePlacementBox(ctx, ps[i]);
             const auto& it = ctx.itemTypes[ps[i].typeIdx];
             obsPen[i] = obstacleCollisionPenalty(ctx, it, it.orientations[ps[i].oriIdx], ps[i].x64, ps[i].y64, &softPen[i]);
-            itemRawPen[i] += obsPen[i]; totalRawPen += obsPen[i];
+            itemRawPen[i] = obsPen[i];
+            totalRawPen += obsPen[i];
         }
+        grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, maxLen64);
         for (size_t i = 0; i < n; ++i) {
             const auto& oriA = ctx.itemTypes[ps[i].typeIdx].orientations[ps[i].oriIdx];
-            for (size_t j = i + 1; j < n; ++j) {
-                if (!ps[i].collBbox.intersects(ps[j].collBbox, 0)) continue;
+            grid.query(ps[i].collBbox, [&](size_t j) {
+                if (j <= i) return;
                 const auto& oriB = ctx.itemTypes[ps[j].typeIdx].orientations[ps[j].oriIdx];
                 double p = pairCollisionPenalty(ctx, oriA, ps[i].x64, ps[i].y64, oriB, ps[j].x64, ps[j].y64);
                 if (p > 0.0) {
-                    setPairPen(i, j, p);
-                    itemRawPen[i] += p; itemRawPen[j] += p; totalRawPen += p;
+                    adj[i].emplace_back(static_cast<uint32_t>(j), p);
+                    adj[j].emplace_back(static_cast<uint32_t>(i), p);
+                    itemRawPen[i] += p;
+                    itemRawPen[j] += p;
+                    totalRawPen += p;
                 }
-            }
-        }
-    }
-
-    double evalMoveWeightedCost(size_t idx, int oriIdx, int64_t nx, int64_t ny,
-                                int64_t* outPushX = nullptr, int64_t* outPushY = nullptr) const {
-        const auto& it = ctx.itemTypes[ps[idx].typeIdx];
-        const auto& ori = it.orientations[oriIdx];
-        double sp = 0.0, op = obstacleCollisionPenalty(ctx, it, ori, nx, ny, &sp);
-        double weighted = op * 2.5 + sp * 0.02;
-        IRect box{ori.collBbox.minX + nx, ori.collBbox.minY + ny, ori.collBbox.maxX + nx, ori.collBbox.maxY + ny};
-        size_t n = ps.size();
-        int64_t sumPx = 0, sumPy = 0;
-        for (size_t j = 0; j < n; ++j) {
-            if (j == idx || !box.intersects(ps[j].collBbox, 0)) continue;
-            const auto& oriB = ctx.itemTypes[ps[j].typeIdx].orientations[ps[j].oriIdx];
-            if (outPushX || outPushY) {
-                int64_t px = 0, py = 0;
-                double p = pairCollisionPenalty(ctx, ori, nx, ny, oriB, ps[j].x64, ps[j].y64, &px, &py);
-                if (p > 0.0) { weighted += p * pairWeight[idx * n + j]; sumPx += px; sumPy += py; }
-            } else {
-                double p = pairCollisionPenalty(ctx, ori, nx, ny, oriB, ps[j].x64, ps[j].y64);
-                if (p > 0.0) weighted += p * pairWeight[idx * n + j];
-            }
-        }
-        if (outPushX) *outPushX = sumPx;
-        if (outPushY) *outPushY = sumPy;
-        return weighted;
-    }
-
-    void commitMove(size_t idx, int oriIdx, int64_t nx, int64_t ny) {
-        size_t n = ps.size();
-        ps[idx].oriIdx = oriIdx; ps[idx].x64 = nx; ps[idx].y64 = ny;
-        updatePlacementBox(ctx, ps[idx]);
-        const auto& it = ctx.itemTypes[ps[idx].typeIdx];
-        const auto& ori = it.orientations[oriIdx];
-        totalRawPen -= obsPen[idx];
-        obsPen[idx] = obstacleCollisionPenalty(ctx, it, ori, nx, ny, &softPen[idx]);
-        totalRawPen += obsPen[idx]; itemRawPen[idx] = obsPen[idx];
-        const IRect& newBox = ps[idx].collBbox;
-        for (size_t j = 0; j < n; ++j) {
-            if (j == idx) continue;
-            double oldP = pairPen[idx * n + j];
-            if (oldP <= 0.0 && !newBox.intersects(ps[j].collBbox, 0)) continue;
-            itemRawPen[j] -= oldP; totalRawPen -= oldP;
-            const auto& oriB = ctx.itemTypes[ps[j].typeIdx].orientations[ps[j].oriIdx];
-            double newP = newBox.intersects(ps[j].collBbox, 0)
-                ? pairCollisionPenalty(ctx, ori, nx, ny, oriB, ps[j].x64, ps[j].y64)
-                : 0.0;
-            setPairPen(idx, j, newP);
-            itemRawPen[idx] += newP; itemRawPen[j] += newP; totalRawPen += newP;
+            });
         }
         if (totalRawPen < 1e-6) totalRawPen = 0.0;
     }
 
-    void updateGlsWeights() {
-        if (activePairs.empty()) return;
-        size_t n = ps.size();
-        double maxW = 0.0;
-        for (const auto& pr : activePairs) {
-            size_t idx = static_cast<size_t>(pr.first) * n + pr.second;
-            maxW = std::max(maxW, pairPen[idx] / pairWeight[idx]);
-        }
-        if (maxW <= 0.0) return;
-        for (const auto& pr : activePairs) {
-            size_t i = pr.first, j = pr.second;
-            size_t idx = i * n + j;
-            if ((pairPen[idx] / pairWeight[idx]) >= maxW * 0.65) {
-                pairWeight[idx] += 1.0; pairWeight[j * n + i] += 1.0;
+    double evalMoveWeightedCost(size_t idx, int oriIdx, int64_t nx, int64_t ny,
+                                double pruneLimit = 1e30,
+                                int64_t* outPushX = nullptr, int64_t* outPushY = nullptr,
+                                int64_t* outStrongPx = nullptr, int64_t* outStrongPy = nullptr) const {
+        const auto& it = ctx.itemTypes[ps[idx].typeIdx];
+        const auto& ori = it.orientations[oriIdx];
+        double sp = 0.0, op = obstacleCollisionPenalty(ctx, it, ori, nx, ny, &sp);
+        double weighted = op * 2.5 + sp * 0.02;
+        const bool needPush = (outPushX != nullptr || outPushY != nullptr ||
+                               outStrongPx != nullptr || outStrongPy != nullptr);
+        if (!needPush && weighted >= pruneLimit) return weighted;
+
+        IRect box{ori.collBbox.minX + nx, ori.collBbox.minY + ny, ori.collBbox.maxX + nx, ori.collBbox.maxY + ny};
+        double sumW = 0.0, gradX = 0.0, gradY = 0.0, bestSingleW = -1.0;
+        int overlapCount = 0;
+        int64_t strongPx = 0, strongPy = 0;
+
+        grid.queryStoppable(box, [&](size_t j) -> bool {
+            if (j == idx) return false;
+            const auto& oriB = ctx.itemTypes[ps[j].typeIdx].orientations[ps[j].oriIdx];
+            if (needPush) {
+                int64_t px = 0, py = 0;
+                double p = pairCollisionPenalty(ctx, ori, nx, ny, oriB, ps[j].x64, ps[j].y64, &px, &py);
+                if (p > 0.0) {
+                    double w = weights.get(idx, j);
+                    double pw = p * w;
+                    weighted += pw;
+                    sumW += w;
+                    ++overlapCount;
+                    gradX += w * static_cast<double>(px);
+                    gradY += w * static_cast<double>(py);
+                    if (pw > bestSingleW) { bestSingleW = pw; strongPx = px; strongPy = py; }
+                }
+                return false;
             }
+            double p = pairCollisionPenalty(ctx, ori, nx, ny, oriB, ps[j].x64, ps[j].y64);
+            if (p > 0.0) {
+                weighted += p * weights.get(idx, j);
+                if (weighted >= pruneLimit) return true;
+            }
+            return false;
+        });
+
+        double scale = (sumW > 0.0) ? (static_cast<double>(overlapCount) / sumW) : 0.0;
+        if (outPushX) *outPushX = (sumW > 0.0) ? static_cast<int64_t>(std::llround(gradX * scale)) : 0;
+        if (outPushY) *outPushY = (sumW > 0.0) ? static_cast<int64_t>(std::llround(gradY * scale)) : 0;
+        if (outStrongPx) *outStrongPx = strongPx;
+        if (outStrongPy) *outStrongPy = strongPy;
+        return weighted;
+    }
+
+    void commitMove(size_t idx, int oriIdx, int64_t nx, int64_t ny) {
+        const uint32_t uIdx = static_cast<uint32_t>(idx);
+        for (const auto& edge : adj[idx]) {
+            size_t j = edge.first;
+            double oldP = edge.second;
+            eraseNeighbor(adj[j], uIdx);
+            itemRawPen[j] = adj[j].empty() ? obsPen[j] : std::max(obsPen[j], itemRawPen[j] - oldP);
+            totalRawPen -= oldP;
+        }
+        adj[idx].clear();
+
+        ps[idx].oriIdx = oriIdx; ps[idx].x64 = nx; ps[idx].y64 = ny;
+        updatePlacementBox(ctx, ps[idx]);
+        grid.update(idx, ps[idx].collBbox);
+
+        const auto& it = ctx.itemTypes[ps[idx].typeIdx];
+        const auto& ori = it.orientations[oriIdx];
+        totalRawPen -= obsPen[idx];
+        obsPen[idx] = obstacleCollisionPenalty(ctx, it, ori, nx, ny, &softPen[idx]);
+        totalRawPen += obsPen[idx];
+        itemRawPen[idx] = obsPen[idx];
+
+        grid.query(ps[idx].collBbox, [&](size_t j) {
+            if (j == idx) return;
+            const auto& oriB = ctx.itemTypes[ps[j].typeIdx].orientations[ps[j].oriIdx];
+            double newP = pairCollisionPenalty(ctx, ori, nx, ny, oriB, ps[j].x64, ps[j].y64);
+            if (newP > 0.0) {
+                adj[idx].emplace_back(static_cast<uint32_t>(j), newP);
+                adj[j].emplace_back(uIdx, newP);
+                itemRawPen[idx] += newP;
+                itemRawPen[j] += newP;
+                totalRawPen += newP;
+            }
+        });
+        if (adj[idx].empty() && obsPen[idx] <= 0.0) itemRawPen[idx] = 0.0;
+        if (totalRawPen < 1e-6) totalRawPen = 0.0;
+    }
+
+    void updateGlsWeights() {
+        double maxUtil = 0.0;
+        for (size_t i = 0; i < adj.size(); ++i) {
+            for (const auto& e : adj[i]) {
+                if (e.first <= i) continue;
+                double w = weights.get(i, e.first);
+                maxUtil = std::max(maxUtil, e.second / w);
+            }
+        }
+        if (maxUtil <= 0.0) return;
+        for (size_t i = 0; i < adj.size(); ++i) {
+            for (const auto& e : adj[i]) {
+                if (e.first <= i) continue;
+                double w = weights.get(i, e.first);
+                if ((e.second / w) >= maxUtil * 0.65) {
+                    maxObservedWeight = std::max(maxObservedWeight, weights.add(i, e.first, 1.0));
+                }
+            }
+        }
+        if (maxObservedWeight > 64.0) {
+            weights.decay(0.85);
+            weightUpdateCount = 0;
+            maxObservedWeight = 1.0 + (maxObservedWeight - 1.0) * 0.85;
         }
     }
 };
@@ -278,34 +363,51 @@ bool tryNfpEscapeMove(const PreparedContext& ctx, GlsState& gls, size_t idx,
     double bestCost = gls.evalMoveWeightedCost(idx, bestO, bestX, bestY);
 
     int fixedDeg = resolveGroupFixedAngle(ctx, gls.ps, idx, ti);
-    for (int rOff = 0; rOff < numOri; ++rOff) {
+    for (int rOff = 0; rOff < numOri && bestCost > 1e-6; ++rOff) {
         int oi = (startRot + rOff) % numOri;
         const auto& ori = item.orientations[oi];
         if (fixedDeg >= 0 && normAngleDeg(ori.angleDeg) != fixedDeg) continue;
         int64_t minX, maxX, minY, maxY;
         if (!oriDomainBounds(ctx, item, ori, targetLen64, minX, maxX, minY, maxY)) continue;
 
-        auto feasible = nfp.getStaticIfp(ti, oi, true);
-        if (feasible.empty()) continue;
-        feasible = Clipper2Lib::Intersect(feasible, {rectPath64(minX, minY, maxX, maxY)}, Clipper2Lib::FillRule::NonZero);
+        auto baseFeasible = nfp.getStaticIfp(ti, oi, true);
+        if (baseFeasible.empty()) continue;
+
+        int64_t winX0 = minX, winX1 = maxX, winY0 = minY, winY1 = maxY;
+        if (gls.ps.size() > 60) {
+            int64_t padX = std::max<int64_t>(ori.width64 * 2, 12000);
+            int64_t padY = std::max<int64_t>(ori.height64 * 2, 12000);
+            winX0 = std::max(minX, gls.ps[idx].x64 - padX);
+            winX1 = std::min(maxX, gls.ps[idx].x64 + padX);
+            winY0 = std::max(minY, gls.ps[idx].y64 - padY);
+            winY1 = std::min(maxY, gls.ps[idx].y64 + padY);
+            if (winX1 <= winX0 || winY1 <= winY0) { winX0 = minX; winX1 = maxX; winY0 = minY; winY1 = maxY; }
+        }
+        auto feasible = Clipper2Lib::Intersect(baseFeasible, {rectPath64(winX0, winY0, winX1, winY1)}, Clipper2Lib::FillRule::NonZero);
+        if (feasible.empty() && (winX0 > minX || winX1 < maxX || winY0 > minY || winY1 < maxY)) {
+            winX0 = minX; winX1 = maxX; winY0 = minY; winY1 = maxY;
+            feasible = Clipper2Lib::Intersect(baseFeasible, {rectPath64(minX, minY, maxX, maxY)}, Clipper2Lib::FillRule::NonZero);
+        }
         if (feasible.empty()) continue;
 
-        IRect fBox{minX, minY, maxX, maxY};
+        IRect fBox{winX0, winY0, winX1, winY1};
+        IRect qBox{fBox.minX + ori.collBbox.minX - 10, fBox.minY + ori.collBbox.minY - 10,
+                   fBox.maxX + ori.collBbox.maxX + 10, fBox.maxY + ori.collBbox.maxY + 10};
         Clipper2Lib::Paths64 forbid;
-        for (size_t j = 0; j < gls.ps.size(); ++j) {
-            if (j == idx) continue;
+        gls.grid.query(qBox, [&](size_t j) {
+            if (j == idx) return;
             const auto& pj = gls.ps[j];
             const auto& entry = nfp.getOuterNfpEntry(pj.typeIdx, pj.oriIdx, ti, oi);
-            if (entry.paths.empty()) continue;
+            if (entry.paths.empty()) return;
             IRect tBox{entry.totalBbox.minX + pj.x64, entry.totalBbox.minY + pj.y64,
                        entry.totalBbox.maxX + pj.x64, entry.totalBbox.maxY + pj.y64};
-            if (!tBox.intersects(fBox, 2)) continue;
+            if (!tBox.intersects(fBox, 2)) return;
             for (size_t ri = 0; ri < entry.paths.size(); ++ri) {
                 const auto& rb = entry.ringBboxes[ri];
                 IRect rBox{rb.minX + pj.x64, rb.minY + pj.y64, rb.maxX + pj.x64, rb.maxY + pj.y64};
                 if (rBox.intersects(fBox, 2)) forbid.push_back(Clipper2Lib::TranslatePath(entry.paths[ri], pj.x64, pj.y64));
             }
-        }
+        });
         if (!forbid.empty()) feasible = Clipper2Lib::Difference(feasible, forbid, Clipper2Lib::FillRule::NonZero);
 
         for (const auto& ring : feasible) {
@@ -315,7 +417,7 @@ bool tryNfpEscapeMove(const PreparedContext& ctx, GlsState& gls, size_t idx,
                     int64_t cx = snapCoordI64(item, ori, ring[vi].x + dx, true, minX, maxX);
                     int64_t cy = snapCoordI64(item, ori, ring[vi].y, false, minY, maxY);
                     if (!isPlacementDomainFeasible(ctx, item, ori, cx, cy)) continue;
-                    double c = gls.evalMoveWeightedCost(idx, oi, cx, cy);
+                    double c = gls.evalMoveWeightedCost(idx, oi, cx, cy, bestCost - 1e-6);
                     if (c < bestCost - 1e-6) { bestCost = c; bestO = oi; bestX = cx; bestY = cy; foundAny = true; }
                 }
             }
@@ -339,6 +441,10 @@ void compactDirectionalCorner(const PreparedContext& ctx, std::vector<PlacementS
                               std::chrono::steady_clock::time_point deadline) {
     if (placements.empty()) return;
     for (auto& p : placements) updatePlacementBox(ctx, p);
+    const bool useGrid = (placements.size() >= 16);
+    DynamicPlacementGrid grid;
+    if (useGrid) grid.build(placements, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, maxLength64);
+
     std::vector<size_t> order(placements.size());
     std::iota(order.begin(), order.end(), 0);
     const int64_t dirs[4][2] = {{0, dyMain}, {dxMain, 0}, {dxMain, dyMain}, {-dxMain, dyMain}};
@@ -352,7 +458,9 @@ void compactDirectionalCorner(const PreparedContext& ctx, std::vector<PlacementS
             for (size_t idx : order) {
                 const auto& item = ctx.itemTypes[placements[idx].typeIdx]; double sp = 0.0;
                 obstacleCollisionPenalty(ctx, item, item.orientations[placements[idx].oriIdx], placements[idx].x64, placements[idx].y64, &sp);
-                if (binarySlideOne(ctx, placements, idx, dirs[d][0], dirs[d][1], maxLength64, sp)) anyMoved = true;
+                bool moved = useGrid ? binarySlideOneGrid(ctx, placements, grid, idx, dirs[d][0], dirs[d][1], maxLength64, sp)
+                                     : binarySlideOne(ctx, placements, idx, dirs[d][0], dirs[d][1], maxLength64, sp);
+                if (moved) anyMoved = true;
             }
         if (!anyMoved) break;
     }
@@ -369,7 +477,7 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
     if (gls.totalRawPen <= 0.0) { ioPlacements = std::move(gls.ps); return true; }
     std::mt19937_64 rng(seed);
     size_t n = gls.ps.size();
-    int stagnant = 0;
+    int stagnant = 0, escapeCooldown = 0;
     double bestRawPen = gls.totalRawPen;
 
     for (int iter = 0; iter < 30000 && !ctx.shouldStopAt(deadline); ++iter) {
@@ -387,8 +495,9 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
         int fixedDeg = resolveGroupFixedAngle(ctx, gls.ps, idx, gls.ps[idx].typeIdx);
         int curOri = gls.ps[idx].oriIdx, bestOri = curOri;
         int64_t curX = gls.ps[idx].x64, curY = gls.ps[idx].y64, bestX = curX, bestY = curY;
-        int64_t pushX = 0, pushY = 0;
-        double curW = gls.evalMoveWeightedCost(idx, curOri, curX, curY, &pushX, &pushY), bestW = curW;
+        int64_t gradPx = 0, gradPy = 0, strongPx = 0, strongPy = 0;
+        double curW = gls.evalMoveWeightedCost(idx, curOri, curX, curY, 1e30, &gradPx, &gradPy, &strongPx, &strongPy);
+        double bestW = curW;
 
         auto testCand = [&](int oIdx, int64_t cx, int64_t cy) {
             const auto& ori = item.orientations[oIdx];
@@ -397,25 +506,35 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
             if (!oriDomainBounds(ctx, item, ori, targetLen64, minX, maxX, minY, maxY)) return;
             int64_t sx = snapCoordI64(item, ori, cx, true, minX, maxX);
             int64_t sy = snapCoordI64(item, ori, cy, false, minY, maxY);
+            if (bestW <= 1e-6 && sy >= bestY) return;
             if (!isPlacementDomainFeasible(ctx, item, ori, sx, sy)) return;
-            double w = gls.evalMoveWeightedCost(idx, oIdx, sx, sy);
+            double w = gls.evalMoveWeightedCost(idx, oIdx, sx, sy, bestW + 1e-6);
             if (w < bestW - 1e-6 || (std::abs(w - bestW) <= 1e-6 && sy < bestY)) {
                 bestW = w; bestOri = oIdx; bestX = sx; bestY = sy;
             }
         };
 
-        if (pushX != 0 || pushY != 0) {
-            testCand(curOri, curX + pushX, curY + pushY);
-            testCand(curOri, curX + pushX * 2, curY + pushY * 2);
-            testCand(curOri, curX + pushX / 2, curY + pushY / 2);
+        if (gradPx != 0 || gradPy != 0) {
+            testCand(curOri, curX + gradPx, curY + gradPy);
+            testCand(curOri, curX + gradPx * 2, curY + gradPy * 2);
+            testCand(curOri, curX + gradPx / 2, curY + gradPy / 2);
+            testCand(curOri, curX + gradPx * 135 / 100, curY + gradPy * 135 / 100);
+            if (stagnant >= 2 && bestW > 1e-6) {
+                testCand(curOri, curX - gradPy / 2, curY + gradPx / 2);
+                testCand(curOri, curX + gradPy / 2, curY - gradPx / 2);
+            }
         }
-        if (nfpOpt && !gls.activePairs.empty()) {
+        if (stagnant >= 2 && (strongPx != gradPx || strongPy != gradPy) && (strongPx != 0 || strongPy != 0) && bestW > 1e-6) {
+            testCand(curOri, curX + strongPx, curY + strongPy);
+            testCand(curOri, curX + strongPx * 135 / 100, curY + strongPy * 135 / 100);
+            testCand(curOri, curX + strongPx / 2, curY + strongPy / 2);
+        }
+
+        if (nfpOpt && !gls.adj[idx].empty()) {
             int nbrChecked = 0;
             int numRot = static_cast<int>(item.orientations.size());
-            for (const auto& pr : gls.activePairs) {
-                if (pr.first != idx && pr.second != idx) continue;
-                size_t j = (pr.first == idx) ? pr.second : pr.first;
-                const auto& pj = gls.ps[j];
+            for (const auto& edge : gls.adj[idx]) {
+                const auto& pj = gls.ps[edge.first];
                 for (int rStep = 0; rStep < std::min(numRot, 2); ++rStep) {
                     int tryOri = (curOri + rStep) % numRot;
                     if (fixedDeg >= 0 && normAngleDeg(item.orientations[tryOri].angleDeg) != fixedDeg) continue;
@@ -427,11 +546,20 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
                 if (++nbrChecked >= 3) break;
             }
         }
+
         static constexpr int64_t STEPS[] = {15, 60, 220, 800, 2400, 6500, 15000};
         for (int64_t d : STEPS) {
             testCand(curOri, curX - d, curY); testCand(curOri, curX + d, curY);
             testCand(curOri, curX, curY - d); testCand(curOri, curX, curY + d);
         }
+        if (stagnant >= 2 && bestW > 1e-6) {
+            int64_t penStep = static_cast<int64_t>(std::llround(std::sqrt(std::max(1.0, gls.itemRawPen[idx]))));
+            if (penStep >= 100 && penStep <= 20000) {
+                testCand(curOri, curX - penStep, curY); testCand(curOri, curX + penStep, curY);
+                testCand(curOri, curX, curY - penStep); testCand(curOri, curX, curY + penStep);
+            }
+        }
+
         int numRot = static_cast<int>(item.orientations.size());
         for (int r = 0; r < numRot; ++r) if (r != curOri) testCand(r, curX, curY);
 
@@ -485,7 +613,8 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
         }
 
         if (stagnant >= 8) {
-            if (nfpOpt && colliding.size() <= 8 && n <= 60 && tryNfpEscapeMove(ctx, gls, idx, targetLen64, *nfpOpt, rng)) {
+            if (nfpOpt && colliding.size() <= 8 && n <= 96 && (n <= 60 || (escapeCooldown++ % 3 == 0)) &&
+                tryNfpEscapeMove(ctx, gls, idx, targetLen64, *nfpOpt, rng)) {
                 if (gls.totalRawPen < bestRawPen - 1e-6) bestRawPen = gls.totalRawPen;
                 stagnant = 0; continue;
             }

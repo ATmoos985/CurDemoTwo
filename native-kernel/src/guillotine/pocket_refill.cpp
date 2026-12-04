@@ -85,7 +85,7 @@ void refillResidualPockets(const ProblemContext& ctx, SearchOutcome& bestOutcome
             PlacedAction act;
             int64_t area = 0;
             if (!tryPlaceInPocket(ctx, st.u2Prev, st.u2Curr, st.v3Curr, vCap,
-                                  true, false, remQty, sortedOpts, &groupRot, act, area)) {
+                                  (ctx.maxStages == 3), false, remQty, sortedOpts, &groupRot, act, area)) {
                 break;
             }
             act.depth = 3;

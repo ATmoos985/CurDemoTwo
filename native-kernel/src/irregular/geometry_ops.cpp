@@ -331,19 +331,7 @@ Clipper2Lib::Paths64 shrinkPolygon(const Clipper2Lib::Path64& ccw, double deltaU
     return valid;
 }
 
-PreparedContext buildPreparedContext(const IrregularRequest& req) {
-    PreparedContext ctx;
-    ctx.req = req;
-    ctx.isStripMode = (req.mode == "STRIP_COMPACT");
-    ctx.startTime = std::chrono::steady_clock::now();
-    ctx.deadline = ctx.startTime + std::chrono::milliseconds(std::max<int64_t>(200, req.timeLimitMs));
-
-    ctx.effectiveGapMm = std::max(std::max(0.0, req.pieceGap), std::max(0.0, req.kerf));
-    if (ctx.effectiveGapMm > 1e-6) {
-        ctx.gapHalfPad64 = toI64(ctx.effectiveGapMm * 0.5 + 0.02);
-        ctx.gapFullPad64 = toI64(ctx.effectiveGapMm + 0.04);
-    }
-
+void initContextMaterialAndExclusions(PreparedContext& ctx, const IrregularRequest& req) {
     if (!req.materialOuter.empty()) {
         bool san = false;
         ctx.matOuter = sanitizePolygon(req.materialOuter, &san);
@@ -394,6 +382,22 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
         pe.convex = decomposeConvexCCW(pe.poly);
         ctx.exclusions.push_back(std::move(pe));
     }
+}
+
+PreparedContext buildPreparedContext(const IrregularRequest& req) {
+    PreparedContext ctx;
+    ctx.req = req;
+    ctx.isStripMode = (req.mode == "STRIP_COMPACT");
+    ctx.startTime = std::chrono::steady_clock::now();
+    ctx.deadline = ctx.startTime + std::chrono::milliseconds(std::max<int64_t>(200, req.timeLimitMs));
+
+    ctx.effectiveGapMm = std::max(std::max(0.0, req.pieceGap), std::max(0.0, req.kerf));
+    if (ctx.effectiveGapMm > 1e-6) {
+        ctx.gapHalfPad64 = toI64(ctx.effectiveGapMm * 0.5 + 0.02);
+        ctx.gapFullPad64 = toI64(ctx.effectiveGapMm + 0.04);
+    }
+
+    initContextMaterialAndExclusions(ctx, req);
 
     std::unordered_map<std::string, int> orientGroupMap;
     std::unordered_map<std::string, int> kitGroupMap;
@@ -497,6 +501,60 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
             }
             ctx.itemTypes.push_back(std::move(pit));
         }
+    }
+    return ctx;
+}
+
+PreparedContext buildBinPreparedContextFromMaster(const PreparedContext& masterCtx,
+                                                  const IrregularRequest& req) {
+    PreparedContext ctx;
+    ctx.req = req;
+    ctx.isStripMode = (req.mode == "STRIP_COMPACT");
+    ctx.startTime = std::chrono::steady_clock::now();
+    ctx.deadline = ctx.startTime + std::chrono::milliseconds(std::max<int64_t>(200, req.timeLimitMs));
+    ctx.effectiveGapMm = masterCtx.effectiveGapMm;
+    ctx.gapHalfPad64 = masterCtx.gapHalfPad64;
+    ctx.gapFullPad64 = masterCtx.gapFullPad64;
+
+    initContextMaterialAndExclusions(ctx, req);
+
+    ctx.numOrientGroups = masterCtx.numOrientGroups;
+    ctx.numKitGroups = masterCtx.numKitGroups;
+    ctx.kitGroups = masterCtx.kitGroups;
+    ctx.itemTypes = masterCtx.itemTypes;
+    ctx.sanitizedCount += masterCtx.sanitizedCount;
+
+    std::unordered_map<int, const IrregularItemType*> reqMap;
+    reqMap.reserve(req.itemTypes.size());
+    for (const auto& src : req.itemTypes) {
+        if (src.qty > 0) reqMap[src.typeId] = &src;
+    }
+
+    const double upperXMm = std::max(0.0, ctx.matWMm - ctx.trimRightMm);
+    for (auto& pit : ctx.itemTypes) {
+        pit.qty = 0;
+        pit.isHardDefect.assign(ctx.exclusions.size(), 1);
+        auto it = reqMap.find(pit.typeId);
+        if (it == reqMap.end()) continue;
+        const IrregularItemType& src = *it->second;
+        pit.minXMm = std::max(ctx.trimLeftMm, src.minX);
+        pit.maxXMm = src.maxX > src.minX ? std::min(upperXMm, src.maxX) : upperXMm;
+        pit.minX64 = static_cast<int64_t>(std::ceil(pit.minXMm * SCALE - 1e-6));
+        pit.maxX64 = static_cast<int64_t>(std::floor(pit.maxXMm * SCALE + 1e-6));
+        if (pit.minX64 >= pit.maxX64) continue;
+        pit.qty = src.qty;
+        pit.useExplicitHardDefects = src.useExplicitHardDefects;
+        pit.isHardDefect.assign(ctx.exclusions.size(), src.useExplicitHardDefects ? 0 : 1);
+        if (src.useExplicitHardDefects) {
+            for (size_t ei = 0; ei < ctx.exclusions.size(); ++ei) {
+                if (std::find(src.hardDefectIds.begin(), src.hardDefectIds.end(),
+                              ctx.exclusions[ei].id) != src.hardDefectIds.end()) {
+                    pit.isHardDefect[ei] = 1;
+                }
+            }
+        }
+        ctx.totalRequested += pit.qty;
+        ctx.totalRequestedAreaMm2 += pit.netArea * pit.qty;
     }
     return ctx;
 }

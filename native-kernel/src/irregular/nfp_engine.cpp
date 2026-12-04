@@ -453,6 +453,7 @@ void NfpCache::prewarmAll(bool includeSoftStaticIfp, int workers) {
     int nTypes = static_cast<int>(ctx_.itemTypes.size());
     if (!sharedPairSrc_ || !shareStaticIfp_) {
         for (int tA = 0; tA < nTypes; ++tA) {
+            if (ctx_.itemTypes[tA].qty <= 0) continue;
             int rA = static_cast<int>(ctx_.itemTypes[tA].orientations.size());
             for (int a = 0; a < rA; ++a) {
                 getStaticIfp(tA, a, true);
@@ -460,7 +461,7 @@ void NfpCache::prewarmAll(bool includeSoftStaticIfp, int workers) {
             }
         }
     }
-    if (totalOris <= 96 && totalOris > 0) {
+    if (!sharedPairSrc_ && totalOris <= 96 && totalOris > 0) {
         std::vector<std::array<int, 4>> pairs;
         pairs.reserve(static_cast<size_t>(totalOris * totalOris));
         for (int tA = 0; tA < nTypes; ++tA) {

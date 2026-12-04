@@ -1,15 +1,12 @@
-#include "cutkernel/irregular_solver.hpp"
-#include "cutkernel/irregular_internal.hpp"
+#include "irregular_test_helpers.hpp"
 #include "clipper2/clipper.h"
 
-#include <cassert>
-#include <cmath>
 #include <iomanip>
-#include <iostream>
-#include <string>
-#include <vector>
+#include <random>
+#include <set>
 
 using namespace cutkernel::irregular;
+using namespace cutkernel::irregular::testutil;
 
 static int g_failures = 0;
 #define REQUIRE(cond) do { \
@@ -20,150 +17,6 @@ static int g_failures = 0;
 } while (0)
 
 namespace {
-
-std::vector<Point2D> rectPts(double x, double y, double w, double h) {
-    return {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
-}
-
-std::vector<Point2D> rotatePtsZeroOrigin(const std::vector<Point2D>& pts, int angleDeg,
-                                         double* outW = nullptr, double* outH = nullptr) {
-    double rad = angleDeg * 3.14159265358979323846 / 180.0;
-    double c = std::cos(rad), s = std::sin(rad);
-    if (angleDeg % 90 == 0) {
-        int a = ((angleDeg % 360) + 360) % 360;
-        if (a == 0) { c = 1; s = 0; }
-        else if (a == 90) { c = 0; s = 1; }
-        else if (a == 180) { c = -1; s = 0; }
-        else if (a == 270) { c = 0; s = -1; }
-    }
-    std::vector<Point2D> res;
-    res.reserve(pts.size());
-    double minX = 1e18, minY = 1e18, maxX = -1e18, maxY = -1e18;
-    for (const auto& p : pts) {
-        double rx = p.x * c - p.y * s;
-        double ry = p.x * s + p.y * c;
-        res.push_back({rx, ry});
-        minX = std::min(minX, rx); minY = std::min(minY, ry);
-        maxX = std::max(maxX, rx); maxY = std::max(maxY, ry);
-    }
-    for (auto& p : res) { p.x -= minX; p.y -= minY; }
-    if (outW) *outW = maxX - minX;
-    if (outH) *outH = maxY - minY;
-    return res;
-}
-
-Point2D rotateAnchor(const std::vector<Point2D>& baseOuter, Point2D anchor, int angleDeg) {
-    double rad = angleDeg * 3.14159265358979323846 / 180.0;
-    double c = std::cos(rad), s = std::sin(rad);
-    if (angleDeg % 90 == 0) {
-        int a = ((angleDeg % 360) + 360) % 360;
-        if (a == 0) { c = 1; s = 0; }
-        else if (a == 90) { c = 0; s = 1; }
-        else if (a == 180) { c = -1; s = 0; }
-        else if (a == 270) { c = 0; s = -1; }
-    }
-    double minX = 1e18, minY = 1e18;
-    for (const auto& p : baseOuter) {
-        double rx = p.x * c - p.y * s;
-        double ry = p.x * s + p.y * c;
-        minX = std::min(minX, rx); minY = std::min(minY, ry);
-    }
-    return {anchor.x * c - anchor.y * s - minX, anchor.x * s + anchor.y * c - minY};
-}
-
-double polyArea(const std::vector<Point2D>& pts) {
-    double s = 0.0;
-    for (size_t i = 0; i < pts.size(); ++i) {
-        const auto& a = pts[i];
-        const auto& b = pts[(i + 1) % pts.size()];
-        s += a.x * b.y - b.x * a.y;
-    }
-    return std::abs(s) * 0.5;
-}
-
-IrregularItemType makeItem(int typeId, int qty, const std::vector<Point2D>& outer,
-                           const std::vector<std::vector<Point2D>>& holes,
-                           const std::vector<int>& angles,
-                           double matW, Point2D baseAnchor = {0, 0}) {
-    IrregularItemType it;
-    it.typeId = typeId;
-    it.qty = qty;
-    it.minX = 0.0;
-    it.maxX = matW;
-    double area = polyArea(outer);
-    for (const auto& h : holes) area -= polyArea(h);
-    it.netArea = area;
-
-    for (int ang : angles) {
-        OrientationSpec ori;
-        ori.angleDeg = ang;
-        ori.outer = rotatePtsZeroOrigin(outer, ang, &ori.width, &ori.height);
-        for (const auto& h : holes) {
-            // Rotate hole using same frame shift as outer
-            double rad = ang * 3.14159265358979323846 / 180.0;
-            double c = std::cos(rad), s = std::sin(rad);
-            int a = ((ang % 360) + 360) % 360;
-            if (a == 0) { c = 1; s = 0; }
-            else if (a == 90) { c = 0; s = 1; }
-            else if (a == 180) { c = -1; s = 0; }
-            else if (a == 270) { c = 0; s = -1; }
-            double minX = 1e18, minY = 1e18;
-            for (const auto& p : outer) {
-                minX = std::min(minX, p.x * c - p.y * s);
-                minY = std::min(minY, p.x * s + p.y * c);
-            }
-            std::vector<Point2D> rh;
-            for (const auto& hp : h) {
-                rh.push_back({hp.x * c - hp.y * s - minX, hp.x * s + hp.y * c - minY});
-            }
-            ori.holes.push_back(std::move(rh));
-        }
-        auto ra = rotateAnchor(outer, baseAnchor, ang);
-        ori.anchorX = ra.x;
-        ori.anchorY = ra.y;
-        it.orientations.push_back(std::move(ori));
-    }
-    return it;
-}
-
-void assertStrictValid(const IrregularRequest& req, const IrregularResponse& res, const std::string& label) {
-    if (res.status != "FEASIBLE") {
-        std::cerr << "[" << label << "] FAILED: status=" << res.status << " msg=" << res.message << "\n";
-        std::abort();
-    }
-    PreparedContext ctx = buildPreparedContext(req);
-    std::vector<PlacementState> states;
-    states.reserve(res.placements.size());
-    for (size_t i = 0; i < res.placements.size(); ++i) {
-        const auto& p = res.placements[i];
-        int tIdx = -1, oIdx = -1;
-        for (size_t ti = 0; ti < ctx.itemTypes.size(); ++ti) {
-            if (ctx.itemTypes[ti].typeId == p.typeId) {
-                tIdx = static_cast<int>(ti);
-                for (size_t oi = 0; oi < ctx.itemTypes[ti].orientations.size(); ++oi) {
-                    if (ctx.itemTypes[ti].orientations[oi].angleDeg == p.angleDeg) {
-                        oIdx = static_cast<int>(oi);
-                        break;
-                    }
-                }
-                break;
-            }
-        }
-        assert(tIdx >= 0 && oIdx >= 0);
-        PlacementState ps;
-        ps.instId = static_cast<int>(i);
-        ps.typeIdx = tIdx;
-        ps.oriIdx = oIdx;
-        ps.x64 = toI64(p.x);
-        ps.y64 = toI64(p.y);
-        states.push_back(ps);
-    }
-    std::string err;
-    if (!validateSolutionExact(ctx, states, &err)) {
-        std::cerr << "[" << label << "] STRICT VALIDATION FAILED: " << err << "\n";
-        std::abort();
-    }
-}
 
 void testContour14() {
     IrregularRequest req;
@@ -644,6 +497,78 @@ void testGarment16Rot180Monotonicity() {
     REQUIRE(rot180Res.usedLengthMm <= fixedRes.usedLengthMm + 0.5);
 }
 
+void testDynamicPlacementGridConsistency() {
+    std::mt19937_64 rng(20261204ULL);
+    std::vector<IRect> boxes;
+    for (int i = 0; i < 40; ++i) {
+        int64_t x = static_cast<int64_t>(rng() % 8000);
+        int64_t y = static_cast<int64_t>(rng() % 8000);
+        int64_t w = 200 + static_cast<int64_t>(rng() % 1800);
+        int64_t h = 200 + static_cast<int64_t>(rng() % 1800);
+        boxes.push_back({x, y, x + w, y + h});
+    }
+    DynamicPlacementGrid grid;
+    grid.buildFromBoxes(boxes, 0, 0, 10000, 10000);
+
+    for (int m = 0; m < 30; ++m) {
+        size_t idx = rng() % boxes.size();
+        int64_t nx = static_cast<int64_t>(rng() % 11000) - 500;
+        int64_t ny = static_cast<int64_t>(rng() % 11000) - 500;
+        int64_t w = boxes[idx].width(), h = boxes[idx].height();
+        boxes[idx] = {nx, ny, nx + w, ny + h};
+        grid.update(idx, boxes[idx]);
+
+        IRect q{static_cast<int64_t>(rng() % 9000), static_cast<int64_t>(rng() % 9000), 0, 0};
+        q.maxX = q.minX + 1500;
+        q.maxY = q.minY + 1500;
+        std::set<size_t> expected, got;
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            if (q.intersects(boxes[i], 0)) expected.insert(i);
+        }
+        grid.query(q, [&](size_t j) { got.insert(j); });
+        REQUIRE(expected == got);
+
+        size_t stopCount = 0;
+        bool stopped = grid.queryStoppable(q, [&](size_t) { ++stopCount; return true; });
+        REQUIRE(stopped == !expected.empty());
+        if (stopped) REQUIRE(stopCount == 1);
+    }
+
+    SparseWeightMap weights;
+    REQUIRE(weights.empty());
+    REQUIRE(std::abs(weights.get(1, 5) - 1.0) < 1e-9);
+    weights.add(5, 1, 2.0);
+    REQUIRE(std::abs(weights.get(1, 5) - 3.0) < 1e-9);
+    weights.decay(0.5);
+    REQUIRE(std::abs(weights.get(5, 1) - 2.0) < 1e-9);
+    std::cout << "[dynamic-spatial-grid] PASS (40 boxes, 30 incremental updates + SparseWeightMap)" << std::endl;
+}
+
+void testLargeStripSlideAndFlipCompaction() {
+    IrregularRequest req;
+    req.mode = "STRIP_COMPACT";
+    req.timeLimitMs = 2500;
+    req.materialWidth = 1600;
+    req.materialHeight = 12000;
+    std::vector<Point2D> bodice = {{0,60},{140,0},{460,0},{600,60},{600,200},{500,220},{500,360},{100,360},{100,220},{0,200}};
+    std::vector<Point2D> sleeve = {{0,110},{90,30},{200,0},{300,0},{410,30},{500,110},{440,280},{280,260},{220,260},{60,280}};
+    std::vector<Point2D> lShape = {{0,0},{380,0},{380,140},{150,140},{150,360},{0,360}};
+    std::vector<Point2D> collar = {{0,45},{110,0},{220,45},{190,115},{110,92},{30,115}};
+    req.itemTypes.push_back(makeItem(1, 16, bodice, {}, {0,90,180,270}, 1600));
+    req.itemTypes.push_back(makeItem(2, 16, sleeve, {}, {0,90,180,270}, 1600));
+    req.itemTypes.push_back(makeItem(3, 16, lShape, {}, {0,90,180,270}, 1600));
+    req.itemTypes.push_back(makeItem(4, 16, collar, {}, {0,90,180,270}, 1600));
+
+    auto res = solve(req);
+    assertStrictValid(req, res, "large-strip-64");
+    double area = 16.0 * (polyArea(bodice) + polyArea(sleeve) + polyArea(lShape) + polyArea(collar));
+    double util = area / (1600.0 * res.usedLengthMm) * 100.0;
+    std::cout << "[large-strip-64] placed=" << res.placements.size() << "/64 util="
+              << std::fixed << std::setprecision(2) << util << "% len=" << res.usedLengthMm << "mm" << std::endl;
+    REQUIRE(res.placements.size() == 64);
+    REQUIRE(util >= 75.0);
+}
+
 } // namespace
 
 int main() {
@@ -659,6 +584,8 @@ int main() {
     testLaserLeadinAndThermal();
     testGarment120Strip();
     testGarment16Rot180Monotonicity();
+    testDynamicPlacementGridConsistency();
+    testLargeStripSlideAndFlipCompaction();
     if (g_failures > 0) {
         std::cerr << "TOTAL FAILURES: " << g_failures << std::endl;
         return 1;

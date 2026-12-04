@@ -356,6 +356,32 @@ void testDemandConservationAndZeroOverlap() {
     }
 }
 
+void testSharedNfpAndTailSwallow() {
+    IrregularMultiBinRequest req;
+    req.timeLimitMs = 2500;
+    req.strategy = "REMNANT_FIRST";
+    IrregularBinSpec remA = makeBin("REM-HOLE", 1200, 900, 1, 20.0, true, 10);
+    remA.materialHoles.push_back(rectPts(500, 350, 180, 180));
+    IrregularBinSpec remB = makeBin("REM-L", 1100, 900, 1, 22.0, true, 8);
+    remB.materialOuter = {{0,0},{1100,0},{1100,520},{650,520},{650,900},{0,900}};
+    IrregularBinSpec stdM = makeBin("STD-M", 1600, 1100, 3, 110.0, false, 0);
+    IrregularBinSpec stdL = makeBin("STD-L", 2200, 1200, 3, 180.0, false, 0);
+    req.bins = {remA, remB, stdM, stdL};
+
+    auto lPts = std::vector<Point2D>{{0,0},{440,0},{440,170},{170,170},{170,440},{0,440}};
+    auto tPts = std::vector<Point2D>{{0,0},{420,0},{420,140},{280,140},{280,380},{140,380},{140,140},{0,140}};
+    auto triPts = std::vector<Point2D>{{0,0},{360,0},{0,360}};
+    req.itemTypes.push_back(makeItem(1, 8, lPts, {0, 90, 180, 270}));
+    req.itemTypes.push_back(makeItem(2, 7, tPts, {0, 90, 180, 270}));
+    req.itemTypes.push_back(makeItem(3, 7, triPts, {0, 90, 180, 270}));
+
+    auto res = solveMultiBin(req);
+    assertValidIrregularMultiBin(req, res, "shared-nfp-swallow", true);
+    std::cout << "[PASS] (e) shared-nfp-swallow: binsUsed=" << res.binsUsed
+              << ", cost=" << res.totalCost << ", util=" << res.overallUtilizationPct
+              << "%, elapsed=" << res.elapsedMs << "ms\n";
+}
+
 } // namespace
 
 int main() {
@@ -364,6 +390,7 @@ int main() {
         testMinCostHolesAndLaserPrimitives();
         testLnsTailCompactionAndCostReduction();
         testDemandConservationAndZeroOverlap();
+        testSharedNfpAndTailSwallow();
         std::cout << "ALL MULTI-BIN IRREGULAR TESTS PASSED!\n";
         return 0;
     } catch (const std::exception& ex) {

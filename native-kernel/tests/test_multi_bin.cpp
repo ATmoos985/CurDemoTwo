@@ -319,6 +319,30 @@ void testGeometryTrimDefectAndKerf() {
               << ", util=" << res.overallUtilizationPct << "%\n";
 }
 
+void testGdrrTailAbsorbAndBinSwap() {
+    MultiBinRequest req;
+    req.timeLimitMs = 2000;
+    req.strategy = "MIN_COST";
+    req.kerf = 20;
+    req.pieceGap = 20;
+    req.bins.push_back(makeBinMm("REM-1", 1000, 750, 1, 25.0, true, 10));
+    req.bins.push_back(makeBinMm("STD-M", 1500, 1000, 4, 95.0, false, 0));
+    req.bins.push_back(makeBinMm("STD-L", 2000, 1200, 4, 155.0, false, 0));
+
+    req.itemTypes.push_back(makeItemMm(1, 700, 450, 4, true));
+    req.itemTypes.push_back(makeItemMm(2, 500, 400, 4, true));
+    req.itemTypes.push_back(makeItemMm(3, 400, 300, 6, true));
+    req.itemTypes.push_back(makeItemMm(4, 300, 250, 4, true));
+
+    auto res = solveMultiBin(req);
+    assertValidMultiBinSolution(req, res, "gdrr-tail-absorb-swap", true);
+    if (res.binsUsed > 3) {
+        throw std::runtime_error("gdrr-tail-absorb-swap: expected <= 3 bins, got " + std::to_string(res.binsUsed));
+    }
+    std::cout << "[PASS] (f) gdrr-tail-absorb-swap: binsUsed=" << res.binsUsed
+              << ", totalCost=" << res.totalCost << ", util=" << res.overallUtilizationPct << "%\n";
+}
+
 } // namespace
 
 int main() {
@@ -328,6 +352,7 @@ int main() {
         testLnsTailCompactionAndCostReduction();
         testDemandConservationStrict();
         testGeometryTrimDefectAndKerf();
+        testGdrrTailAbsorbAndBinSwap();
         std::cout << "ALL MULTI-BIN TESTS PASSED!\n";
         return 0;
     } catch (const std::exception& ex) {

@@ -2,6 +2,7 @@
 
 #include "cutkernel/irregular_protocol.hpp"
 #include "cutkernel/solve_progress.hpp"
+#include "cutkernel/spatial_index.hpp"
 #include "clipper2/clipper.h"
 
 #include <algorithm>
@@ -51,17 +52,6 @@ inline Clipper2Lib::Path64 rectPath64(int64_t x0, int64_t y0, int64_t x1, int64_
         Clipper2Lib::Point64(x1, y1), Clipper2Lib::Point64(x0, y1)
     };
 }
-
-struct IRect {
-    int64_t minX = 0, minY = 0, maxX = 0, maxY = 0;
-    int64_t width() const { return maxX - minX; }
-    int64_t height() const { return maxY - minY; }
-    bool valid() const { return maxX > minX && maxY > minY; }
-    bool intersects(const IRect& o, int64_t pad = 0) const {
-        return maxX >= o.minX - pad && minX <= o.maxX + pad
-            && maxY >= o.minY - pad && minY <= o.maxY + pad;
-    }
-};
 
 inline IRect computeBbox(const Clipper2Lib::Path64& path) {
     IRect r;
@@ -217,6 +207,8 @@ Clipper2Lib::Path64 inflateConservative(const Clipper2Lib::Path64& ccw, double d
 Clipper2Lib::Paths64 shrinkPolygon(const Clipper2Lib::Path64& ccw, double deltaUnits);
 Clipper2Lib::Path64 convexHullCCW(const Clipper2Lib::Path64& pts);
 PreparedContext buildPreparedContext(const IrregularRequest& req);
+PreparedContext buildBinPreparedContextFromMaster(const PreparedContext& masterCtx,
+                                                  const IrregularRequest& req);
 
 double axisPatternErrorMm(double coordMm, double anchorMm, double phaseMm, double periodMm);
 double snapAxisNearestMm(double rawMm, double anchorMm, double phaseMm, double periodMm,
@@ -493,8 +485,14 @@ bool oriDomainBounds(const PreparedContext& ctx, const PreparedItemType& item, c
 bool isValidMoveInState(const PreparedContext& ctx, const std::vector<PlacementState>& ps,
                         size_t idx, int oriIdx, int64_t nx, int64_t ny,
                         int64_t maxLen64, double maxSoftPen);
+bool isValidMoveInStateGrid(const PreparedContext& ctx, const std::vector<PlacementState>& ps,
+                            const DynamicPlacementGrid& grid, size_t idx, int oriIdx,
+                            int64_t nx, int64_t ny, int64_t maxLen64, double maxSoftPen);
 bool binarySlideOne(const PreparedContext& ctx, std::vector<PlacementState>& ps,
                     size_t idx, int64_t dxDir, int64_t dyDir, int64_t maxLen64, double baseSoftPen);
+bool binarySlideOneGrid(const PreparedContext& ctx, std::vector<PlacementState>& ps,
+                        DynamicPlacementGrid& grid, size_t idx, int64_t dxDir, int64_t dyDir,
+                        int64_t maxLen64, double baseSoftPen);
 bool isTimedOut(const PreparedContext& ctx, int marginMs = 0);
 double computeSolutionArea(const PreparedContext& ctx, const std::vector<PlacementState>& ps);
 int64_t computeUsedLength64(const PreparedContext& ctx, const std::vector<PlacementState>& ps);
@@ -540,6 +538,20 @@ bool buildPeriodicStripSeeds(const PreparedContext& ctx, NfpCache& nfp, int work
 bool lnsKnapsackRefine(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                        std::chrono::steady_clock::time_point deadline,
                        int workerThreads = 1);
+
+// irregular_ga.cpp
+void seedKnapsackByBatchSize(const PreparedContext& ctx, NfpCache& nfp, SolutionState& best,
+                             std::chrono::steady_clock::time_point deadline);
+void addDiverseSeed(std::vector<SolutionState>& seeds, const SolutionState& cand, size_t maxSeeds);
+bool detectMultiOriWithZero(const PreparedContext& ctx, std::vector<int>& outZeroOriIdx, bool& outAllZeroIsIdx0);
+void runZeroOrientationStripWorker(const PreparedContext& ctx, const NfpCache& nfp,
+                                   const std::vector<int>& zeroOriIdx, bool allZeroIsIdx0,
+                                   bool hasSoftDefects, std::chrono::steady_clock::time_point refineDeadline,
+                                   SharedBestStrip& sharedBest, std::atomic<int64_t>& parExplored);
+
+// irregular_solver.cpp (shared NFP multi-bin entry)
+IrregularResponse solveWithSharedNfp(const PreparedContext& masterCtx, const NfpCache& masterNfp,
+                                     const NfpCache* binStaticNfpOpt, const IrregularRequest& req);
 
 // irregular_primitives.cpp
 inline int normAngleDeg(int deg) {

@@ -331,7 +331,7 @@ void runMultiBandGreedy(const ProblemContext& ctx,
                 PlacedAction act3;
                 int64_t addA3 = 0;
                 if (!tryPlaceInPocket(ctx, st.u2Prev, st.u2Curr, st.v3Curr, vEnd,
-                                      true, false, remQty, sortedOpts, &groupRot, act3, addA3)) {
+                                      (ctx.maxStages == 3), false, remQty, sortedOpts, &groupRot, act3, addA3)) {
                     break;
                 }
                 act3.depth = 3;
@@ -388,6 +388,19 @@ void runPatternBandedGreedy(const ProblemContext& ctx, SearchOutcome& bestOutcom
             if (ctx.vTrimLo + opt.dv * 2 < ctx.vTrimHi) firstCuts.push_back(ctx.vTrimLo + opt.dv * 2);
         }
     }
+    std::vector<int64_t> periods;
+    for (const auto& it : ctx.items) {
+        if (it.patternMatchY && it.patternPeriodY > 0) periods.push_back(it.patternPeriodY);
+    }
+    std::sort(periods.begin(), periods.end());
+    periods.erase(std::unique(periods.begin(), periods.end()), periods.end());
+    for (int64_t pY : periods) {
+        for (int64_t k = 1; k <= 4; ++k) {
+            int64_t c = ctx.vTrimLo + k * pY;
+            if (c < ctx.vTrimHi) firstCuts.push_back(c);
+        }
+    }
+
     int64_t usableV = ctx.vTrimHi - ctx.vTrimLo;
     firstCuts.push_back(ctx.vTrimLo + usableV / 2);
     firstCuts.push_back(ctx.vTrimLo + usableV * 2 / 3);
@@ -398,6 +411,16 @@ void runPatternBandedGreedy(const ProblemContext& ctx, SearchOutcome& bestOutcom
 
     const std::vector<int>* orderLists[] = {&ctx.optByAreaDesc, &ctx.optByDvDesc, &ctx.optByDuDesc};
     for (const auto* ord : orderLists) {
+        for (int64_t pY : periods) {
+            for (int mult = 1; mult <= 2 && !ctx.timeUp(); ++mult) {
+                int64_t step = pY * mult;
+                if (step <= 0 || step >= usableV) continue;
+                std::vector<int64_t> pBounds;
+                for (int64_t v = ctx.vTrimLo + step; v < ctx.vTrimHi; v += step) pBounds.push_back(v);
+                pBounds.push_back(ctx.vTrimHi);
+                runMultiBandGreedy(ctx, pBounds, *ord, bestOutcome);
+            }
+        }
         for (int64_t c0 : firstCuts) {
             if (ctx.timeUp()) break;
             runMultiBandGreedy(ctx, {c0, ctx.vTrimHi}, *ord, bestOutcome);
