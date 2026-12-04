@@ -61,6 +61,8 @@ export {
 
 export type StartCornerType = 'left-top' | 'right-bottom' | 'right-top' | 'left-bottom';
 export type FirstStageOrientation = 'horizontal' | 'vertical';
+export type RectProcessMode = 'GUILLOTINE' | 'ORTHOGONAL';
+export type SlittingKnifeSequenceMode = 'LEGACY' | 'JOINT_STRIP_MOSP';
 export type DefaultDirectionMode = 'FIXED' | 'HALF_180' | 'ROTATE_90';
 export type SettingsTabId =
   | 'general'
@@ -124,6 +126,8 @@ export interface SlittingSolverOptions {
   seqGroupBeta: number;
   lnsEnabled: boolean;
   engine?: SlittingEngineId;
+  knifeSequenceMode?: SlittingKnifeSequenceMode;
+  maxOpenStacks?: number | null;
 }
 
 /** 一维分切可选刀架物理硬约束（全部对应 SlittingProblem.java 与 optimization-request.schema.json 精确字段）。 */
@@ -297,6 +301,9 @@ export interface StudioSettings {
   slitSeqGroupAlpha: number;
   slitSeqGroupBeta: number;
   slitLnsEnabled: boolean;
+  slitKnifeSequenceMode: SlittingKnifeSequenceMode;
+  slitMaxOpenStacks: number;
+  rectProcessMode: RectProcessMode;
 
   // Tab 5: 导出与系统接入（含 CNC 后处理参数）
   exportPrefix: string;
@@ -321,7 +328,9 @@ export const DEFAULT_SLITTING_SOLVER_SETTINGS = {
   slitUnderPenalty: 1000000,
   slitSeqGroupAlpha: 1.0,
   slitSeqGroupBeta: 0.0,
-  slitLnsEnabled: false
+  slitLnsEnabled: false,
+  slitKnifeSequenceMode: 'JOINT_STRIP_MOSP' as SlittingKnifeSequenceMode,
+  slitMaxOpenStacks: 0
 };
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
@@ -342,6 +351,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   trimStartMm: 0,
   pieceGapMm: 0,
   firstStageOrientation: 'horizontal',
+  rectProcessMode: 'GUILLOTINE',
   defaultAllowRotation: false,
   defaultDirectionMode: 'FIXED',
 
@@ -408,7 +418,13 @@ export function extractSlittingSolverOptions(settings: StudioSettings): Slitting
     seqGroupAlpha: Math.max(0, Number(settings.slitSeqGroupAlpha) || 0),
     seqGroupBeta: Math.max(0, Number(settings.slitSeqGroupBeta) || 0),
     lnsEnabled: Boolean(settings.slitLnsEnabled),
-    engine: settings.slitEngine === 'highs-1d' ? 'highs-1d' : 'ortools-1d'
+    engine: settings.slitEngine === 'highs-1d' ? 'highs-1d' : 'ortools-1d',
+    knifeSequenceMode:
+      settings.slitKnifeSequenceMode === 'LEGACY' ? 'LEGACY' : 'JOINT_STRIP_MOSP',
+    maxOpenStacks:
+      typeof settings.slitMaxOpenStacks === 'number' && settings.slitMaxOpenStacks >= 1
+        ? Math.min(500, Math.floor(settings.slitMaxOpenStacks))
+        : null
   };
 }
 
@@ -507,6 +523,10 @@ export function loadStudioSettings(): StudioSettings {
         rawFirstStage === 'vertical' || rawFirstStage === 'horizontal'
           ? rawFirstStage
           : DEFAULT_STUDIO_SETTINGS.firstStageOrientation,
+      rectProcessMode:
+        localStorage.getItem('cutplan.studio.rectProcessMode') === 'ORTHOGONAL'
+          ? 'ORTHOGONAL'
+          : DEFAULT_STUDIO_SETTINGS.rectProcessMode,
       defaultAllowRotation:
         rawDirMode === 'ROTATE_90'
           ? true
@@ -556,6 +576,16 @@ export function loadStudioSettings(): StudioSettings {
       slitSeqGroupAlpha: readNumber(localStorage.getItem('cutplan.slit.seqGroupAlpha'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupAlpha, 0, 1000),
       slitSeqGroupBeta: readNumber(localStorage.getItem('cutplan.slit.seqGroupBeta'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupBeta, 0, 1000),
       slitLnsEnabled: localStorage.getItem('cutplan.slit.lnsEnabled') === '1',
+      slitKnifeSequenceMode:
+        localStorage.getItem('cutplan.slit.knifeSequenceMode') === 'LEGACY'
+          ? 'LEGACY'
+          : DEFAULT_STUDIO_SETTINGS.slitKnifeSequenceMode,
+      slitMaxOpenStacks: readNumber(
+        localStorage.getItem('cutplan.slit.maxOpenStacks'),
+        DEFAULT_STUDIO_SETTINGS.slitMaxOpenStacks,
+        0,
+        500
+      ),
 
       exportPrefix: rawPrefix || DEFAULT_STUDIO_SETTINGS.exportPrefix,
       ticketShowCuts: rawTicketCuts !== '0',
@@ -736,6 +766,10 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
     slitSeqGroupAlpha: Math.max(0, Number(next.slitSeqGroupAlpha) || 0),
     slitSeqGroupBeta: Math.max(0, Number(next.slitSeqGroupBeta) || 0),
     slitLnsEnabled: Boolean(next.slitLnsEnabled),
+    slitKnifeSequenceMode:
+      next.slitKnifeSequenceMode === 'LEGACY' ? 'LEGACY' : 'JOINT_STRIP_MOSP',
+    slitMaxOpenStacks: Math.min(500, Math.max(0, Math.round(Number(next.slitMaxOpenStacks) || 0))),
+    rectProcessMode: next.rectProcessMode === 'ORTHOGONAL' ? 'ORTHOGONAL' : 'GUILLOTINE',
     exportPrefix: next.exportPrefix.trim() || 'CutPlan',
     cncCutFeed: Math.min(60000, Math.max(100, Math.round(Number(next.cncCutFeed) || DEFAULT_CNC_POST_OPTIONS.cutFeed))),
     cncRapidFeed: Math.min(100000, Math.max(500, Math.round(Number(next.cncRapidFeed) || DEFAULT_CNC_POST_OPTIONS.rapidFeed))),
@@ -789,6 +823,9 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       ['cutplan.slit.seqGroupAlpha', String(sanitized.slitSeqGroupAlpha)],
       ['cutplan.slit.seqGroupBeta', String(sanitized.slitSeqGroupBeta)],
       ['cutplan.slit.lnsEnabled', sanitized.slitLnsEnabled ? '1' : '0'],
+      ['cutplan.slit.knifeSequenceMode', sanitized.slitKnifeSequenceMode],
+      ['cutplan.slit.maxOpenStacks', String(sanitized.slitMaxOpenStacks)],
+      ['cutplan.studio.rectProcessMode', sanitized.rectProcessMode],
       ['cutplan.studio.exportPrefix', sanitized.exportPrefix],
       ['cutplan.studio.ticketShowCuts', sanitized.ticketShowCuts ? '1' : '0'],
       ['cutplan.studio.cncCutFeed', String(sanitized.cncCutFeed)],

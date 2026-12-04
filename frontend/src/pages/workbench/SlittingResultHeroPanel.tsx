@@ -31,6 +31,7 @@ export const SlittingResultHeroPanel: React.FC<SlittingResultHeroPanelProps> = (
 }) => {
   const br = activeScheme1D.batchRegularization ?? null;
   const brBadge = br ? describeBatchRegularizationBadge(br) : null;
+  const ks = activeScheme1D.knifeSequenceSummary ?? null;
   const fastBadge =
     activeScheme1D.strategyId === 'FAST'
       ? describeSlittingFastPreviewStatus(
@@ -78,6 +79,14 @@ export const SlittingResultHeroPanel: React.FC<SlittingResultHeroPanelProps> = (
               title={brBadge.title}
             >
               {brBadge.label}
+            </span>
+          )}
+          {ks && (
+            <span
+              className={`slit-breg-pill is-${ks.openStackLimitSatisfied ? 'ok' : 'warn'} num`}
+              title={`换刀条序+开放栈联合优化：换刀 ${ks.originalKnifeChanges}→${ks.estimatedKnifeChanges} 次（省 ${ks.knifeChangesSaved} 次），重排 ${ks.stripReorderedPatterns} 组刀型条序，峰值开放栈 ${ks.baselineMaxOpenStacks}→${ks.maxOpenStacks} 栈`}
+            >
+              条序+聚合 · 重排 {ks.stripReorderedPatterns} 组
             </span>
           )}
           <span className="tag num">{engineLabel}</span>
@@ -188,8 +197,43 @@ export const SlittingResultHeroPanel: React.FC<SlittingResultHeroPanelProps> = (
                   : activeScheme1D.knifeChangesSaved ?? 0}
                 <em>次</em>
               </b>
+              {ks && (
+                <small style={{ marginTop: 2, opacity: 0.85, fontSize: 10 }}>
+                  原 {ks.originalKnifeChanges} → {ks.estimatedKnifeChanges} 次
+                </small>
+              )}
             </div>
           </>
+        )}
+        {ks && (
+          <div
+            className="value-kpi-cell"
+            title={`同订单聚合（MOSP）：峰值同时开放订单栈由 ${ks.baselineMaxOpenStacks} 降至 ${ks.maxOpenStacks} 栈，订单总跨度 ${ks.totalOpenStackSpan}${
+              ks.maxOpenStacksLimit != null
+                ? `（上限 ${ks.maxOpenStacksLimit} 栈，${ks.openStackLimitSatisfied ? '达标' : '未达标'}）`
+                : ''
+            }`}
+          >
+            <small>峰值开放栈</small>
+            <b
+              style={
+                !ks.openStackLimitSatisfied
+                  ? { color: 'var(--warn, #d97706)' }
+                  : ks.maxOpenStacks < ks.baselineMaxOpenStacks
+                  ? { color: 'var(--ok, #059669)' }
+                  : undefined
+              }
+            >
+              {ks.maxOpenStacks}
+              <em>栈</em>
+            </b>
+            <small style={{ marginTop: 2, opacity: 0.85, fontSize: 10 }}>
+              原 {ks.baselineMaxOpenStacks} 栈
+              {ks.maxOpenStacks < ks.baselineMaxOpenStacks
+                ? ` · 降 ${ks.baselineMaxOpenStacks - ks.maxOpenStacks}`
+                : ''}
+            </small>
+          </div>
         )}
         {br && (
           <div

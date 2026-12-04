@@ -2,6 +2,7 @@ import React from 'react';
 import {
   DefaultDirectionMode,
   FirstStageOrientation,
+  RectProcessMode,
   StudioSettings
 } from '../../store/studioSettings';
 import {
@@ -173,6 +174,23 @@ export const SettingsCraftTab: React.FC<SettingsCraftTabProps> = ({
           </SettingsGroupCard>
 
           <SettingsGroupCard title="裁切方向与旋转策略" titleId="cfg-group-cutdir">
+            <SettingsRow
+              rowId="cfg-row-rect-mode"
+              highlighted={highlightedRowId === 'cfg-row-rect-mode'}
+              label="矩形切割工艺"
+              description="直刀通切适合板材/玻璃/裁床剪板机；非通切正交（ORTHOGONAL）适合激光/振动刀，允许风车嵌套突破通切利用率上限"
+            >
+              <SegmentedPill<RectProcessMode>
+                ariaLabel="矩形切割工艺"
+                value={draft.rectProcessMode}
+                options={[
+                  { value: 'GUILLOTINE', label: '直刀通切' },
+                  { value: 'ORTHOGONAL', label: '非通切正交' }
+                ]}
+                onChange={(v) => patchDraft({ rectProcessMode: v })}
+              />
+            </SettingsRow>
+
             <SettingsRow
               rowId="cfg-row-first-stage"
               highlighted={highlightedRowId === 'cfg-row-first-stage'}

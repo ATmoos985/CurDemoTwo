@@ -478,6 +478,79 @@ export const SlittingConfigCard: React.FC<SlittingConfigCardProps> = ({
         );
       })()}
 
+      {/* Joint Strip Permutation (Viterbi DP) + MOSP Open-Stack Optimization */}
+      <details className="wb-param-fold" open>
+        <summary>
+          换刀条序与同订单聚合
+          <span className="wb-param-badge num" style={{ marginLeft: 'auto' }}>
+            {settings.slitKnifeSequenceMode === 'LEGACY'
+              ? '传统升序'
+              : settings.slitMaxOpenStacks > 0
+              ? `联合 · ≤${settings.slitMaxOpenStacks}栈`
+              : '联合优化'}
+          </span>
+        </summary>
+        <div className="wb-param-grid-2" style={{ marginTop: 7 }}>
+          <div className="wb-field span-2">
+            <span>摆条与车序模式</span>
+            <div className="seg" role="radiogroup" aria-label="换刀条序优化模式" style={{ width: '100%' }}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={settings.slitKnifeSequenceMode !== 'LEGACY'}
+                className={settings.slitKnifeSequenceMode !== 'LEGACY' ? 'on' : ''}
+                style={{ flex: 1, justifyContent: 'center' }}
+                title="车内条序重排对齐累计刀位（少换刀）+ 同订单车次聚拢（降开放栈），零增加母卷与超产"
+                onClick={() =>
+                  updateStudioSettings({ ...settings, slitKnifeSequenceMode: 'JOINT_STRIP_MOSP' })
+                }
+              >
+                联合优化
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={settings.slitKnifeSequenceMode === 'LEGACY'}
+                className={settings.slitKnifeSequenceMode === 'LEGACY' ? 'on' : ''}
+                style={{ flex: 1, justifyContent: 'center' }}
+                title="保持每车幅宽升序排列，仅做车次顺序优化"
+                onClick={() =>
+                  updateStudioSettings({ ...settings, slitKnifeSequenceMode: 'LEGACY' })
+                }
+              >
+                传统升序
+              </button>
+            </div>
+          </div>
+          {settings.slitKnifeSequenceMode !== 'LEGACY' && (
+            <label
+              className="wb-field span-2"
+              title="限制车间同时挂着未切齐的峰值订单收料位数（MOSP），填 0 表示自动联合压降不设硬上限"
+            >
+              <span>开放栈上限 (MOSP)</span>
+              <div className="wb-input-unit">
+                <NumberInput
+                  min={0}
+                  max={500}
+                  fallback={0}
+                  integer
+                  placeholder="0 不限"
+                  className="field num"
+                  value={settings.slitMaxOpenStacks}
+                  onValueChange={(v) =>
+                    updateStudioSettings({
+                      ...settings,
+                      slitMaxOpenStacks: Math.max(0, Math.min(500, Math.floor(v)))
+                    })
+                  }
+                />
+                <em>栈（0 不限）</em>
+              </div>
+            </label>
+          )}
+        </div>
+      </details>
+
       {/* Collapsible Advanced Tuning */}
       <details className="wb-param-fold">
         <summary>更多参数</summary>

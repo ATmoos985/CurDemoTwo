@@ -396,6 +396,7 @@ public class WorkbenchPlanOrchestrator {
         );
         String mode = resolveProcessMode2D(req.processMode(), hasContourOrHoles);
         boolean isContour = "CONTOUR".equals(mode);
+        boolean isOrthogonal = "ORTHOGONAL".equals(mode);
         boolean isCrosscut = "CROSSCUT".equals(mode);
 
         int timeLimit = req.timeLimitSeconds() == null ? 5 : req.timeLimitSeconds();
@@ -496,7 +497,7 @@ public class WorkbenchPlanOrchestrator {
         String startCorner = isContour
                 ? "left-top"
                 : validOrDefault(task.process() != null ? task.process().cutOrigin() : null, VALID_START_CORNERS, "left-top");
-        String firstStage = isContour
+        String firstStage = (isContour || isOrthogonal)
                 ? "none"
                 : isCrosscut
                 ? "horizontal"
@@ -520,7 +521,7 @@ public class WorkbenchPlanOrchestrator {
                 minRemH,
                 0.0,
                 processObjective,
-                isContour ? pieceGap : 0.0
+                (isContour || isOrthogonal) ? pieceGap : 0.0
         );
         String engine = isCrosscut ? "crosscut" : "auto";
         NestingProblem problem = new NestingProblem("1", "mm", material, parts, process, engine, timeLimit);
@@ -609,7 +610,7 @@ public class WorkbenchPlanOrchestrator {
         if ("SLITTING_1D".equals(normalized)) {
             throw failure("UNSUPPORTED_CONSTRAINT", "二维任务不支持一维分切模式 SLITTING_1D", 422);
         }
-        if (!Set.of("GUILLOTINE", "CONTOUR", "CROSSCUT").contains(normalized)) {
+        if (!Set.of("GUILLOTINE", "ORTHOGONAL", "CONTOUR", "CROSSCUT").contains(normalized)) {
             throw failure("INVALID_INPUT", "不支持的二维切割工艺: " + requestedMode, 400);
         }
         if (hasContourOrHoles && !"CONTOUR".equals(normalized)) {

@@ -579,6 +579,36 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
                 updateStudioSettings={updateStudioSettings}
                 topMargin={10}
               />
+              <div className="wb-param-head" style={{ marginTop: 10 }}>
+                <span>矩形工艺</span>
+                <span className="muted" style={{ fontSize: 11 }}>
+                  {settings.rectProcessMode === 'ORTHOGONAL' ? '非通切 · 激光/振动刀' : '通切 · 直刀/剪板'}
+                </span>
+              </div>
+              <div className="seg" role="radiogroup" aria-label="二维矩形切割工艺" style={{ width: '100%' }}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.rectProcessMode !== 'ORTHOGONAL'}
+                  className={settings.rectProcessMode !== 'ORTHOGONAL' ? 'on' : ''}
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  title="传统通切直刀（GUILLOTINE）：每刀贯通当前子板"
+                  onClick={() => updateStudioSettings({ ...settings, rectProcessMode: 'GUILLOTINE' })}
+                >
+                  直刀通切
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.rectProcessMode === 'ORTHOGONAL'}
+                  className={settings.rectProcessMode === 'ORTHOGONAL' ? 'on' : ''}
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  title="非通切正交（ORTHOGONAL）：允许风车嵌套，适合激光/振动刀，突破通切利用率上限"
+                  onClick={() => updateStudioSettings({ ...settings, rectProcessMode: 'ORTHOGONAL' })}
+                >
+                  非通切正交
+                </button>
+              </div>
               {renderDirectionControl(10)}
             </div>
           )

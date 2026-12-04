@@ -20,6 +20,7 @@ import {
   shouldPersistConfirm2DShape,
   validateSlittingBatchRegularization
 } from '../useWorkbenchSolver';
+import { extractSlittingKnifeSequenceSummary } from '../solverRequestBuilders';
 import {
   annotateBoardPiecesWithReinspection,
   computeTaskExecutionProjection
@@ -597,6 +598,81 @@ describe('一维批量规整（去奇数车/去零碎车）请求构建、最小
       oddCarGroups: 2,
       oneCarGroups: 1,
       smallCarGroups: 2
+    });
+  });
+
+  it('一维换刀条序联合优化与开放栈上限请求构建及 knifeSequenceSummary 提取', () => {
+    const reqJoint = buildSlittingOptimizationRequest({
+      profile: 'QUALITY',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 0,
+      timeLimitSeconds: 60,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions({
+        ...DEFAULT_STUDIO_SETTINGS,
+        slitKnifeSequenceMode: 'JOINT_STRIP_MOSP',
+        slitMaxOpenStacks: 4
+      }),
+      clientRequestId: 'slit-joint-mosp'
+    });
+    expect(reqJoint.problem.knifeSequenceMode).toBe('JOINT_STRIP_MOSP');
+    expect(reqJoint.problem.maxOpenStacks).toBe(4);
+
+    const reqLegacy = buildSlittingOptimizationRequest({
+      profile: 'QUALITY',
+      motherWidthMm: 4600,
+      leftTrimMm: 100,
+      rightTrimMm: 100,
+      minWidthMm: 4300,
+      maxWidthMm: 4400,
+      widthStepMm: 10,
+      totalOverCap: 0,
+      timeLimitSeconds: 60,
+      fixedLengthMm: 2000,
+      orders: sampleOrders,
+      advOpts: extractSlittingSolverOptions({
+        ...DEFAULT_STUDIO_SETTINGS,
+        slitKnifeSequenceMode: 'LEGACY',
+        slitMaxOpenStacks: 0
+      }),
+      clientRequestId: 'slit-legacy'
+    });
+    expect(reqLegacy.problem).not.toHaveProperty('knifeSequenceMode');
+    expect(reqLegacy.problem).not.toHaveProperty('maxOpenStacks');
+
+    expect(extractSlittingKnifeSequenceSummary({})).toBeNull();
+    expect(
+      extractSlittingKnifeSequenceSummary({
+        knifeSequenceSummary: {
+          mode: 'JOINT_STRIP_MOSP',
+          originalKnifeChanges: 30,
+          estimatedKnifeChanges: 14,
+          knifeChangesSaved: 16,
+          stripReorderedPatterns: 4,
+          baselineMaxOpenStacks: 8,
+          maxOpenStacks: 5,
+          maxOpenStacksLimit: 6,
+          openStackLimitSatisfied: true,
+          totalOpenStackSpan: 22
+        }
+      })
+    ).toEqual({
+      mode: 'JOINT_STRIP_MOSP',
+      originalKnifeChanges: 30,
+      estimatedKnifeChanges: 14,
+      knifeChangesSaved: 16,
+      stripReorderedPatterns: 4,
+      baselineMaxOpenStacks: 8,
+      maxOpenStacks: 5,
+      maxOpenStacksLimit: 6,
+      openStackLimitSatisfied: true,
+      totalOpenStackSpan: 22
     });
   });
 });

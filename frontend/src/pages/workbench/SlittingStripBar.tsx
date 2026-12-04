@@ -3,6 +3,7 @@ export interface SlittingStripBarProps {
   leftTrimMm: number;
   rightTrimMm: number;
   stations: { widthMm: number; countPerRepetition: number }[];
+  stripOrderMm?: number[] | null;
   minWidthMm?: number;
   maxWidthMm?: number;
   highlightedWidthMm?: number | null;
@@ -33,6 +34,7 @@ export function SlittingStripBar({
   leftTrimMm,
   rightTrimMm,
   stations,
+  stripOrderMm,
   minWidthMm,
   maxWidthMm,
   highlightedWidthMm = null,
@@ -42,7 +44,10 @@ export function SlittingStripBar({
   onHoverWidth,
   onClickWidth
 }: SlittingStripBarProps) {
-  const strips = stations.flatMap((s) => Array(s.countPerRepetition).fill(s.widthMm));
+  const hasCustomStripOrder = Array.isArray(stripOrderMm) && stripOrderMm.length > 0;
+  const strips = hasCustomStripOrder
+    ? stripOrderMm
+    : stations.flatMap((s) => Array(s.countPerRepetition).fill(s.widthMm));
   const usedWidth = strips.reduce((a, b) => a + b, 0);
   const spare = Math.max(0, motherWidthMm - leftTrimMm - rightTrimMm - usedWidth);
 
@@ -55,7 +60,9 @@ export function SlittingStripBar({
   return (
     <div
       className={`slit-bar-wrap${dimAll ? ' is-dimmed' : ''}`}
-      title={`母卷 ${motherWidthMm}mm · 已切 ${usedWidth}mm · 余 ${spare}mm`}
+      title={`母卷 ${motherWidthMm}mm · 已切 ${usedWidth}mm · 余 ${spare}mm${
+        hasCustomStripOrder ? ` · 物理条序 [${strips.join('+')}]` : ''
+      }`}
       onMouseLeave={onHoverWidth ? () => onHoverWidth(null) : undefined}
     >
       {leftTrimMm > 0 && (

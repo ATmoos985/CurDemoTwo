@@ -210,6 +210,20 @@ export interface SlittingOrderLine {
 }
 
 export type SlittingBatchRegularizationMode = 'OFF' | 'ZERO_OVER_EVEN' | 'EVEN_HALFSPACE';
+export type SlittingKnifeSequenceMode = 'LEGACY' | 'JOINT_STRIP_MOSP';
+
+export interface SlittingKnifeSequenceSummary {
+  mode: string;
+  originalKnifeChanges: number;
+  estimatedKnifeChanges: number;
+  knifeChangesSaved: number;
+  stripReorderedPatterns: number;
+  maxOpenStacks: number;
+  baselineMaxOpenStacks: number;
+  maxOpenStacksLimit?: number | null;
+  openStackLimitSatisfied: boolean;
+  totalOpenStackSpan: number;
+}
 
 export interface SlittingBatchRegularizationSummary {
   requestedMode: string;
@@ -247,6 +261,8 @@ export interface SlittingSchemeRun {
   estimatedKnifeChanges?: number | null;
   /** 后端换刀顺序优化器返回的较原序节省换刀次数（未返回时为 null/undefined）。 */
   knifeChangesSaved?: number | null;
+  /** 后端条序重排 + 开放栈联合优化摘要（仅启用 JOINT_STRIP_MOSP 或 maxOpenStacks 时返回）。 */
+  knifeSequenceSummary?: SlittingKnifeSequenceSummary | null;
   /** 后端批量规整（去奇数车/去零碎车）执行摘要（未启用时为 null/undefined）。 */
   batchRegularization?: SlittingBatchRegularizationSummary | null;
   /** 后端统一逐车序号组统计摘要（含总序号组数、涉及订单序号数及奇数/1车/零碎组分布）。 */
@@ -262,6 +278,7 @@ export interface SlittingSchemeRun {
     spareWidthMm: number;
     surfaceTreatment?: string;
     allocations?: { orderId: string; quantity: number }[];
+    stripOrderMm?: number[] | null;
   }[];
   fulfillment: {
     orderId: string;

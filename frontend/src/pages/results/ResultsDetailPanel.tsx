@@ -691,6 +691,7 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
                     leftTrimMm={activeScheme.slitting1D.leftTrimMm}
                     rightTrimMm={activeScheme.slitting1D.rightTrimMm}
                     stations={p.stations}
+                    stripOrderMm={p.stripOrderMm}
                     minWidthMm={minW}
                     maxWidthMm={maxW}
                   />

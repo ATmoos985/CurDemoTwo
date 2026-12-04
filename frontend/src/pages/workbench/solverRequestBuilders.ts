@@ -7,6 +7,7 @@ import type {
   Scenario1DType,
   Scenario2DType,
   SlittingBatchRegularizationMode,
+  SlittingKnifeSequenceSummary,
   SlittingOrderLine,
   SlittingSchemeRun,
   StrategyJobRun
@@ -109,6 +110,14 @@ export function buildSlittingOptimizationRequest(params: BuildSlittingOptimizati
       ...physicalFields,
       ...batchRegFields,
       ...(advOpts.engine === 'highs-1d' ? { engine: 'highs-1d' as const } : {}),
+      ...(advOpts.knifeSequenceMode === 'JOINT_STRIP_MOSP'
+        ? { knifeSequenceMode: 'JOINT_STRIP_MOSP' as const }
+        : {}),
+      ...(typeof advOpts.maxOpenStacks === 'number' &&
+      Number.isFinite(advOpts.maxOpenStacks) &&
+      advOpts.maxOpenStacks >= 1
+        ? { maxOpenStacks: Math.min(500, Math.floor(advOpts.maxOpenStacks)) }
+        : {}),
       orders: orders.map((o) => ({
         id: o.id,
         widthMm: Math.floor(o.widthMm),
@@ -156,6 +165,33 @@ export function extractSlittingKnifeMetrics(slittingResult: any): {
       typeof rawSaved === 'number' && Number.isFinite(rawSaved) && rawSaved >= 0
         ? Math.round(rawSaved)
         : null
+  };
+}
+
+/** 从后端 SlittingResult 提取条序重排与开放栈联合优化摘要（未启用时返回 null）。 */
+export function extractSlittingKnifeSequenceSummary(
+  slittingResult: any
+): SlittingKnifeSequenceSummary | null {
+  const raw = slittingResult?.knifeSequenceSummary;
+  if (!raw || typeof raw !== 'object') return null;
+  const nonNegInt = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0;
+  return {
+    mode: typeof raw.mode === 'string' && raw.mode ? raw.mode : 'JOINT_STRIP_MOSP',
+    originalKnifeChanges: nonNegInt(raw.originalKnifeChanges),
+    estimatedKnifeChanges: nonNegInt(raw.estimatedKnifeChanges),
+    knifeChangesSaved: nonNegInt(raw.knifeChangesSaved),
+    stripReorderedPatterns: nonNegInt(raw.stripReorderedPatterns),
+    maxOpenStacks: nonNegInt(raw.maxOpenStacks),
+    baselineMaxOpenStacks: nonNegInt(raw.baselineMaxOpenStacks),
+    maxOpenStacksLimit:
+      typeof raw.maxOpenStacksLimit === 'number' &&
+      Number.isFinite(raw.maxOpenStacksLimit) &&
+      raw.maxOpenStacksLimit >= 1
+        ? Math.round(raw.maxOpenStacksLimit)
+        : null,
+    openStackLimitSatisfied: raw.openStackLimitSatisfied !== false,
+    totalOpenStackSpan: nonNegInt(raw.totalOpenStackSpan)
   };
 }
 

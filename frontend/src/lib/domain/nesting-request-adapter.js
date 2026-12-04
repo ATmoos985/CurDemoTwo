@@ -335,8 +335,11 @@ export function buildSafeNestingRequest2D({
 
     const hasHoles = d => Array.isArray(d?.shape?.holes) && d.shape.holes.length > 0;
     const hasPolygon = validRaw.some(d => d.shape?.type === 'POLYGON' || hasHoles(d));
-    const mode = hasPolygon ? 'CONTOUR' : 'GUILLOTINE';
-    const engine = strategy.enginePref === 'deepnest'
+    const rectMode = settings?.rectProcessMode === 'ORTHOGONAL' ? 'ORTHOGONAL' : 'GUILLOTINE';
+    const mode = hasPolygon ? 'CONTOUR' : rectMode;
+    const engine = mode === 'ORTHOGONAL'
+        ? (strategy.enginePref === 'java' ? 'javaorthogonal' : 'auto')
+        : strategy.enginePref === 'deepnest'
         ? (mode === 'CONTOUR' ? 'deepnest' : 'javaguillotine')
         : strategy.enginePref === 'cutkernel-irregular'
         ? (mode === 'CONTOUR' ? 'cutkernel-irregular' : 'auto')
@@ -508,7 +511,7 @@ export function buildSafeNestingRequest2D({
     const startCorner = mode === 'CONTOUR'
         ? 'left-top'
         : (VALID_START_CORNERS.has(settings.startCorner) ? settings.startCorner : 'left-top');
-    const firstStageOrientation = mode === 'CONTOUR'
+    const firstStageOrientation = (mode === 'CONTOUR' || mode === 'ORTHOGONAL')
         ? 'none'
         : (VALID_FIRST_STAGE.has(settings.firstStageOrientation) ? settings.firstStageOrientation : 'horizontal');
     const minRemW = mode === 'CONTOUR' ? 0 : Math.max(0, quantize01(settings.minRemnantWidthMm ?? 200));
@@ -550,7 +553,7 @@ export function buildSafeNestingRequest2D({
             minReusableHeight: minRemH,
             kerf: 0,
             objective: 'MAXIMIZE_PIECE_AREA',
-            pieceGap: mode === 'CONTOUR' ? safeGap : 0
+            pieceGap: (mode === 'CONTOUR' || mode === 'ORTHOGONAL') ? safeGap : 0
         },
         ...(resolvedConstraintPack ? {constraintPack: resolvedConstraintPack} : {})
     };

@@ -14,6 +14,7 @@ import type {
 } from './workbenchDeeplinkTypes';
 import { cleanText, nonNegNum, positiveNum, round2 } from './workbenchDeeplinkGeometry';
 import { buildBannerMeta, formatMaterialLabel } from './workbenchDeeplinkBanner';
+import { extractSlittingKnifeSequenceSummary } from './solverRequestBuilders';
 import {
   extractSlittingBatchRegularization,
   extractSlittingSequenceGroupSummary,
@@ -180,6 +181,7 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
       : null;
   const batchRegularization = extractSlittingBatchRegularization(slitting);
   const sequenceGroupSummary = extractSlittingSequenceGroupSummary(slitting);
+  const knifeSequenceSummary = extractSlittingKnifeSequenceSummary(slitting);
 
   const rawProfile = cleanText(problem.profile || source?.strategyId).toUpperCase();
   const strategyId: 'FAST' | 'QUALITY' = rawProfile === 'FAST' ? 'FAST' : 'QUALITY';
@@ -201,6 +203,7 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
     avgUtilizationPct,
     estimatedKnifeChanges,
     knifeChangesSaved,
+    ...(knifeSequenceSummary ? { knifeSequenceSummary } : {}),
     ...(batchRegularization ? { batchRegularization } : {}),
     ...(sequenceGroupSummary ? { sequenceGroupSummary } : {}),
     elapsedMs:
@@ -222,6 +225,9 @@ export function map1DResultContext(params: Map1DResultContextParams): MappedWork
         stations,
         usedWidthMm,
         spareWidthMm: Math.max(0, usableWidthMm - usedWidthMm),
+        ...(Array.isArray(p.stripOrderMm) && p.stripOrderMm.length > 0
+          ? { stripOrderMm: p.stripOrderMm.map((v: any) => Math.round(Number(v) || 0)) }
+          : {}),
         ...(p.surfaceTreatment ? { surfaceTreatment: String(p.surfaceTreatment) } : {}),
         ...(Array.isArray(p.allocations) && p.allocations.length > 0
           ? {

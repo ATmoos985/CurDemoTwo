@@ -336,6 +336,26 @@ describe('行业契约包深度原语与适配器透传', () => {
     ]);
   });
 
+  it('buildSafeNestingRequest2D 在 rectProcessMode=ORTHOGONAL 时输出非通切正交契约并原生透传 pieceGap', () => {
+    const built = buildSafeNestingRequest2D({
+      strategy: { id: 'PS_ROT', enginePref: 'auto', timeLimit: 5 },
+      widthMm: 1000,
+      lengthMm: 1000,
+      pieceGapMm: 4,
+      settings: { rectProcessMode: 'ORTHOGONAL', timeLimitSeconds: 5 },
+      demands: [
+        { id: 1, name: 'Wing', width: 600, length: 400, quantity: 4, allowRotation: true },
+        { id: 2, name: 'Core', width: 200, length: 200, quantity: 1, allowRotation: false }
+      ]
+    });
+    expect(built.error).toBeNull();
+    expect(built.rectGapPadding).toBe(0);
+    expect(built.request!.problem.process.mode).toBe('ORTHOGONAL');
+    expect(built.request!.problem.process.firstStageOrientation).toBe('none');
+    expect(built.request!.problem.process.pieceGap).toBe(4);
+    expect(built.request!.problem.engine).toBe('auto');
+  });
+
   it('summarizeConstraintPackPrimitives 与 SettingsEnginesTab 正确展示当前契约包深度原语摘要', () => {
     expect(summarizeConstraintPackPrimitives('curtain')).toEqual(['左右布边 20mm']);
     expect(summarizeConstraintPackPrimitives('board')).toEqual([

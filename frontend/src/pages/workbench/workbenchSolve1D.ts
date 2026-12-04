@@ -8,6 +8,7 @@ import {
 import {
   buildSlittingOptimizationRequest,
   extractSlittingKnifeMetrics,
+  extractSlittingKnifeSequenceSummary,
   type UseWorkbenchSolverOptions
 } from './solverRequestBuilders';
 import {
@@ -262,6 +263,7 @@ export async function executeSolve1D(
         });
         const s = result.slitting;
         const knifeMetrics = extractSlittingKnifeMetrics(s);
+        const knifeSequenceSummary = extractSlittingKnifeSequenceSummary(s);
         const batchRegSummary = extractSlittingBatchRegularization(s);
         const sequenceGroupSummary = extractSlittingSequenceGroupSummary(s);
         const utilMetric =
@@ -287,6 +289,7 @@ export async function executeSolve1D(
           avgUtilizationPct: Number(utilMetric.toFixed(2)),
           estimatedKnifeChanges: knifeMetrics.estimatedKnifeChanges,
           knifeChangesSaved: knifeMetrics.knifeChangesSaved,
+          knifeSequenceSummary,
           batchRegularization: batchRegSummary,
           sequenceGroupSummary,
           elapsedMs: Math.round(performance.now() - t0),
@@ -300,6 +303,9 @@ export async function executeSolve1D(
               0,
               effMotherW - effLeftTrim - effRightTrim - p.patternWidthMm
             ),
+            ...(Array.isArray(p.stripOrderMm) && p.stripOrderMm.length > 0
+              ? { stripOrderMm: p.stripOrderMm.map((v: any) => Math.round(Number(v) || 0)) }
+              : {}),
             ...(p.surfaceTreatment ? { surfaceTreatment: p.surfaceTreatment } : {}),
             ...(Array.isArray(p.allocations) && p.allocations.length > 0
               ? {

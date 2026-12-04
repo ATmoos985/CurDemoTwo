@@ -931,6 +931,7 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
                               leftTrimMm={activeScheme1D.leftTrimMm}
                               rightTrimMm={activeScheme1D.rightTrimMm}
                               stations={p.stations}
+                              stripOrderMm={p.stripOrderMm}
                               minWidthMm={widthBounds1D.min}
                               maxWidthMm={widthBounds1D.max}
                               highlightedWidthMm={isRowDimmed ? null : effectiveHighlightWidth1D}

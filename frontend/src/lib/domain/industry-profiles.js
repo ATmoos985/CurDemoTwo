@@ -90,7 +90,7 @@ const FALLBACK_CONSTRAINT_PACK_DESCRIPTORS = Object.freeze([
         packId: 'curtain',
         name: CONSTRAINT_PACKS.curtain.name,
         description: '窗帘家纺契约包：提供左右布边修边（20mm/20mm），适配经纬双轴对花、疵点分级避让与同组倒顺毛。',
-        supportedModes: Object.freeze(['CROSSCUT', 'GUILLOTINE', 'CONTOUR']),
+        supportedModes: Object.freeze(['CROSSCUT', 'GUILLOTINE', 'ORTHOGONAL', 'CONTOUR']),
         pack: CONSTRAINT_PACKS.curtain
     }),
     Object.freeze({
@@ -111,7 +111,7 @@ const FALLBACK_CONSTRAINT_PACK_DESCRIPTORS = Object.freeze([
         packId: 'sheet-metal',
         name: CONSTRAINT_PACKS['sheet-metal'].name,
         description: '钣金激光契约包：四边板边修边（5mm）、高权重共边切割激励（2.5）、引入线（3.0mm）与激光热影响分散半径（40.0mm），降低穿孔、空程与热变形。',
-        supportedModes: Object.freeze(['CONTOUR', 'GUILLOTINE']),
+        supportedModes: Object.freeze(['CONTOUR', 'GUILLOTINE', 'ORTHOGONAL']),
         pack: CONSTRAINT_PACKS['sheet-metal']
     })
 ]);
@@ -506,7 +506,7 @@ export function describePreset(values) {
     return PRESET_FIELDS.map(({key, label, unit, options}) => ({label, text: options ? options[values[key]] : `${values[key]} ${unit}`}));
 }
 
-const MODES = {GUILLOTINE: '矩形贯通切割', CROSSCUT: '整幅横切', CONTOUR: '轮廓排料'};
+const MODES = {GUILLOTINE: '矩形贯通切割', ORTHOGONAL: '非通切正交切割', CROSSCUT: '整幅横切', CONTOUR: '轮廓排料'};
 
 /** 当前标准输入里实际用到的规则，场景演示页据此列出“本场景用到了什么规则”。 */
 export function scenarioRules(problem) {
