@@ -490,6 +490,7 @@ test('真实仓库根目录只读冒烟测试：稳定运行并输出完整结�
   assert.ok(report.frontend.scannedModules >= 30, '应扫描到多个前端生产源码模块');
   assert.equal(report.hotspots.canvasBoundary.exists, true);
   assert.equal(report.hotspots.canvasBoundary.passed, true);
+  assert.equal(report.summary.frontendLayerBoundaryPassed, true);
 
   const md = formatMarkdownReport(report);
   assert.match(md, /# MIT 公理设计架构耦合体检报告（只读）/);
@@ -497,4 +498,47 @@ test('真实仓库根目录只读冒烟测试：稳定运行并输出完整结�
   assert.match(md, /## 一、核心裁决/);
   assert.match(md, /## 二、量化指标汇总/);
   assert.match(md, /## 三、实质隐患与事实证据/);
+});
+
+test('前端单向分层门禁：拦截 components/ 与 lib/ 反向引用 pages/ 且允许测试文件跳过', () => {
+  withTempFixture(
+    {
+      'frontend/src/pages/workbench/helper.ts': 'export const fn = () => 1;\n',
+      'frontend/src/components/BadComp.tsx': 'import { fn } from "../pages/workbench/helper";\nexport const x = fn();\n',
+      'frontend/src/components/WorkbenchBoardCanvas.tsx': 'import { fn } from "../pages/workbench/helper";\nexport const y = fn();\n',
+      'frontend/src/lib/badLib.ts': 'import { fn } from "../pages/workbench/helper";\nexport const z = fn();\n',
+      'frontend/src/components/__tests__/ok.test.ts': 'import { fn } from "../../pages/workbench/helper";\nexport const t = fn();\n'
+    },
+    (tmpDir) => {
+      const report = auditRepository(tmpDir);
+      assert.equal(report.summary.canvasBoundaryPassed, false);
+      assert.equal(report.hotspots.canvasBoundary.importsPages, true);
+      assert.equal(report.summary.frontendLayerBoundaryPassed, false);
+      assert.deepEqual(
+        report.hotspots.frontendLayerBoundary.violations.map((v) => v.file),
+        [
+          'frontend/src/components/BadComp.tsx',
+          'frontend/src/components/WorkbenchBoardCanvas.tsx',
+          'frontend/src/lib/badLib.ts'
+        ]
+      );
+    }
+  );
+});
+
+test('超大文件体检覆盖 integrations/mcp/src/*.mjs 模块', () => {
+  const hugeMcp = Array.from({ length: 1005 }, (_, i) => `export const v${i} = ${i};`).join('\n');
+  withTempFixture(
+    {
+      'integrations/mcp/src/huge-module.mjs': hugeMcp,
+      'integrations/mcp/src/small-module.mjs': 'export const ok = 1;\n'
+    },
+    (tmpDir) => {
+      const report = auditRepository(tmpDir);
+      assert.deepEqual(
+        report.hotspots.largeFiles.map((f) => ({ file: f.file, layer: f.layer })),
+        [{ file: 'integrations/mcp/src/huge-module.mjs', layer: 'mcp' }]
+      );
+    }
+  );
 });

@@ -977,8 +977,18 @@ export function checkArchAndLargeFilesClosure(rootDir, options = {}) {
     violations.push({
       rule: 'canvas-boundary-violation',
       file: 'frontend/src/components/WorkbenchBoardCanvas.tsx',
-      message: '通用画布 WorkbenchBoardCanvas.tsx 违反隔离边界（不得直接引用 store 或调用 API）'
+      message: '通用画布 WorkbenchBoardCanvas.tsx 违反隔离边界（不得直接引用 store、pages 或调用 API）'
     });
+  }
+
+  if (archReport.summary.frontendLayerBoundaryPassed === false) {
+    for (const v of archReport.hotspots.frontendLayerBoundary?.violations || []) {
+      violations.push({
+        rule: 'frontend-layer-boundary-violation',
+        file: v.file,
+        message: `前端底层模块禁止反向引用 pages/（第 ${v.line} 行：${v.specifier}）`
+      });
+    }
   }
 
   const currentLargeFiles = archReport.hotspots.largeFiles;
