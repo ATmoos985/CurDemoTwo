@@ -2,10 +2,13 @@ package com.example.cutdemotwo.algorithm.nesting;
 
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
+import com.example.cutdemotwo.algorithm.api.SolverTelemetryRecorder;
 import com.example.cutdemotwo.algorithm.runtime.IsolatedProcessRunner;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -221,9 +224,24 @@ public class CutKernelDaemonPool implements AutoCloseable {
     private final AtomicLong slotSeq = new AtomicLong(1);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final CopyOnWriteArrayList<Thread> prewarmThreads = new CopyOnWriteArrayList<>();
+    private final SolverTelemetryRecorder telemetry;
 
     public CutKernelDaemonPool() {
+        this(SolverTelemetryRecorder.NOOP);
+    }
+
+    @Autowired
+    public CutKernelDaemonPool(ObjectProvider<SolverTelemetryRecorder> telemetryProvider) {
+        this(telemetryProvider == null ? SolverTelemetryRecorder.NOOP : telemetryProvider.getIfAvailable(() -> SolverTelemetryRecorder.NOOP));
+    }
+
+    public CutKernelDaemonPool(SolverTelemetryRecorder telemetry) {
+        this.telemetry = telemetry == null ? SolverTelemetryRecorder.NOOP : telemetry;
         LIVE_POOLS.add(new WeakReference<>(this));
+        this.telemetry.registerDaemonPoolGauges("guillotine",
+                () -> liveSlotCount(KernelKind.GUILLOTINE), () -> idleSlotCount(KernelKind.GUILLOTINE));
+        this.telemetry.registerDaemonPoolGauges("irregular",
+                () -> liveSlotCount(KernelKind.IRREGULAR), () -> idleSlotCount(KernelKind.IRREGULAR));
     }
 
     /**
@@ -249,7 +267,9 @@ public class CutKernelDaemonPool implements AutoCloseable {
         Objects.requireNonNull(request, "request");
         Objects.requireNonNull(requestJsonForBudgetMs, "requestJsonForBudgetMs");
         ComputationCancellation.check();
+        String kindTag = request.kind().name().toLowerCase(Locale.ROOT);
         if (closed.get()) {
+            telemetry.recordDaemonFallback(kindTag);
             throw new DaemonFallbackException("常驻进程池已关闭，回退一次性进程模式");
         }
         if (request.executablePath() == null || request.executablePath().isBlank()) {
@@ -270,7 +290,8 @@ public class CutKernelDaemonPool implements AutoCloseable {
         boolean returnToPool = false;
         try {
             slot = borrowOrCreateSlot(pool, request.executablePath(), request.memoryLimitMb());
-            long spentMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - entryNanos));
+            long acquireWaitNanos = Math.max(0L, System.nanoTime() - entryNanos);
+            long spentMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(acquireWaitNanos));
             long remainingBudgetMs = Math.max(150L, request.timeLimitMs() - spentMs);
             String effectiveJson = requestJsonForBudgetMs.apply(remainingBudgetMs);
             DaemonRequest effectiveRequest = new DaemonRequest(
@@ -289,6 +310,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
             if (reused) {
                 pool.reuseCount.incrementAndGet();
             }
+            telemetry.recordDaemonAcquire(kindTag, acquireWaitNanos, reused);
             returnToPool = !closed.get() && slot.isHealthy() && pool.liveSlots.size() <= poolLimit;
             return responseJson;
         } catch (CancellationException cancelled) {
@@ -297,9 +319,11 @@ public class CutKernelDaemonPool implements AutoCloseable {
         } catch (DaemonTimeoutException timeout) {
             returnToPool = false;
             pool.timeoutDestroyCount.incrementAndGet();
+            telemetry.recordDaemonTimeout(kindTag);
             throw timeout;
         } catch (DaemonFallbackException fallback) {
             returnToPool = false;
+            telemetry.recordDaemonFallback(kindTag);
             throw fallback;
         } finally {
             if (slot != null) {

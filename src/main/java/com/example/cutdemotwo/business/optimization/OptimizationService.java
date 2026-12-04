@@ -2,6 +2,7 @@ package com.example.cutdemotwo.business.optimization;
 
 import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
+import com.example.cutdemotwo.algorithm.api.SolverTelemetryRecorder;
 import com.example.cutdemotwo.contracts.jobs.*;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import com.example.cutdemotwo.persistence.*;
@@ -51,6 +52,7 @@ public class OptimizationService implements AutoCloseable {
     private final int slittingMaxHeapMiB;
 
     private final OptimizationSseHub sseHub = new OptimizationSseHub();
+    private final SolverTelemetryRecorder telemetry;
     private final OptimizationExecutionPool executionPool;
 
     /** 细粒度并发状态表（替代原全类 synchronized(this)） */
@@ -90,6 +92,18 @@ public class OptimizationService implements AutoCloseable {
                 terminalRetentionHours, slittingChildXmx, configuredSlittingWorkers, List.of());
     }
 
+    public OptimizationService(NestingSolver solvers,
+                               ISlittingSolverEngine slitting,
+                               OptimizationJobStore store,
+                               int workers, int queueCapacity, int maxStored,
+                               long terminalRetentionHours, String slittingChildXmx,
+                               int configuredSlittingWorkers,
+                               List<ISlittingSolverEngine> availableSlittingEngines) {
+        this(solvers, slitting, store, workers, queueCapacity, maxStored,
+                terminalRetentionHours, slittingChildXmx, configuredSlittingWorkers,
+                availableSlittingEngines, SolverTelemetryRecorder.NOOP);
+    }
+
     @Autowired
     public OptimizationService(NestingSolver solvers,
                                ISlittingSolverEngine slitting,
@@ -100,7 +114,8 @@ public class OptimizationService implements AutoCloseable {
                                @Value("${cutdemo.jobs.terminal-retention-hours:168}") long terminalRetentionHours,
                                @Value("${cutdemo.slitting.child-xmx:768m}") String slittingChildXmx,
                                @Value("${cutdemo.jobs.slitting-workers:0}") int configuredSlittingWorkers,
-                               @Autowired(required = false) List<ISlittingSolverEngine> availableSlittingEngines) {
+                               @Autowired(required = false) List<ISlittingSolverEngine> availableSlittingEngines,
+                               @Autowired(required = false) SolverTelemetryRecorder telemetry) {
         this.solvers = solvers;
         this.slitting = slitting;
         this.slittingEngines = OptimizationResultSupport.buildSlittingEngineMap(slitting, availableSlittingEngines);
@@ -109,6 +124,7 @@ public class OptimizationService implements AutoCloseable {
         this.queueCapacity = queueCapacity;
         this.maxStored = maxStored;
         this.shared = store instanceof LeasedOptimizationJobStore leased ? leased : null;
+        this.telemetry = telemetry == null ? SolverTelemetryRecorder.NOOP : telemetry;
 
         if (workers < 1 || workers > 16 || queueCapacity < 1 || queueCapacity > 1000
                 || maxStored < 1 || terminalRetentionHours < 0
@@ -128,7 +144,7 @@ public class OptimizationService implements AutoCloseable {
         this.terminalRetentionHours = terminalRetentionHours;
         this.terminalRetentionMillis = TimeUnit.HOURS.toMillis(terminalRetentionHours);
         this.executionPool = new OptimizationExecutionPool(
-                solvers, slitting, this.slittingEngines, shared, sseHub, workers, this.slittingWorkers, queueCapacity);
+                solvers, slitting, this.slittingEngines, shared, sseHub, workers, this.slittingWorkers, queueCapacity, this.telemetry);
 
         try {
             if (shared != null) {
@@ -527,11 +543,14 @@ public class OptimizationService implements AutoCloseable {
 
     private void execute(String id) {
         ScheduledFuture<?> timeout = null;
+        long start = System.nanoTime();
+        String problemType = "NESTING_2D";
         try {
             StoredOptimizationJob document;
             synchronized (lockFor(id)) {
                 document = documents.get(id);
                 if (document == null || document.job().terminal()) return;
+                problemType = document.input().problemType();
                 document = OptimizationResultSupport.transition(document, "RUNNING", "SOLVING", null, "正在计算并独立校验结果", null);
                 persist(document);
                 executionPool.registerRunning(id, Thread.currentThread());
@@ -539,7 +558,7 @@ public class OptimizationService implements AutoCloseable {
             }
             sseHub.publishJobEvent(document, 1);
 
-            long start = System.nanoTime();
+            start = System.nanoTime();
             if ("SLITTING_1D".equals(document.input().problemType())) {
                 ISlittingSolverEngine engine = OptimizationResultSupport.resolveSlittingEngine(
                         document.input().slittingProblem(), slitting, slittingEngines,
@@ -565,6 +584,7 @@ public class OptimizationService implements AutoCloseable {
                     persist(finalDoc);
                 }
                 sseHub.publishJobEvent(finalDoc, 1);
+                telemetry.recordJobOutcome(problemType, finalDoc.job().state(), System.nanoTime() - start);
                 return;
             }
 
@@ -598,6 +618,7 @@ public class OptimizationService implements AutoCloseable {
                 persist(finalDoc);
             }
             sseHub.publishJobEvent(finalDoc, 1);
+            telemetry.recordJobOutcome(problemType, finalDoc.job().state(), System.nanoTime() - start);
         } catch (Throwable error) {
             StoredOptimizationJob failedDoc = null;
             synchronized (lockFor(id)) {
@@ -617,6 +638,7 @@ public class OptimizationService implements AutoCloseable {
             }
             if (failedDoc != null) {
                 sseHub.publishJobEvent(failedDoc, 1);
+                telemetry.recordJobOutcome(problemType, failedDoc.job().state(), System.nanoTime() - start);
             }
         } finally {
             if (timeout != null) timeout.cancel(false);

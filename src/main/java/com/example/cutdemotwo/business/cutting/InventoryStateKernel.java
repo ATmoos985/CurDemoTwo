@@ -78,9 +78,26 @@ final class InventoryStateKernel {
     private final StateKernelHotColdSupport.TableSortIndex receiptSort = new StateKernelHotColdSupport.TableSortIndex();
     private final StateKernelHotColdSupport.TableSortIndex executionSort = new StateKernelHotColdSupport.TableSortIndex();
     private final StateKernelHotColdSupport.TableSortIndex schemeSort = new StateKernelHotColdSupport.TableSortIndex();
+    private final InventoryTelemetryRecorder telemetry;
 
     InventoryStateKernel(InventoryStore store) {
+        this(store, InventoryTelemetryRecorder.NOOP);
+    }
+
+    InventoryStateKernel(InventoryStore store, InventoryTelemetryRecorder telemetry) {
         this.store = store;
+        this.telemetry = telemetry == null ? InventoryTelemetryRecorder.NOOP : telemetry;
+        this.telemetry.registerHotPoolGauge("mother_rolls", motherRolls::size);
+        this.telemetry.registerHotPoolGauge("remnants", remnantPool::size);
+        this.telemetry.registerHotPoolGauge("tasks", tasks::size);
+        this.telemetry.registerHotPoolGauge("plans", plans::size);
+        this.telemetry.registerHotPoolGauge("executions", executions::size);
+        this.telemetry.registerHotPoolGauge("schemes", schemes::size);
+    }
+
+    Map<String, Integer> hotPoolStats() {
+        return Map.of("mother_rolls", motherRolls.size(), "remnants", remnantPool.size(),
+                "tasks", tasks.size(), "plans", plans.size(), "executions", executions.size(), "schemes", schemes.size());
     }
 
     long currentOperationTime() {
@@ -357,14 +374,18 @@ final class InventoryStateKernel {
     <T> T mutate(String eventType, String businessId, String actor, Supplier<T> replay, Supplier<T> command) {
         StateKernelHotColdSupport.AccessFrame existing = accessFrame.get();
         if (existing != null && !existing.writing) throw new IllegalStateException("只读事务上下文禁止升级为写事务");
-        rwLock.writeLock().lock();
         boolean root = existing == null;
+        long waitStart = root ? System.nanoTime() : 0L;
+        rwLock.writeLock().lock();
+        long acquiredAt = root ? System.nanoTime() : 0L;
+        String outcome = "error";
         if (root) {
             try {
                 refreshUnderWriteLock();
                 accessFrame.set(new StateKernelHotColdSupport.AccessFrame(true, store.now()));
             } catch (RuntimeException error) {
                 rwLock.writeLock().unlock();
+                telemetry.recordWriteMutation(eventType, acquiredAt - waitStart, System.nanoTime() - acquiredAt, outcome);
                 throw error;
             }
         } else {
@@ -372,7 +393,7 @@ final class InventoryStateKernel {
         }
         try {
             T previous = replay.get();
-            if (previous != null) return previous;
+            if (previous != null) { outcome = "replay"; return previous; }
             long opTime = currentOperationTime();
             StateKernelHotColdSupport.TxBackup backup = captureBackup();
             StateKernelHotColdSupport.TxBackup prevActiveBackup = activeWriteBackup;
@@ -381,8 +402,10 @@ final class InventoryStateKernel {
                 T result = command.get();
                 if (!root) return result;
                 commitRootMutation(backup, eventType, businessId, actor, opTime);
+                outcome = "ok";
                 return result;
             } catch (RuntimeException error) {
+                if (error instanceof InventoryConflictException) outcome = "conflict";
                 restoreBackup(backup);
                 throw error;
             } finally {
@@ -392,6 +415,7 @@ final class InventoryStateKernel {
             if (root) accessFrame.remove();
             else existing.depth--;
             rwLock.writeLock().unlock();
+            if (root) telemetry.recordWriteMutation(eventType, acquiredAt - waitStart, System.nanoTime() - acquiredAt, outcome);
         }
     }
 

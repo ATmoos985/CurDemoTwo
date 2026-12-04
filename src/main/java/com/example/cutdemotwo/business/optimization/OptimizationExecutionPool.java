@@ -3,6 +3,7 @@ package com.example.cutdemotwo.business.optimization;
 import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
 import com.example.cutdemotwo.algorithm.api.IncumbentStreamContext;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
+import com.example.cutdemotwo.algorithm.api.SolverTelemetryRecorder;
 import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.persistence.LeasedOptimizationJobStore;
@@ -46,6 +47,7 @@ final class OptimizationExecutionPool {
     private final Map<String, ISlittingSolverEngine> slittingEngines;
     private final LeasedOptimizationJobStore shared;
     private final OptimizationSseHub sseHub;
+    private final SolverTelemetryRecorder telemetry;
     private final int workers;
     private final int slittingWorkers;
     private final String owner2d;
@@ -86,6 +88,20 @@ final class OptimizationExecutionPool {
             int slittingWorkers,
             int queueCapacity
     ) {
+        this(solvers, slitting, slittingEngines, shared, sseHub, workers, slittingWorkers, queueCapacity, SolverTelemetryRecorder.NOOP);
+    }
+
+    OptimizationExecutionPool(
+            NestingSolver solvers,
+            ISlittingSolverEngine slitting,
+            Map<String, ISlittingSolverEngine> slittingEngines,
+            LeasedOptimizationJobStore shared,
+            OptimizationSseHub sseHub,
+            int workers,
+            int slittingWorkers,
+            int queueCapacity,
+            SolverTelemetryRecorder telemetry
+    ) {
         this.solvers = solvers;
         this.slitting = slitting;
         this.slittingEngines = slittingEngines != null
@@ -93,6 +109,7 @@ final class OptimizationExecutionPool {
                 : OptimizationResultSupport.buildSlittingEngineMap(slitting, null);
         this.shared = shared;
         this.sseHub = sseHub;
+        this.telemetry = telemetry == null ? SolverTelemetryRecorder.NOOP : telemetry;
         this.workers = workers;
         this.slittingWorkers = slittingWorkers;
         String owner = UUID.randomUUID().toString();
@@ -348,6 +365,8 @@ final class OptimizationExecutionPool {
 
     private void executeShared(LocalLease local) {
         String id = local.lease.document().job().id();
+        String problemType = local.problemType;
+        long startNanos = System.nanoTime();
         int attempt = (int) Math.max(1L, local.lease.token());
         try {
             if (local.lost || closing) return;
@@ -376,6 +395,7 @@ final class OptimizationExecutionPool {
                     }, true);
                     if (ok && written[0] != null) {
                         sseHub.publishJobEvent(written[0], attempt);
+                        telemetry.recordJobOutcome(problemType, written[0].job().state(), System.nanoTime() - startNanos);
                     }
                 }
                 return;
@@ -414,6 +434,7 @@ final class OptimizationExecutionPool {
                     log.info("Discarded result from expired optimization attempt: {} token {}", id, local.lease.token());
                 } else if (written[0] != null) {
                     sseHub.publishJobEvent(written[0], attempt);
+                    telemetry.recordJobOutcome(problemType, written[0].job().state(), System.nanoTime() - startNanos);
                 }
             }
         } catch (Throwable error) {
@@ -427,6 +448,7 @@ final class OptimizationExecutionPool {
                     }, true);
                     if (ok && written[0] != null) {
                         sseHub.publishJobEvent(written[0], attempt);
+                        telemetry.recordJobOutcome(problemType, written[0].job().state(), System.nanoTime() - startNanos);
                     }
                 } catch (RuntimeException writeError) {
                     log.error("Shared optimization final state not persisted; lease recovery will resolve it", writeError);

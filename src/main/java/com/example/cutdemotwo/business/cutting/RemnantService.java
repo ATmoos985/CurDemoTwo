@@ -60,14 +60,26 @@ public class RemnantService implements CuttingStatePort {
         this(new FileInventoryStore(statePath), true);
     }
 
+    public RemnantService(InventoryStore store, String seedDemo) {
+        this(store, seedDemo, InventoryTelemetryRecorder.NOOP);
+    }
+
     @Autowired
-    public RemnantService(InventoryStore store, @Value("${cutdemo.seed-demo-data:}") String seedDemo) {
-        this(store, seedDemo.isBlank() ? !store.shared() : Boolean.parseBoolean(seedDemo));
+    public RemnantService(
+            InventoryStore store,
+            @Value("${cutdemo.seed-demo-data:}") String seedDemo,
+            @Autowired(required = false) InventoryTelemetryRecorder telemetry
+    ) {
+        this(store, seedDemo.isBlank() ? !store.shared() : Boolean.parseBoolean(seedDemo), telemetry);
         if (seedDemo.isBlank() ? !store.shared() : Boolean.parseBoolean(seedDemo)) prepareOrderDemoInventory();
     }
 
     public RemnantService(InventoryStore store, boolean seedDemo) {
-        this.kernel = new InventoryStateKernel(store);
+        this(store, seedDemo, InventoryTelemetryRecorder.NOOP);
+    }
+
+    public RemnantService(InventoryStore store, boolean seedDemo, InventoryTelemetryRecorder telemetry) {
+        this.kernel = new InventoryStateKernel(store, telemetry);
         this.rollAndRemnantService = new RollAndRemnantDomainService(kernel);
         this.factoryDocumentService = new FactoryDocumentDomainService(kernel);
         this.taskService = new CuttingTaskDomainService(kernel);
@@ -172,6 +184,8 @@ public class RemnantService implements CuttingStatePort {
     }
 
     public Map<String, Object> healthStatus() { return kernel.healthStatus(); }
+
+    public Map<String, Integer> hotPoolStats() { return kernel.hotPoolStats(); }
 
     public Map<String, Object> inventoryLedger(String aggregateType, String aggregateId, long after, int limit) {
         return kernel.inventoryLedger(aggregateType, aggregateId, after, limit);
