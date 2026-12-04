@@ -1669,3 +1669,98 @@ test('CUTTING_AGENT_TOKEN 与 X-Cutting-Agent-Token 透传、会话隔离及 401
     rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('get_cutting_capabilities 兼容返回多一维分切引擎数组 slittingEngines', async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const payload = {
+    schemaVersion: '2.0',
+    problemTypes: ['NESTING_2D', 'SLITTING_1D'],
+    inputProfile: 'nesting-v1',
+    inputProfiles: ['nesting-v1', 'slitting-v1'],
+    engines: [
+      {
+        id: 'packingsolver',
+        version: '1.0',
+        shapes: ['RECTANGLE'],
+        modes: ['GUILLOTINE'],
+        objectives: ['MAXIMIZE_PIECE_AREA'],
+        coordinateResolutionMm: 1,
+        available: true
+      }
+    ],
+    slittingEngine: {
+      id: 'ortools-1d',
+      available: true,
+      cancellation: 'isolated-process',
+      maxOrders: 500,
+      maxTotalProducedRolls: 100000,
+      lengthResolutionMm: 1,
+      maxHeapMiB: 768,
+      maxTimeLimitSeconds: 180
+    },
+    slittingEngines: [
+      {
+        id: 'ortools-1d',
+        available: true,
+        default: true,
+        cancellation: 'isolated-process',
+        maxOrders: 500,
+        maxTotalProducedRolls: 100000,
+        lengthResolutionMm: 1,
+        maxTimeLimitSeconds: 180
+      },
+      {
+        id: 'highs-1d',
+        available: true,
+        default: false,
+        cancellation: 'isolated-process',
+        maxOrders: 500,
+        maxTotalProducedRolls: 100000,
+        lengthResolutionMm: 1,
+        maxTimeLimitSeconds: 180
+      }
+    ],
+    limits: {
+      workers: 6,
+      nestingWorkers: 6,
+      slittingWorkers: 2,
+      queueCapacity: 32,
+      maxStoredJobs: 200,
+      maxRequestBytes: 262144,
+      maxPieces: 10000,
+      maxContourPieces: 200,
+      maxTimeLimitSeconds: 60
+    },
+    features: {
+      polling: true,
+      cancellation: 'cooperative-request',
+      hardPreemption: false,
+      progress: 'sse-and-poll',
+      storage: 'single-dispatcher-local-files',
+      distributedWorkers: false,
+      sse: true,
+      inventoryWrites: false
+    },
+    units: { length: 'mm', area: 'mm2' }
+  };
+
+  const server = createServer(configuration({}), {
+    api: async (path) => {
+      assert.equal(path, '/api/v2/capabilities');
+      return payload;
+    },
+    audit: () => {}
+  });
+  const client = new Client({ name: 'cap-slitting-list-test', version: '1' });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const res = await client.callTool({ name: 'get_cutting_capabilities', arguments: {} });
+    assert.equal(res.isError, undefined);
+    const data = JSON.parse(res.content[0].text);
+    assert.equal(data.slittingEngines.length, 2);
+    assert.equal(data.slittingEngines[1].id, 'highs-1d');
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

@@ -9307,6 +9307,59 @@
               "lengthResolutionMm",
               "maxHeapMiB"
             ]
+          },
+          "slittingEngines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "default": {
+                  "type": "boolean"
+                },
+                "cancellation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "maxOrders": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxTotalProducedRolls": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "lengthResolutionMm": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxHeapMiB": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxTimeLimitSeconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "id",
+                "available",
+                "cancellation",
+                "maxOrders",
+                "maxTotalProducedRolls",
+                "lengthResolutionMm"
+              ]
+            }
           }
         },
         "required": [
