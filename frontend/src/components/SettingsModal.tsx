@@ -4,6 +4,8 @@ import { fetchAndSyncConstraintPacks } from '../store/constraintPackSettings';
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_STUDIO_SETTINGS,
+  OVERVIEW_SCENE_OPTIONS,
+  OverviewSceneId,
   SettingsTabId,
   StudioAccentColor,
   StudioAppearanceConfig,
@@ -280,12 +282,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const nextDraft: StudioSettings = {
       ...DEFAULT_STUDIO_SETTINGS,
       appearance: { ...DEFAULT_APPEARANCE },
+      overviewVisibleScenes: [...DEFAULT_STUDIO_SETTINGS.overviewVisibleScenes],
+      overviewDefaultScene: DEFAULT_STUDIO_SETTINGS.overviewDefaultScene,
       enabledStrategies2D: [...DEFAULT_STUDIO_SETTINGS.enabledStrategies2D]
     };
     setDraft(nextDraft);
     applyAppearanceToDocument(nextDraft.appearance, nextDraft.accentColor);
     setValidationError(null);
     toast('已恢复默认参数，点击「保存并应用」生效');
+  };
+
+  const handleToggleOverviewScene = (sceneId: OverviewSceneId, nextChecked: boolean) => {
+    const currentlyEnabled = draft.overviewVisibleScenes.includes(sceneId);
+    if (!nextChecked && currentlyEnabled && draft.overviewVisibleScenes.length <= 1) {
+      toast('产品介绍页至少保留 1 个显示场景', true);
+      return;
+    }
+    const nextSet = new Set<OverviewSceneId>(draft.overviewVisibleScenes);
+    if (nextChecked) {
+      nextSet.add(sceneId);
+    } else {
+      nextSet.delete(sceneId);
+    }
+    const ordered = OVERVIEW_SCENE_OPTIONS.map((item) => item.id).filter((id) => nextSet.has(id));
+    const nextDefault = ordered.includes(draft.overviewDefaultScene)
+      ? draft.overviewDefaultScene
+      : ordered[0];
+    patchDraft({
+      overviewVisibleScenes: ordered,
+      overviewDefaultScene: nextDefault
+    });
   };
 
   const handleToggleStrategy = (strategyId: string, nextChecked: boolean) => {
@@ -611,6 +637,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                   draft={draft}
                   patchDraft={patchDraft}
+                  onToggleOverviewScene={handleToggleOverviewScene}
                   highlightedRowId={highlightedRowId}
                 />
                 <SettingsCraftTab

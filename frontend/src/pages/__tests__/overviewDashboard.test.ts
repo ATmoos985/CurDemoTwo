@@ -7,6 +7,14 @@ import {
   loadOverviewDashboardData
 } from '../overview/overviewDashboardUtils';
 import { LOCAL_FALLBACK_SESSION } from '../../utils/authClient';
+import {
+  DEFAULT_OVERVIEW_VISIBLE_SCENES,
+  loadOverviewSceneSettings,
+  normalizeOverviewDefaultScene,
+  normalizeOverviewVisibleScenes,
+  persistOverviewSceneSettings,
+  validateOverviewSceneSettings
+} from '../../store/overviewSceneSettings';
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -312,20 +320,98 @@ describe('CutPlan 品牌宣传页 (#/overview) 与总览聚合工具单测', () 
     expect(demoHtml).not.toContain('overview-switch-dashboard-btn');
   });
 
-  it('聚焦服装与窗帘双场景对标，可聚焦各段落且严禁无关行业与未实现宣称', () => {
+  it('默认展示三机台切换器并聚焦纺织首屏，严禁未实现宣称', () => {
     const html = renderToStaticMarkup(React.createElement(OverviewDashboardPage));
     for (const id of ['cp-scenarios', 'cp-slitting', 'cp-capability-lab', 'cp-workflow', 'cp-example-library']) {
       const openingTag = html.match(new RegExp(`<(?:section|footer)\\b[^>]*id="${id}"[^>]*>`, 'i'))?.[0];
       expect(openingTag).toMatch(/tabindex="-1"/i);
     }
+    expect(html).toContain('data-scene="textile"');
+    expect(html).toContain('data-testid="overview-scene-switcher"');
+    expect(html).toContain('data-testid="overview-scene-tab-textile"');
+    expect(html).toContain('data-testid="overview-scene-tab-sheet-metal"');
+    expect(html).toContain('data-testid="overview-scene-tab-roll-slitting"');
     expect(html).toContain('data-testid="scenario-tab-curtain"');
     expect(html).toContain('data-testid="scenario-tab-garment"');
     expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*data-testid="scenario-tab-curtain"|<button[^>]*data-testid="scenario-tab-curtain"[^>]*aria-pressed="true"/);
     expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*data-testid="scenario-tab-garment"|<button[^>]*data-testid="scenario-tab-garment"[^>]*aria-pressed="false"/);
     expect(html).toContain('服装裁床');
     expect(html).toContain('窗帘家纺');
-    expect(html).not.toMatch(/钣金|卷膜分切|电子|机床零件/);
+    expect(html).not.toMatch(/电子锯|机床零件/);
     expect(html).not.toMatch(/对条对格|对花循环/);
+  });
+
+  it('按设置过滤可见场景：单场景隐藏切换器，多场景尊重默认首屏且 DEMO 外链仅限示例沙盒', () => {
+    const steelOnlyHtml = renderToStaticMarkup(
+      React.createElement(OverviewDashboardPage, {
+        visibleScenes: ['sheet-metal'],
+        defaultSceneId: 'sheet-metal'
+      })
+    );
+    expect(steelOnlyHtml).toContain('data-scene="sheet-metal"');
+    expect(steelOnlyHtml).not.toContain('data-testid="overview-scene-switcher"');
+    expect(steelOnlyHtml).toContain('钣金激光套料');
+    expect(steelOnlyHtml).toContain('href="#/showcase/SHEET_METAL_LASER"');
+    expect(steelOnlyHtml).toContain('href="#/showcase/SHEET_METAL_COEDGE"');
+
+    const rollDemoHtml = renderToStaticMarkup(
+      React.createElement(OverviewDashboardPage, {
+        auth: {
+          enabled: true,
+          authenticated: true,
+          username: 'demo',
+          displayName: '演示专员',
+          role: 'DEMO',
+          roles: ['DEMO'],
+          actorType: 'USER',
+          agentId: null,
+          scopes: []
+        },
+        visibleScenes: ['sheet-metal', 'roll-slitting'],
+        defaultSceneId: 'roll-slitting'
+      })
+    );
+    expect(rollDemoHtml).toContain('data-scene="roll-slitting"');
+    expect(rollDemoHtml).toContain('data-testid="overview-scene-tab-sheet-metal"');
+    expect(rollDemoHtml).toContain('data-testid="overview-scene-tab-roll-slitting"');
+    expect(rollDemoHtml).not.toContain('data-testid="overview-scene-tab-textile"');
+    const demoRoutes = Array.from(rollDemoHtml.matchAll(/href="(#\/[^"]*)"/g), ([, r]) => r);
+    expect(demoRoutes.length).toBeGreaterThan(0);
+    expect(demoRoutes.every((r) => r === '#/showcase' || r.startsWith('#/showcase/'))).toBe(true);
+  });
+
+  it('介绍页场景显隐配置支持规范化、非法回退、持久化与至少保留 1 屏校验', () => {
+    expect(normalizeOverviewVisibleScenes(['roll-slitting', 'bad', 'textile', 'roll-slitting'])).toEqual([
+      'textile',
+      'roll-slitting'
+    ]);
+    expect(normalizeOverviewVisibleScenes([])).toEqual(DEFAULT_OVERVIEW_VISIBLE_SCENES);
+    expect(normalizeOverviewDefaultScene('textile', ['sheet-metal', 'roll-slitting'])).toBe('sheet-metal');
+    expect(validateOverviewSceneSettings({ overviewVisibleScenes: [] })).toContain('至少保留 1 个显示场景');
+    expect(validateOverviewSceneSettings({ overviewVisibleScenes: ['sheet-metal'] })).toBeNull();
+
+    const map = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+      clear: () => map.clear()
+    });
+    try {
+      const saved = persistOverviewSceneSettings({
+        overviewVisibleScenes: ['roll-slitting', 'sheet-metal'],
+        overviewDefaultScene: 'roll-slitting'
+      });
+      expect(saved.overviewVisibleScenes).toEqual(['sheet-metal', 'roll-slitting']);
+      expect(saved.overviewDefaultScene).toBe('roll-slitting');
+      expect(loadOverviewSceneSettings()).toEqual(saved);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('二维排料之后展示一维搭切，默认选中两条搭切并能进入同一卷帘算例', () => {

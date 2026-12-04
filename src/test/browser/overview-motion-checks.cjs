@@ -175,6 +175,76 @@ async function checkOverviewMotion(browser, base, check) {
       });
   }
 
+  await scenario('桌面三机台左右切换与热点抽屉联动', desktop, 'reduce', async ({ page, button, snap }) => {
+    const checkAllPinsVisible = async () => {
+      await page.locator('.cp-room-photo-plane img').evaluate(img => img.decode());
+      const pins = await page.locator('.cp-room-visual').evaluate(el =>
+        Array.from(el.querySelectorAll('.cp-room-pin'), pin => {
+          const r = pin.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && pin.contains(hit);
+        })
+      );
+      assert.deepEqual(pins, Array(6).fill(true), 'switched scene pins must all be in-frame and clickable');
+    };
+
+    await page.getByTestId('overview-scene-next').click();
+    assert.equal(await page.locator('[data-testid="overview-dashboard-page"]').getAttribute('data-scene'), 'sheet-metal');
+    await checkAllPinsVisible();
+    await snap('desktop-steel-room');
+    await button('异形套料').click();
+    assert.equal(await page.locator('.cp-room-inspector').isVisible(), true);
+    await button('关闭详情并返回激光床全景').click();
+    await button('激光刀路').click();
+    await button('下一步').click();
+    await button('关闭刀路并返回激光床全景').click();
+
+    await page.getByTestId('overview-scene-tab-roll-slitting').click();
+    assert.equal(await page.locator('[data-testid="overview-dashboard-page"]').getAttribute('data-scene'), 'roll-slitting');
+    await checkAllPinsVisible();
+    await snap('desktop-roll-room');
+    await button('母卷搭切').click();
+    assert.equal(await page.locator('.cp-room-inspector').isVisible(), true);
+    await button('关闭详情并返回分条机全景').click();
+  });
+
+  await scenario('手机端三机台切换与热点零遮挡', { width: 390, height: 844 }, 'reduce', async ({ page, snap }) => {
+    for (const target of ['sheet-metal', 'roll-slitting']) {
+      await page.getByTestId('overview-scene-tab-' + target).click();
+      await page.locator('.cp-room-photo-plane img').evaluate(img => img.decode());
+      const pins = await page.locator('.cp-room-visual').evaluate(el =>
+        Array.from(el.querySelectorAll('.cp-room-pin'), pin => {
+          const r = pin.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && pin.contains(hit);
+        })
+      );
+      assert.deepEqual(pins, Array(6).fill(true), 'mobile ' + target + ' pins must be clickable');
+      await snap('mobile-' + target + '-room');
+    }
+  });
+
+  await check('设置页可勾选介绍页展示场景并在总览生效', async () => {
+    const context = await browser.newContext({ viewport: desktop, reducedMotion: 'reduce', colorScheme: 'light' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(7500);
+    try {
+      await page.goto(base + '/app/#/settings/general');
+      const card = page.locator('#cfg-row-overview-scenes');
+      await card.waitFor();
+      await card.locator('[data-overview-scene-id="textile"]').getByRole('radio', { name: '隐藏' }).click();
+      await page.getByRole('button', { name: '保存并应用' }).click();
+      await page.goto(base + '/app/#/overview');
+      await page.locator('.cp-room-photo-plane img').evaluate(img => img.decode());
+      assert.equal(await page.locator('[data-testid="overview-dashboard-page"]').getAttribute('data-scene'), 'sheet-metal');
+      assert.equal(await page.getByTestId('overview-scene-tab-textile').count(), 0);
+      assert.equal(await page.getByTestId('overview-scene-tab-sheet-metal').count(), 1);
+      assert.equal(await page.getByTestId('overview-scene-tab-roll-slitting').count(), 1);
+    } finally {
+      await context.close();
+    }
+  });
+
 }
 
 module.exports = { checkOverviewMotion };

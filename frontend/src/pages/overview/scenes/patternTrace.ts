@@ -30,14 +30,21 @@ export const portraitSheet: PatternSheet = {
   grain: [[329,944,341,790], [590,1049,591,813]]
 };
 
-export function createPatternTrace(sheet: PatternSheet): BrandDrawFn {
+export interface PatternTraceStyle {
+  stroke?: string;
+  fill?: string;
+}
+
+export function createPatternTrace(sheet: PatternSheet, style?: PatternTraceStyle): BrandDrawFn {
+  const stroke = style?.stroke ?? '#4231cb';
+  const fill = style?.fill ?? 'rgba(108, 98, 232, 0.23)';
   return (ctx, t, w, h, { reduced }) => {
     ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.scale(w / sheet.width, h / sheet.height);
     ctx.lineWidth = 2.2 * sheet.width / w;
-    ctx.strokeStyle = '#4231cb';
-    ctx.fillStyle = 'rgba(108, 98, 232, 0.23)';
+    ctx.strokeStyle = stroke;
+    ctx.fillStyle = fill;
     for (const outline of sheet.paths) {
       const path = new Path2D(outline);
       ctx.fill(path);

@@ -311,6 +311,8 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-accent', title: '全局强调色与自由取色', keywords: '强调色 颜色 主题色 取色 hex accent color' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-visual-tune', title: 'Theme Studio 实时调试（对比度 / 圆角 / 密度 / 动效速度 / 导入导出）', keywords: 'theme studio 实时调试 质感 对比度 圆角 密度 动效 速度 节奏 导入 导出 json contrast radius density motion' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-orient', title: '画布铺布视角（纵向 / 横向）', keywords: '画布 视角 纵向 横向 卷布 台板' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-overview-scenes', title: '产品介绍页展示场景（纺织裁床 / 钣金激光 / 卷材分条）', keywords: '介绍页 宣传页 总览 场景 显示 隐藏 裁布机 钣金 钢材 激光 卷材 光学膜 分条 overview' },
+  { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-overview-default', title: '产品介绍页默认首屏场景', keywords: '介绍页 首屏 默认 场景 裁布机 钣金 卷材 overview default' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-corner', title: '机床起刀零点', keywords: '起刀 零点 坐标 左上 右上 左下 右下' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-dim', title: '尺寸与件号标注', keywords: '尺寸 件号 标注 图层' },
   { tabId: 'general', tabLabel: '画布与常规', rowId: 'cfg-row-path', title: 'CNC 刀序与走刀轨迹', keywords: '刀序 轨迹 G00 G01 路径' },

@@ -22,12 +22,27 @@ import {
   validateConstraintPackSettings
 } from './constraintPackSettings';
 
+import {
+  DEFAULT_OVERVIEW_DEFAULT_SCENE,
+  DEFAULT_OVERVIEW_VISIBLE_SCENES,
+  OVERVIEW_SCENE_OPTIONS,
+  OverviewSceneId,
+  OverviewSceneOption,
+  loadOverviewSceneSettings,
+  normalizeOverviewDefaultScene,
+  normalizeOverviewVisibleScenes,
+  persistOverviewSceneSettings,
+  validateOverviewSceneSettings
+} from './overviewSceneSettings';
+
 export type {
   ConstraintPackId,
   ConstraintPackOverrides,
   DefectAvoidancePolicy,
   DefectGradingSettings,
   FabricCraftRuleSettings,
+  OverviewSceneId,
+  OverviewSceneOption,
   StudioAppearanceConfig
 };
 export {
@@ -35,8 +50,13 @@ export {
   DEFAULT_CONSTRAINT_PACK_OVERRIDES,
   DEFAULT_DEFECT_GRADING_SETTINGS,
   DEFAULT_FABRIC_CRAFT_RULE,
+  DEFAULT_OVERVIEW_DEFAULT_SCENE,
+  DEFAULT_OVERVIEW_VISIBLE_SCENES,
+  OVERVIEW_SCENE_OPTIONS,
   applyAppearanceToDocument,
-  normalizeConstraintPackId
+  normalizeConstraintPackId,
+  normalizeOverviewDefaultScene,
+  normalizeOverviewVisibleScenes
 };
 
 export type StartCornerType = 'left-top' | 'right-bottom' | 'right-top' | 'left-bottom';
@@ -232,6 +252,8 @@ export interface StudioSettings {
   theme: StudioThemeMode;
   accentColor: StudioAccentColor;
   appearance: StudioAppearanceConfig;
+  overviewVisibleScenes: OverviewSceneId[];
+  overviewDefaultScene: OverviewSceneId;
   developerMode: boolean;
   expandInventoryNav: boolean;
   vertical: boolean;
@@ -306,6 +328,8 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   theme: 'light',
   accentColor: 'indigo',
   appearance: DEFAULT_APPEARANCE,
+  overviewVisibleScenes: [...DEFAULT_OVERVIEW_VISIBLE_SCENES],
+  overviewDefaultScene: DEFAULT_OVERVIEW_DEFAULT_SCENE,
   developerMode: false,
   expandInventoryNav: false,
   vertical: true,
@@ -445,6 +469,7 @@ export function loadStudioSettings(): StudioSettings {
       theme: resolveEffectiveTheme(appearance.mode),
       accentColor: normalizeAccentColor(rawAccent),
       appearance,
+      ...loadOverviewSceneSettings(),
       developerMode: rawDeveloperMode === '1',
       expandInventoryNav:
         rawExpandInventoryNav === '1'
@@ -543,6 +568,8 @@ export function loadStudioSettings(): StudioSettings {
     return {
       ...DEFAULT_STUDIO_SETTINGS,
       appearance: { ...DEFAULT_APPEARANCE },
+      overviewVisibleScenes: [...DEFAULT_OVERVIEW_VISIBLE_SCENES],
+      overviewDefaultScene: DEFAULT_OVERVIEW_DEFAULT_SCENE,
       constraintPackOverrides: {},
       fabricCraftRule: { ...DEFAULT_FABRIC_CRAFT_RULE },
       defectGrading: { ...DEFAULT_DEFECT_GRADING_SETTINGS },
@@ -552,6 +579,8 @@ export function loadStudioSettings(): StudioSettings {
 }
 
 export function validateStudioSettings(draft: StudioSettings): string | null {
+  const overviewErr = validateOverviewSceneSettings(draft);
+  if (overviewErr) return overviewErr;
   if (!Number.isFinite(draft.defectMarginMm) || draft.defectMarginMm < 0 || draft.defectMarginMm > 200) {
     return '疵点避让安全间距须在 0–200 mm 之间';
   }
@@ -673,8 +702,10 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       ? 'ROTATE_90'
       : 'FIXED';
   const packSaved = persistConstraintPackSettings(next);
+  const overviewSaved = persistOverviewSceneSettings(next);
   const sanitized: StudioSettings = {
     ...next,
+    ...overviewSaved,
     defaultDirectionMode: resolvedDirectionMode,
     defaultAllowRotation: resolvedDirectionMode === 'ROTATE_90',
     theme: resolveEffectiveTheme(appearance.mode),

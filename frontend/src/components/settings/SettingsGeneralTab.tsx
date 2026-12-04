@@ -1,5 +1,10 @@
 import React from 'react';
-import { StartCornerType, StudioSettings } from '../../store/studioSettings';
+import {
+  OVERVIEW_SCENE_OPTIONS,
+  OverviewSceneId,
+  StartCornerType,
+  StudioSettings
+} from '../../store/studioSettings';
 import {
   BinarySegmented,
   SegmentedPill,
@@ -13,6 +18,7 @@ export interface SettingsGeneralTabProps {
   panelRef: (el: HTMLDivElement | null) => void;
   draft: StudioSettings;
   patchDraft: (patch: Partial<StudioSettings>) => void;
+  onToggleOverviewScene: (sceneId: OverviewSceneId, nextChecked: boolean) => void;
   highlightedRowId?: string | null;
 }
 
@@ -20,6 +26,7 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
   panelRef,
   draft,
   patchDraft,
+  onToggleOverviewScene,
   highlightedRowId
 }) => {
   const activeCornerMeta = CORNERS.find((c) => c.id === draft.startCorner) || CORNERS[0];
@@ -56,6 +63,66 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
                 onChange={(v) => patchDraft({ vertical: v === 'vertical' })}
               />
             </SettingsRow>
+          </SettingsGroupCard>
+
+          <SettingsGroupCard
+            id="cfg-row-overview-scenes"
+            title="产品介绍页展示场景"
+            titleId="cfg-group-overview-scenes"
+            badge={
+              <code className="mp-cfg-sub-pill num">
+                已显示 {draft.overviewVisibleScenes.length} / {OVERVIEW_SCENE_OPTIONS.length} 屏
+              </code>
+            }
+          >
+            {OVERVIEW_SCENE_OPTIONS.map((sceneOpt) => {
+              const enabled = draft.overviewVisibleScenes.includes(sceneOpt.id);
+              return (
+                <SettingsRow
+                  key={sceneOpt.id}
+                  highlighted={highlightedRowId === 'cfg-row-overview-scenes'}
+                  dataAttributes={{ 'data-overview-scene-id': sceneOpt.id }}
+                  label={
+                    <>
+                      <span>{sceneOpt.name}</span>
+                      <span className="mp-cfg-sub-pill num">{sceneOpt.badge}</span>
+                    </>
+                  }
+                  description={sceneOpt.description}
+                >
+                  <BinarySegmented
+                    id={`cfg-overview-scene-${sceneOpt.id}`}
+                    ariaLabel={`显示介绍页场景 ${sceneOpt.name}`}
+                    offLabel="隐藏"
+                    onLabel="显示"
+                    checked={enabled}
+                    onChange={(nextChecked) => onToggleOverviewScene(sceneOpt.id, nextChecked)}
+                  />
+                </SettingsRow>
+              );
+            })}
+            {draft.overviewVisibleScenes.length > 1 && (
+              <SettingsRow
+                rowId="cfg-row-overview-default"
+                highlighted={highlightedRowId === 'cfg-row-overview-default'}
+                label="默认首屏场景"
+                description="进入产品介绍页（#/overview）时优先展示的机台场景"
+              >
+                <SegmentedPill<OverviewSceneId>
+                  id="cfg-overview-default-scene"
+                  ariaLabel="产品介绍页默认首屏场景"
+                  size="sm"
+                  value={draft.overviewDefaultScene}
+                  options={OVERVIEW_SCENE_OPTIONS.filter((opt) =>
+                    draft.overviewVisibleScenes.includes(opt.id)
+                  ).map((opt) => ({
+                    value: opt.id,
+                    label: opt.shortLabel
+                  }))}
+                  onChange={(sceneId) => patchDraft({ overviewDefaultScene: sceneId })}
+                />
+              </SettingsRow>
+            )}
           </SettingsGroupCard>
 
           <SettingsGroupCard title="机床起刀与默认图层" titleId="cfg-group-canvas">
