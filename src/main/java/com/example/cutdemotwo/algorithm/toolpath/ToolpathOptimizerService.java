@@ -186,6 +186,10 @@ public class ToolpathOptimizerService implements com.example.cutdemotwo.algorith
         return true;
     }
 
+    private static double dist(double dx, double dy) {
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
     private List<CutSegment> solveStageConstrainedTSP(List<CutSegment> segments, double homeX, double homeY) {
         Map<Integer, List<CutSegment>> stageMap = new TreeMap<>();
         for (CutSegment seg : segments) {
@@ -193,37 +197,43 @@ public class ToolpathOptimizerService implements com.example.cutdemotwo.algorith
             stageMap.computeIfAbsent(seg.stage, k -> new ArrayList<>()).add(seg);
         }
 
-        List<CutSegment> tour = new ArrayList<>();
+        List<CutSegment> tour = new ArrayList<>(segments.size());
         double curX = homeX;
         double curY = homeY;
 
         for (Map.Entry<Integer, List<CutSegment>> entry : stageMap.entrySet()) {
-            ComputationCancellation.check();
-            List<CutSegment> pool = new ArrayList<>(entry.getValue());
-            while (!pool.isEmpty()) {
+            List<CutSegment> pool = entry.getValue();
+            int m = pool.size();
+            boolean[] used = new boolean[m];
+            for (int picked = 0; picked < m; picked++) {
                 ComputationCancellation.check();
                 int bestIdx = -1;
                 boolean bestReverse = false;
-                double bestDist = Double.MAX_VALUE;
+                double bestDistSq = Double.MAX_VALUE;
 
-                for (int i = 0; i < pool.size(); i++) {
-                    ComputationCancellation.check();
+                for (int i = 0; i < m; i++) {
+                    if (used[i]) continue;
                     CutSegment s = pool.get(i);
-                    double d1 = Math.hypot(s.p1x - curX, s.p1y - curY);
-                    if (d1 < bestDist) {
-                        bestDist = d1;
+                    double dx1 = s.p1x - curX;
+                    double dy1 = s.p1y - curY;
+                    double d1Sq = dx1 * dx1 + dy1 * dy1;
+                    if (d1Sq < bestDistSq) {
+                        bestDistSq = d1Sq;
                         bestIdx = i;
                         bestReverse = false;
                     }
-                    double d2 = Math.hypot(s.p2x - curX, s.p2y - curY);
-                    if (d2 < bestDist) {
-                        bestDist = d2;
+                    double dx2 = s.p2x - curX;
+                    double dy2 = s.p2y - curY;
+                    double d2Sq = dx2 * dx2 + dy2 * dy2;
+                    if (d2Sq < bestDistSq) {
+                        bestDistSq = d2Sq;
                         bestIdx = i;
                         bestReverse = true;
                     }
                 }
 
-                CutSegment chosen = pool.remove(bestIdx);
+                used[bestIdx] = true;
+                CutSegment chosen = pool.get(bestIdx);
                 chosen.setDirection(bestReverse);
                 tour.add(chosen);
                 curX = chosen.endX;
@@ -234,35 +244,41 @@ public class ToolpathOptimizerService implements com.example.cutdemotwo.algorith
     }
 
     private List<CutSegment> solveUnconstrainedSegmentTSP(List<CutSegment> segments, double homeX, double homeY) {
-        List<CutSegment> pool = new ArrayList<>(segments);
-        List<CutSegment> tour = new ArrayList<>();
+        int m = segments.size();
+        boolean[] used = new boolean[m];
+        List<CutSegment> tour = new ArrayList<>(m);
         double curX = homeX;
         double curY = homeY;
 
-        while (!pool.isEmpty()) {
+        for (int picked = 0; picked < m; picked++) {
             ComputationCancellation.check();
             int bestIdx = -1;
             boolean bestReverse = false;
-            double bestDist = Double.MAX_VALUE;
+            double bestDistSq = Double.MAX_VALUE;
 
-            for (int i = 0; i < pool.size(); i++) {
-                ComputationCancellation.check();
-                CutSegment s = pool.get(i);
-                double d1 = Math.hypot(s.p1x - curX, s.p1y - curY);
-                if (d1 < bestDist) {
-                    bestDist = d1;
+            for (int i = 0; i < m; i++) {
+                if (used[i]) continue;
+                CutSegment s = segments.get(i);
+                double dx1 = s.p1x - curX;
+                double dy1 = s.p1y - curY;
+                double d1Sq = dx1 * dx1 + dy1 * dy1;
+                if (d1Sq < bestDistSq) {
+                    bestDistSq = d1Sq;
                     bestIdx = i;
                     bestReverse = false;
                 }
-                double d2 = Math.hypot(s.p2x - curX, s.p2y - curY);
-                if (d2 < bestDist) {
-                    bestDist = d2;
+                double dx2 = s.p2x - curX;
+                double dy2 = s.p2y - curY;
+                double d2Sq = dx2 * dx2 + dy2 * dy2;
+                if (d2Sq < bestDistSq) {
+                    bestDistSq = d2Sq;
                     bestIdx = i;
                     bestReverse = true;
                 }
             }
 
-            CutSegment chosen = pool.remove(bestIdx);
+            used[bestIdx] = true;
+            CutSegment chosen = segments.get(bestIdx);
             chosen.setDirection(bestReverse);
             tour.add(chosen);
             curX = chosen.endX;
@@ -285,7 +301,7 @@ public class ToolpathOptimizerService implements com.example.cutdemotwo.algorith
         if (n <= 1) return tour;
 
         boolean improved = true;
-        int maxPasses = n <= 200 ? 120 : 40;
+        int maxPasses = n <= 200 ? 120 : (n <= 350 ? 40 : (n > 1000 ? 6 : 20));
         int pass = 0;
 
         while (improved && pass++ < maxPasses) {
@@ -299,10 +315,10 @@ public class ToolpathOptimizerService implements com.example.cutdemotwo.algorith
                 double prevY = (i == 0) ? homeY : tour.get(i - 1).endY;
                 CutSegment s = tour.get(i);
 
-                double curAir = Math.hypot(s.startX - prevX, s.startY - prevY)
-                        + (i < n - 1 ? Math.hypot(tour.get(i + 1).startX - s.endX, tour.get(i + 1).startY - s.endY) : 0.0);
-                double flippedAir = Math.hypot(s.endX - prevX, s.endY - prevY)
-                        + (i < n - 1 ? Math.hypot(tour.get(i + 1).startX - s.startX, tour.get(i + 1).startY - s.startY) : 0.0);
+                double curAir = dist(s.startX - prevX, s.startY - prevY)
+                        + (i < n - 1 ? dist(tour.get(i + 1).startX - s.endX, tour.get(i + 1).startY - s.endY) : 0.0);
+                double flippedAir = dist(s.endX - prevX, s.endY - prevY)
+                        + (i < n - 1 ? dist(tour.get(i + 1).startX - s.startX, tour.get(i + 1).startY - s.startY) : 0.0);
 
                 if (flippedAir + 1e-4 < curAir) {
                     s.setDirection(!s.isReversed);
@@ -313,7 +329,7 @@ public class ToolpathOptimizerService implements com.example.cutdemotwo.algorith
             // 2. 真正区间翻转 2-Opt（对同阶段区间 [i..j] 逆序并反转区间内全部线段方向）
             // 由于区间内任意相邻段空程 dist(s_k.end, s_{k+1}.start) == dist(rev(s_{k+1}).end, rev(s_k).start) 完全守恒，
             // 仅需 O(1) 对比区间入口与出口两条空程边！
-            int maxWindow = n <= 350 ? n : 80;
+            int maxWindow = n <= 350 ? n : (n > 1000 ? 32 : 64);
             for (int i = 0; i < n - 1; i++) {
                 ComputationCancellation.check();
                 int stageI = tour.get(i).stage;
@@ -328,12 +344,12 @@ public class ToolpathOptimizerService implements com.example.cutdemotwo.algorith
                         break; // tour 按 stage 升序排列，一旦越界后续全部不同阶段
                     }
 
-                    double curBoundaryAir = Math.hypot(si.startX - prevX, si.startY - prevY)
-                            + (j + 1 < n ? Math.hypot(tour.get(j + 1).startX - sj.endX, tour.get(j + 1).startY - sj.endY) : 0.0);
+                    double curBoundaryAir = dist(si.startX - prevX, si.startY - prevY)
+                            + (j + 1 < n ? dist(tour.get(j + 1).startX - sj.endX, tour.get(j + 1).startY - sj.endY) : 0.0);
 
                     // 区间 [i..j] 反转后：首段为 rev(sj)（新起点为 sj.end），末段为 rev(si)（新终点为 si.start）
-                    double newBoundaryAir = Math.hypot(sj.endX - prevX, sj.endY - prevY)
-                            + (j + 1 < n ? Math.hypot(tour.get(j + 1).startX - si.startX, tour.get(j + 1).startY - si.startY) : 0.0);
+                    double newBoundaryAir = dist(sj.endX - prevX, sj.endY - prevY)
+                            + (j + 1 < n ? dist(tour.get(j + 1).startX - si.startX, tour.get(j + 1).startY - si.startY) : 0.0);
 
                     if (newBoundaryAir + 1e-4 < curBoundaryAir) {
                         reverseSubTour(tour, i, j);

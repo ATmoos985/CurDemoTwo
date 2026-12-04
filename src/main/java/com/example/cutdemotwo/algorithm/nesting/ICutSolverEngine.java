@@ -25,4 +25,6 @@ public interface ICutSolverEngine {
     EngineCapabilities capabilities();
 
     EngineResult solve(NestingProblem problem);
+
+    default void warmUpAsync() {}
 }

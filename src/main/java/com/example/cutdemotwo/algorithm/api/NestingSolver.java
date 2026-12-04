@@ -41,4 +41,5 @@ public interface NestingSolver {
     default NestingResult solve(NestingProblem problem) { return solve(problem, true); }
     NestingResult validateAdjustment(NestingProblem problem, List<PlacedPiece> pieces);
     List<NestingResult.Placement> validateContourAdjustment(NestingProblem problem, List<PlacedPiece> pieces);
+    default void warmUpAsync() {}
 }

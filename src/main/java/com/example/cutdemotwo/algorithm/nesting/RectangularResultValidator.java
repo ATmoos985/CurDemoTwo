@@ -38,8 +38,8 @@ final class RectangularResultValidator {
             if ((p.isRotated() && !demand.allowRotation()) || Math.abs(p.getW() - w) > EPS || Math.abs(p.getL() - h) > EPS)
                 return "求解结果改变了裁片尺寸或违反旋转约束";
             double[] rect = {p.getX(), p.getY(), p.getW(), p.getL()};
-            if (!inside(rect, input) || occupied.stream().anyMatch(r -> overlap(r, rect))) return "求解结果裁片越界或重叠";
-            if (minSeparation > EPS && pieceRects.stream().anyMatch(r -> violatesSpacing(r, rect, minSeparation))) {
+            if (!inside(rect, input) || overlapsAny(occupied, rect)) return "求解结果裁片越界或重叠";
+            if (minSeparation > EPS && violatesAnySpacing(pieceRects, rect, minSeparation)) {
                 return "求解结果未满足裁片间距或刀缝约束";
             }
             var hardExclusions = pipeline.isNoop() ? input.material().exclusions() : pipeline.hardExclusionsFor(input, demand);
@@ -56,7 +56,7 @@ final class RectangularResultValidator {
         for (var r : output.getRemnants()) {
             ComputationCancellation.check();
             double[] rect = {r.getX(), r.getY(), r.getW(), r.getL()};
-            if (r.getId() == null || r.getId().isBlank() || !leftovers.add(r.getId()) || !inside(rect, input) || occupied.stream().anyMatch(p -> overlap(p, rect)))
+            if (r.getId() == null || r.getId().isBlank() || !leftovers.add(r.getId()) || !inside(rect, input) || overlapsAny(occupied, rect))
                 return "求解结果余料越界、重叠或标识重复";
             occupied.add(rect);
         }
@@ -102,6 +102,18 @@ final class RectangularResultValidator {
         for (double n : r) if (!Double.isFinite(n)) return false;
         return r[0] >= -EPS && r[1] >= -EPS && r[2] > 0 && r[3] > 0
                 && r[0] + r[2] <= p.width() + EPS && r[1] + r[3] <= p.height() + EPS;
+    }
+    private static boolean overlapsAny(List<double[]> rects, double[] target) {
+        for (int i = 0, size = rects.size(); i < size; i++) {
+            if (overlap(rects.get(i), target)) return true;
+        }
+        return false;
+    }
+    private static boolean violatesAnySpacing(List<double[]> rects, double[] target, double minSep) {
+        for (int i = 0, size = rects.size(); i < size; i++) {
+            if (violatesSpacing(rects.get(i), target, minSep)) return true;
+        }
+        return false;
     }
     private static boolean overlap(double[] a, double[] b) {
         return a[0] + a[2] > b[0] + EPS && b[0] + b[2] > a[0] + EPS

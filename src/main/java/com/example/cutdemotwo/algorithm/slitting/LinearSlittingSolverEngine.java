@@ -47,6 +47,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     private final ConcurrentLinkedDeque<WarmWorker> idleWorkers = new ConcurrentLinkedDeque<>();
     private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private volatile Thread prewarmThread;
 
     public LinearSlittingSolverEngine() { this(DEFAULT_CHILD_XMX, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS); }
     public LinearSlittingSolverEngine(String childXmx) { this(childXmx, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS); }
@@ -150,40 +151,31 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         return Path.of(System.getProperty("java.home"), "bin", launcher);
     }
 
-    @Override
-    public void close() {
-        if (!closed.compareAndSet(false, true)) {
-            return;
-        }
-        if (idleReaper != null) {
-            idleReaper.shutdownNow();
-        }
-        WarmWorker idle;
-        while ((idle = idleWorkers.poll()) != null) {
-            idle.shutdownQuietly();
-        }
-        for (WarmWorker active : List.copyOf(activeWorkers)) {
-            active.destroyAndWait();
-        }
+    @Override public void warmUpAsync() {
+        int target = Math.min(maxIdleWorkers, maxActiveWorkers);
+        if (closed.get() || target <= 0 || !isAvailable()) return;
+        Thread t = new Thread(() -> {
+            for (int i = 0; i < target && !closed.get() && idleWorkers.size() < target; i++) {
+                try { returnToPool(startWarmWorker(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WORKER_READY_TIMEOUT_MS))); }
+                catch (RuntimeException | IOException ignored) { break; }
+            }
+        }, "slitting-worker-prewarm");
+        t.setDaemon(true); prewarmThread = t; t.start();
+    }
+    @Override public void close() {
+        if (!closed.compareAndSet(false, true)) return;
+        Thread pw = prewarmThread; if (pw != null) pw.interrupt();
+        if (idleReaper != null) idleReaper.shutdownNow();
+        WarmWorker idle; while ((idle = idleWorkers.poll()) != null) idle.shutdownQuietly();
+        for (WarmWorker active : List.copyOf(activeWorkers)) active.destroyAndWait();
         activeWorkers.clear();
     }
-
-    int idleWorkerCount() {
-        return idleWorkers.size();
-    }
-
+    int idleWorkerCount() { return idleWorkers.size(); }
     int evictExpiredIdleWorkers() {
-        if (closed.get() || idleWorkers.isEmpty()) {
-            return 0;
-        }
-        long now = System.nanoTime();
-        int evicted = 0;
-        for (WarmWorker worker : idleWorkers) {
-            boolean expired = !worker.isAlive() || (now - worker.lastReturnedNanos() >= idleTtlNanos);
-            if (expired && idleWorkers.remove(worker)) {
-                worker.shutdownQuietly();
-                evicted++;
-            }
+        if (closed.get() || idleWorkers.isEmpty()) return 0;
+        long now = System.nanoTime(); int evicted = 0;
+        for (WarmWorker w : idleWorkers) {
+            if ((!w.isAlive() || now - w.lastReturnedNanos() >= idleTtlNanos) && idleWorkers.remove(w)) { w.shutdownQuietly(); evicted++; }
         }
         return evicted;
     }

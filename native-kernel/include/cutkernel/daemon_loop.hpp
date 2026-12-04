@@ -45,6 +45,7 @@ inline int runDaemonLoop(ParseFn&& parseReq,
                          SerializeFn&& serializeResp,
                          ErrorFn&& makeErrorJson) {
     std::mutex outMtx;
+    writeNdjsonLine(outMtx, {{"event", "ready"}});
     std::string line;
     while (std::getline(std::cin, line)) {
         size_t first = line.find_first_not_of(" \t\r\n");
@@ -59,8 +60,15 @@ inline int runDaemonLoop(ParseFn&& parseReq,
             auto j = nlohmann::json::parse(trimmed);
             if (j.is_object()) {
                 auto cmdIt = j.find("cmd");
-                if (cmdIt != j.end() && cmdIt->is_string() && cmdIt->get<std::string>() == "shutdown") {
-                    return 0;
+                if (cmdIt != j.end() && cmdIt->is_string()) {
+                    const std::string cmd = cmdIt->get<std::string>();
+                    if (cmd == "shutdown") {
+                        return 0;
+                    }
+                    if (cmd == "ping") {
+                        writeNdjsonLine(outMtx, {{"event", "pong"}});
+                        continue;
+                    }
                 }
             }
             auto req = parseReq(j);

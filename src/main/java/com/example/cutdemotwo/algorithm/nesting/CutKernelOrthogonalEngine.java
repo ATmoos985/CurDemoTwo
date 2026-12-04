@@ -120,10 +120,14 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
         List<NestingProblem.Part> itemTypes = req.parts().stream()
                 .filter(p -> p != null && p.quantity() > 0)
                 .toList();
+        long totalQty = itemTypes.stream().mapToLong(NestingProblem.Part::quantity).sum();
         try {
-            int threads = CutKernelGuillotineEngine.resolveThreads(Math.max(1, CutKernelGuillotineEngine.activeProcessCount() + 1));
-            String inputJson = buildProtocolJson(req, itemTypes, threads);
-            String rawOutput = executeNativeJson(inputJson, req.timeLimitSeconds(), false);
+            String rawOutput = executeNativeJson(
+                    (threads, budgetMs) -> buildProtocolJson(
+                            req, itemTypes, totalQty <= 20L ? 1 : threads, budgetMs),
+                    req.timeLimitSeconds(),
+                    CutKernelGuillotineEngine.nativeTimeLimitMs(req.timeLimitSeconds(), totalQty),
+                    false);
             return parseResponse(rawOutput, req, itemTypes);
         } catch (CancellationException cancelled) {
             throw cancelled;
@@ -149,10 +153,14 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
             return Optional.empty();
         }
         int timeLimitSec = Math.max(1, problem.timeLimitSeconds() > 0 ? problem.timeLimitSeconds() : 3);
+        long totalQty = itemTypes.stream().mapToLong(NestingProblem.Part::quantity).sum();
         try {
-            int threads = CutKernelGuillotineEngine.resolveThreads(Math.max(1, CutKernelGuillotineEngine.activeProcessCount() + 1));
-            String inputJson = CutKernelMultiBinCodec.buildProtocolJson(problem, bins, itemTypes, threads, true);
-            String rawOutput = executeNativeJson(inputJson, timeLimitSec, false);
+            String rawOutput = executeNativeJson(
+                    (threads, budgetMs) -> CutKernelMultiBinCodec.buildProtocolJson(
+                            problem, bins, itemTypes, totalQty <= 20L ? 1 : threads, true),
+                    timeLimitSec,
+                    CutKernelGuillotineEngine.nativeTimeLimitMs(timeLimitSec, totalQty),
+                    false);
             return Optional.of(CutKernelMultiBinCodec.parseResponse(rawOutput, problem, bins, itemTypes, getEngineType()));
         } catch (CancellationException cancelled) {
             throw cancelled;
@@ -163,20 +171,34 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
         }
     }
 
-    private String executeNativeJson(String inputJson, int timeLimitSeconds, boolean streamIncumbents) throws IOException {
+    private String executeNativeJson(
+            CutKernelGuillotineEngine.ProtocolJsonBuilder jsonBuilder,
+            int timeLimitSeconds,
+            long initialNativeBudgetMs,
+            boolean streamIncumbents
+    ) throws IOException {
         long acquireWaitMs = Math.max(2000L, Math.min(30_000L, timeLimitSeconds * 2000L));
         int poolLimit = CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
 
         if (daemonEnabled && daemonPool != null) {
-            CutKernelGuillotineEngine.incrementActiveProcesses();
+            int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
             try {
-                long timeLimitMs = CutKernelGuillotineEngine.nativeTimeLimitMs(timeLimitSeconds);
+                int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
                 return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
                                 CutKernelDaemonPool.KernelKind.GUILLOTINE,
                                 solverPath, memoryLimitMb, poolLimit, acquireWaitMs,
-                                inputJson, timeLimitMs, streamIncumbents),
+                                "", initialNativeBudgetMs, streamIncumbents),
+                        remainingMs -> {
+                            try {
+                                return jsonBuilder.build(threads, remainingMs);
+                            } catch (IOException e) {
+                                throw new java.io.UncheckedIOException(e);
+                            }
+                        },
                         streamIncumbents ? IncumbentStreamContext.current() : null);
+            } catch (java.io.UncheckedIOException ioWrap) {
+                throw ioWrap.getCause();
             } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
                 log.warn("cutkernel-orthogonal 常驻进程池回退至 -i/-o 运行路径：{}", fallback.getMessage());
             } catch (CancellationException cancelled) {
@@ -193,14 +215,15 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
         if (!CutKernelGuillotineEngine.acquirePermit(semaphore, acquireWaitMs)) {
             throw new IOException("自主正交内核并发队列繁忙，等待超时；请稍后重试");
         }
-        CutKernelGuillotineEngine.incrementActiveProcesses();
+        int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
         Path tmpDir = null;
         try {
             tmpDir = Files.createTempDirectory("ck_orthogonal_");
             Path solverLog = tmpDir.resolve("solver.log");
             Path inputFile = tmpDir.resolve("input.json");
             Path outputFile = tmpDir.resolve("output.json");
-            Files.writeString(inputFile, inputJson, StandardCharsets.UTF_8);
+            int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
+            Files.writeString(inputFile, jsonBuilder.build(threads, initialNativeBudgetMs), StandardCharsets.UTF_8);
 
             ProcessBuilder pb = new ProcessBuilder(CutKernelGuillotineEngine.buildNativeCommand(
                     solverPath, inputFile, outputFile, memoryLimitMb, System.getProperty("os.name", "")));
@@ -229,6 +252,15 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
     }
 
     static String buildProtocolJson(NestingProblem req, List<NestingProblem.Part> itemTypes, Integer threads) {
+        return buildProtocolJson(req, itemTypes, threads, CutKernelGuillotineEngine.nativeTimeLimitMs(req.timeLimitSeconds()));
+    }
+
+    static String buildProtocolJson(
+            NestingProblem req,
+            List<NestingProblem.Part> itemTypes,
+            Integer threads,
+            long nativeBudgetMs
+    ) {
         CoordinateFrame frame = CoordinateFrame.of(req);
         double activeL = frame.activeLength();
         long rollWUnits = CutKernelMultiBinCodec.nativeUnits(frame.width());
@@ -252,7 +284,7 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
         long rawTrimBottom = pack != null ? CutKernelMultiBinCodec.toUnitsRounded(Math.max(0.0, pack.trimBottomMm())) : 0L;
 
         ProtocolRequest payload = new ProtocolRequest(
-                "1", CutKernelGuillotineEngine.nativeTimeLimitMs(req.timeLimitSeconds()), threads,
+                "1", Math.max(150L, nativeBudgetMs), threads,
                 false, pack != null ? Math.max(0L, pack.stagnationMs()) : 0L,
                 rollWUnits, rollHUnits, horizontalFirst, true, req.material().continuesAfterRegion(),
                 frame.isRightOrigin(), frame.isMirrorY(),

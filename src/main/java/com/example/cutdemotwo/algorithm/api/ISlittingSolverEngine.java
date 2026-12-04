@@ -11,4 +11,5 @@ public interface ISlittingSolverEngine {
     String getEngineType();
     boolean isAvailable();
     SlittingResult solve(SlittingProblem problem);
+    default void warmUpAsync() {}
 }

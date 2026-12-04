@@ -98,6 +98,18 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
     }
 
     @Override
+    public void warmUpAsync() {
+        if (daemonEnabled && daemonPool != null && isAvailable()) {
+            daemonPool.prewarmAsync(
+                    CutKernelDaemonPool.KernelKind.IRREGULAR,
+                    solverPath,
+                    memoryLimitMb,
+                    Math.min(3, CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses))
+            );
+        }
+    }
+
+    @Override
     public EngineCapabilities capabilities() {
         return new EngineCapabilities(
                 getEngineType(),
@@ -141,7 +153,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         int timeLimitSec = Math.max(1, problem.timeLimitSeconds() > 0 ? problem.timeLimitSeconds() : 3);
         try {
             String rawOutput = executeNativeJson(
-                    threads -> CutKernelIrregularMultiBinCodec.buildProtocolJson(problem, bins, itemTypes, threads),
+                    (threads, budgetMs) -> CutKernelIrregularMultiBinCodec.buildProtocolJson(problem, bins, itemTypes, threads),
                     timeLimitSec,
                     false,
                     "MULTI_BIN"
@@ -184,7 +196,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
 
         try {
             String rawOutput = executeNativeJson(
-                    threads -> buildProtocolJson(problem, itemTypes, mode, threads),
+                    (threads, budgetMs) -> buildProtocolJson(problem, itemTypes, mode, threads, budgetMs),
                     problem.timeLimitSeconds(),
                     IncumbentStreamContext.hasListener(),
                     mode
@@ -204,7 +216,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
     }
 
     private String executeNativeJson(
-            java.util.function.IntFunction<String> jsonBuilder,
+            CutKernelGuillotineEngine.ProtocolJsonBuilder jsonBuilder,
             int timeLimitSeconds,
             boolean streamIncumbents,
             String modeTag
@@ -216,7 +228,6 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
             try {
                 int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
-                String inputJson = jsonBuilder.apply(threads);
                 long timeLimitMs = nativeTimeLimitMs(timeLimitSeconds);
                 return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
@@ -225,12 +236,21 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                                 memoryLimitMb,
                                 poolLimit,
                                 acquireWaitMs,
-                                inputJson,
+                                "",
                                 timeLimitMs,
                                 streamIncumbents
                         ),
+                        remainingMs -> {
+                            try {
+                                return jsonBuilder.build(threads, remainingMs);
+                            } catch (IOException e) {
+                                throw new java.io.UncheckedIOException(e);
+                            }
+                        },
                         streamIncumbents ? IncumbentStreamContext.current() : null
                 );
+            } catch (java.io.UncheckedIOException ioWrap) {
+                throw ioWrap.getCause();
             } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
                 log.warn("cutkernel-irregular ({}) 常驻进程池回退至 -i/-o 一次性运行路径：{}", modeTag, fallback.getMessage());
             } catch (CancellationException cancelled) {
@@ -261,7 +281,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             Path outputFile = tmpDir.resolve("output.json");
 
             int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
-            String inputJson = jsonBuilder.apply(threads);
+            String inputJson = jsonBuilder.build(threads, nativeTimeLimitMs(timeLimitSeconds));
             Files.writeString(inputFile, inputJson, StandardCharsets.UTF_8);
 
             ProcessBuilder pb = new ProcessBuilder(CutKernelGuillotineEngine.buildNativeCommand(
@@ -323,6 +343,16 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
     }
 
     static String buildProtocolJson(NestingProblem problem, List<Part> itemTypes, String mode, Integer threads) {
+        return buildProtocolJson(problem, itemTypes, mode, threads, nativeTimeLimitMs(problem.timeLimitSeconds()));
+    }
+
+    static String buildProtocolJson(
+            NestingProblem problem,
+            List<Part> itemTypes,
+            String mode,
+            Integer threads,
+            long nativeBudgetMs
+    ) {
         Shape matShape = problem.material().shape();
         double matW = problem.width();
         double matH = problem.height();
@@ -425,7 +455,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         ProtocolRequest payload = new ProtocolRequest(
                 "1",
                 mode,
-                nativeTimeLimitMs(problem.timeLimitSeconds()),
+                Math.max(150L, nativeBudgetMs),
                 threads,
                 streamIncumbents,
                 stagnationMs,

@@ -105,6 +105,18 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
     }
 
     @Override
+    public void warmUpAsync() {
+        if (daemonEnabled && daemonPool != null && isAvailable()) {
+            daemonPool.prewarmAsync(
+                    CutKernelDaemonPool.KernelKind.GUILLOTINE,
+                    solverPath,
+                    memoryLimitMb,
+                    Math.min(3, effectiveMaxConcurrentProcesses(maxConcurrentProcesses))
+            );
+        }
+    }
+
+    @Override
     public String getEngineType() {
         return "cutkernel-guillotine";
     }
@@ -144,10 +156,13 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         List<NestingProblem.Part> itemTypes = req.parts().stream()
                 .filter(p -> p != null && p.quantity() > 0)
                 .toList();
+        long totalQty = itemTypes.stream().mapToLong(NestingProblem.Part::quantity).sum();
         try {
-            int threads = resolveThreads(Math.max(1, ACTIVE_PROCESSES.get() + 1));
-            String inputJson = buildProtocolJson(req, itemTypes, threads);
-            String rawOutput = executeNativeJson(inputJson, req.timeLimitSeconds(), IncumbentStreamContext.hasListener());
+            String rawOutput = executeNativeJson(
+                    (threads, budgetMs) -> buildProtocolJson(req, itemTypes, threads, budgetMs),
+                    req.timeLimitSeconds(),
+                    nativeTimeLimitMs(req.timeLimitSeconds(), totalQty),
+                    IncumbentStreamContext.hasListener());
             return parseResponse(rawOutput, req, itemTypes);
         } catch (CancellationException cancelled) {
             throw cancelled;
@@ -177,10 +192,13 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         }
 
         int timeLimitSec = Math.max(1, problem.timeLimitSeconds() > 0 ? problem.timeLimitSeconds() : 3);
+        long totalQty = itemTypes.stream().mapToLong(NestingProblem.Part::quantity).sum();
         try {
-            int threads = resolveThreads(Math.max(1, ACTIVE_PROCESSES.get() + 1));
-            String inputJson = buildMultiBinProtocolJson(problem, bins, itemTypes, threads);
-            String rawOutput = executeNativeJson(inputJson, timeLimitSec, false);
+            String rawOutput = executeNativeJson(
+                    (threads, budgetMs) -> buildMultiBinProtocolJson(problem, bins, itemTypes, threads),
+                    timeLimitSec,
+                    nativeTimeLimitMs(timeLimitSec, totalQty),
+                    false);
             return Optional.of(parseMultiBinResponse(rawOutput, problem, bins, itemTypes));
         } catch (CancellationException cancelled) {
             throw cancelled;
@@ -193,21 +211,39 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         }
     }
 
-    private String executeNativeJson(String inputJson, int timeLimitSeconds, boolean streamIncumbents)
-            throws IOException, NativeExecException {
+    @FunctionalInterface
+    interface ProtocolJsonBuilder {
+        String build(int threads, long nativeBudgetMs) throws IOException;
+    }
+
+    private String executeNativeJson(
+            ProtocolJsonBuilder jsonBuilder,
+            int timeLimitSeconds,
+            long initialNativeBudgetMs,
+            boolean streamIncumbents
+    ) throws IOException, NativeExecException {
         long acquireWaitMs = Math.max(2000L, Math.min(30_000L, timeLimitSeconds * 2000L));
         int poolLimit = effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
 
         if (daemonEnabled && daemonPool != null) {
-            ACTIVE_PROCESSES.incrementAndGet();
+            int activeCount = ACTIVE_PROCESSES.incrementAndGet();
             try {
-                long timeLimitMs = nativeTimeLimitMs(timeLimitSeconds);
+                int threads = resolveThreads(activeCount);
                 return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
                                 CutKernelDaemonPool.KernelKind.GUILLOTINE,
                                 solverPath, memoryLimitMb, poolLimit, acquireWaitMs,
-                                inputJson, timeLimitMs, streamIncumbents),
+                                "", initialNativeBudgetMs, streamIncumbents),
+                        remainingMs -> {
+                            try {
+                                return jsonBuilder.build(threads, remainingMs);
+                            } catch (IOException e) {
+                                throw new java.io.UncheckedIOException(e);
+                            }
+                        },
                         streamIncumbents ? IncumbentStreamContext.current() : null);
+            } catch (java.io.UncheckedIOException ioWrap) {
+                throw ioWrap.getCause();
             } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
                 log.warn("cutkernel-guillotine 常驻进程池回退至 -i/-o 一次性运行路径：{}", fallback.getMessage());
             } catch (CancellationException cancelled) {
@@ -226,7 +262,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             throw new NativeExecException("自主直刀内核并发队列繁忙，等待超时；请稍后重试");
         }
 
-        ACTIVE_PROCESSES.incrementAndGet();
+        int activeCount = ACTIVE_PROCESSES.incrementAndGet();
         Path tmpDir = null;
         Path solverLog = null;
         try {
@@ -234,7 +270,8 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             solverLog = tmpDir.resolve("solver.log");
             Path inputFile = tmpDir.resolve("input.json");
             Path outputFile = tmpDir.resolve("output.json");
-            Files.writeString(inputFile, inputJson, StandardCharsets.UTF_8);
+            int threads = resolveThreads(activeCount);
+            Files.writeString(inputFile, jsonBuilder.build(threads, initialNativeBudgetMs), StandardCharsets.UTF_8);
 
             ProcessBuilder pb = new ProcessBuilder(buildNativeCommand(
                     solverPath, inputFile, outputFile, memoryLimitMb, System.getProperty("os.name", "")));
@@ -293,6 +330,16 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         double margin = Math.min(1.0, Math.max(0.55, requestedSeconds * 0.15));
         double budget = Math.max(0.50, requestedSeconds - margin);
         return Math.max(500L, Math.round(budget * 1000.0));
+    }
+
+    /** 规模感知原生时间预算：当总需求件数达到数千至万件时，额外为后处理（JSON/刀路/校验）预留缓冲。 */
+    static long nativeTimeLimitMs(int requestedSeconds, long totalQuantity) {
+        long base = nativeTimeLimitMs(requestedSeconds);
+        if (totalQuantity < 2000L) {
+            return base;
+        }
+        long extraPostMs = Math.min(500L, (totalQuantity - 1000L) / 20L);
+        return Math.max(400L, base - extraPostMs);
     }
 
     static int clampMemoryLimitMb(int configuredMb) {
@@ -375,6 +422,15 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
     }
 
     static String buildProtocolJson(NestingProblem req, List<NestingProblem.Part> itemTypes, Integer threads) {
+        return buildProtocolJson(req, itemTypes, threads, nativeTimeLimitMs(req.timeLimitSeconds()));
+    }
+
+    static String buildProtocolJson(
+            NestingProblem req,
+            List<NestingProblem.Part> itemTypes,
+            Integer threads,
+            long nativeBudgetMs
+    ) {
         CoordinateFrame frame = CoordinateFrame.of(req);
         double activeL = frame.activeLength();
         long rollWUnits = CutKernelMultiBinCodec.nativeUnits(frame.width());
@@ -398,7 +454,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         long rawTrimTop = pack != null ? CutKernelMultiBinCodec.toUnitsRounded(Math.max(0.0, pack.trimTopMm())) : 0L;
         long rawTrimBottom = pack != null ? CutKernelMultiBinCodec.toUnitsRounded(Math.max(0.0, pack.trimBottomMm())) : 0L;
         ProtocolRequest payload = new ProtocolRequest(
-                "1", nativeTimeLimitMs(req.timeLimitSeconds()), threads,
+                "1", Math.max(150L, nativeBudgetMs), threads,
                 IncumbentStreamContext.hasListener(),
                 pack != null ? Math.max(0L, pack.stagnationMs()) : 0L,
                 rollWUnits, rollHUnits, horizontalFirst, req.material().continuesAfterRegion(),

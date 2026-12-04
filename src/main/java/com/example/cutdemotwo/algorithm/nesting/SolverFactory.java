@@ -80,6 +80,13 @@ public class SolverFactory implements NestingSolver {
                 .sorted(Comparator.comparing(EngineCapabilities::id)).toList();
     }
 
+    @Override
+    public void warmUpAsync() {
+        for (ICutSolverEngine engine : engineMap.values()) {
+            engine.warmUpAsync();
+        }
+    }
+
     /** Validation/selection only: does not execute an engine or mutate business data. */
     private record Selection(String requested, ICutSolverEngine engine, String fallbackReason) {}
 

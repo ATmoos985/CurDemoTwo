@@ -384,6 +384,17 @@ void initContextMaterialAndExclusions(PreparedContext& ctx, const IrregularReque
     }
 }
 
+bool hasFractionalQuantError(const std::vector<Point2D>& pts) {
+    for (const auto& pt : pts) {
+        double sx = pt.x * SCALE;
+        double sy = pt.y * SCALE;
+        if (std::abs(sx - std::llround(sx)) > 1e-4 || std::abs(sy - std::llround(sy)) > 1e-4) {
+            return true;
+        }
+    }
+    return false;
+}
+
 PreparedContext buildPreparedContext(const IrregularRequest& req) {
     PreparedContext ctx;
     ctx.req = req;
@@ -480,12 +491,20 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
             po.proxyOuter = buildConservativeProxy(po.exactOuter, proxyCap, &proxySimp);
             if (proxySimp) typeSanitized = true;
 
-            po.collOuter = (ctx.gapHalfPad64 > 0)
-                ? inflateConservative(po.proxyOuter, static_cast<double>(ctx.gapHalfPad64), proxyCap)
-                : po.proxyOuter;
+            // Non-90° rotated or fractional-coordinate polygons suffer up to +-0.005 mm rounding at SCALE=100;
+            // inflate collOuter by 0.02 mm (2 units) so touching slanted edges never overlap in Java double Area.
+            bool needsQuantPad = (normAngleDeg(so.angleDeg) % 90 != 0) || hasFractionalQuantError(so.outer);
+            po.quantPadded = needsQuantPad;
+            if (ctx.gapHalfPad64 > 0) {
+                po.collOuter = inflateConservative(po.proxyOuter, static_cast<double>(ctx.gapHalfPad64), proxyCap);
+            } else if (needsQuantPad) {
+                po.collOuter = inflateConservative(po.proxyOuter, 2.0, proxyCap);
+            } else {
+                po.collOuter = po.proxyOuter;
+            }
             po.collBbox = computeBbox(po.collOuter);
             po.proxyConvex = decomposeConvexCCW(po.proxyOuter);
-            po.collConvex = (ctx.gapHalfPad64 > 0) ? decomposeConvexCCW(po.collOuter) : po.proxyConvex;
+            po.collConvex = (ctx.gapHalfPad64 > 0 || needsQuantPad) ? decomposeConvexCCW(po.collOuter) : po.proxyConvex;
             po.collAreaMm2 = polygonAreaMm2(po.collOuter);
             po.cdeProxy = buildCdeShapeProxy(po);
             pit.orientations.push_back(std::move(po));

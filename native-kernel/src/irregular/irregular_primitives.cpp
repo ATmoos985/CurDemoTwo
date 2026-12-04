@@ -179,6 +179,8 @@ bool validateSolutionExact(const PreparedContext& ctx, const std::vector<Placeme
     std::vector<int> counts(ctx.itemTypes.size(), 0);
     std::vector<int> groupAngle(ctx.numOrientGroups, -1);
     std::vector<Clipper2Lib::Paths64> worldPolys(placements.size());
+    std::vector<Clipper2Lib::Paths64> quantSafePolys(placements.size());
+    bool anyQuantPadded = false;
     for (size_t i = 0; i < placements.size(); ++i) {
         const auto& p = placements[i];
         if (p.typeIdx < 0 || p.typeIdx >= static_cast<int>(ctx.itemTypes.size())) {
@@ -213,6 +215,16 @@ bool validateSolutionExact(const PreparedContext& ctx, const std::vector<Placeme
             return false;
         }
         worldPolys[i] = buildWorldExactPaths(ori, p.x64, p.y64);
+        if (ori.quantPadded && ctx.effectiveGapMm <= 1e-6) {
+            anyQuantPadded = true;
+            Clipper2Lib::Paths64 qp;
+            qp.reserve(1 + ori.collHoles.size());
+            qp.push_back(Clipper2Lib::TranslatePath(ori.collOuter, p.x64, p.y64));
+            for (const auto& h : ori.collHoles) {
+                qp.push_back(Clipper2Lib::TranslatePath(h, p.x64, p.y64));
+            }
+            quantSafePolys[i] = std::move(qp);
+        }
         IRect eb{p.x64 + ori.exactBbox.minX, p.y64 + ori.exactBbox.minY,
                  p.x64 + ori.exactBbox.maxX, p.y64 + ori.exactBbox.maxY};
         for (size_t ei = 0; ei < ctx.exclusions.size(); ++ei) {
@@ -251,6 +263,14 @@ bool validateSolutionExact(const PreparedContext& ctx, const std::vector<Placeme
             if (overlapAreaExactMm2(worldPolys[i], worldPolys[j]) > 0.0) {
                 if (errOut) *errOut = "Piece overlap";
                 return false;
+            }
+            if (anyQuantPadded && ctx.effectiveGapMm <= 1e-6 && (oriA.quantPadded || oriB.quantPadded)) {
+                const auto& paPoly = oriA.quantPadded ? quantSafePolys[i] : worldPolys[i];
+                const auto& pbPoly = oriB.quantPadded ? quantSafePolys[j] : worldPolys[j];
+                if (overlapAreaExactMm2(paPoly, pbPoly) > 0.0) {
+                    if (errOut) *errOut = "Piece quantization overlap";
+                    return false;
+                }
             }
             if (ctx.effectiveGapMm > 1e-6 &&
                 violatesMinGapExact(oriA, pa.x64, pa.y64, oriB, pb.x64, pb.y64, ctx.effectiveGapMm)) {

@@ -645,4 +645,31 @@ class CutKernelIrregularEngineTests {
         NestingResult failed = NestingResult.failure("FAILED", "err", "cutkernel-irregular", 12L);
         assertNull(failed.processDiagnostics());
     }
+
+    @Test
+    void freeRotation36TightHeight360PassesPolygonValidator() {
+        CutKernelIrregularEngine engine = new CutKernelIrregularEngine();
+        Assumptions.assumeTrue(engine.isAvailable(), "cutkernel_irregular.exe 不可用时跳过");
+        List<Integer> angles36 = java.util.stream.IntStream.range(0, 36).map(i -> i * 10).boxed().toList();
+        PartRule rule36 = new PartRule(null, null, null, null, angles36);
+        Shape tri = new Shape("POLYGON", 220, 130,
+                List.of(new Point(0, 0), new Point(220, 0), new Point(70, 130)), List.of());
+        Shape lShape = new Shape("POLYGON", 180, 150,
+                List.of(new Point(0, 0), new Point(180, 0), new Point(180, 60),
+                        new Point(60, 60), new Point(60, 150), new Point(0, 150)), List.of());
+        NestingProblem prob = new NestingProblem(
+                "1", "mm",
+                new Material("FREE36-H360", Shape.rectangle(800, 360), List.of(), false),
+                List.of(
+                        new Part(1, "Tri", tri, 8, true, null, rule36),
+                        new Part(2, "L-Shape", lShape, 6, true, null, rule36)
+                ),
+                contourProcess("left-top", 0.0, 0.0),
+                "cutkernel-irregular", 3
+        );
+        SolverFactory factory = new SolverFactory(List.of(engine), true);
+        NestingResult res = factory.solve(prob);
+        assertTrue(res.feasible(), "36角自由旋转紧约束 800x360 必须通过 Java 多边形终检: " + res.message());
+        assertEquals(14, res.placements().size(), "应排满全部 14 件异形裁片");
+    }
 }

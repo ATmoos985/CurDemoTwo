@@ -7,10 +7,14 @@ import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
 import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -147,6 +151,50 @@ class CutKernelOrthogonalEngineTests {
             if (sec >= 3) {
                 assertTrue(margin >= 550L, "总时限 " + sec + "s 至少应预留 550ms 退出缓冲，实际=" + margin);
             }
+        }
+    }
+
+    @Test
+    void scaleAwareNativeTimeLimitReservesPostProcessingMargin() {
+        assertTrue(CutKernelGuillotineEngine.nativeTimeLimitMs(2, 10_000) <= 1050L,
+                "10,000 件 2s 任务应为后处理预留足够时间");
+        assertTrue(CutKernelGuillotineEngine.nativeTimeLimitMs(5, 2_000) <= 4250L,
+                "2,000 件 5s 任务应扣减规模后处理缓冲");
+        assertEquals(CutKernelGuillotineEngine.nativeTimeLimitMs(2),
+                CutKernelGuillotineEngine.nativeTimeLimitMs(2, 100),
+                "小批量任务不应触发大规模额外扣减");
+    }
+
+    @Test
+    void daemonPoolDynamicBudgetSubtractsWaitTime() throws Exception {
+        Path exe = Path.of("data/solver/cutkernel_guillotine.exe").toAbsolutePath();
+        Assumptions.assumeTrue(Files.isRegularFile(exe), "cutkernel_guillotine.exe 不可用时跳过");
+        NestingProblem prob = new NestingProblem(
+                "1", "mm",
+                new NestingProblem.Material("M1", NestingProblem.Shape.rectangle(1000.0, 800.0), List.of(), false, null),
+                List.of(new NestingProblem.Part(1, "P1", NestingProblem.Shape.rectangle(300.0, 200.0), 4, true, false, null)),
+                new NestingProblem.Process("ORTHOGONAL", "SHEET", "left-top", "none", 0, 0, 0, 0, "MAXIMIZE_PIECE_AREA", 0),
+                "cutkernel-orthogonal", 2, null);
+        long initialBudgetMs = 1500L;
+        AtomicLong observedBudgetMs = new AtomicLong(-1L);
+        try (CutKernelDaemonPool pool = new CutKernelDaemonPool()) {
+            CutKernelDaemonPool.DaemonRequest req = new CutKernelDaemonPool.DaemonRequest(
+                    CutKernelDaemonPool.KernelKind.GUILLOTINE,
+                    exe.toString(),
+                    1024,
+                    2,
+                    2000L,
+                    CutKernelOrthogonalEngine.buildProtocolJson(prob, prob.parts(), 1, initialBudgetMs),
+                    initialBudgetMs,
+                    false
+            );
+            String resp = pool.execute(req, budgetMs -> {
+                observedBudgetMs.set(budgetMs);
+                return CutKernelOrthogonalEngine.buildProtocolJson(prob, prob.parts(), 1, budgetMs);
+            }, null);
+            assertNotNull(resp);
+            assertTrue(observedBudgetMs.get() >= 150L && observedBudgetMs.get() <= initialBudgetMs,
+                    "动态预算应位于 [150, initialBudgetMs] 之间，实际=" + observedBudgetMs.get());
         }
     }
 }

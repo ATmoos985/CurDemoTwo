@@ -118,6 +118,7 @@ struct PreparedOri {
     std::vector<ConvexPoly> proxyConvex;
     CdeShapeProxy cdeProxy;
     double exactAreaMm2 = 0.0, collAreaMm2 = 0.0;
+    bool quantPadded = false;
 };
 
 struct PreparedItemType {

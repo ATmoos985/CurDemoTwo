@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongFunction;
 
 /**
  * 自主可控 C++20 二维内核（直刀与异形 {@code --daemon}）常驻温热进程池。
@@ -52,6 +53,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(CutKernelDaemonPool.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final long DEFAULT_TIMEOUT_MARGIN_MS = 5_000L;
+    private static final long READY_HANDSHAKE_WAIT_MS = 4_000L;
     private static final long GRACEFUL_SHUTDOWN_WAIT_MS = 350L;
     private static final long FORCE_KILL_WAIT_MS = 1_500L;
     private static final int MAX_STDERR_CHARS = 4096;
@@ -218,6 +220,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
     private final KindPool irregularPool = new KindPool(KernelKind.IRREGULAR);
     private final AtomicLong slotSeq = new AtomicLong(1);
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final CopyOnWriteArrayList<Thread> prewarmThreads = new CopyOnWriteArrayList<>();
 
     public CutKernelDaemonPool() {
         LIVE_POOLS.add(new WeakReference<>(this));
@@ -231,6 +234,20 @@ public class CutKernelDaemonPool implements AutoCloseable {
             IncumbentStreamContext.IncumbentListener listener
     ) throws DaemonFallbackException, DaemonTimeoutException, IOException {
         Objects.requireNonNull(request, "request");
+        return execute(request, ignored -> request.requestJson(), listener);
+    }
+
+    /**
+     * 通过常驻进程池执行单次求解请求，并在完成槽位排队与冷启动后按实际剩余时间动态重算请求 JSON 中的原生时限，
+     * 避免高并发排队或冷启动开销导致原生进程超跑并被作业硬时限中断。
+     */
+    public String execute(
+            DaemonRequest request,
+            LongFunction<String> requestJsonForBudgetMs,
+            IncumbentStreamContext.IncumbentListener listener
+    ) throws DaemonFallbackException, DaemonTimeoutException, IOException {
+        Objects.requireNonNull(request, "request");
+        Objects.requireNonNull(requestJsonForBudgetMs, "requestJsonForBudgetMs");
         ComputationCancellation.check();
         if (closed.get()) {
             throw new DaemonFallbackException("常驻进程池已关闭，回退一次性进程模式");
@@ -243,6 +260,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
             throw new IOException("求解内核可执行文件不存在或不可执行: " + request.executablePath());
         }
 
+        long entryNanos = System.nanoTime();
         KindPool pool = poolFor(request.kind());
         int poolLimit = Math.max(1, Math.min(16, request.maxPoolSize()));
         Semaphore semaphore = resolvePermitSemaphore(pool, poolLimit);
@@ -252,7 +270,21 @@ public class CutKernelDaemonPool implements AutoCloseable {
         boolean returnToPool = false;
         try {
             slot = borrowOrCreateSlot(pool, request.executablePath(), request.memoryLimitMb());
-            String responseJson = sendAndAwaitResponse(slot, request, listener);
+            long spentMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - entryNanos));
+            long remainingBudgetMs = Math.max(150L, request.timeLimitMs() - spentMs);
+            String effectiveJson = requestJsonForBudgetMs.apply(remainingBudgetMs);
+            DaemonRequest effectiveRequest = new DaemonRequest(
+                    request.kind(),
+                    request.executablePath(),
+                    request.memoryLimitMb(),
+                    request.maxPoolSize(),
+                    request.acquireWaitMs(),
+                    effectiveJson,
+                    remainingBudgetMs,
+                    request.timeoutMarginMs(),
+                    request.streamIncumbents()
+            );
+            String responseJson = sendAndAwaitResponse(slot, effectiveRequest, listener);
             boolean reused = slot.completedRequests.getAndIncrement() > 0;
             if (reused) {
                 pool.reuseCount.incrementAndGet();
@@ -320,11 +352,45 @@ public class CutKernelDaemonPool implements AutoCloseable {
         drainPool(poolFor(kind));
     }
 
+    /** 后台异步预热指定数量常驻子进程槽位，消除突发高并发时的 Windows 进程冷启动延迟。 */
+    public void prewarmAsync(KernelKind kind, String executablePath, int memoryLimitMb, int count) {
+        if (closed.get() || count <= 0 || executablePath == null || executablePath.isBlank()) {
+            return;
+        }
+        Path exe = Path.of(executablePath);
+        if (!Files.isRegularFile(exe) || !Files.isExecutable(exe)) {
+            return;
+        }
+        int target = Math.min(count, 4);
+        KindPool pool = poolFor(kind);
+        Thread t = new Thread(() -> {
+            try {
+                for (int i = 0; i < target && !closed.get() && liveSlotCount(kind) < target; i++) {
+                    DaemonSlot slot = createSlot(pool, executablePath, memoryLimitMb);
+                    if (closed.get() || !pool.idleSlots.offer(slot)) {
+                        destroySlot(pool, slot);
+                        break;
+                    }
+                }
+            } catch (DaemonFallbackException | RuntimeException ignored) {
+            } finally {
+                prewarmThreads.remove(Thread.currentThread());
+            }
+        }, "ck-daemon-prewarm-" + kind.name().toLowerCase(Locale.ROOT));
+        t.setDaemon(true);
+        prewarmThreads.add(t);
+        t.start();
+    }
+
     @PreDestroy
     public void shutdown() {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
+        for (Thread t : prewarmThreads) {
+            t.interrupt();
+        }
+        prewarmThreads.clear();
         drainPool(guillotinePool);
         drainPool(irregularPool);
         LIVE_POOLS.removeIf(ref -> {
@@ -420,9 +486,72 @@ public class CutKernelDaemonPool implements AutoCloseable {
                 throw new DaemonFallbackException(
                         "--daemon 进程启动即退出 (exitCode=" + code + ")" + (err.isEmpty() ? "" : ": " + err));
             }
+            if (!isScriptExecutable(executablePath)) {
+                awaitReadyBanner(pool, slot, READY_HANDSHAKE_WAIT_MS);
+            }
             return slot;
         } catch (IOException startError) {
             throw new DaemonFallbackException("启动 --daemon 常驻进程失败，回退一次性进程模式", startError);
+        }
+    }
+
+    private static boolean isScriptExecutable(String executablePath) {
+        if (executablePath == null) {
+            return false;
+        }
+        String lower = executablePath.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".cmd") || lower.endsWith(".bat") || lower.endsWith(".sh");
+    }
+
+    private void awaitReadyBanner(
+            KindPool pool,
+            DaemonSlot slot,
+            long maxWaitMs
+    ) throws DaemonFallbackException {
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(100L, maxWaitMs));
+        try {
+            while (true) {
+                ComputationCancellation.check();
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    return;
+                }
+                long pollMs = Math.min(IsolatedProcessRunner.DEFAULT_POLL_MILLIS,
+                        Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
+                Object item;
+                try {
+                    item = slot.stdoutLines.poll(pollMs, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new CancellationException("计算收到停止请求");
+                }
+                if (item == null) {
+                    continue;
+                }
+                if (item == EOF_SENTINEL) {
+                    int exitCode = awaitExitCodeBrief(slot.process);
+                    String err = slot.stderrSummary();
+                    destroySlot(pool, slot);
+                    throw new DaemonFallbackException(
+                            "--daemon 进程在就绪握手前退出 (exitCode=" + exitCode + ")"
+                                    + (err.isEmpty() ? "" : "，stderr=" + err));
+                }
+                String line = ((String) item).trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                try {
+                    JsonNode node = JSON.readTree(line);
+                    if (node != null && node.isObject() && "ready".equals(node.path("event").asText(""))) {
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+                return;
+            }
+        } catch (CancellationException cancelled) {
+            destroySlot(pool, slot);
+            throw cancelled;
         }
     }
 
@@ -506,6 +635,9 @@ public class CutKernelDaemonPool implements AutoCloseable {
             }
             if (node.has("event")) {
                 String event = node.path("event").asText("");
+                if ("ready".equals(event) || "pong".equals(event)) {
+                    continue;
+                }
                 if ("incumbent".equals(event)) {
                     dispatchIncumbent(node, listener);
                     continue;
