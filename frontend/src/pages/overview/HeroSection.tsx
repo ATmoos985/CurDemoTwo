@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { OverviewSceneId } from '../../store/overviewSceneSettings';
 import { BrandCanvas } from './BrandCanvas';
 import { CutPathReplay } from './CutPathReplay';
@@ -19,10 +19,21 @@ interface HeroSectionProps {
   visibleScenes: readonly WorkshopSceneConfig[];
   view: RoomView;
   motionEnabled: boolean;
+  transitionDir?: -1 | 1;
+  transitionSeq?: number;
   onOpen: (next: RoomView, button: HTMLButtonElement) => void;
   onClose: () => void;
   onSelectScene: (id: OverviewSceneId) => void;
   onStepScene: (delta: -1 | 1) => void;
+}
+
+interface OutgoingGhost {
+  id: string;
+  src: string;
+  width: number;
+  height: number;
+  dir: -1 | 1;
+  seq: number;
 }
 
 export function HeroSection({
@@ -30,12 +41,16 @@ export function HeroSection({
   visibleScenes,
   view,
   motionEnabled,
+  transitionDir = 1,
+  transitionSeq = 0,
   onOpen,
   onClose,
   onSelectScene,
   onStepScene
 }: HeroSectionProps) {
   const [contours, setContours] = useState(false);
+  const [ghost, setGhost] = useState<OutgoingGhost | null>(null);
+  const prevSceneRef = useRef<{ id: string; src: string; width: number; height: number } | null>(null);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const portrait = useSyncExternalStore(
     watchPortrait,
@@ -43,6 +58,19 @@ export function HeroSection({
     () => false
   );
   const sheet = portrait ? scene.portraitSheet : scene.landscapeSheet;
+  const currentSrc = portrait ? scene.tallPhoto : scene.widePhoto;
+
+  useEffect(() => {
+    const prev = prevSceneRef.current;
+    prevSceneRef.current = { id: scene.id, src: currentSrc, width: sheet.width, height: sheet.height };
+    if (!motionEnabled || !prev || prev.id === scene.id) {
+      setGhost(null);
+      return;
+    }
+    setGhost({ ...prev, dir: transitionDir, seq: transitionSeq });
+    const timer = window.setTimeout(() => setGhost(null), 400);
+    return () => window.clearTimeout(timer);
+  }, [scene.id, currentSrc, sheet.width, sheet.height, motionEnabled, transitionDir, transitionSeq]);
   const draw = useMemo(
     () => createPatternTrace(sheet, scene.traceStyle),
     [sheet, scene.traceStyle]
@@ -76,10 +104,23 @@ export function HeroSection({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <div className="cp-room-photo-plane">
+      {ghost && motionEnabled && (
+        <div
+          key={`ghost-${ghost.id}-${ghost.seq}`}
+          className="cp-room-ghost-plane"
+          data-exit-dir={ghost.dir > 0 ? 'next' : 'prev'}
+          aria-hidden="true"
+        >
+          <img src={ghost.src} width={ghost.width} height={ghost.height} alt="" />
+        </div>
+      )}
+      <div
+        key={`plane-${scene.id}-${transitionSeq}`}
+        className="cp-room-photo-plane"
+        data-enter-dir={motionEnabled && transitionSeq > 0 ? (transitionDir > 0 ? 'next' : 'prev') : undefined}
+      >
         <img
-          key={scene.id + (portrait ? '-tall' : '-wide')}
-          src={portrait ? scene.tallPhoto : scene.widePhoto}
+          src={currentSrc}
           width={sheet.width}
           height={sheet.height}
           fetchPriority="high"

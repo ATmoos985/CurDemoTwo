@@ -3,10 +3,9 @@ import {
   drawDraftingMat,
   drawGrainArrow,
   drawPieceLabel,
-  easeInOutCubic,
-  easeOutCubic,
   getPalette,
-  lerp
+  lerp,
+  smoothCycleEnvelope
 } from './scenePalette';
 
 type Pt = [number, number];
@@ -245,13 +244,9 @@ export function drawGarmentMarkerBed(
   widthLabel = '1600 mm'
 ) {
   const pal = getPalette(dark);
-  const cycle = reduced ? 5.6 : timeSec % 7.2;
-
-  // Phase 1 (0..1.0): loose spread; Phase 2 (1.0..3.2): tight compaction;
-  // Phase 3 (3.2..4.4): gap-fill inserts; Phase 4 (4.4..7.2): compacted hold + saved cloth highlight
-  const compactT = reduced ? 1 : easeInOutCubic((cycle - 0.9) / 2.3);
-  const gapFillT = reduced ? 1 : easeOutCubic((cycle - 3.1) / 1.1);
-  const savedGlowT = reduced ? 1 : easeOutCubic((cycle - 3.6) / 0.9);
+  const { packT: compactT, detailT } = smoothCycleEnvelope(timeSec, reduced, 8.8);
+  const gapFillT = detailT;
+  const savedGlowT = detailT;
 
   const stageText =
     compactT < 0.08

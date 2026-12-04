@@ -42,13 +42,17 @@
 .cp-room-user-corner { position: fixed; top: 12px; right: 14px; z-index: 40; }
 .cp-room-user-corner .mp-account-trigger { background: #fff; border: 1px solid #dfdbea; box-shadow: 0 2px 10px #14102d26; }
 .cp-room-stage, .cp-room-visual { position: relative; height: 100%; width: 100%; overflow: hidden; isolation: isolate; }
-.cp-room-stage { background: var(--room-stage-bg, #d9d2e2); }
+.cp-room-stage { background: var(--room-stage-bg, #d9d2e2); transition: background-color .42s cubic-bezier(.22, 1, .36, 1); }
 .cp-room-visual { container-type: size; color: #1b1929; }
-.cp-room-photo-plane {
+.cp-room-photo-plane,
+.cp-room-ghost-plane {
   position: absolute; top: 0; left: 74%; width: max(100cqw, 177.684cqh); aspect-ratio: 1672 / 941;
   transform: translateX(-74%); transform-origin: center;
 }
-.cp-room-photo-plane > img, .cp-room-toolpath { display: block; width: 100%; height: 100%; }
+.cp-room-ghost-plane { pointer-events: none; z-index: 0; }
+.cp-room-photo-plane { z-index: 1; }
+.cp-room-photo-plane > img, .cp-room-ghost-plane > img, .cp-room-toolpath { display: block; width: 100%; height: 100%; }
+.cp-room-photo-plane > img { position: relative; z-index: 0; }
 .cp-brand-page:is([data-room-view="slitting"],[data-room-view="nesting"],[data-room-view="quality"],[data-room-view="offcut"],[data-room-view="workflow"]) .cp-room-photo-plane > img {
   transform: scale(1.2);
   transform-origin: var(--detail-origin);
@@ -92,7 +96,7 @@
   .cp-brand-page .cp-room-arrow { display: inline-flex; }
 }
 .cp-brand-page .cp-room-pin {
-  position: absolute; display: inline-flex; align-items: center; gap: 5px; min-height: 44px;
+  position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 5px; min-height: 44px;
   padding: 0; border: 0; color: #1c1930; background: transparent;
   transform: translate(-14px,-50%); white-space: nowrap;
 }
@@ -105,17 +109,17 @@
   display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 15px;
   font-size: 13px; font-weight: 600; border: 1px solid #dfdbea; border-radius: 9px; background: #fff; color: #272335;
 }
-.cp-brand-page .cp-room-layer { position: absolute; left: max(16px,3cqw); bottom: max(18px,env(safe-area-inset-bottom)); }
+.cp-brand-page .cp-room-layer { position: absolute; z-index: 4; left: max(16px,3cqw); bottom: max(18px,env(safe-area-inset-bottom)); }
 .cp-room-layer i { width: 26px; height: 16px; padding: 3px; border-radius: 10px; background: #9996a3; }
 .cp-room-layer i::after { content: ''; display: block; width: 10px; height: 10px; border-radius: 50%; background: white; }
 .cp-room-layer[aria-pressed="true"] i { background: #4e48ca; }
 .cp-room-layer[aria-pressed="true"] i::after { transform: translateX(10px); }
-.cp-room-foot { position: absolute; bottom: max(18px,env(safe-area-inset-bottom)); right: max(16px,3cqw); display: flex; gap: 8px; }
+.cp-room-foot { position: absolute; z-index: 4; bottom: max(18px,env(safe-area-inset-bottom)); right: max(16px,3cqw); display: flex; gap: 8px; }
 .cp-room-foot .cp-room-library, .cp-replay-actions button:first-child { background: #292536; color: white; border-color: #292536; }
 .cp-room-library small { font: 12px var(--brand-mono); color: #e0dcec; }
 .cp-room-foot a:hover, .cp-cut-controls button:hover:enabled { box-shadow: 0 2px 8px #28233a33; }
 .cp-room-inspector {
-  position: absolute; right: clamp(12px,2vw,40px); bottom: clamp(12px,3vh,44px);
+  position: absolute; z-index: 6; right: clamp(12px,2vw,40px); bottom: clamp(12px,3vh,44px);
   width: min(49%, 720px); max-height: calc(100% - 32px); overflow: auto;
   overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--brand-rule);
   border-radius: 14px; background: var(--brand-surface); box-shadow: 0 16px 54px #211b3926;
@@ -139,10 +143,10 @@
 .cp-room-inspector .cp-workshop-flow li { padding: 18px 12px; }
 .cp-room-inspector .cp-workshop-flow li:nth-child(even) { border-inline-end: 0; }
 .cp-room-inspector .cp-workshop-flow li:nth-child(-n+2) { border-block-end: 1px solid var(--brand-rule); }
-.cp-replay-plane { pointer-events: none; }
+.cp-replay-plane { pointer-events: none; z-index: 3; }
 .cp-tool-guide { stroke: var(--tool-guide-stroke, #342664); stroke-width: 1.4px; fill: var(--tool-guide-fill, #9d95e853); vector-effect: non-scaling-stroke; }
-.cp-tool-cut { fill: none; stroke: var(--tool-cut-color, #fe6c26); stroke-width: 4; stroke-linejoin: round; }
-.cp-cut-controls { position: absolute; bottom: max(20px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+.cp-tool-cut { fill: none; stroke: var(--tool-cut-color, #fe6c26); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.cp-cut-controls { position: absolute; z-index: 5; bottom: max(20px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
   width: min(490px,calc(100% - 28px)); padding: 16px 20px; background: #fffcfb; border-radius: 14px; color: #262133; box-shadow: 0 12px 44px #2620393b; }
 .cp-cut-heading, .cp-cut-heading > div, .cp-replay-actions { display: flex; align-items: center; gap: 10px; }
 .cp-cut-heading { justify-content: space-between; }
@@ -163,10 +167,25 @@
 @media (prefers-reduced-motion: no-preference) {
   .cp-brand-page[data-motion="on"] .cp-room-photo-plane > img { transition: transform .38s ease-out; }
   .cp-brand-page[data-motion="on"] .cp-room-inspector:not([hidden]) { animation: cp-inspect-in .26s ease-out; }
+  .cp-brand-page[data-motion="on"] .cp-room-switcher-tab,
+  .cp-brand-page[data-motion="on"] .cp-room-switcher-step,
+  .cp-brand-page[data-motion="on"] .cp-room-arrow { transition: background-color .18s ease, color .18s ease, border-color .18s ease, transform .18s ease; }
+  .cp-brand-page[data-motion="on"] .cp-room-arrow:active { transform: translateY(-50%) scale(.93); }
+  .cp-brand-page[data-motion="on"] .cp-room-photo-plane[data-enter-dir="next"] > img { animation: cp-scene-in-next .40s cubic-bezier(.22, 1, .36, 1) both; }
+  .cp-brand-page[data-motion="on"] .cp-room-photo-plane[data-enter-dir="prev"] > img { animation: cp-scene-in-prev .40s cubic-bezier(.22, 1, .36, 1) both; }
+  .cp-brand-page[data-motion="on"] .cp-room-ghost-plane[data-exit-dir="next"] > img { animation: cp-scene-out-next .36s cubic-bezier(.22, 1, .36, 1) forwards; }
+  .cp-brand-page[data-motion="on"] .cp-room-ghost-plane[data-exit-dir="prev"] > img { animation: cp-scene-out-prev .36s cubic-bezier(.22, 1, .36, 1) forwards; }
+  .cp-brand-page[data-motion="on"] .cp-room-photo-plane[data-enter-dir] .cp-room-pin { animation: cp-pin-in .32s cubic-bezier(.22, 1, .36, 1) .08s both; }
 }
 @keyframes cp-inspect-in { from { opacity: .45; transform: translateY(12px); } }
+@keyframes cp-scene-in-next { from { opacity: 0; transform: translate3d(38px, 0, 0) scale(1.012); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes cp-scene-in-prev { from { opacity: 0; transform: translate3d(-38px, 0, 0) scale(1.012); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes cp-scene-out-next { from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } to { opacity: 0; transform: translate3d(-38px, 0, 0) scale(.988); } }
+@keyframes cp-scene-out-prev { from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } to { opacity: 0; transform: translate3d(38px, 0, 0) scale(.988); } }
+@keyframes cp-pin-in { from { opacity: 0; } to { opacity: 1; } }
 @media (max-aspect-ratio: 19/20) {
-  .cp-room-photo-plane { left: 50%; top: 50%; width: max(100cqw,56.25cqh); aspect-ratio: 9/16; transform: translate(-50%,-50%); }
+  .cp-room-photo-plane,
+  .cp-room-ghost-plane { left: 50%; top: 50%; width: max(100cqw,56.25cqh); aspect-ratio: 9/16; transform: translate(-50%,-50%); }
   .cp-room-intro { top: max(16px,4cqh); left: 5cqw; }
   .cp-room-intro h1 span { font-size: clamp(44px,10cqw,86px); }
   .cp-room-intro p { font-size: 12px; margin-top: 7px; }
@@ -187,8 +206,10 @@
 }
 @media (min-aspect-ratio: 12/5) {
   .cp-room-visual { background: var(--room-wide-bg, linear-gradient(120deg,#d4ccdf,#dcd5e6)); }
-  .cp-room-photo-plane { width: 225cqh; left: auto; right: 0; transform: none; }
-  .cp-room-photo-plane > img { mask-image: linear-gradient(to right,transparent,#000 16%); }
+  .cp-room-photo-plane,
+  .cp-room-ghost-plane { width: 225cqh; left: auto; right: 0; transform: none; }
+  .cp-room-photo-plane > img,
+  .cp-room-ghost-plane > img { mask-image: linear-gradient(to right,transparent,#000 16%); }
 }
 @media (max-width: 780px), (max-aspect-ratio: 19/20) {
   .cp-room-inspector { width: min(100% - 16px,620px); right: 8px; bottom: max(8px,env(safe-area-inset-bottom)); max-height: 76dvh; }

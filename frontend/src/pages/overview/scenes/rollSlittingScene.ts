@@ -2,9 +2,8 @@ import type { BrandDrawFn } from '../BrandCanvas';
 import {
   drawDraftingMat,
   drawPieceLabel,
-  easeInOutCubic,
-  easeOutCubic,
-  getPalette
+  getPalette,
+  smoothCycleEnvelope
 } from './scenePalette';
 
 interface RollLane {
@@ -41,7 +40,8 @@ export function drawRollSlittingBed(
   const trim = 100;
   const usable = widthMm - trim * 2;
   const scale = bw / widthMm;
-  const feedT = reduced ? 1 : easeInOutCubic((timeSec % 6.4) / 2.2);
+  const { packT } = smoothCycleEnvelope(timeSec, reduced, 7.6);
+  const feedShift = reduced ? 0 : (timeSec * 22) % 24;
 
   drawDraftingMat(
     ctx,
@@ -59,11 +59,10 @@ export function drawRollSlittingBed(
   ctx.rect(bx + 1, by + 1, bw - 2, bh - 2);
   ctx.clip();
 
-  const laneY = by + bh * 0.16;
-  const laneH = bh * 0.68 * (0.72 + 0.28 * feedT);
+  const laneY = by + bh * 0.14;
+  const laneH = bh * 0.72;
   const trimW = trim * scale;
 
-  // Left & right fixed trim bands
   ctx.fillStyle = pal.dangerSoft;
   ctx.fillRect(bx, laneY, trimW, laneH);
   ctx.fillRect(bx + bw - trimW, laneY, trimW, laneH);
@@ -85,27 +84,45 @@ export function drawRollSlittingBed(
     ctx.lineWidth = 1.4;
     ctx.strokeRect(cursorX, laneY, wPx, laneH);
 
-    // Slitting knife mark at boundary
+    // Gentle continuous web-feed flow dashes inside each strip
+    if (!reduced) {
+      ctx.save();
+      ctx.strokeStyle = tone.stroke;
+      ctx.globalAlpha = 0.22;
+      ctx.setLineDash([6, 18]);
+      ctx.lineDashOffset = -feedShift;
+      ctx.beginPath();
+      ctx.moveTo(cursorX + wPx * 0.5, laneY + 8);
+      ctx.lineTo(cursorX + wPx * 0.5, laneY + laneH - 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Slitting knife line with smooth vertical glow
     ctx.strokeStyle = pal.danger;
+    ctx.globalAlpha = 0.55 + 0.45 * packT;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(cursorX, laneY - 8);
+    ctx.moveTo(cursorX, laneY - 6);
     ctx.lineTo(cursorX, laneY + laneH + 6);
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
     ctx.fillStyle = pal.ink;
     ctx.font = '600 10.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
-    drawPieceLabel(ctx, `${scaledW} mm`, String(scaledW), cursorX + wPx / 2, laneY + laneH / 2 + 4, wPx - 8);
+    drawPieceLabel(ctx, `${scaledW} mm`, String(scaledW), cursorX + wPx / 2, laneY + laneH / 2 + 4, wPx - 10);
     cursorX += wPx;
   }
 
   ctx.strokeStyle = pal.danger;
+  ctx.globalAlpha = 0.55 + 0.45 * packT;
   ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(cursorX, laneY - 8);
+  ctx.moveTo(cursorX, laneY - 6);
   ctx.lineTo(cursorX, laneY + laneH + 6);
   ctx.stroke();
+  ctx.globalAlpha = 1;
 
   ctx.restore();
 }
@@ -121,7 +138,7 @@ export function drawRollBatchGroupBed(
   reduced: boolean
 ) {
   const pal = getPalette(dark);
-  const progress = reduced ? 1 : easeOutCubic(((timeSec % 6.0) - 0.3) / 1.8);
+  const { packT } = smoothCycleEnvelope(timeSec, reduced, 8.0);
 
   drawDraftingMat(
     ctx,
@@ -134,7 +151,7 @@ export function drawRollBatchGroupBed(
     bw < 460 ? undefined : '自动压车 · 控制收尾'
   );
 
-  const rowGap = 10;
+  const rowGap = 12;
   const rowH = (bh - 28 - rowGap * (BATCH_GROUPS.length - 1)) / BATCH_GROUPS.length;
   const tones = [pal.sky, pal.accent, pal.mint, pal.amber];
   const fills = [pal.skySoft, pal.accentSoft, pal.mintSoft, pal.amberSoft];
@@ -143,19 +160,20 @@ export function drawRollBatchGroupBed(
     const ry = by + 14 + rowIdx * (rowH + rowGap);
     const total = grp.strips.reduce((a, b) => a + b, 0);
     let x = bx + 10;
-    const barW = (bw - 20) * (0.85 + 0.15 * progress);
+    const barW = (bw - 20) * (0.90 + 0.10 * packT);
+    const barH = Math.max(16, rowH - 18);
 
     grp.strips.forEach((wMm, i) => {
       const segW = (wMm / total) * barW;
       ctx.fillStyle = fills[i % fills.length];
-      ctx.fillRect(x, ry + 14, segW - 2, Math.max(16, rowH - 16));
+      ctx.fillRect(x, ry + 15, Math.max(2, segW - 3), barH);
       ctx.strokeStyle = tones[i % tones.length];
       ctx.lineWidth = 1.25;
-      ctx.strokeRect(x, ry + 14, segW - 2, Math.max(16, rowH - 16));
+      ctx.strokeRect(x, ry + 15, Math.max(2, segW - 3), barH);
       ctx.fillStyle = pal.ink;
       ctx.font = '600 10px "JetBrains Mono", Consolas, monospace';
       ctx.textAlign = 'center';
-      drawPieceLabel(ctx, `${wMm}`, `${wMm}`, x + segW / 2, ry + 14 + Math.max(16, rowH - 16) / 2 + 3.5, segW - 6);
+      drawPieceLabel(ctx, `${wMm}`, `${wMm}`, x + (segW - 3) / 2, ry + 15 + barH / 2 + 3.5, segW - 8);
       x += segW;
     });
 
@@ -216,7 +234,7 @@ export function createRollLabDraw(
     const by = 28;
     const bw = w - 40;
     const bh = h - 50;
-    const phase = reduced ? 1 : (Math.sin(t * 1.4) + 1) / 2;
+    const breath = reduced ? 1 : 0.5 + 0.5 * Math.sin(t * 1.4);
 
     if (step === 'trim') {
       drawDraftingMat(ctx, bx, by, bw, bh, pal, '01 · EDGE TRIM & WINDOW · 左右 100mm 切边与组合宽窗');
@@ -308,11 +326,13 @@ export function createRollLabDraw(
 
     const tailX = bx + 18 + mainW;
     const tailW = (bw - 30) * 0.24;
-    const shrink = reduced ? 1 : easeOutCubic(0.35 + 0.65 * phase);
+    ctx.save();
+    ctx.globalAlpha = 0.65 + 0.35 * breath;
     ctx.fillStyle = pal.mintSoft;
-    ctx.fillRect(tailX, by + 18 + (1 - shrink) * 10, tailW, bh - 36);
+    ctx.fillRect(tailX, by + 18, tailW, bh - 36);
     ctx.strokeStyle = pal.mint;
-    ctx.strokeRect(tailX, by + 18 + (1 - shrink) * 10, tailW, bh - 36);
+    ctx.strokeRect(tailX, by + 18, tailW, bh - 36);
+    ctx.restore();
 
     ctx.fillStyle = pal.ink;
     ctx.font = '600 11.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';

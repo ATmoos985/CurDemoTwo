@@ -90,7 +90,11 @@ export function CutPathReplay({
             pathLength="1" strokeDasharray={progress >= i + 1 ? 'none' : '1 1'}
             strokeDashoffset={1 - Math.max(0, Math.min(1, progress - i))} />
         </g>)}
-        {!finished && <circle ref={cursor} r="6" fill="white" stroke={strokeColor} strokeWidth="3" />}
+        {!finished && (
+          <g>
+            <circle ref={cursor} r="6.5" fill="white" stroke={strokeColor} strokeWidth="3" />
+          </g>
+        )}
       </svg>
     </div>
     <div className="cp-cut-controls" id="cp-cut-controls" role="region" aria-label={title + '回放'} tabIndex={-1}>

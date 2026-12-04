@@ -42,10 +42,12 @@ export const BrandCanvas: React.FC<BrandCanvasProps> = ({
 
     let rafId = 0;
     let startTs = 0;
+    let lastTimeSec = motionEnabled ? 0 : staticTime;
     let width = 0;
     let height = 0;
 
     const measureAndPaint = (timeSec: number) => {
+      lastTimeSec = timeSec;
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const nextW = Math.max(1, Math.round(rect.width));
@@ -66,16 +68,19 @@ export const BrandCanvas: React.FC<BrandCanvasProps> = ({
       ctx.restore();
     };
 
-    measureAndPaint(motionEnabled ? 0.6 : staticTime);
+    const currentSampleTime = () =>
+      motionEnabled ? (startTs ? (performance.now() - startTs) / 1000 : lastTimeSec) : staticTime;
+
+    measureAndPaint(motionEnabled ? 0 : staticTime);
 
     const resizeObserver =
       typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => measureAndPaint(motionEnabled ? (performance.now() - startTs) / 1000 : staticTime))
+        ? new ResizeObserver(() => measureAndPaint(currentSampleTime()))
         : null;
     resizeObserver?.observe(canvas);
 
     const themeObserver = new MutationObserver(() => {
-      measureAndPaint(motionEnabled ? (performance.now() - startTs) / 1000 : staticTime);
+      measureAndPaint(currentSampleTime());
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,

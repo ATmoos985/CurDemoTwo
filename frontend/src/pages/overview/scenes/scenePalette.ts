@@ -75,6 +75,42 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/**
+ * Smooth C1-continuous loop envelope with zero wrap-around jump:
+ * 0.00..0.08 rest(0) -> 0.08..0.34 compact(0->1) -> 0.34..0.74 hold(1) ->
+ * 0.74..0.94 glide back(1->0) -> 0.94..1.00 rest(0).
+ */
+export function smoothCycleEnvelope(
+  timeSec: number,
+  reduced: boolean,
+  periodSec = 8.4
+): { packT: number; detailT: number } {
+  if (reduced) return { packT: 1, detailT: 1 };
+  const u = (((timeSec % periodSec) + periodSec) % periodSec) / periodSec;
+  let packT = 0;
+  if (u < 0.08) {
+    packT = 0;
+  } else if (u < 0.34) {
+    packT = easeInOutCubic((u - 0.08) / 0.26);
+  } else if (u < 0.74) {
+    packT = 1;
+  } else if (u < 0.94) {
+    packT = 1 - easeInOutCubic((u - 0.74) / 0.20);
+  } else {
+    packT = 0;
+  }
+
+  let detailT = 0;
+  if (u >= 0.32 && u < 0.44) {
+    detailT = easeOutCubic((u - 0.32) / 0.12);
+  } else if (u >= 0.44 && u < 0.66) {
+    detailT = 1;
+  } else if (u >= 0.66 && u < 0.75) {
+    detailT = 1 - easeInOutCubic((u - 0.66) / 0.09);
+  }
+  return { packT, detailT };
+}
+
 export function drawPieceLabel(
   ctx: CanvasRenderingContext2D, label: string, shortLabel: string,
   x: number, y: number, width: number

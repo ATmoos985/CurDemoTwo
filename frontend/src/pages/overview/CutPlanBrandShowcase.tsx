@@ -35,11 +35,23 @@ export function CutPlanBrandShowcase({
   );
 
   const [activeSceneId, setActiveSceneId] = useState<OverviewSceneId>(resolvedDefaultId);
+  const [transitionDir, setTransitionDir] = useState<-1 | 1>(1);
+  const [transitionSeq, setTransitionSeq] = useState(0);
   const [view, setView] = useState<RoomView>('room');
   const [pattern, setPattern] = useState<'curtain' | 'garment' | 'dual'>('curtain');
   const motion = useBrandMotion();
   const inspector = useRef<HTMLElement>(null);
   const lastPin = useRef('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+    const isPortrait = window.matchMedia?.('(max-aspect-ratio: 19/20)').matches ?? false;
+    for (const s of scenes) {
+      const img = new Image();
+      img.src = isPortrait ? s.tallPhoto : s.widePhoto;
+      img.decode?.().catch(() => {});
+    }
+  }, [scenes]);
 
   useEffect(() => {
     if (!sceneIds.includes(activeSceneId)) {
@@ -55,6 +67,10 @@ export function CutPlanBrandShowcase({
 
   function selectScene(nextId: OverviewSceneId) {
     if (nextId === activeScene.id) return;
+    const curIdx = scenes.findIndex((s) => s.id === activeScene.id);
+    const nextIdx = scenes.findIndex((s) => s.id === nextId);
+    setTransitionDir(nextIdx >= curIdx ? 1 : -1);
+    setTransitionSeq((n) => n + 1);
     setActiveSceneId(nextId);
     setView('room');
   }
@@ -63,6 +79,8 @@ export function CutPlanBrandShowcase({
     if (scenes.length <= 1) return;
     const idx = scenes.findIndex((s) => s.id === activeScene.id);
     const nextIdx = (idx + delta + scenes.length) % scenes.length;
+    setTransitionDir(delta);
+    setTransitionSeq((n) => n + 1);
     setActiveSceneId(scenes[nextIdx].id);
     setView('room');
   }
@@ -124,6 +142,8 @@ export function CutPlanBrandShowcase({
           visibleScenes={scenes}
           view={view}
           motionEnabled={motion}
+          transitionDir={transitionDir}
+          transitionSeq={transitionSeq}
           onOpen={openView}
           onClose={closeView}
           onSelectScene={selectScene}

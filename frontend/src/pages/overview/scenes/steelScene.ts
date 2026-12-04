@@ -2,9 +2,8 @@ import type { BrandDrawFn } from '../BrandCanvas';
 import {
   drawDraftingMat,
   drawPieceLabel,
-  easeInOutCubic,
-  easeOutCubic,
-  getPalette
+  getPalette,
+  smoothCycleEnvelope
 } from './scenePalette';
 
 type Pt = [number, number];
@@ -15,69 +14,94 @@ interface SteelPolyPart {
   shortLabel: string;
   outer: Pt[];
   holes?: Pt[][];
-  leadIn?: [Pt, Pt];
-  thermalCenter?: Pt;
+  /** Explicit label center strictly inside solid material (never over holes or borders) */
+  labelPos: Pt;
+  labelMaxW: number;
+  leadIn: [Pt, Pt];
+  thermalCenter: Pt;
+  /** Strictly monotonic left-to-right looseDx so parts pull apart cleanly with zero collision */
   looseDx: number;
   looseDy: number;
   tone: ToneKey;
 }
 
+/**
+ * 5 strictly non-overlapping sheet-metal parts partitioned into 3 clean vertical columns
+ * inside x ∈ [0.03, 0.785], y ∈ [0.08, 0.92].
+ * Because looseDx increases monotonically across columns (0.004 < 0.024 < 0.046),
+ * parts never intersect at any packT ∈ [0, 1].
+ */
 const STEEL_LASER_PARTS: SteelPolyPart[] = [
   {
+    // Column 1: x ∈ [0.03, 0.25], y ∈ [0.08, 0.91]
     label: '双孔 L 座',
     shortLabel: 'L 座',
-    outer: [[0.03, 0.08], [0.30, 0.08], [0.30, 0.34], [0.16, 0.34], [0.16, 0.88], [0.03, 0.88]],
+    outer: [[0.03, 0.08], [0.25, 0.08], [0.25, 0.35], [0.165, 0.35], [0.165, 0.91], [0.03, 0.91]],
     holes: [
-      [[0.06, 0.13], [0.13, 0.13], [0.13, 0.28], [0.06, 0.28]],
-      [[0.19, 0.13], [0.27, 0.13], [0.27, 0.28], [0.19, 0.28]]
+      [[0.055, 0.13], [0.125, 0.13], [0.125, 0.28], [0.055, 0.28]],
+      [[0.155, 0.13], [0.225, 0.13], [0.225, 0.28], [0.155, 0.28]]
     ],
-    leadIn: [[0.015, 0.12], [0.03, 0.12]],
-    thermalCenter: [0.15, 0.22],
-    looseDx: 0.02,
-    looseDy: 0.01,
+    labelPos: [0.097, 0.63],
+    labelMaxW: 0.12,
+    leadIn: [[0.016, 0.14], [0.03, 0.14]],
+    thermalCenter: [0.03, 0.14],
+    looseDx: 0.004,
+    looseDy: 0.0,
     tone: 'sky'
   },
   {
-    label: '六角法兰',
-    shortLabel: '法兰',
-    outer: [[0.24, 0.42], [0.38, 0.42], [0.44, 0.65], [0.38, 0.88], [0.24, 0.88], [0.18, 0.65]],
-    holes: [[[0.27, 0.56], [0.35, 0.56], [0.35, 0.74], [0.27, 0.74]]],
-    leadIn: [[0.22, 0.44], [0.24, 0.44]],
-    thermalCenter: [0.31, 0.65],
-    looseDx: 0.06,
-    looseDy: -0.02,
-    tone: 'accent'
-  },
-  {
+    // Column 2 top: x ∈ [0.28, 0.52], y ∈ [0.08, 0.43]
     label: '开槽肋板',
     shortLabel: '肋板',
-    outer: [[0.34, 0.08], [0.56, 0.08], [0.60, 0.38], [0.32, 0.38]],
-    holes: [[[0.40, 0.16], [0.52, 0.16], [0.53, 0.30], [0.39, 0.30]]],
-    leadIn: [[0.325, 0.12], [0.34, 0.12]],
-    thermalCenter: [0.46, 0.23],
-    looseDx: 0.08,
-    looseDy: 0.01,
+    outer: [[0.30, 0.08], [0.50, 0.08], [0.525, 0.43], [0.275, 0.43]],
+    holes: [[[0.34, 0.15], [0.46, 0.15], [0.47, 0.26], [0.33, 0.26]]],
+    labelPos: [0.40, 0.355],
+    labelMaxW: 0.20,
+    leadIn: [[0.285, 0.12], [0.30, 0.12]],
+    thermalCenter: [0.30, 0.12],
+    looseDx: 0.024,
+    looseDy: -0.006,
     tone: 'amber'
   },
   {
-    label: '补强垫片',
-    shortLabel: '垫片',
-    outer: [[0.47, 0.46], [0.66, 0.46], [0.47, 0.88]],
-    leadIn: [[0.455, 0.52], [0.47, 0.52]],
-    thermalCenter: [0.53, 0.60],
-    looseDx: 0.09,
-    looseDy: -0.03,
-    tone: 'mint'
+    // Column 2 bottom: x ∈ [0.28, 0.52], y ∈ [0.49, 0.91]
+    label: '六角法兰',
+    shortLabel: '法兰',
+    outer: [[0.33, 0.49], [0.47, 0.49], [0.52, 0.70], [0.47, 0.91], [0.33, 0.91], [0.28, 0.70]],
+    holes: [[[0.37, 0.60], [0.43, 0.60], [0.43, 0.72], [0.37, 0.72]]],
+    labelPos: [0.40, 0.825],
+    labelMaxW: 0.15,
+    leadIn: [[0.312, 0.52], [0.33, 0.52]],
+    thermalCenter: [0.33, 0.52],
+    looseDx: 0.026,
+    looseDy: 0.006,
+    tone: 'accent'
   },
   {
+    // Column 3 top: x ∈ [0.56, 0.785], y ∈ [0.08, 0.44]
     label: '直角支架',
     shortLabel: '支架',
-    outer: [[0.64, 0.08], [0.80, 0.08], [0.80, 0.26], [0.71, 0.26], [0.71, 0.50], [0.64, 0.50]],
-    leadIn: [[0.625, 0.14], [0.64, 0.14]],
-    thermalCenter: [0.71, 0.18],
-    looseDx: 0.06,
-    looseDy: 0.02,
+    outer: [[0.56, 0.08], [0.785, 0.08], [0.785, 0.255], [0.655, 0.255], [0.655, 0.44], [0.56, 0.44]],
+    labelPos: [0.672, 0.175],
+    labelMaxW: 0.19,
+    leadIn: [[0.545, 0.13], [0.56, 0.13]],
+    thermalCenter: [0.56, 0.13],
+    looseDx: 0.046,
+    looseDy: -0.006,
     tone: 'sky'
+  },
+  {
+    // Column 3 bottom: x ∈ [0.56, 0.785], y ∈ [0.49, 0.91]
+    label: '补强垫片',
+    shortLabel: '垫片',
+    outer: [[0.56, 0.49], [0.785, 0.91], [0.56, 0.91]],
+    labelPos: [0.625, 0.805],
+    labelMaxW: 0.13,
+    leadIn: [[0.545, 0.55], [0.56, 0.55]],
+    thermalCenter: [0.56, 0.55],
+    looseDx: 0.048,
+    looseDy: 0.006,
+    tone: 'mint'
   }
 ];
 
@@ -101,7 +125,16 @@ const COEDGE_RECTS: CoedgeRect[] = [
   { label: '余板回库', shortLabel: '余板', x: 0.78, y: 0.07, w: 0.19, h: 0.86, tone: 'mint', isRemnant: true }
 ];
 
-function tracePoly(ctx: CanvasRenderingContext2D, pts: Pt[], bx: number, by: number, bw: number, bh: number, dx: number, dy: number) {
+function tracePoly(
+  ctx: CanvasRenderingContext2D,
+  pts: Pt[],
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  dx: number,
+  dy: number
+) {
   pts.forEach(([px, py], i) => {
     const x = bx + (px + dx) * bw;
     const y = by + (py + dy) * bh;
@@ -123,9 +156,7 @@ export function drawSteelLaserBed(
   widthLabel = '1500 mm'
 ) {
   const pal = getPalette(dark);
-  const cycle = reduced ? 5.6 : timeSec % 7.2;
-  const packT = reduced ? 1 : easeInOutCubic((cycle - 0.6) / 2.2);
-  const heatT = reduced ? 1 : easeOutCubic((cycle - 2.8) / 1.4);
+  const { packT, detailT } = smoothCycleEnvelope(timeSec, reduced, 8.8);
 
   drawDraftingMat(
     ctx,
@@ -135,7 +166,7 @@ export function drawSteelLaserBed(
     bh,
     pal,
     bw < 460 ? `钢板 · ${widthLabel}` : `LASER SHEET · 板幅 ${widthLabel} · 四边留边 5mm`,
-    bw < 460 ? undefined : packT < 0.95 ? '带孔异形嵌合与热分散...' : '引入线 3mm · 热分散 40mm'
+    bw < 460 ? undefined : packT < 0.92 ? '带孔异形嵌合压紧中...' : '引入线 3mm · 热分散 40mm'
   );
 
   ctx.save();
@@ -174,53 +205,54 @@ export function drawSteelLaserBed(
     ctx.lineWidth = 1.45;
     ctx.stroke();
 
-    if (part.leadIn && heatT > 0.15) {
+    if (detailT > 0.02) {
       const [[x1, y1], [x2, y2]] = part.leadIn;
+      ctx.save();
+      ctx.globalAlpha = detailT;
       ctx.strokeStyle = pal.danger;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(bx + (x1 + dx) * bw, by + (y1 + dy) * bh);
       ctx.lineTo(bx + (x2 + dx) * bw, by + (y2 + dy) * bh);
       ctx.stroke();
-    }
 
-    if (part.thermalCenter && heatT > 0.25) {
       const [cx, cy] = part.thermalCenter;
       ctx.strokeStyle = pal.amber;
-      ctx.globalAlpha = 0.26 * heatT;
+      ctx.globalAlpha = 0.34 * detailT;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.arc(bx + (cx + dx) * bw, by + (cy + dy) * bh, Math.min(bw, bh) * 0.085, 0, Math.PI * 2);
+      ctx.arc(bx + (cx + dx) * bw, by + (cy + dy) * bh, Math.min(bw, bh) * 0.045, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
 
-    const xs = part.outer.map((p) => bx + (p[0] + dx) * bw);
-    const ys = part.outer.map((p) => by + (p[1] + dy) * bh);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
+    const lx = bx + (part.labelPos[0] + dx) * bw;
+    const ly = by + (part.labelPos[1] + dy) * bh;
     ctx.fillStyle = pal.ink;
     ctx.font = '600 10.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
-    drawPieceLabel(ctx, part.label, part.shortLabel, (minX + maxX) / 2, (minY + maxY) / 2 + 4, maxX - minX - 10);
+    drawPieceLabel(ctx, part.label, part.shortLabel, lx, ly + 3.5, part.labelMaxW * bw);
   }
 
-  // Right-side remnant zone
-  const remX = bx + bw * 0.82;
-  const remW = bw * 0.15;
-  ctx.fillStyle = pal.mintSoft;
-  ctx.fillRect(remX, by + bh * 0.08, remW, bh * 0.84);
-  ctx.strokeStyle = pal.mint;
-  ctx.setLineDash([5, 3]);
-  ctx.strokeRect(remX, by + bh * 0.08, remW, bh * 0.84);
-  ctx.setLineDash([]);
-  ctx.fillStyle = pal.mint;
-  ctx.font = '600 10.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
-  ctx.textAlign = 'center';
-  drawPieceLabel(ctx, '达标余板', '余板', remX + remW / 2, by + bh * 0.50 + 4, remW - 6);
+  // Right-side remnant zone fades in cleanly only when parts are compacted left of x=0.79
+  if (detailT > 0.02) {
+    const remX = bx + bw * 0.82;
+    const remW = bw * 0.15;
+    ctx.save();
+    ctx.globalAlpha = detailT;
+    ctx.fillStyle = pal.mintSoft;
+    ctx.fillRect(remX, by + bh * 0.08, remW, bh * 0.83);
+    ctx.strokeStyle = pal.mint;
+    ctx.setLineDash([5, 3]);
+    ctx.strokeRect(remX, by + bh * 0.08, remW, bh * 0.83);
+    ctx.setLineDash([]);
+    ctx.fillStyle = pal.mint;
+    ctx.font = '600 10.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    drawPieceLabel(ctx, '达标余板', '余板', remX + remW / 2, by + bh * 0.50 + 4, remW - 6);
+    ctx.restore();
+  }
 
   ctx.restore();
 }
@@ -237,7 +269,7 @@ export function drawSteelCoedgeBed(
   widthLabel = '1500 mm'
 ) {
   const pal = getPalette(dark);
-  const pulse = reduced ? 1 : 0.55 + 0.45 * Math.sin(timeSec * 2.2);
+  const pulse = reduced ? 1 : 0.5 + 0.5 * Math.sin(timeSec * 1.8);
 
   drawDraftingMat(
     ctx,
@@ -279,9 +311,8 @@ export function drawSteelCoedgeBed(
     drawPieceLabel(ctx, r.label, r.shortLabel, px + pw / 2, py + ph / 2 + 4, pw - 8);
   }
 
-  // Highlight shared co-edge laser lines
   ctx.strokeStyle = pal.danger;
-  ctx.globalAlpha = 0.45 + 0.5 * pulse;
+  ctx.globalAlpha = 0.42 + 0.52 * pulse;
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(bx + 0.30 * bw, by + 0.07 * bh);
@@ -343,11 +374,11 @@ export function createSteelLabDraw(
     const by = 28;
     const bw = w - 40;
     const bh = h - 50;
-    const phase = reduced ? 1 : (Math.sin(t * 1.4) + 1) / 2;
+    const breath = reduced ? 1 : 0.5 + 0.5 * Math.sin(t * 1.4);
 
     if (step === 'leadin') {
       drawDraftingMat(ctx, bx, by, bw, bh, pal, '01 · LEAD-IN CLEARANCE · 3mm 激光引入线避障');
-      const px1 = bx + bw * 0.14;
+      const px1 = bx + bw * 0.12;
       const py = by + bh * 0.16;
       const pw = bw * 0.30;
       const ph = bh * 0.68;
@@ -357,7 +388,7 @@ export function createSteelLabDraw(
       ctx.lineWidth = 1.5;
       ctx.strokeRect(px1, py, pw, ph);
 
-      const gap = options.leadInEnabled ? bw * 0.12 : bw * 0.025;
+      const gap = options.leadInEnabled ? bw * 0.13 : bw * 0.025;
       const px2 = px1 + pw + gap;
       ctx.fillStyle = options.leadInEnabled ? pal.mintSoft : pal.dangerSoft;
       ctx.fillRect(px2, py, pw, ph);
@@ -380,17 +411,17 @@ export function createSteelLabDraw(
       ctx.fillStyle = pal.ink;
       ctx.font = '600 11.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('相邻法兰件', px1 + pw / 2, py + ph / 2);
-      ctx.fillText(options.leadInEnabled ? '引入线安全避让 +3mm' : '穿孔点碰伤相邻件', px2 + pw / 2, py + ph / 2);
+      ctx.fillText('相邻法兰件', px1 + pw / 2, py + ph / 2 + 4);
+      ctx.fillText(options.leadInEnabled ? '引入线安全避让 +3mm' : '穿孔点碰伤相邻件', px2 + pw / 2, py + ph / 2 + 4);
       return;
     }
 
     if (step === 'thermal') {
       drawDraftingMat(ctx, bx, by, bw, bh, pal, '02 · THERMAL SPREAD · 40mm 激光热影响分散');
       const centers: Pt[] = options.thermalSpread
-        ? [[0.20, 0.32], [0.76, 0.68], [0.24, 0.72], [0.74, 0.28]]
+        ? [[0.20, 0.32], [0.78, 0.68], [0.22, 0.72], [0.76, 0.28]]
         : [[0.38, 0.44], [0.46, 0.50], [0.54, 0.46], [0.48, 0.58]];
-      const radius = Math.min(bw, bh) * (options.thermalSpread ? 0.16 : 0.22);
+      const radius = Math.min(bw, bh) * (options.thermalSpread ? 0.15 : 0.20);
       centers.forEach(([nx, ny], idx) => {
         const cx = bx + bw * nx;
         const cy = by + bh * ny;
@@ -434,12 +465,12 @@ export function createSteelLabDraw(
       ctx.fillStyle = pal.ink;
       ctx.font = '600 11.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('已排机箱门板', fixedX + fw / 2, fixedY + fh / 2);
+      ctx.fillText('已排机箱门板', fixedX + fw / 2, fixedY + fh / 2 + 4);
       ctx.fillStyle = overlaps ? pal.danger : coedge ? pal.amber : pal.mint;
       ctx.fillText(
         overlaps ? '零件干涉 · 禁止落位' : coedge ? '共边贴合 · 省一次穿孔' : '片距合规 · 允许落位',
         dragX + fw / 2,
-        fixedY + fh / 2
+        fixedY + fh / 2 + 4
       );
       return;
     }
@@ -450,7 +481,7 @@ export function createSteelLabDraw(
     ctx.strokeRect(bx + 10, by + 10, bw - 20, bh - 20);
     ctx.setLineDash([]);
 
-    const mainW = (bw - 34) * 0.62;
+    const mainW = (bw - 36) * 0.62;
     ctx.fillStyle = pal.skySoft;
     ctx.fillRect(bx + 15, by + 16, mainW, bh - 32);
     ctx.strokeStyle = pal.sky;
@@ -458,16 +489,18 @@ export function createSteelLabDraw(
 
     const remX = bx + 22 + mainW;
     const remW = bw - 37 - mainW;
-    const fillProg = reduced ? 1 : easeOutCubic(0.35 + 0.65 * phase);
+    ctx.save();
+    ctx.globalAlpha = 0.65 + 0.35 * breath;
     ctx.fillStyle = pal.mintSoft;
-    ctx.fillRect(remX, by + 16 + (1 - fillProg) * 10, remW, bh - 32);
+    ctx.fillRect(remX, by + 16, remW, bh - 32);
     ctx.strokeStyle = pal.mint;
-    ctx.strokeRect(remX, by + 16 + (1 - fillProg) * 10, remW, bh - 32);
+    ctx.strokeRect(remX, by + 16, remW, bh - 32);
+    ctx.restore();
 
     ctx.fillStyle = pal.ink;
     ctx.font = '600 11.5px "Microsoft YaHei UI", "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('冷轧板主套料区', bx + 15 + mainW / 2, by + bh / 2);
-    ctx.fillText('整块余板回库', remX + remW / 2, by + bh / 2);
+    ctx.fillText('冷轧板主套料区', bx + 15 + mainW / 2, by + bh / 2 + 4);
+    ctx.fillText('整块余板回库', remX + remW / 2, by + bh / 2 + 4);
   };
 }

@@ -1,5 +1,5 @@
 import type { BrandDrawFn } from '../BrandCanvas';
-import { drawDraftingMat, drawPieceLabel, easeInOutCubic, easeOutCubic, getPalette, lerp } from './scenePalette';
+import { drawDraftingMat, drawPieceLabel, getPalette, lerp, smoothCycleEnvelope } from './scenePalette';
 
 interface CurtainRect {
   label: string;
@@ -38,10 +38,7 @@ export function drawCurtainSlittingBed(
   widthLabel = '2800 mm'
 ) {
   const pal = getPalette(dark);
-  const cycle = reduced ? 5.6 : timeSec % 7.2;
-
-  const packT = reduced ? 1 : easeInOutCubic((cycle - 0.8) / 2.2);
-  const cutLineT = reduced ? 1 : easeOutCubic((cycle - 3.0) / 1.4);
+  const { packT, detailT: cutLineT } = smoothCycleEnvelope(timeSec, reduced, 8.8);
 
   const stageText =
     packT < 0.12
