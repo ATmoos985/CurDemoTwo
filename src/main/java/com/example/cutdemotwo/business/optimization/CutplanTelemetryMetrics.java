@@ -100,10 +100,12 @@ public class CutplanTelemetryMetrics implements SolverTelemetryRecorder {
         Gauge.builder("cutplan.daemon.slots.live", liveSlots, DoubleSupplier::getAsDouble)
                 .description("Current live native solver daemon processes")
                 .tag("kind", safeKind)
+                .strongReference(true)
                 .register(registry);
         Gauge.builder("cutplan.daemon.slots.idle", idleSlots, DoubleSupplier::getAsDouble)
                 .description("Current idle native solver daemon slots ready for reuse")
                 .tag("kind", safeKind)
+                .strongReference(true)
                 .register(registry);
     }
 

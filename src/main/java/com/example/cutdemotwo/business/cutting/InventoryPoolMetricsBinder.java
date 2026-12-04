@@ -64,6 +64,7 @@ public class InventoryPoolMetricsBinder implements InventoryTelemetryRecorder {
         Gauge.builder("cutplan.inventory.hot_pool.size", sizeSupplier, DoubleSupplier::getAsDouble)
                 .description("Current in-memory hot aggregate count in InventoryStateKernel")
                 .tag("pool", safePool)
+                .strongReference(true)
                 .register(registry);
     }
 
