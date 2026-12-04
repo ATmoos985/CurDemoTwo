@@ -19,6 +19,12 @@ export interface WorkshopLandmark {
 
 export interface WorkshopSceneConfig {
   id: OverviewSceneId;
+  code: string;
+  enTag: string;
+  specLine: string;
+  accentColor: string;
+  accentSoft: string;
+  stageGlow: string;
   name: string;
   shortLabel: string;
   subtitle: string;
@@ -119,6 +125,12 @@ const rollPortraitSheet: PatternSheet = {
 export const WORKSHOP_SCENES: readonly WorkshopSceneConfig[] = [
   {
     id: 'textile',
+    code: '01',
+    enTag: 'TEXTILE MARKER & SLITTING',
+    specLine: '1400–2800 mm 幅宽 · 异形套排 / 避疵 / 母卷分切',
+    accentColor: '#4b45c6',
+    accentSoft: 'rgba(75, 69, 198, 0.14)',
+    stageGlow: 'radial-gradient(ellipse 68% 58% at 64% 48%, rgba(255, 255, 255, 0.42), rgba(217, 210, 226, 0) 74%)',
     name: '纺织 / 服装裁床',
     shortLabel: '纺织裁床',
     subtitle: '点选裁床，查看排料、分切与裁片刀路。',
@@ -159,6 +171,12 @@ export const WORKSHOP_SCENES: readonly WorkshopSceneConfig[] = [
   },
   {
     id: 'sheet-metal',
+    code: '02',
+    enTag: 'FIBER LASER NESTING',
+    specLine: '1500×3000 mm 板幅 · 共边 / 引入线 / 热分散',
+    accentColor: '#1d4ed8',
+    accentSoft: 'rgba(29, 78, 216, 0.14)',
+    stageGlow: 'radial-gradient(ellipse 68% 58% at 64% 48%, rgba(244, 248, 255, 0.46), rgba(192, 200, 211, 0) 74%)',
     name: '钢板 / 钣金激光',
     shortLabel: '钣金激光',
     subtitle: '点选激光床面，查看异形套料、共边与引入线刀路。',
@@ -199,6 +217,12 @@ export const WORKSHOP_SCENES: readonly WorkshopSceneConfig[] = [
   },
   {
     id: 'roll-slitting',
+    code: '03',
+    enTag: 'WIDE-WEB ROLL SLITTING',
+    specLine: '4600 mm 母卷 · 多单合卷 / 物理刀距约束',
+    accentColor: '#0369a1',
+    accentSoft: 'rgba(3, 105, 161, 0.14)',
+    stageGlow: 'radial-gradient(ellipse 68% 58% at 64% 48%, rgba(240, 250, 255, 0.48), rgba(200, 213, 222, 0) 74%)',
     name: '光学膜 / 卷材分条',
     shortLabel: '卷材分条',
     subtitle: '点选分条机台，查看母卷搭切、刀位排布与卷长分组。',

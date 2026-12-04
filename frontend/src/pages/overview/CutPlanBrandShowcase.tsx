@@ -35,8 +35,6 @@ export function CutPlanBrandShowcase({
   );
 
   const [activeSceneId, setActiveSceneId] = useState<OverviewSceneId>(resolvedDefaultId);
-  const [transitionDir, setTransitionDir] = useState<-1 | 1>(1);
-  const [transitionSeq, setTransitionSeq] = useState(0);
   const [view, setView] = useState<RoomView>('room');
   const [pattern, setPattern] = useState<'curtain' | 'garment' | 'dual'>('curtain');
   const motion = useBrandMotion();
@@ -60,29 +58,27 @@ export function CutPlanBrandShowcase({
     }
   }, [sceneIds, activeSceneId, resolvedDefaultId]);
 
-  const activeScene = scenes.find((s) => s.id === activeSceneId) ?? scenes[0];
+  const activeIndex = Math.max(0, scenes.findIndex((s) => s.id === activeSceneId));
+  const activeScene = scenes[activeIndex] ?? scenes[0];
   const room = view === 'room';
   const panel = !room && view !== 'toolpath';
   const activeLandmark = activeScene.landmarks.find((item) => item.view === view);
 
   function selectScene(nextId: OverviewSceneId) {
     if (nextId === activeScene.id) return;
-    const curIdx = scenes.findIndex((s) => s.id === activeScene.id);
-    const nextIdx = scenes.findIndex((s) => s.id === nextId);
-    setTransitionDir(nextIdx >= curIdx ? 1 : -1);
-    setTransitionSeq((n) => n + 1);
     setActiveSceneId(nextId);
     setView('room');
   }
 
+  function selectIndex(nextIdx: number) {
+    const safeIdx = ((nextIdx % scenes.length) + scenes.length) % scenes.length;
+    const target = scenes[safeIdx];
+    if (target) selectScene(target.id);
+  }
+
   function stepScene(delta: -1 | 1) {
     if (scenes.length <= 1) return;
-    const idx = scenes.findIndex((s) => s.id === activeScene.id);
-    const nextIdx = (idx + delta + scenes.length) % scenes.length;
-    setTransitionDir(delta);
-    setTransitionSeq((n) => n + 1);
-    setActiveSceneId(scenes[nextIdx].id);
-    setView('room');
+    selectIndex(activeIndex + delta);
   }
 
   function openView(next: RoomView, button: HTMLButtonElement) {
@@ -123,6 +119,9 @@ export function CutPlanBrandShowcase({
   const stageStyle = {
     '--room-stage-bg': activeScene.stageBg,
     '--room-wide-bg': activeScene.ultrawideBg,
+    '--room-stage-glow': activeScene.stageGlow,
+    '--scene-accent': activeScene.accentColor,
+    '--scene-accent-soft': activeScene.accentSoft,
     ...(activeLandmark ? { '--detail-origin': activeLandmark.detailOrigin } : {})
   } as React.CSSProperties;
 
@@ -139,14 +138,14 @@ export function CutPlanBrandShowcase({
       <div className="cp-room-stage">
         <HeroSection
           scene={activeScene}
+          activeIndex={activeIndex}
           visibleScenes={scenes}
           view={view}
           motionEnabled={motion}
-          transitionDir={transitionDir}
-          transitionSeq={transitionSeq}
           onOpen={openView}
           onClose={closeView}
           onSelectScene={selectScene}
+          onSelectIndex={selectIndex}
           onStepScene={stepScene}
         />
         <aside

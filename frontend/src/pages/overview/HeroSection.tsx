@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { OverviewSceneId } from '../../store/overviewSceneSettings';
 import { BrandCanvas } from './BrandCanvas';
 import { CutPathReplay } from './CutPathReplay';
 import { createPatternTrace } from './scenes/patternTrace';
 import type { RoomView, WorkshopSceneConfig } from './scenes/workshopCatalog';
+import { useShowroomCamera } from './useShowroomCamera';
 
 export type { RoomView };
 
@@ -16,61 +17,44 @@ function watchPortrait(change: () => void) {
 
 interface HeroSectionProps {
   scene: WorkshopSceneConfig;
+  activeIndex: number;
   visibleScenes: readonly WorkshopSceneConfig[];
   view: RoomView;
   motionEnabled: boolean;
-  transitionDir?: -1 | 1;
-  transitionSeq?: number;
   onOpen: (next: RoomView, button: HTMLButtonElement) => void;
   onClose: () => void;
   onSelectScene: (id: OverviewSceneId) => void;
+  onSelectIndex: (index: number) => void;
   onStepScene: (delta: -1 | 1) => void;
-}
-
-interface OutgoingGhost {
-  id: string;
-  src: string;
-  width: number;
-  height: number;
-  dir: -1 | 1;
-  seq: number;
 }
 
 export function HeroSection({
   scene,
+  activeIndex,
   visibleScenes,
   view,
   motionEnabled,
-  transitionDir = 1,
-  transitionSeq = 0,
   onOpen,
   onClose,
   onSelectScene,
+  onSelectIndex,
   onStepScene
 }: HeroSectionProps) {
   const [contours, setContours] = useState(false);
-  const [ghost, setGhost] = useState<OutgoingGhost | null>(null);
-  const prevSceneRef = useRef<{ id: string; src: string; width: number; height: number } | null>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [thumbStyle, setThumbStyle] = useState<{ x: number; w: number; ready: boolean }>({
+    x: 0,
+    w: 0,
+    ready: false
+  });
+
   const portrait = useSyncExternalStore(
     watchPortrait,
     () => window.matchMedia(portraitQuery).matches,
     () => false
   );
   const sheet = portrait ? scene.portraitSheet : scene.landscapeSheet;
-  const currentSrc = portrait ? scene.tallPhoto : scene.widePhoto;
-
-  useEffect(() => {
-    const prev = prevSceneRef.current;
-    prevSceneRef.current = { id: scene.id, src: currentSrc, width: sheet.width, height: sheet.height };
-    if (!motionEnabled || !prev || prev.id === scene.id) {
-      setGhost(null);
-      return;
-    }
-    setGhost({ ...prev, dir: transitionDir, seq: transitionSeq });
-    const timer = window.setTimeout(() => setGhost(null), 400);
-    return () => window.clearTimeout(timer);
-  }, [scene.id, currentSrc, sheet.width, sheet.height, motionEnabled, transitionDir, transitionSeq]);
   const draw = useMemo(
     () => createPatternTrace(sheet, scene.traceStyle),
     [sheet, scene.traceStyle]
@@ -78,126 +62,215 @@ export function HeroSection({
   const full = view === 'room';
   const multiScene = visibleScenes.length > 1;
 
-  function handleTouchStart(event: React.TouchEvent) {
-    if (!full || !multiScene || event.touches.length !== 1) return;
-    const t = event.touches[0];
-    swipeStart.current = { x: t.clientX, y: t.clientY };
-  }
+  const {
+    cameraPos,
+    isDragging,
+    isMoving,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onWheel
+  } = useShowroomCamera({
+    activeIndex,
+    count: visibleScenes.length,
+    enabled: full && multiScene,
+    motionEnabled,
+    onSelectIndex
+  });
 
-  function handleTouchEnd(event: React.TouchEvent) {
-    if (!full || !multiScene || !swipeStart.current || event.changedTouches.length !== 1) {
-      swipeStart.current = null;
-      return;
-    }
-    const t = event.changedTouches[0];
-    const dx = t.clientX - swipeStart.current.x;
-    const dy = t.clientY - swipeStart.current.y;
-    swipeStart.current = null;
-    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      onStepScene(dx < 0 ? 1 : -1);
-    }
-  }
+  useLayoutEffect(() => {
+    const measure = () => {
+      const btn = tabRefs.current[scene.id];
+      if (!btn) return;
+      setThumbStyle({ x: btn.offsetLeft, w: btn.offsetWidth, ready: true });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined' || !trackRef.current) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(trackRef.current);
+    return () => ro.disconnect();
+  }, [scene.id, visibleScenes.length, portrait]);
+
+  const bayCountLabel = String(visibleScenes.length).padStart(2, '0');
+  const currentBayNumber = String(activeIndex + 1).padStart(2, '0');
 
   return (
     <div
       className="cp-room-visual"
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
+      data-dragging={isDragging ? 'true' : 'false'}
+      data-gliding={isMoving ? 'true' : 'false'}
+      data-multi-scene={multiScene ? 'true' : 'false'}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onWheel={onWheel}
     >
-      {ghost && motionEnabled && (
-        <div
-          key={`ghost-${ghost.id}-${ghost.seq}`}
-          className="cp-room-ghost-plane"
-          data-exit-dir={ghost.dir > 0 ? 'next' : 'prev'}
-          aria-hidden="true"
-        >
-          <img src={ghost.src} width={ghost.width} height={ghost.height} alt="" />
-        </div>
-      )}
-      <div
-        key={`plane-${scene.id}-${transitionSeq}`}
-        className="cp-room-photo-plane"
-        data-enter-dir={motionEnabled && transitionSeq > 0 ? (transitionDir > 0 ? 'next' : 'prev') : undefined}
-      >
-        <img
-          src={currentSrc}
-          width={sheet.width}
-          height={sheet.height}
-          fetchPriority="high"
-          alt={scene.alt}
-        />
-        {full && contours && (
-          <BrandCanvas
-            draw={draw}
-            motionEnabled={motionEnabled}
-            className="cp-room-trace"
-            ariaLabel={scene.traceAriaLabel}
-            testId="brand-hero-canvas"
-          />
-        )}
-        {full &&
-          scene.landmarks.map((point) => {
-            const [x, y] = portrait ? point.tall : point.xy;
-            return (
-              <button
-                key={`${scene.id}-${point.view}`}
-                id={'cp-room-pin-' + point.view}
-                type="button"
-                className="cp-room-pin"
-                style={{ left: x + '%', top: y + '%' }}
-                onClick={(event) => onOpen(point.view, event.currentTarget)}
-              >
-                <i aria-hidden="true">+</i>
-                <span>{point.label}</span>
-              </button>
-            );
-          })}
+      {/* Subtle architectural overhead studio key-light & quiet corner crop marks */}
+      <div className="cp-room-atmosphere" aria-hidden="true" />
+      <div className="cp-room-frame-marks" aria-hidden="true">
+        <span /><span /><span /><span />
       </div>
 
+      {/* Continuous GPU showroom rail: all visible bays stay mounted & decoded */}
+      {visibleScenes.map((bay, idx) => {
+        const isActive = idx === activeIndex;
+        const baySheet = portrait ? bay.portraitSheet : bay.landscapeSheet;
+        const baySrc = portrait ? bay.tallPhoto : bay.widePhoto;
+        const delta = idx - cameraPos;
+        const absDelta = Math.abs(delta);
+        const opacity = motionEnabled ? Math.max(0, 1 - absDelta * 1.18) : isActive ? 1 : 0;
+        const scale = motionEnabled ? 1 - Math.min(1, absDelta) * 0.075 : 1;
+        const shiftPct = motionEnabled ? delta * 56 : 0;
+        const pinOpacity = motionEnabled ? Math.max(0, Math.min(1, 1 - absDelta * 3.8)) : 1;
+
+        if (!isActive && (!motionEnabled || opacity <= 0.01)) {
+          return (
+            <div
+              key={bay.id}
+              className="cp-room-bay-plane is-parked"
+              aria-hidden="true"
+            >
+              <img src={baySrc} width={baySheet.width} height={baySheet.height} alt="" />
+            </div>
+          );
+        }
+
+        return (
+          <div
+            key={bay.id}
+            className={isActive ? 'cp-room-photo-plane' : 'cp-room-bay-plane'}
+            aria-hidden={isActive ? undefined : true}
+            style={{
+              '--bay-shift': `${shiftPct.toFixed(3)}%`,
+              '--bay-scale': scale.toFixed(4),
+              opacity
+            } as React.CSSProperties}
+          >
+            <img
+              src={baySrc}
+              width={baySheet.width}
+              height={baySheet.height}
+              fetchPriority={isActive ? 'high' : 'low'}
+              draggable={false}
+              alt={isActive ? bay.alt : ''}
+            />
+            {isActive && full && contours && (
+              <BrandCanvas
+                draw={draw}
+                motionEnabled={motionEnabled}
+                className="cp-room-trace"
+                ariaLabel={bay.traceAriaLabel}
+                testId="brand-hero-canvas"
+              />
+            )}
+            {isActive &&
+              full &&
+              bay.landmarks.map((point) => {
+                const [x, y] = portrait ? point.tall : point.xy;
+                return (
+                  <button
+                    key={`${bay.id}-${point.view}`}
+                    id={'cp-room-pin-' + point.view}
+                    type="button"
+                    className="cp-room-pin"
+                    style={{
+                      left: x + '%',
+                      top: y + '%',
+                      opacity: pinOpacity,
+                      pointerEvents: pinOpacity > 0.65 ? 'auto' : 'none'
+                    }}
+                    onClick={(event) => onOpen(point.view, event.currentTarget)}
+                  >
+                    <i aria-hidden="true">+</i>
+                    <span>{point.label}</span>
+                  </button>
+                );
+              })}
+          </div>
+        );
+      })}
+
+      {/* Editorial Swiss-Industrial Lockup */}
       <div className="cp-room-intro" hidden={!full}>
+        <div className="cp-room-eyebrow" aria-hidden="true">
+          <span className="cp-room-eyebrow-dot" />
+          <span className="cp-room-eyebrow-code">
+            {currentBayNumber} / {bayCountLabel}
+          </span>
+          <span className="cp-room-eyebrow-sep">·</span>
+          <span key={scene.id} className="cp-room-eyebrow-tag">
+            {scene.enTag}
+          </span>
+        </div>
         <h1>
           <span lang="en">CutPlan</span> <small>智能排样与下料优化平台</small>
         </h1>
-        <p>{scene.subtitle}</p>
-        {multiScene && (
-          <div
-            className="cp-room-switcher"
-            role="group"
-            aria-label="切换展示场景"
-            data-testid="overview-scene-switcher"
+        <p key={`sub-${scene.id}`} className="cp-room-subtitle">
+          {scene.subtitle}
+        </p>
+        <div key={`spec-${scene.id}`} className="cp-room-spec" aria-hidden="true">
+          <span>{scene.specLine}</span>
+        </div>
+      </div>
+
+      {/* Unified Showroom Bay Switcher Dock (bottom-center on wide desktop, under intro on mobile) */}
+      {full && multiScene && (
+        <div
+          className="cp-room-switcher"
+          role="group"
+          aria-label="切换展示场景"
+          data-testid="overview-scene-switcher"
+        >
+          <button
+            type="button"
+            className="cp-room-switcher-step"
+            aria-label="切换到上一个机台场景"
+            onClick={() => onStepScene(-1)}
           >
-            <button
-              type="button"
-              className="cp-room-switcher-step"
-              aria-label="切换到上一个机台场景"
-              onClick={() => onStepScene(-1)}
-            >
-              ‹
-            </button>
-            {visibleScenes.map((item) => (
+            ‹
+          </button>
+          <div className="cp-room-switcher-track" ref={trackRef}>
+            {thumbStyle.ready && (
+              <span
+                className="cp-room-switcher-thumb"
+                aria-hidden="true"
+                style={{
+                  width: `${thumbStyle.w}px`,
+                  transform: `translate3d(${thumbStyle.x}px, 0, 0)`
+                }}
+              />
+            )}
+            {visibleScenes.map((item, idx) => (
               <button
                 key={item.id}
+                ref={(el) => {
+                  tabRefs.current[item.id] = el;
+                }}
                 type="button"
                 className="cp-room-switcher-tab"
                 data-testid={`overview-scene-tab-${item.id}`}
                 aria-pressed={item.id === scene.id}
                 onClick={() => onSelectScene(item.id)}
               >
-                {item.shortLabel}
+                <em aria-hidden="true">{String(idx + 1).padStart(2, '0')}</em>
+                <span>{item.shortLabel}</span>
               </button>
             ))}
-            <button
-              type="button"
-              className="cp-room-switcher-step"
-              aria-label="切换到下一个机台场景"
-              onClick={() => onStepScene(1)}
-            >
-              ›
-            </button>
           </div>
-        )}
-      </div>
+          <button
+            type="button"
+            className="cp-room-switcher-step"
+            aria-label="切换到下一个机台场景"
+            onClick={() => onStepScene(1)}
+          >
+            ›
+          </button>
+        </div>
+      )}
 
+      {/* Wide-desktop edge arrows */}
       {full && multiScene && (
         <>
           <button
