@@ -127,6 +127,46 @@ public record ConstraintPack(
         );
     }
 
+    /** 校验声明式契约包各原语参数的合法性（供 contracts / business 层无算法依赖调用）。 */
+    public static void validatePrimitives(ConstraintPack pack) {
+        if (pack == null) {
+            throw new IllegalArgumentException("声明式契约包 constraintPack 不能为空");
+        }
+        if (pack.packId() == null || pack.packId().isBlank()) {
+            throw new IllegalArgumentException("契约包标识 packId 不能为空");
+        }
+        if (!Double.isFinite(pack.trimLeftMm()) || pack.trimLeftMm() < 0.0) {
+            throw new IllegalArgumentException("左修边 trimLeftMm 必须为非负有限数值");
+        }
+        if (!Double.isFinite(pack.trimRightMm()) || pack.trimRightMm() < 0.0) {
+            throw new IllegalArgumentException("右修边 trimRightMm 必须为非负有限数值");
+        }
+        if (!Double.isFinite(pack.trimTopMm()) || pack.trimTopMm() < 0.0) {
+            throw new IllegalArgumentException("上修边 trimTopMm 必须为非负有限数值");
+        }
+        if (!Double.isFinite(pack.trimBottomMm()) || pack.trimBottomMm() < 0.0) {
+            throw new IllegalArgumentException("下修边 trimBottomMm 必须为非负有限数值");
+        }
+        if (!Double.isFinite(pack.commonEdgeBonus()) || pack.commonEdgeBonus() < 0.0) {
+            throw new IllegalArgumentException("共边激励 commonEdgeBonus 必须为非负有限数值");
+        }
+        if (pack.stagnationMs() < 0L) {
+            throw new IllegalArgumentException("停滞早停窗口 stagnationMs 不能为负数");
+        }
+        if (!Double.isFinite(pack.leadInMm()) || pack.leadInMm() < 0.0) {
+            throw new IllegalArgumentException("引入线长度 leadInMm 必须为非负有限数值");
+        }
+        if (!Double.isFinite(pack.thermalSpreadRadiusMm()) || pack.thermalSpreadRadiusMm() < 0.0) {
+            throw new IllegalArgumentException("激光热影响分散半径 thermalSpreadRadiusMm 必须为非负有限数值");
+        }
+        if (!Double.isFinite(pack.edgeBandingAllowanceMm()) || pack.edgeBandingAllowanceMm() < 0.0) {
+            throw new IllegalArgumentException("板材封边留量 edgeBandingAllowanceMm 必须为非负有限数值");
+        }
+        if (!Double.isFinite(pack.microJointMinEdgeMm()) || pack.microJointMinEdgeMm() < 0.0) {
+            throw new IllegalArgumentException("微连接最小边长 microJointMinEdgeMm 必须为非负有限数值");
+        }
+    }
+
     /** 窗帘家纺标准契约包：侧重左右布边修边，关闭成套绑定。 */
     public static ConstraintPack curtain() {
         return new ConstraintPack(

@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.business.cutting;
 
 import com.example.cutdemotwo.business.model.CuttingTask;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
@@ -36,6 +37,9 @@ final class StudioSchemeConfirmSupport {
 
     Map<String, Object> confirmScheme(StudioCommandContracts.ConfirmSchemeInput cmd) {
         if (cmd == null) throw new IllegalArgumentException("方案确认请求不能为空");
+        if (cmd.constraintPack() != null) {
+            ConstraintPack.validatePrimitives(cmd.constraintPack());
+        }
         String idemKey = (cmd.idempotencyKey() == null || cmd.idempotencyKey().isBlank())
                 ? "SCH-KEY-" + UUID.randomUUID()
                 : cmd.idempotencyKey().trim();
@@ -346,7 +350,8 @@ final class StudioSchemeConfirmSupport {
                 null,
                 null,
                 normalizedSourceAllocs,
-                null
+                null,
+                cmd.constraintPack()
         );
 
         tx.putScheme(scheme);

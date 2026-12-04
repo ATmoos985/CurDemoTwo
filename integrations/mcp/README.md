@@ -1,4 +1,4 @@
-# 搭切排产 MCP 适配器 v2（25 工具 + 零依赖 PNG 预览 + 全本机 Harness 适配）
+# 搭切排产 MCP 适配器 v2（26 工具 + 零依赖 PNG 预览 + 全本机 Harness 适配）
 
 统一面向 **Codex / Claude Desktop / Cursor / Pi** 等所有标准 MCP Harness，支持本机 `stdio` 与可选受保护 `Streamable HTTP` 两种传输模式。全部业务与算法调用均走仓库标准 REST API，**绝不直接锁库、报工或扣减实物库存**；试排结果与持久化草案均附带前端工作台深链 URL（`workbenchUrl`）与零依赖高对比工业风 PNG 蓝图预览，交由授权计划员人工核对后点击「选定此方案」落库。
 
@@ -31,7 +31,7 @@ npm test --prefix integrations/mcp
 
 ## 各本机 Harness 一键接入配置（连接 `http://127.0.0.1:8080`）
 
-> **推荐方式（设置页一键连接）**：打开系统右上角 **设置 → AI 与 MCP 连接**，即可直接对 **Codex CLI / Claude Desktop / Claude Code / WorkBuddy / Cursor** 点击“一键连接”自动写入本机配置文件，并点击“实测握手”验证 25 工具发现；若未来迁移至云端服务器，可切换至该页签中的「云端服务器（Streamable HTTP）」模式。
+> **推荐方式（设置页一键连接）**：打开系统右上角 **设置 → AI 与 MCP 连接**，即可直接对 **Codex CLI / Claude Desktop / Claude Code / WorkBuddy / Cursor** 点击“一键连接”自动写入本机配置文件，并点击“实测握手”验证 26 工具发现；若未来迁移至云端服务器，可切换至该页签中的「云端服务器（Streamable HTTP）」模式。
 
 请将示例中的 `/abs/path/to/CurDemoTwo` 替换为你的本机仓库绝对路径（Windows 路径可用正斜杠 `C:/path/to/CurDemoTwo`）。
 

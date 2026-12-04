@@ -10,9 +10,13 @@ import com.example.cutdemotwo.contracts.jobs.OptimizationFailure;
 import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchJobSource;
+import com.example.cutdemotwo.business.cutting.ConstraintPackCatalogService;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,6 +51,7 @@ public class MultiMaterialDraftOrchestrationService {
     private final GlobalPlanningService globalPlanningService;
     private final OptimizationService optimizationService;
     private final WorkbenchDraftService workbenchDraftService;
+    private final ConstraintPackCatalogService packCatalogService;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final ConcurrentHashMap<String, IdempotencyLockEntry> idempotencyLocks = new ConcurrentHashMap<>();
     private final Map<String, CachedIdempotentBatch> idempotencyCache = Collections.synchronizedMap(
@@ -84,8 +89,25 @@ public class MultiMaterialDraftOrchestrationService {
             List<GlobalPlanningService.DemandItem> demands,
             boolean continueAcrossRolls,
             String note,
-            long ttlSeconds
+            long ttlSeconds,
+            String constraintPackId,
+            ConstraintPack constraintPack
     ) {}
+
+    @Autowired
+    public MultiMaterialDraftOrchestrationService(
+            CuttingStatePort cuttingStatePort,
+            GlobalPlanningService globalPlanningService,
+            OptimizationService optimizationService,
+            WorkbenchDraftService workbenchDraftService,
+            @Autowired(required = false) ConstraintPackCatalogService packCatalogService
+    ) {
+        this.cuttingStatePort = Objects.requireNonNull(cuttingStatePort, "cuttingStatePort");
+        this.globalPlanningService = Objects.requireNonNull(globalPlanningService, "globalPlanningService");
+        this.optimizationService = Objects.requireNonNull(optimizationService, "optimizationService");
+        this.workbenchDraftService = Objects.requireNonNull(workbenchDraftService, "workbenchDraftService");
+        this.packCatalogService = packCatalogService;
+    }
 
     public MultiMaterialDraftOrchestrationService(
             CuttingStatePort cuttingStatePort,
@@ -93,10 +115,7 @@ public class MultiMaterialDraftOrchestrationService {
             OptimizationService optimizationService,
             WorkbenchDraftService workbenchDraftService
     ) {
-        this.cuttingStatePort = Objects.requireNonNull(cuttingStatePort, "cuttingStatePort");
-        this.globalPlanningService = Objects.requireNonNull(globalPlanningService, "globalPlanningService");
-        this.optimizationService = Objects.requireNonNull(optimizationService, "optimizationService");
-        this.workbenchDraftService = Objects.requireNonNull(workbenchDraftService, "workbenchDraftService");
+        this(cuttingStatePort, globalPlanningService, optimizationService, workbenchDraftService, null);
     }
 
     public record MultiMaterialDraftBatchRequest(
@@ -113,8 +132,31 @@ public class MultiMaterialDraftOrchestrationService {
             List<GlobalPlanningService.DemandItem> demands,
             Boolean continueAcrossRolls,
             String note,
-            Long ttlSeconds
-    ) {}
+            Long ttlSeconds,
+            String constraintPackId,
+            ConstraintPack constraintPack
+    ) {
+        public MultiMaterialDraftBatchRequest(
+                String taskId,
+                String materialModel,
+                String requiredBatchNo,
+                String requiredColor,
+                Boolean preferRemnants,
+                Integer maxRemnants,
+                List<String> candidateRollIds,
+                Long timeBudgetMs,
+                Double pieceGapMm,
+                Double trimStartMm,
+                List<GlobalPlanningService.DemandItem> demands,
+                Boolean continueAcrossRolls,
+                String note,
+                Long ttlSeconds
+        ) {
+            this(taskId, materialModel, requiredBatchNo, requiredColor, preferRemnants, maxRemnants,
+                    candidateRollIds, timeBudgetMs, pieceGapMm, trimStartMm, demands, continueAcrossRolls,
+                    note, ttlSeconds, null, null);
+        }
+    }
 
     public record MultiMaterialDraftBatchResponse(
             String batchGroupId,
@@ -239,7 +281,8 @@ public class MultiMaterialDraftOrchestrationService {
         ContextSnapshot snapshot = loadContextSnapshot(cleanTaskId, req);
 
         GlobalPlanningService.MultiMaterialPlanRequest planRequest = buildPlanRequest(
-                req, cleanTaskId, cleanModel, continueAcrossRolls
+                req, cleanTaskId, cleanModel, continueAcrossRolls,
+                resolveConstraintPack(req.constraintPackId(), req.constraintPack())
         );
 
         GlobalPlanningService.MultiMaterialPlanResult planResult;
@@ -359,7 +402,8 @@ public class MultiMaterialDraftOrchestrationService {
             MultiMaterialDraftBatchRequest req,
             String cleanTaskId,
             String cleanModel,
-            boolean continueAcrossRolls
+            boolean continueAcrossRolls,
+            ConstraintPack resolvedPack
     ) {
         return new GlobalPlanningService.MultiMaterialPlanRequest(
                 cleanTaskId,
@@ -373,8 +417,30 @@ public class MultiMaterialDraftOrchestrationService {
                 req.pieceGapMm(),
                 req.trimStartMm(),
                 req.demands(),
-                continueAcrossRolls
+                continueAcrossRolls,
+                resolvedPack
         );
+    }
+
+    private ConstraintPack resolveConstraintPack(String packId, ConstraintPack inlinePack) {
+        try {
+            if (packCatalogService != null) {
+                return packCatalogService.resolvePack(packId, inlinePack);
+            }
+            if (inlinePack != null) {
+                ConstraintPack.validatePrimitives(inlinePack);
+                return inlinePack;
+            }
+            if (packId == null || packId.isBlank() || "none".equalsIgnoreCase(packId.trim())) {
+                return null;
+            }
+            String cleanId = packId.trim();
+            return ConstraintPackDescriptor.findStandardById(cleanId)
+                    .map(ConstraintPackDescriptor::pack)
+                    .orElseThrow(() -> new IllegalArgumentException("未找到指定的行业契约包: " + cleanId));
+        } catch (RuntimeException invalid) {
+            throw failure("INVALID_INPUT", invalid.getMessage(), 400);
+        }
     }
 
     private void assertBatchIdempotencyMatch(
@@ -420,7 +486,9 @@ public class MultiMaterialDraftOrchestrationService {
                 req.demands(),
                 continueAcrossRolls,
                 cleanNote,
-                ttlSeconds
+                ttlSeconds,
+                blankToNull(req.constraintPackId()),
+                req.constraintPack()
         );
         return sha256HexBytes(jsonMapper.writeValueAsBytes(canonical));
     }

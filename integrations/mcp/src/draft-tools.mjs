@@ -80,6 +80,13 @@ export function registerPhase2DraftTools({
     const batchInput = object(
       {
         ...multiReqSchema.properties,
+        constraintPackId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 64,
+          description: '可选行业契约包标识（内置或自定义，可通过 list_constraint_packs 查询）'
+        },
+        constraintPack: ref('ConstraintPack'),
         continueAcrossRolls: { type: 'boolean', default: true },
         note: { type: 'string', maxLength: 500 },
         ttlSeconds: { type: 'integer', minimum: 60, maximum: 86400, default: 1800 },

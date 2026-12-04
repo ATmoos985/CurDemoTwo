@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from '../../lib/core/util.js';
 import { ModalDialog } from '../../components/ModalDialog';
 import { OperationFeedbackCard } from '../../components/OperationFeedbackCard';
@@ -50,6 +50,22 @@ export const ResultsExportModals: React.FC<ResultsExportModalsProps> = ({
   const [camOpts, setCamOpts] = useState<CamExportOptionsDto>(DEFAULT_CAM_EXPORT_OPTIONS);
   const [camBusy, setCamBusy] = useState(false);
   const [camError, setCamError] = useState<{ title: string; message: string; traceId?: string; status?: number } | null>(null);
+  const frozenPack = activeScheme?.constraintPack || null;
+
+  useEffect(() => {
+    if (!camModalOpen) return;
+    if (frozenPack) {
+      setCamOpts({
+        ...DEFAULT_CAM_EXPORT_OPTIONS,
+        leadInMm: Number(frozenPack.leadInMm) || 0,
+        microJointMinEdgeMm: Number(frozenPack.microJointMinEdgeMm) || 0,
+        deduplicateCommonEdges: Number(frozenPack.commonEdgeBonus) > 0
+      });
+    } else {
+      setCamOpts(DEFAULT_CAM_EXPORT_OPTIONS);
+    }
+    setCamError(null);
+  }, [camModalOpen, activeScheme?.id, frozenPack]);
 
   const [zipFormats, setZipFormats] = useState<BatchZipFormat[]>([
     'dxf_lwpolyline',
@@ -147,6 +163,15 @@ export const ResultsExportModals: React.FC<ResultsExportModalsProps> = ({
         maxWidth={600}
       >
         <form onSubmit={handleCamSubmit} data-testid="res-cam-export-modal">
+          {frozenPack && (
+            <div
+              className="note"
+              data-testid="res-cam-pack-prefill-note"
+              style={{ marginBottom: 10, padding: '6px 10px', fontSize: 12 }}
+            >
+              已按方案冻结契约包「<b>{frozenPack.name || frozenPack.packId}</b>」自动预填引入线、微连接最小边长与共边去重开关，可按需微调。
+            </div>
+          )}
           <div className="form" style={{ gridTemplateColumns: '140px 1fr', padding: '4px 0 12px' }}>
             <label htmlFor="res-cam-format">目标工业格式</label>
             <select
@@ -201,6 +226,21 @@ export const ResultsExportModals: React.FC<ResultsExportModalsProps> = ({
               value={camOpts.microJointWidthMm}
               onChange={(e) =>
                 setCamOpts({ ...camOpts, microJointWidthMm: Number(e.target.value) || 0 })
+              }
+            />
+
+            <label htmlFor="res-cam-microjoint-min-edge">微连最小边长 (mm)</label>
+            <input
+              id="res-cam-microjoint-min-edge"
+              type="number"
+              step={0.5}
+              min={0}
+              max={500}
+              className="field num"
+              data-testid="res-cam-microjoint-min-edge-input"
+              value={camOpts.microJointMinEdgeMm}
+              onChange={(e) =>
+                setCamOpts({ ...camOpts, microJointMinEdgeMm: Number(e.target.value) || 0 })
               }
             />
 

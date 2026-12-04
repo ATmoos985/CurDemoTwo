@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  getConstraintPackCatalogVersion,
   getConstraintPackDescriptors,
+  subscribeConstraintPackCatalog,
   summarizeConstraintPackPrimitives
 } from '../../lib/domain/industry-profiles.js';
 import {
@@ -9,9 +11,13 @@ import {
   DefectAvoidancePolicy,
   buildRecommendedCraftPatchForPack,
   buildResetPackOverridesPatch,
+  createCustomConstraintPack,
+  deleteCustomConstraintPack,
   hasPackOverrides,
-  resolveEffectiveConstraintPack
+  resolveEffectiveConstraintPack,
+  updateCustomConstraintPack
 } from '../../store/constraintPackSettings';
+import { toast } from '../../lib/core/util.js';
 import { StudioSettings } from '../../store/studioSettings';
 import { NumberInput } from '../ui/NumberInput';
 import {
@@ -42,13 +48,28 @@ export const SettingsConstraintPackSection: React.FC<SettingsConstraintPackSecti
   packCatalogSource = 'fallback',
   highlightedRowId
 }) => {
+  const [, setCatalogVersion] = useState<number>(() => getConstraintPackCatalogVersion());
+  useEffect(() => subscribeConstraintPackCatalog(setCatalogVersion), []);
+
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [customPackId, setCustomPackId] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [customDesc, setCustomDesc] = useState('');
+  const [customModes, setCustomModes] = useState<string[]>(['GUILLOTINE', 'ORTHOGONAL', 'CONTOUR']);
+  const [crudBusy, setCrudBusy] = useState(false);
+  const [crudError, setCrudError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   const descriptors = getConstraintPackDescriptors() as unknown as ReadonlyArray<{
     packId: ConstraintPackId;
     name: string;
     description: string;
     supportedModes: readonly string[];
+    builtIn?: boolean;
     pack: Record<string, any>;
   }>;
+  const activeDescriptor = descriptors.find((d) => d.packId === draft.constraintPackId) || null;
+  const isCustomSelected = Boolean(activeDescriptor && activeDescriptor.builtIn === false);
   const effectivePack = resolveEffectiveConstraintPack(draft);
   const customized = hasPackOverrides(draft);
   const pills = summarizeConstraintPackPrimitives(effectivePack);
@@ -104,6 +125,98 @@ export const SettingsConstraintPackSection: React.FC<SettingsConstraintPackSecti
     draft.constraintPackId === 'curtain' ||
     draft.fabricCraftRule.enabled ||
     draft.defectGrading.enabled;
+
+  const buildCurrentPackRecord = (packId: string, name: string) => ({
+    packId,
+    name,
+    trimLeftMm: curNum('trimLeftMm'),
+    trimRightMm: curNum('trimRightMm'),
+    trimTopMm: curNum('trimTopMm'),
+    trimBottomMm: curNum('trimBottomMm'),
+    commonEdgeBonus: curNum('commonEdgeBonus'),
+    stagnationMs: curNum('stagnationMs'),
+    kitBindingEnabled: curBool('kitBindingEnabled'),
+    leadInMm: curNum('leadInMm'),
+    thermalSpreadRadiusMm: curNum('thermalSpreadRadiusMm'),
+    enforceWoodGrain: curBool('enforceWoodGrain'),
+    edgeBandingAllowanceMm: curNum('edgeBandingAllowanceMm'),
+    microJointMinEdgeMm: curNum('microJointMinEdgeMm')
+  });
+
+  const handleCreateCustomPack = async () => {
+    const cleanId = customPackId.trim().toLowerCase();
+    const cleanName = customName.trim();
+    if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(cleanId)) {
+      setCrudError('标识须为 2–64 位小写字母、数字、连字符或下划线，且以字母或数字开头');
+      return;
+    }
+    if (!cleanName) {
+      setCrudError('请输入自定义契约包名称');
+      return;
+    }
+    setCrudBusy(true);
+    setCrudError(null);
+    try {
+      await createCustomConstraintPack({
+        packId: cleanId,
+        name: cleanName,
+        description: customDesc.trim() || `企业自定义契约包：${cleanName}`,
+        supportedModes: customModes.length > 0 ? customModes : ['GUILLOTINE', 'ORTHOGONAL', 'CONTOUR'],
+        pack: buildCurrentPackRecord(cleanId, cleanName)
+      });
+      patchDraft(buildResetPackOverridesPatch(cleanId));
+      setSaveAsOpen(false);
+      setCustomPackId('');
+      setCustomName('');
+      setCustomDesc('');
+      toast(`已保存企业自定义契约包「${cleanName}」`);
+    } catch (err: any) {
+      setCrudError(err?.message || '保存自定义契约包失败');
+    } finally {
+      setCrudBusy(false);
+    }
+  };
+
+  const handleUpdateCurrentCustomPack = async () => {
+    if (!isCustomSelected || !activeDescriptor) return;
+    setCrudBusy(true);
+    setCrudError(null);
+    try {
+      await updateCustomConstraintPack(activeDescriptor.packId, {
+        packId: activeDescriptor.packId,
+        name: activeDescriptor.name,
+        description: activeDescriptor.description,
+        supportedModes: [...activeDescriptor.supportedModes],
+        pack: buildCurrentPackRecord(activeDescriptor.packId, activeDescriptor.name)
+      });
+      patchDraft(buildResetPackOverridesPatch(activeDescriptor.packId));
+      toast(`已更新自定义契约包「${activeDescriptor.name}」`);
+    } catch (err: any) {
+      setCrudError(err?.message || '更新自定义契约包失败');
+    } finally {
+      setCrudBusy(false);
+    }
+  };
+
+  const handleDeleteCurrentCustomPack = async () => {
+    if (!isCustomSelected || !activeDescriptor) return;
+    if (confirmDeleteId !== activeDescriptor.packId) {
+      setConfirmDeleteId(activeDescriptor.packId);
+      return;
+    }
+    setCrudBusy(true);
+    setCrudError(null);
+    try {
+      await deleteCustomConstraintPack(activeDescriptor.packId);
+      setConfirmDeleteId(null);
+      patchDraft(buildResetPackOverridesPatch('none'));
+      toast(`已删除自定义契约包「${activeDescriptor.name}」`);
+    } catch (err: any) {
+      setCrudError(err?.message || '删除自定义契约包失败');
+    } finally {
+      setCrudBusy(false);
+    }
+  };
 
   const numSpecs: Array<{
     id: string;
@@ -182,13 +295,130 @@ export const SettingsConstraintPackSection: React.FC<SettingsConstraintPackSecti
                 className={active ? 'on' : ''}
                 aria-pressed={active}
                 title={desc.description}
-                onClick={() => patchDraft(buildRecommendedCraftPatchForPack(desc.packId) as Partial<StudioSettings>)}
+                onClick={() => {
+                  setConfirmDeleteId(null);
+                  setCrudError(null);
+                  patchDraft(buildRecommendedCraftPatchForPack(desc.packId) as Partial<StudioSettings>);
+                }}
               >
-                {desc.name}
+                {desc.builtIn === false ? `${desc.name} · 自定义` : desc.name}
               </button>
             );
           })}
         </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn sm"
+            data-testid="cfg-custom-pack-save-as-btn"
+            disabled={crudBusy}
+            onClick={() => {
+              setCrudError(null);
+              setConfirmDeleteId(null);
+              setSaveAsOpen((v) => !v);
+            }}
+          >
+            {saveAsOpen ? '收起新建表单' : '另存为企业自定义包'}
+          </button>
+          {isCustomSelected && customized && (
+            <button
+              type="button"
+              className="btn sm pri"
+              data-testid="cfg-custom-pack-update-btn"
+              disabled={crudBusy}
+              onClick={handleUpdateCurrentCustomPack}
+            >
+              保存到当前自定义包
+            </button>
+          )}
+          {isCustomSelected && (
+            <button
+              type="button"
+              className="btn sm"
+              data-testid="cfg-custom-pack-delete-btn"
+              disabled={crudBusy}
+              onClick={handleDeleteCurrentCustomPack}
+            >
+              {confirmDeleteId === activeDescriptor?.packId ? '确认删除该自定义包？' : '删除自定义包'}
+            </button>
+          )}
+        </div>
+
+        {crudError && (
+          <div className="note err" role="alert" style={{ marginTop: 6, padding: '6px 10px', fontSize: 12 }}>
+            {crudError}
+          </div>
+        )}
+
+        {saveAsOpen && (
+          <div
+            data-testid="cfg-custom-pack-form"
+            style={{
+              marginTop: 8,
+              padding: 10,
+              borderRadius: 6,
+              border: '1px solid var(--cp-border, rgba(148,163,184,0.28))',
+              display: 'grid',
+              gap: 8
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <input
+                type="text"
+                className="field num"
+                placeholder="英文标识，如 laser-stainless-3mm"
+                aria-label="自定义契约包标识"
+                value={customPackId}
+                onChange={(e) => setCustomPackId(e.target.value)}
+              />
+              <input
+                type="text"
+                className="field"
+                placeholder="中文名称，如 3mm不锈钢激光专版"
+                aria-label="自定义契约包名称"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+              />
+            </div>
+            <input
+              type="text"
+              className="field"
+              placeholder="工艺说明（可选）"
+              aria-label="自定义契约包说明"
+              value={customDesc}
+              onChange={(e) => setCustomDesc(e.target.value)}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, flexWrap: 'wrap' }}>
+                <span className="muted">适用工艺：</span>
+                {(['GUILLOTINE', 'ORTHOGONAL', 'CONTOUR', 'CROSSCUT'] as const).map((m) => (
+                  <label key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={customModes.includes(m)}
+                      onChange={(e) =>
+                        setCustomModes((prev) =>
+                          e.target.checked ? [...new Set([...prev, m])] : prev.filter((x) => x !== m)
+                        )
+                      }
+                    />
+                    <span>{m}</span>
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn sm pri"
+                data-testid="cfg-custom-pack-submit-btn"
+                disabled={crudBusy}
+                onClick={handleCreateCustomPack}
+              >
+                {crudBusy ? '保存中…' : '保存自定义契约包'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {draft.constraintPackId === 'board' && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>

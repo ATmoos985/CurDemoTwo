@@ -86,6 +86,10 @@ public final class ConstraintPackRule implements ProblemConstraintCheck, Feasibl
         if (pack == null || problem.material() == null) {
             return new double[]{minX, maxX};
         }
+        String mode = problem.process() != null ? problem.process().mode() : null;
+        if ("CROSSCUT".equals(mode)) {
+            return new double[]{minX, maxX};
+        }
         double left = Math.max(0.0, pack.trimLeftMm());
         double right = Math.max(0.0, pack.trimRightMm());
         return new double[]{
@@ -131,6 +135,7 @@ public final class ConstraintPackRule implements ProblemConstraintCheck, Feasibl
 
         String mode = problem.process() != null ? problem.process().mode() : null;
         boolean nonContour = !"CONTOUR".equals(mode);
+        boolean isCrosscut = "CROSSCUT".equals(mode);
         CoordinateFrame frame = CoordinateFrame.of(problem);
         double trimStart = frame.trimStart();
         double grossMinY = frame.isMirrorY() ? trimTop : Math.max(trimStart, trimTop);
@@ -152,13 +157,13 @@ public final class ConstraintPackRule implements ProblemConstraintCheck, Feasibl
             double ph = p.shape().height();
 
             if (checkTrim) {
-                if (px < trimLeft - EPS
-                        || px + pw > problem.width() - trimRight + EPS
-                        || py < trimTop - EPS
-                        || py + ph > problem.height() - trimBottom + EPS) {
+                boolean violateX = !isCrosscut
+                        && (px < trimLeft - EPS || px + pw > problem.width() - trimRight + EPS);
+                boolean violateY = py < trimTop - EPS || py + ph > problem.height() - trimBottom + EPS;
+                if (violateX || violateY) {
                     throw new IllegalArgumentException(
-                            "裁片越出契约包四边修边安全区（允许 X=[" + String.format("%.1f", trimLeft) + ", "
-                                    + String.format("%.1f", problem.width() - trimRight) + "], Y=["
+                            "裁片越出契约包四边修边安全区（允许 X=[" + String.format("%.1f", isCrosscut ? 0.0 : trimLeft) + ", "
+                                    + String.format("%.1f", isCrosscut ? problem.width() : problem.width() - trimRight) + "], Y=["
                                     + String.format("%.1f", trimTop) + ", "
                                     + String.format("%.1f", problem.height() - trimBottom) + "]）：" + p.name());
                 }
@@ -175,21 +180,24 @@ public final class ConstraintPackRule implements ProblemConstraintCheck, Feasibl
                 if (edgeMm > EPS) {
                     anyPositiveEdge = true;
                 }
+                double edgeX = isCrosscut ? 0.0 : edgeMm;
                 grossBoxes.add(new double[]{
-                        px - edgeMm,
+                        px - edgeX,
                         py - edgeMm,
-                        pw + 2.0 * edgeMm,
+                        pw + 2.0 * edgeX,
                         ph + 2.0 * edgeMm
                 });
             }
         }
 
         if (nonContour && anyPositiveEdge) {
+            double effectiveMinX = isCrosscut ? 0.0 : trimLeft;
+            double effectiveMaxX = isCrosscut ? problem.width() : problem.width() - trimRight;
             for (int i = 0; i < grossBoxes.size(); i++) {
                 double[] box = grossBoxes.get(i);
                 String name = placements.get(i).name();
-                if (box[0] < trimLeft - EPS
-                        || box[0] + box[2] > problem.width() - trimRight + EPS
+                if (box[0] < effectiveMinX - EPS
+                        || box[0] + box[2] > effectiveMaxX + EPS
                         || box[1] < grossMinY - EPS
                         || box[1] + box[3] > grossMaxY + EPS) {
                     throw new IllegalArgumentException(

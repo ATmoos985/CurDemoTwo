@@ -1,4 +1,5 @@
 import { requestJSON } from '../lib/core/util.js';
+import { buildAuthHeaders, getAuthToken } from '../utils/authClient';
 import {
   buildConstraintPackPayload,
   constraintPack,
@@ -6,7 +7,16 @@ import {
   syncConstraintPackCatalog
 } from '../lib/domain/industry-profiles.js';
 
-export type ConstraintPackId = 'none' | 'curtain' | 'board' | 'garment' | 'sheet-metal';
+export type BuiltInConstraintPackId = 'curtain' | 'board' | 'garment' | 'sheet-metal';
+export type ConstraintPackId = 'none' | BuiltInConstraintPackId | (string & {});
+
+export interface UpsertCustomConstraintPackPayload {
+  packId: string;
+  name: string;
+  description?: string;
+  supportedModes?: string[];
+  pack: Record<string, any>;
+}
 
 export interface ConstraintPackOverrides {
   trimLeftMm?: number;
@@ -82,13 +92,14 @@ export const CONSTRAINT_PACK_STORAGE_KEYS = {
   defectGrading: 'cutplan.studio.defectGrading'
 } as const;
 
-const VALID_PACK_IDS = new Set<ConstraintPackId>([
+const VALID_PACK_IDS = new Set<string>([
   'none',
   'curtain',
   'board',
   'garment',
   'sheet-metal'
 ]);
+const CUSTOM_PACK_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
 
 const VALID_POLICIES = new Set<DefectAvoidancePolicy>([
   'HARD_FORBID',
@@ -127,8 +138,13 @@ function clampNumber(raw: unknown, min: number, max: number, decimals = 1): numb
 }
 
 export function normalizeConstraintPackId(raw: unknown): ConstraintPackId {
-  if (typeof raw === 'string' && VALID_PACK_IDS.has(raw as ConstraintPackId)) {
-    return raw as ConstraintPackId;
+  if (typeof raw !== 'string') return 'none';
+  const trimmed = raw.trim().toLowerCase();
+  if (VALID_PACK_IDS.has(trimmed)) {
+    return trimmed as ConstraintPackId;
+  }
+  if (trimmed && trimmed !== 'custom' && CUSTOM_PACK_ID_PATTERN.test(trimmed)) {
+    return trimmed as ConstraintPackId;
   }
   return 'none';
 }
@@ -323,7 +339,7 @@ export function validateConstraintPackSettings(
   return null;
 }
 
-/** 从后端 /api/v2/nesting/constraint-packs 同步标准契约包目录；离线时自动回退本地同构目录。 */
+/** 从后端 /api/v2/nesting/constraint-packs 同步标准与企业自定义契约包目录；离线时自动回退本地同构目录。 */
 export async function fetchAndSyncConstraintPacks(): Promise<{
   ok: boolean;
   source: 'server' | 'fallback';
@@ -341,6 +357,87 @@ export async function fetchAndSyncConstraintPacks(): Promise<{
     source: 'fallback',
     descriptors: getConstraintPackDescriptors()
   };
+}
+
+async function mutateConstraintPackApi(
+  url: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  body?: unknown,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<any> {
+  const headers = buildAuthHeaders(
+    body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    getAuthToken()
+  );
+  const res = await fetchImpl(url, {
+    method,
+    cache: 'no-store',
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+  });
+  let payload: any = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+  if (!res.ok) {
+    const msg =
+      payload?.message ||
+      (res.status === 403
+        ? '当前账号无权维护企业自定义契约包（需计划员或管理员权限）'
+        : res.status === 409
+        ? '契约包标识已存在或属于只读内置标准包'
+        : `请求失败（HTTP ${res.status}）`);
+    throw new Error(String(msg));
+  }
+  return payload;
+}
+
+/** 创建企业自定义契约包并刷新目录。 */
+export async function createCustomConstraintPack(
+  payload: UpsertCustomConstraintPackPayload,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<any> {
+  const created = await mutateConstraintPackApi(
+    '/api/v2/nesting/constraint-packs',
+    'POST',
+    payload,
+    fetchImpl
+  );
+  await fetchAndSyncConstraintPacks();
+  return created;
+}
+
+/** 更新企业自定义契约包并刷新目录。 */
+export async function updateCustomConstraintPack(
+  packId: string,
+  payload: UpsertCustomConstraintPackPayload,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<any> {
+  const updated = await mutateConstraintPackApi(
+    `/api/v2/nesting/constraint-packs/${encodeURIComponent(packId)}`,
+    'PUT',
+    payload,
+    fetchImpl
+  );
+  await fetchAndSyncConstraintPacks();
+  return updated;
+}
+
+/** 删除企业自定义契约包并刷新目录。 */
+export async function deleteCustomConstraintPack(
+  packId: string,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<any> {
+  const deleted = await mutateConstraintPackApi(
+    `/api/v2/nesting/constraint-packs/${encodeURIComponent(packId)}`,
+    'DELETE',
+    undefined,
+    fetchImpl
+  );
+  await fetchAndSyncConstraintPacks();
+  return deleted;
 }
 
 /** 结合当前选中契约包、原语覆写与极速早停阈值，计算最终下发后端的 ConstraintPack 载荷。 */
@@ -443,7 +540,18 @@ export function buildRecommendedCraftPatchForPack(packId: ConstraintPackId): Rec
         minRemnantWidthMm: 200,
         minRemnantLengthMm: 300
       };
-    default:
+    default: {
+      if (basePatch.constraintPackId !== 'none') {
+        const customDef = constraintPack(basePatch.constraintPackId);
+        if (customDef) {
+          return {
+            ...basePatch,
+            defaultAllowRotation: !customDef.enforceWoodGrain,
+            defaultDirectionMode: customDef.enforceWoodGrain ? 'FIXED' : 'ROTATE_90'
+          };
+        }
+      }
       return basePatch;
+    }
   }
 }

@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.business.workbench;
 
 import com.example.cutdemotwo.algorithm.geometry.PolygonGeometry;
+import com.example.cutdemotwo.business.cutting.ConstraintPackCatalogService;
 import com.example.cutdemotwo.business.cutting.CuttingStatePort;
 import com.example.cutdemotwo.business.cutting.DefectWindowSupport;
 import com.example.cutdemotwo.business.model.CuttingTask;
@@ -13,8 +14,11 @@ import com.example.cutdemotwo.contracts.jobs.OptimizationJob;
 import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchJobSource;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -46,10 +50,21 @@ public class WorkbenchPlanOrchestrator {
 
     private final CuttingStatePort cuttingStatePort;
     private final OptimizationService optimizationService;
+    private final ConstraintPackCatalogService packCatalogService;
 
-    public WorkbenchPlanOrchestrator(CuttingStatePort cuttingStatePort, OptimizationService optimizationService) {
+    @Autowired
+    public WorkbenchPlanOrchestrator(
+            CuttingStatePort cuttingStatePort,
+            OptimizationService optimizationService,
+            @Autowired(required = false) ConstraintPackCatalogService packCatalogService
+    ) {
         this.cuttingStatePort = Objects.requireNonNull(cuttingStatePort, "cuttingStatePort");
         this.optimizationService = Objects.requireNonNull(optimizationService, "optimizationService");
+        this.packCatalogService = packCatalogService;
+    }
+
+    public WorkbenchPlanOrchestrator(CuttingStatePort cuttingStatePort, OptimizationService optimizationService) {
+        this(cuttingStatePort, optimizationService, null);
     }
 
     public record PlanTaskRequest(
@@ -64,8 +79,28 @@ public class WorkbenchPlanOrchestrator {
             Double pieceGapMm,
             Double trimStartMm,
             Boolean avoidDefects,
-            Integer timeLimitSeconds
-    ) {}
+            Integer timeLimitSeconds,
+            String constraintPackId,
+            ConstraintPack constraintPack
+    ) {
+        public PlanTaskRequest(
+                String materialType,
+                String materialId,
+                Double widthMm,
+                Double windowStartMm,
+                Double windowLengthMm,
+                String processMode,
+                String objective,
+                Boolean allowGapFill,
+                Double pieceGapMm,
+                Double trimStartMm,
+                Boolean avoidDefects,
+                Integer timeLimitSeconds
+        ) {
+            this(materialType, materialId, widthMm, windowStartMm, windowLengthMm, processMode, objective,
+                    allowGapFill, pieceGapMm, trimStartMm, avoidDefects, timeLimitSeconds, null, null);
+        }
+    }
 
     public record PlanJobAccepted(
             OptimizationJob job,
@@ -524,7 +559,8 @@ public class WorkbenchPlanOrchestrator {
                 (isContour || isOrthogonal) ? pieceGap : 0.0
         );
         String engine = isCrosscut ? "crosscut" : "auto";
-        NestingProblem problem = new NestingProblem("1", "mm", material, parts, process, engine, timeLimit);
+        ConstraintPack resolvedPack = resolveConstraintPack(req.constraintPackId(), req.constraintPack());
+        NestingProblem problem = new NestingProblem("1", "mm", material, parts, process, engine, timeLimit, resolvedPack);
 
         boolean wantGapFill = Boolean.TRUE.equals(req.allowGapFill());
         OptimizationRequest.Strategy strategy = null;
@@ -552,6 +588,27 @@ public class WorkbenchPlanOrchestrator {
                 dimension, materialLabel, avoidDefects, effectiveTrim, pieceGap
         );
         return new PreparedSubmission(task.id(), request, source);
+    }
+
+    private ConstraintPack resolveConstraintPack(String packId, ConstraintPack inlinePack) {
+        try {
+            if (packCatalogService != null) {
+                return packCatalogService.resolvePack(packId, inlinePack);
+            }
+            if (inlinePack != null) {
+                ConstraintPack.validatePrimitives(inlinePack);
+                return inlinePack;
+            }
+            if (packId == null || packId.isBlank() || "none".equalsIgnoreCase(packId.trim())) {
+                return null;
+            }
+            String cleanId = packId.trim();
+            return ConstraintPackDescriptor.findStandardById(cleanId)
+                    .map(ConstraintPackDescriptor::pack)
+                    .orElseThrow(() -> new IllegalArgumentException("未找到指定的行业契约包: " + cleanId));
+        } catch (RuntimeException invalid) {
+            throw failure("INVALID_INPUT", invalid.getMessage(), 400);
+        }
     }
 
     private static void validateOptionalNumbers(PlanTaskRequest req) {

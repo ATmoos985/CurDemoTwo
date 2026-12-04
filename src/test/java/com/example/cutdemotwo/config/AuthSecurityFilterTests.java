@@ -907,6 +907,21 @@ class AuthSecurityFilterTests {
         assertEquals(429, controller.login(new AuthController.LoginRequest("combo_user", "PassCombo123"), req).getStatusCode().value());
         clock.advanceSeconds(301);
         assertEquals(200, controller.login(new AuthController.LoginRequest("combo_user", "PassCombo123"), req).getStatusCode().value());
+
+        // 6. 企业自定义契约包 CRUD 鉴权：仅 PLAN_WRITE 允许写，Agent 凭 PLAN_COMPUTE 仅允许只读 GET
+        assertTrue(AuthSecurityFilter.isAuthorized(AuthContext.ROLE_ADMIN, "POST", "/api/v2/nesting/constraint-packs"));
+        assertTrue(AuthSecurityFilter.isAuthorized(AuthContext.ROLE_PLANNER, "PUT", "/api/v2/nesting/constraint-packs/custom-1"));
+        assertTrue(AuthSecurityFilter.isAuthorized(AuthContext.ROLE_PLANNER, "DELETE", "/api/v2/nesting/constraint-packs/custom-1"));
+        assertFalse(AuthSecurityFilter.isAuthorized(AuthContext.ROLE_DEMO, "POST", "/api/v2/nesting/constraint-packs"));
+        assertFalse(AuthSecurityFilter.isAuthorized(AuthContext.ROLE_WAREHOUSE, "POST", "/api/v2/nesting/constraint-packs"));
+        assertFalse(AuthSecurityFilter.isAuthorized(AuthContext.ROLE_WAREHOUSE, "PUT", "/api/v2/nesting/constraint-packs/custom-1"));
+        assertFalse(AuthSecurityFilter.isAuthorized(AuthContext.ROLE_OPERATOR, "DELETE", "/api/v2/nesting/constraint-packs/custom-1"));
+
+        var computeAgent = adminService.issueAgent("契约包只读Agent", List.of(AuthContext.SCOPE_PLAN_COMPUTE), "test", 24L, "admin");
+        String agentBearer = "Bearer " + computeAgent.token();
+        assertEquals(200, invoke(filter, "GET", "/api/v2/nesting/constraint-packs", agentBearer).getStatus());
+        assertEquals(403, invoke(filter, "POST", "/api/v2/nesting/constraint-packs", agentBearer).getStatus());
+        assertEquals(403, invoke(filter, "DELETE", "/api/v2/nesting/constraint-packs/custom-1", agentBearer).getStatus());
     }
 
     private MockHttpServletResponse invoke(AuthSecurityFilter filter, String method, String uri, String authHeader) throws Exception {

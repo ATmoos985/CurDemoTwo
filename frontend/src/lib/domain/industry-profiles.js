@@ -91,28 +91,32 @@ const FALLBACK_CONSTRAINT_PACK_DESCRIPTORS = Object.freeze([
         name: CONSTRAINT_PACKS.curtain.name,
         description: '窗帘家纺契约包：提供左右布边修边（20mm/20mm），适配经纬双轴对花、疵点分级避让与同组倒顺毛。',
         supportedModes: Object.freeze(['CROSSCUT', 'GUILLOTINE', 'ORTHOGONAL', 'CONTOUR']),
-        pack: CONSTRAINT_PACKS.curtain
+        pack: CONSTRAINT_PACKS.curtain,
+        builtIn: true
     }),
     Object.freeze({
         packId: 'board',
         name: CONSTRAINT_PACKS.board.name,
         description: '板材开料契约包：四边修边（10mm）、共边直切激励（1.0）、同单柜体成套齐套绑定、强制顺纹锁定旋转及封边留量（1.0mm）。',
-        supportedModes: Object.freeze(['GUILLOTINE', 'CROSSCUT']),
-        pack: CONSTRAINT_PACKS.board
+        supportedModes: Object.freeze(['GUILLOTINE', 'ORTHOGONAL', 'CROSSCUT']),
+        pack: CONSTRAINT_PACKS.board,
+        builtIn: true
     }),
     Object.freeze({
         packId: 'garment',
         name: CONSTRAINT_PACKS.garment.name,
         description: '服装唛架契约包：左右布边修边（15mm/15mm）、同组倒顺毛方向一致性与同床成套齐套绑定。',
         supportedModes: Object.freeze(['CONTOUR']),
-        pack: CONSTRAINT_PACKS.garment
+        pack: CONSTRAINT_PACKS.garment,
+        builtIn: true
     }),
     Object.freeze({
         packId: 'sheet-metal',
         name: CONSTRAINT_PACKS['sheet-metal'].name,
         description: '钣金激光契约包：四边板边修边（5mm）、高权重共边切割激励（2.5）、引入线（3.0mm）与激光热影响分散半径（40.0mm），降低穿孔、空程与热变形。',
         supportedModes: Object.freeze(['CONTOUR', 'GUILLOTINE', 'ORTHOGONAL']),
-        pack: CONSTRAINT_PACKS['sheet-metal']
+        pack: CONSTRAINT_PACKS['sheet-metal'],
+        builtIn: true
     })
 ]);
 
@@ -164,6 +168,27 @@ function normalizePackRecord(raw, fallbackPack = null) {
 
 let syncedDescriptors = FALLBACK_CONSTRAINT_PACK_DESCRIPTORS;
 let syncedPacksMap = CONSTRAINT_PACKS;
+let catalogVersion = 0;
+const catalogListeners = new Set();
+
+function notifyCatalogListeners() {
+    catalogVersion += 1;
+    for (const fn of catalogListeners) {
+        try {
+            fn(catalogVersion);
+        } catch {}
+    }
+}
+
+export function subscribeConstraintPackCatalog(listener) {
+    if (typeof listener !== 'function') return () => {};
+    catalogListeners.add(listener);
+    return () => catalogListeners.delete(listener);
+}
+
+export function getConstraintPackCatalogVersion() {
+    return catalogVersion;
+}
 
 /** 同步后端 /api/v2/nesting/constraint-packs 下发的契约包目录，非法或空条目回退本地同构兜底。 */
 export function syncConstraintPackCatalog(descriptors) {
@@ -183,13 +208,15 @@ export function syncConstraintPackCatalog(descriptors) {
         const modes = Array.isArray(item.supportedModes)
             ? Object.freeze(item.supportedModes.map(m => String(m || '').trim()).filter(Boolean))
             : (fallbackDesc?.supportedModes ?? Object.freeze([]));
+        const builtIn = typeof item.builtIn === 'boolean' ? item.builtIn : Boolean(fallbackDesc);
         nextMap[packId] = normalizedPack;
         nextDescriptors.push(Object.freeze({
             packId,
             name: String(item.name || normalizedPack.name),
             description: String(item.description || fallbackDesc?.description || ''),
             supportedModes: modes,
-            pack: normalizedPack
+            pack: normalizedPack,
+            builtIn
         }));
     }
     if (nextDescriptors.length === 0) {
@@ -197,6 +224,7 @@ export function syncConstraintPackCatalog(descriptors) {
     }
     syncedDescriptors = Object.freeze(nextDescriptors);
     syncedPacksMap = Object.freeze(nextMap);
+    notifyCatalogListeners();
     return syncedDescriptors;
 }
 
@@ -207,6 +235,7 @@ export function getConstraintPackDescriptors() {
 export function resetConstraintPackCatalog() {
     syncedDescriptors = FALLBACK_CONSTRAINT_PACK_DESCRIPTORS;
     syncedPacksMap = CONSTRAINT_PACKS;
+    notifyCatalogListeners();
     return syncedDescriptors;
 }
 

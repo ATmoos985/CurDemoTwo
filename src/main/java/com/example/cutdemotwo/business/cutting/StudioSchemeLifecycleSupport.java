@@ -173,7 +173,7 @@ final class StudioSchemeLifecycleSupport {
                 scheme.suggestedRoll(),
                 scheme.layout2D(), scheme.slitting1D(), scheme.mesWorkOrderNo(),
                 scheme.createdAt(), scheme.dispatchedAt(), scheme.completedAt(), scheme.cancelledAt(), scheme.cancelReason(),
-                scheme.sourceAllocations(), scheme.mesReceiptNo()
+                scheme.sourceAllocations(), scheme.mesReceiptNo(), scheme.constraintPack()
         );
         tx.putScheme(updated);
         return viewSupport.enrichSchemeView(tx, updated);

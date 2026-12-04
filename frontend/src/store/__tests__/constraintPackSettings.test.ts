@@ -6,9 +6,11 @@ import {
   DEFAULT_FABRIC_CRAFT_RULE,
   buildRecommendedCraftPatchForPack,
   buildResetPackOverridesPatch,
+  createCustomConstraintPack,
   fetchAndSyncConstraintPacks,
   hasPackOverrides,
   loadConstraintPackSettings,
+  normalizeConstraintPackId,
   persistConstraintPackSettings,
   resolveEffectiveConstraintPack,
   validateConstraintPackSettings
@@ -263,5 +265,34 @@ describe('constraintPackSettings 持久化、目录同步与 UI 联动', () => {
       edgeBandingMm: 1.5
     });
     expect(items[1]).toMatchObject({ role: 'AUXILIARY' });
+  });
+
+  it('normalizeConstraintPackId 接受合法企业自定义标识并支持自定义包同步与渲染', async () => {
+    expect(normalizeConstraintPackId('laser-custom-3mm')).toBe('laser-custom-3mm');
+    expect(normalizeConstraintPackId('custom')).toBe('none');
+    expect(normalizeConstraintPackId('BAD ID!')).toBe('none');
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        packId: 'laser-custom-3mm',
+        name: '3mm激光专版',
+        builtIn: false
+      })
+    });
+    const created = await createCustomConstraintPack(
+      {
+        packId: 'laser-custom-3mm',
+        name: '3mm激光专版',
+        description: '测试自定义包',
+        supportedModes: ['CONTOUR'],
+        pack: { ...CONSTRAINT_PACKS['sheet-metal'], packId: 'laser-custom-3mm', name: '3mm激光专版' }
+      },
+      mockFetch as unknown as typeof fetch
+    );
+    expect(created.packId).toBe('laser-custom-3mm');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    resetConstraintPackCatalog();
   });
 });

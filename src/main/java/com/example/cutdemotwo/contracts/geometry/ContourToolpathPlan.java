@@ -54,17 +54,18 @@ public record ContourToolpathPlan(
             boolean smallPartsFirst,
             boolean deduplicateCommonEdges,
             double commonEdgeToleranceMm,
-            double thermalSpreadRadiusMm
+            double thermalSpreadRadiusMm,
+            double microJointMinEdgeMm
     ) {
         public static Options defaults(double homeX, double homeY) {
-            return new Options(homeX, homeY, 0.0, 0.0, true, false, 0.05, 0.0);
+            return new Options(homeX, homeY, 0.0, 0.0, true, false, 0.05, 0.0, 0.0);
         }
 
         public Options(double homeX, double homeY, double leadInMm, double microJointWidthMm) {
-            this(homeX, homeY, leadInMm, microJointWidthMm, true, false, 0.05, 0.0);
+            this(homeX, homeY, leadInMm, microJointWidthMm, true, false, 0.05, 0.0, 0.0);
         }
 
-        /** 兼容旧 7 参数构造器（默认关闭热分散半径约束）。 */
+        /** 兼容旧 7 参数构造器（默认关闭热分散半径与微连接最小边长约束）。 */
         public Options(
                 double homeX,
                 double homeY,
@@ -74,7 +75,23 @@ public record ContourToolpathPlan(
                 boolean deduplicateCommonEdges,
                 double commonEdgeToleranceMm
         ) {
-            this(homeX, homeY, leadInMm, microJointWidthMm, smallPartsFirst, deduplicateCommonEdges, commonEdgeToleranceMm, 0.0);
+            this(homeX, homeY, leadInMm, microJointWidthMm, smallPartsFirst, deduplicateCommonEdges,
+                    commonEdgeToleranceMm, 0.0, 0.0);
+        }
+
+        /** 兼容旧 8 参数构造器（默认不限制微连接最小边长）。 */
+        public Options(
+                double homeX,
+                double homeY,
+                double leadInMm,
+                double microJointWidthMm,
+                boolean smallPartsFirst,
+                boolean deduplicateCommonEdges,
+                double commonEdgeToleranceMm,
+                double thermalSpreadRadiusMm
+        ) {
+            this(homeX, homeY, leadInMm, microJointWidthMm, smallPartsFirst, deduplicateCommonEdges,
+                    commonEdgeToleranceMm, thermalSpreadRadiusMm, 0.0);
         }
     }
 

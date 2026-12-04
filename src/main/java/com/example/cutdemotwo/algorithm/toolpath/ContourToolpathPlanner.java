@@ -44,6 +44,9 @@ final class ContourToolpathPlanner {
         if (!Double.isFinite(opt.thermalSpreadRadiusMm()) || opt.thermalSpreadRadiusMm() < 0.0) {
             throw new IllegalArgumentException("热分散半径 thermalSpreadRadiusMm 必须为非负有限数值");
         }
+        if (!Double.isFinite(opt.microJointMinEdgeMm()) || opt.microJointMinEdgeMm() < 0.0) {
+            throw new IllegalArgumentException("微连接最小边长 microJointMinEdgeMm 必须为非负有限数值");
+        }
         if (placements == null || placements.isEmpty()) {
             return new ContourToolpathPlan(opt.homeX(), opt.homeY(), 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), 0);
         }
@@ -154,7 +157,7 @@ final class ContourToolpathPlanner {
                     List<Point> holeRing = node.holeWorlds.get(bestHoleIdx);
                     LoopEmit emitted = emitContourLoop(
                             loopSeq++, node.placement, true, bestHoleIdx, holeRing, bestVertIdx,
-                            curX, curY, opt.leadInMm(), opt.microJointWidthMm(), rawSteps
+                            curX, curY, opt.leadInMm(), opt.microJointWidthMm(), opt.microJointMinEdgeMm(), rawSteps
                     );
                     loops.add(emitted.loop);
                     totalAir += emitted.airDist;
@@ -167,7 +170,7 @@ final class ContourToolpathPlanner {
                 int outerEntryIdx = nearestVertexIndex(node.outerWorld, curX, curY);
                 LoopEmit emittedOuter = emitContourLoop(
                         loopSeq++, node.placement, false, -1, node.outerWorld, outerEntryIdx,
-                        curX, curY, opt.leadInMm(), opt.microJointWidthMm(), rawSteps
+                        curX, curY, opt.leadInMm(), opt.microJointWidthMm(), opt.microJointMinEdgeMm(), rawSteps
                 );
                 loops.add(emittedOuter.loop);
                 totalAir += emittedOuter.airDist;
@@ -461,6 +464,7 @@ final class ContourToolpathPlanner {
                                             double curY,
                                             double requestedLeadIn,
                                             double requestedMicroJoint,
+                                            double microJointMinEdgeMm,
                                             List<CutStep> outSteps) {
         int n = rawRing.size();
         // 按选定下刀点旋转重排闭合顶点列
@@ -501,7 +505,8 @@ final class ContourToolpathPlanner {
             lastY = entry.y();
         }
 
-        // 2. 沿闭合轮廓逐边输出切割线段，末段按需留出微连接防止小件切断后飞料
+        // 2. 沿闭合轮廓逐边输出切割线段，按 microJointMinEdgeMm 选定合格边留出微连接防止小件飞料
+        int microJointEdgeIdx = selectMicroJointEdgeIndex(ordered, requestedMicroJoint, microJointMinEdgeMm);
         double actualJoint = 0.0;
         for (int i = 0; i < n; i++) {
             Point a = ordered.get(i);
@@ -512,7 +517,7 @@ final class ContourToolpathPlanner {
             double ex = b.x();
             double ey = b.y();
             String desc = loopLabel;
-            if (i == n - 1 && requestedMicroJoint > 1e-6) {
+            if (i == microJointEdgeIdx && requestedMicroJoint > 1e-6) {
                 actualJoint = Math.min(requestedMicroJoint, edgeLen * 0.45);
                 double ratio = (edgeLen - actualJoint) / edgeLen;
                 ex = a.x() + (b.x() - a.x()) * ratio;
@@ -547,6 +552,52 @@ final class ContourToolpathPlanner {
                 round1(cutLen)
         );
         return new LoopEmit(loop, airDist, cutLen, lastX, lastY);
+    }
+
+    /**
+     * 为微连接择优目标边：
+     * <ul>
+     *   <li>未启用最小边长限制时保持向后兼容，落在最后一条非退化边；</li>
+     *   <li>启用 {@code microJointMinEdgeMm > 0} 时优先选最后一条达标边，否则选最长一条达标边；若整圈无达标边则返回 {@code -1} 跳过微连接。</li>
+     * </ul>
+     */
+    private static int selectMicroJointEdgeIndex(List<Point> ordered,
+                                                 double requestedMicroJoint,
+                                                 double microJointMinEdgeMm) {
+        if (requestedMicroJoint <= 1e-6 || ordered == null || ordered.size() < 2) {
+            return -1;
+        }
+        int n = ordered.size();
+        int lastValid = -1;
+        int longestQualifying = -1;
+        double longestQualifyingLen = -1.0;
+        boolean enforceMinEdge = microJointMinEdgeMm > EPS;
+        for (int i = 0; i < n; i++) {
+            Point a = ordered.get(i);
+            Point b = ordered.get((i + 1) % n);
+            double edgeLen = Math.hypot(b.x() - a.x(), b.y() - a.y());
+            if (edgeLen <= EPS) {
+                continue;
+            }
+            lastValid = i;
+            if (enforceMinEdge && edgeLen >= microJointMinEdgeMm - EPS && edgeLen > longestQualifyingLen + EPS) {
+                longestQualifyingLen = edgeLen;
+                longestQualifying = i;
+            }
+        }
+        if (lastValid < 0) {
+            return -1;
+        }
+        if (!enforceMinEdge) {
+            return lastValid;
+        }
+        Point la = ordered.get(lastValid);
+        Point lb = ordered.get((lastValid + 1) % n);
+        double lastLen = Math.hypot(lb.x() - la.x(), lb.y() - la.y());
+        if (lastLen >= microJointMinEdgeMm - EPS) {
+            return lastValid;
+        }
+        return longestQualifying;
     }
 
     /**

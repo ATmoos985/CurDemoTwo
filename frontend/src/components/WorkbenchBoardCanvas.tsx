@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { validateRollPlacement as validateRollPlacementPure } from '../pages/workbench/boardPlacementValidation';
+import { validateRollPlacement as validateRollPlacementPure } from './canvas/boardPlacementValidation';
 import type {
   BoardContextMenuEvent,
   BoardCutLine,
@@ -9,6 +9,7 @@ import type {
   BoardPlacedPiece,
   BoardPoint,
   BoardShapeGeometry,
+  BoardTrimEdgesMm,
   BoardZone,
   WorkbenchBoardCanvasProps,
   WorkbenchBoardHandle
@@ -38,6 +39,7 @@ import { ZoomMinusIcon, ZoomPlusIcon } from './ui/LayoutIcons';
 export type {
   BoardPoint,
   BoardShapeGeometry,
+  BoardTrimEdgesMm,
   BoardDemandSpec,
   BoardPlacedPiece,
   BoardLeftover,
@@ -55,6 +57,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
   rollLengthMm,
   occupiedLengthMm,
   trimStartMm,
+  trimEdgesMm = null,
   pieceGapMm,
   defects,
   demands,
@@ -228,6 +231,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     rollLengthMm,
     occupiedLengthMm,
     trimStartMm,
+    trimEdgesMm,
     pieceGapMm,
     defects,
     demands,
@@ -299,6 +303,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
       rollWidthMm: p.rollWidthMm,
       rollLengthMm: p.rollLengthMm,
       trimStartMm: p.trimStartMm,
+      trimEdgesMm: p.trimEdgesMm,
       pieceGapMm: p.pieceGapMm,
       defects: p.defects,
       placedPieces: p.placedPieces
@@ -353,6 +358,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     rollLengthMm,
     occupiedLengthMm,
     trimStartMm,
+    trimEdgesMm,
     demands,
     zones,
     rollShape,

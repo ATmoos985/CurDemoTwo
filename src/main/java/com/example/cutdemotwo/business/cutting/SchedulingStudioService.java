@@ -5,6 +5,7 @@ import com.example.cutdemotwo.algorithm.api.ToolpathOptimizer;
 import com.example.cutdemotwo.business.model.DemandTemplate;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -188,8 +189,27 @@ public class SchedulingStudioService {
             SchedulingScheme.Layout2DPayload layout2D,
             SchedulingScheme.Slitting1DPayload slitting1D,
             List<SchedulingScheme.TaskDemandAllocation> sourceAllocations,
-            String draftId
+            String draftId,
+            ConstraintPack constraintPack
     ) implements StudioCommandContracts.ConfirmSchemeInput {
+        public ConfirmSchemeCommand(
+                String idempotencyKey, String title, String dimension, String scenarioId,
+                String strategyId, String strategyName, String taskId, String taskName,
+                String externalOrderNo, String materialMode, String rollId, String remnantId,
+                String materialModel, double widthMm, double canvasLengthMm, Double windowStartY,
+                double occupiedLengthMm, double trimStartMm, double pieceGapMm,
+                double utilizationPct, double pieceAreaM2, Boolean avoidDefects,
+                List<DemandLineInput> demands, SchedulingScheme.Layout2DPayload layout2D,
+                SchedulingScheme.Slitting1DPayload slitting1D,
+                List<SchedulingScheme.TaskDemandAllocation> sourceAllocations,
+                String draftId
+        ) {
+            this(idempotencyKey, title, dimension, scenarioId, strategyId, strategyName, taskId, taskName,
+                    externalOrderNo, materialMode, rollId, remnantId, materialModel, widthMm, canvasLengthMm,
+                    windowStartY, occupiedLengthMm, trimStartMm, pieceGapMm, utilizationPct, pieceAreaM2,
+                    avoidDefects, demands, layout2D, slitting1D, sourceAllocations, draftId, null);
+        }
+
         public ConfirmSchemeCommand(
                 String idempotencyKey, String title, String dimension, String scenarioId,
                 String strategyId, String strategyName, String taskId, String taskName,
@@ -204,7 +224,7 @@ public class SchedulingStudioService {
             this(idempotencyKey, title, dimension, scenarioId, strategyId, strategyName, taskId, taskName,
                     externalOrderNo, materialMode, rollId, remnantId, materialModel, widthMm, canvasLengthMm,
                     windowStartY, occupiedLengthMm, trimStartMm, pieceGapMm, utilizationPct, pieceAreaM2,
-                    avoidDefects, demands, layout2D, slitting1D, sourceAllocations, null);
+                    avoidDefects, demands, layout2D, slitting1D, sourceAllocations, null, null);
         }
 
         public ConfirmSchemeCommand(
@@ -220,7 +240,7 @@ public class SchedulingStudioService {
             this(idempotencyKey, title, dimension, scenarioId, strategyId, strategyName, taskId, taskName,
                     externalOrderNo, materialMode, rollId, remnantId, materialModel, widthMm, canvasLengthMm,
                     windowStartY, occupiedLengthMm, trimStartMm, pieceGapMm, utilizationPct, pieceAreaM2,
-                    avoidDefects, demands, layout2D, slitting1D, null, null);
+                    avoidDefects, demands, layout2D, slitting1D, null, null, null);
         }
     }
 
@@ -261,8 +281,26 @@ public class SchedulingStudioService {
             Double windowStartY,
             List<Defect> defects,
             List<SchedulingScheme.PlacementItem> placements,
-            List<DemandLineInput> demands
-    ) implements StudioCommandContracts.ValidateLayoutInput {}
+            List<DemandLineInput> demands,
+            ConstraintPack constraintPack
+    ) implements StudioCommandContracts.ValidateLayoutInput {
+        public ValidateLayoutRequest(
+                double materialWidthMm,
+                double materialLengthMm,
+                double trimStartMm,
+                double pieceGapMm,
+                Boolean avoidDefects,
+                String rollId,
+                String remnantId,
+                Double windowStartY,
+                List<Defect> defects,
+                List<SchedulingScheme.PlacementItem> placements,
+                List<DemandLineInput> demands
+        ) {
+            this(materialWidthMm, materialLengthMm, trimStartMm, pieceGapMm, avoidDefects,
+                    rollId, remnantId, windowStartY, defects, placements, demands, null);
+        }
+    }
 
     /**
      * 纯计算只读手调几何校验与刀路/余料重建（绝不修改库存或递增 revision）。

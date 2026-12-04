@@ -336,6 +336,8 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 || path.equals("/api/v2/slitting/probe-range")
                 || path.equals("/api/v2/optimization-jobs") || path.startsWith("/api/v2/optimization-jobs/")
                 || path.equals("/api/v2/nesting/solve")
+                || path.equals("/api/v2/nesting/constraint-packs")
+                || path.startsWith("/api/v2/nesting/constraint-packs/")
                 || path.equals("/api/v2/cutting/tasks")
                 || path.matches("^/api/v2/cutting/reports/[^/]+/reverse$")
                 || path.equals("/api/v2/cutting/remnant-recommendations")
@@ -401,6 +403,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
             }
             if (path.equals("/api/v2/capabilities")
                     || path.equals("/api/v2/nesting/engines")
+                    || path.equals("/api/v2/nesting/constraint-packs")
                     || path.startsWith("/api/v2/optimization-jobs/")
                     || path.startsWith("/api/v2/optimization-results/")
                     || path.equals("/api/v2/result-comparisons")

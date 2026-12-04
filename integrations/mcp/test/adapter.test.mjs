@@ -344,14 +344,14 @@ test('OpenAPI 阶段四与阶段一工作台编排全部新增路径与 $ref 引
   }
 });
 
-test('tool discovery strictly enforces grant matrix (7 / 9 / 18 / 21 / 24 / 25 tools) and blocks stock mutation tools', async () => {
+test('tool discovery strictly enforces grant matrix (8 / 10 / 19 / 22 / 25 / 26 tools) and blocks stock mutation tools', async () => {
   const checks = [
-    [{ compute: false, businessRead: false, allowDraftScheme: false, allowDemandWrite: false }, 7],
-    [{ compute: true, businessRead: false, allowDraftScheme: false, allowDemandWrite: false }, 9],
-    [{ compute: false, businessRead: true, allowDraftScheme: false, allowDemandWrite: false }, 18],
-    [{ compute: true, businessRead: true, allowDraftScheme: false, allowDemandWrite: false }, 21],
-    [{ compute: true, businessRead: true, allowDraftScheme: true, allowDemandWrite: false }, 24],
-    [{ compute: true, businessRead: true, allowDraftScheme: true, allowDemandWrite: true }, 25]
+    [{ compute: false, businessRead: false, allowDraftScheme: false, allowDemandWrite: false }, 8],
+    [{ compute: true, businessRead: false, allowDraftScheme: false, allowDemandWrite: false }, 10],
+    [{ compute: false, businessRead: true, allowDraftScheme: false, allowDemandWrite: false }, 19],
+    [{ compute: true, businessRead: true, allowDraftScheme: false, allowDemandWrite: false }, 22],
+    [{ compute: true, businessRead: true, allowDraftScheme: true, allowDemandWrite: false }, 25],
+    [{ compute: true, businessRead: true, allowDraftScheme: true, allowDemandWrite: true }, 26]
   ];
 
   for (const [cfg, expectedCount] of checks) {
@@ -392,10 +392,11 @@ test('tool discovery strictly enforces grant matrix (7 / 9 / 18 / 21 / 24 / 25 t
   });
   try {
     const { tools } = await fullSession.client.listTools();
-    assert.equal(tools.length, 25);
+    assert.equal(tools.length, 26);
     const names = new Set(tools.map((t) => t.name));
     const expectedAll25 = [
       'get_cutting_capabilities',
+      'list_constraint_packs',
       'validate_cutting_problem',
       'get_optimization_job',
       'get_optimization_input',
@@ -1254,7 +1255,7 @@ test('Streamable HTTP 强制鉴权（无 token 拒绝启动 / 401 拦截 / 200 �
     });
     assert.equal(listed.status, 200);
     const listBody = await listed.json();
-    assert.equal(listBody.result.tools.length, 25);
+    assert.equal(listBody.result.tools.length, 26);
     assert.ok(listed.headers.get('mcp-session-id'));
 
     const called = await fetch(httpMcp.endpointUrl, {
@@ -1332,7 +1333,7 @@ test('result summary omits geometry and preserves metric definitions', async () 
   }
 });
 
-test('stdio SDK handshake discovers default 7 tools, 2 resources and 3 prompts without HTTP', async () => {
+test('stdio SDK handshake discovers default 8 tools, 2 resources and 3 prompts without HTTP', async () => {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [fileURLToPath(new URL('../src/index.mjs', import.meta.url))],
@@ -1344,7 +1345,7 @@ test('stdio SDK handshake discovers default 7 tools, 2 resources and 3 prompts w
   transport.stderr.on('data', (chunk) => (diagnostics += chunk));
   try {
     await client.connect(transport);
-    assert.equal((await client.listTools()).tools.length, 7);
+    assert.equal((await client.listTools()).tools.length, 8);
     const { resources } = await client.listResources();
     assert.equal(resources.length, 2);
     const contract = await client.readResource({ uri: 'cutting://contracts/openapi' });
@@ -1759,6 +1760,75 @@ test('get_cutting_capabilities 兼容返回多一维分切引擎数组 slittingE
     const data = JSON.parse(res.content[0].text);
     assert.equal(data.slittingEngines.length, 2);
     assert.equal(data.slittingEngines[1].id, 'highs-1d');
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test('list_constraint_packs returns merged built-in and custom packs and plan_task_on_material forwards constraintPackId', async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const captured = [];
+  const server = createServer(
+    configuration({ CUTTING_MCP_COMPUTE: 'true', CUTTING_MCP_BUSINESS_READ: 'true' }),
+    {
+      api: async (path, body) => {
+        captured.push({ path, body });
+        if (path === '/api/v2/nesting/constraint-packs') {
+          return [
+            { packId: 'curtain', name: '窗帘 · 家纺', builtIn: true, supportedModes: ['CROSSCUT'], pack: {} },
+            { packId: 'board', name: '板材开料', builtIn: true, supportedModes: ['GUILLOTINE', 'ORTHOGONAL'], pack: {} },
+            { packId: 'custom-laser', name: '自定义激光', builtIn: false, supportedModes: ['CONTOUR'], pack: {} }
+          ];
+        }
+        if (path.includes('/plan-jobs')) {
+          return {
+            job: { ...job, id: 'job-cp-1', state: 'SUCCEEDED', resultRef: 'res-cp-1' },
+            source: { taskId: 'T-1' },
+            workbenchUrl: 'http://127.0.0.1:8080/app/#/workbench?taskId=T-1&resultId=res-cp-1'
+          };
+        }
+        if (path === '/api/v2/optimization-jobs/job-cp-1') {
+          return { ...job, id: 'job-cp-1', state: 'SUCCEEDED', resultRef: 'res-cp-1' };
+        }
+        if (path === '/api/v2/workbench/results/res-cp-1/context') {
+          return { result: sampleResult2D, input: problem, source: { taskId: 'T-1' } };
+        }
+        if (path === '/api/v2/optimization-results/res-cp-1') {
+          return sampleResult2D;
+        }
+        throw new Error('Unexpected API path: ' + path);
+      },
+      audit: () => {},
+      pollIntervalMs: 0
+    }
+  );
+  const client = new Client({ name: 'cp-mcp-test', version: '1' });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const packsRes = await client.callTool({ name: 'list_constraint_packs', arguments: {} });
+    assert.equal(packsRes.isError, undefined);
+    const packsData = JSON.parse(packsRes.content[0].text);
+    assert.equal(packsData.total, 3);
+    assert.equal(packsData.builtInCount, 2);
+    assert.equal(packsData.customCount, 1);
+
+    const planRes = await client.callTool({
+      name: 'plan_task_on_material',
+      arguments: {
+        taskId: 'T-1',
+        materialType: 'FREE_CANVAS',
+        widthMm: 1500,
+        processMode: 'ORTHOGONAL',
+        constraintPackId: 'custom-laser',
+        includePreview: false
+      }
+    });
+    assert.equal(planRes.isError, undefined);
+    const planCall = captured.find((c) => c.path.includes('/plan-jobs'));
+    assert.ok(planCall, '应调用 /plan-jobs');
+    assert.equal(planCall.body.processMode, 'ORTHOGONAL');
+    assert.equal(planCall.body.constraintPackId, 'custom-laser');
   } finally {
     await client.close();
     await server.close();

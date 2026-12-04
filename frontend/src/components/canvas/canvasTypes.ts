@@ -64,12 +64,21 @@ export interface BoardDefect {
   fresh?: boolean;
 }
 
+export interface BoardTrimEdgesMm {
+  left?: number;
+  right?: number;
+  top?: number;
+  bottom?: number;
+}
+
 export interface BoardZone {
   id: string;
   startY: number;
   lengthMm: number;
-  kind: 'cut' | 'planned' | 'used' | 'window';
+  kind: 'cut' | 'planned' | 'used' | 'window' | 'trim';
   label?: string;
+  startX?: number;
+  widthMm?: number;
 }
 
 export interface BoardCutLine {
@@ -107,6 +116,8 @@ export interface WorkbenchBoardCanvasProps {
   rollLengthMm: number;
   occupiedLengthMm: number;
   trimStartMm: number;
+  /** 可选四边修边安全区（纯几何 mm，由上层契约包映射传入，画布不感知业务状态）。 */
+  trimEdgesMm?: BoardTrimEdgesMm | null;
   pieceGapMm: number;
   defects: BoardDefect[];
   demands: BoardDemandSpec[];

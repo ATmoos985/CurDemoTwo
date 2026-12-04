@@ -5,6 +5,7 @@ import com.example.cutdemotwo.business.model.CuttingTask;
 import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Point;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem.Shape;
 
@@ -49,10 +50,13 @@ public final class PdfTicketRenderer {
         pdf.drawTextTop(MARGIN_X + 12, 64, 9, "方案状态: " + nz(scheme.state()) + "  |  打印时间: " + printTime);
 
         // 2. 元数据面板
+        ConstraintPack pack = scheme.constraintPack();
+        boolean hasPack = pack != null;
+        float metaBoxH = hasPack ? 110.0f : 92.0f;
         pdf.setFillColor(0.96f, 0.97f, 0.98f);
         pdf.setStrokeColor(0.80f, 0.84f, 0.88f);
         pdf.setLineWidth(0.75f);
-        pdf.drawRectTop(MARGIN_X, 82, CONTENT_W, 92, true, true);
+        pdf.drawRectTop(MARGIN_X, 82, CONTENT_W, metaBoxH, true, true);
 
         pdf.setFillColor(0.10f, 0.14f, 0.20f);
         String taskTitle = task != null ? task.name() : nz(scheme.taskName());
@@ -67,10 +71,15 @@ public final class PdfTicketRenderer {
                 "工位幅宽×占长: %.1f × %.1f mm (起始Y %.1f)    利用率: %.2f%%    件数: %d / %d",
                 scheme.widthMm(), scheme.occupiedLengthMm() > 0 ? scheme.occupiedLengthMm() : scheme.canvasLengthMm(),
                 scheme.windowStartY(), scheme.utilizationPct(), scheme.placedCount(), scheme.requestedCount()));
+        if (hasPack) {
+            pdf.drawTextTop(MARGIN_X + 10, 172, 8.8f,
+                    truncate("工艺契约包: " + nz(pack.name(), pack.packId()) + " (" + nz(pack.packId()) + ")    "
+                            + formatPackPrimitives(pack), 78));
+        }
 
         // 3. 等比例矢量下刀缩略图
-        float diagramTop = 186;
-        float diagramH = 220;
+        float diagramTop = hasPack ? 204.0f : 186.0f;
+        float diagramH = hasPack ? 202.0f : 220.0f;
         pdf.setFillColor(1.0f, 1.0f, 1.0f);
         pdf.setStrokeColor(0.70f, 0.75f, 0.80f);
         pdf.drawRectTop(MARGIN_X, diagramTop, CONTENT_W, diagramH, true, true);
@@ -362,6 +371,41 @@ public final class PdfTicketRenderer {
         pdf.setFillColor(0.15f, 0.20f, 0.25f);
         pdf.drawTextTop(MARGIN_X + 6, 804, 9, "制单/排程员: ______________     机台操作员: ______________     质检复核员: ______________");
         pdf.drawTextTop(MARGIN_X + 6, 822, 8, workOrderNo + "  |  第 " + pdf.pageCount() + " 页");
+    }
+
+    private static String formatPackPrimitives(ConstraintPack pack) {
+        if (pack == null) return "";
+        StringBuilder sb = new StringBuilder();
+        double tl = Math.max(0.0, pack.trimLeftMm());
+        double tr = Math.max(0.0, pack.trimRightMm());
+        double tt = Math.max(0.0, pack.trimTopMm());
+        double tb = Math.max(0.0, pack.trimBottomMm());
+        if (tl > 0 || tr > 0 || tt > 0 || tb > 0) {
+            appendPart(sb, String.format(Locale.ROOT, "修边 L%.0f/R%.0f/T%.0f/B%.0fmm", tl, tr, tt, tb));
+        }
+        if (pack.enforceWoodGrain()) appendPart(sb, "顺纹锁角");
+        if (pack.edgeBandingAllowanceMm() > 0) {
+            appendPart(sb, String.format(Locale.ROOT, "封边%.1fmm", pack.edgeBandingAllowanceMm()));
+        }
+        if (pack.leadInMm() > 0) {
+            appendPart(sb, String.format(Locale.ROOT, "引入线%.1fmm", pack.leadInMm()));
+        }
+        if (pack.thermalSpreadRadiusMm() > 0) {
+            appendPart(sb, String.format(Locale.ROOT, "热分散%.0fmm", pack.thermalSpreadRadiusMm()));
+        }
+        if (pack.microJointMinEdgeMm() > 0) {
+            appendPart(sb, String.format(Locale.ROOT, "微连边>=%.1fmm", pack.microJointMinEdgeMm()));
+        }
+        if (pack.commonEdgeBonus() > 0) {
+            appendPart(sb, String.format(Locale.ROOT, "共边%.1f", pack.commonEdgeBonus()));
+        }
+        if (pack.kitBindingEnabled()) appendPart(sb, "齐套绑定");
+        return sb.length() == 0 ? "默认原语" : sb.toString();
+    }
+
+    private static void appendPart(StringBuilder sb, String part) {
+        if (sb.length() > 0) sb.append(" · ");
+        sb.append(part);
     }
 
     private static String nz(String s) {

@@ -14,6 +14,7 @@ export interface CamExportOptionsDto {
   overcutMm: number;
   leadInMm: number;
   microJointWidthMm: number;
+  microJointMinEdgeMm: number;
   deduplicateCommonEdges: boolean;
   cutTool: string;
   punchTool: string;
@@ -24,6 +25,7 @@ export const DEFAULT_CAM_EXPORT_OPTIONS: CamExportOptionsDto = {
   overcutMm: 0,
   leadInMm: 0,
   microJointWidthMm: 0,
+  microJointMinEdgeMm: 0,
   deduplicateCommonEdges: false,
   cutTool: 'T01',
   punchTool: 'T02',
@@ -291,6 +293,7 @@ export function buildCamExportUrl(
     overcutMm: String(merged.overcutMm ?? 0),
     leadInMm: String(merged.leadInMm ?? 0),
     microJointWidthMm: String(merged.microJointWidthMm ?? 0),
+    microJointMinEdgeMm: String(merged.microJointMinEdgeMm ?? 0),
     deduplicateCommonEdges: String(Boolean(merged.deduplicateCommonEdges)),
     cutTool: merged.cutTool || 'T01',
     punchTool: merged.punchTool || 'T02',

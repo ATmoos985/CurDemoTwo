@@ -378,9 +378,13 @@ export function buildConfirm2DPayload(params: {
     placements: placementsPayload
   });
 
+  const effectiveConstraintPack =
+    activeScheme2D.constraintPack ?? activeScheme2D.request?.constraintPack ?? undefined;
+
   const confirmBody = {
     idempotencyKey,
     ...(activeScheme2D.draftId ? { draftId: activeScheme2D.draftId } : {}),
+    ...(effectiveConstraintPack ? { constraintPack: effectiveConstraintPack } : {}),
     title: activeScheme2D.title,
     dimension: hasPoly ? 'CONTOUR_2D' : 'RECT_2D',
     scenarioId: activeScheme2D.scenarioId || scenario2D,

@@ -7,6 +7,7 @@ import {
   createLabelUpdater,
   ensureHatchTiles,
   makeShapeNode,
+  resolveEffectiveTrimBounds,
   type BoardCanvasLiveProps,
   type BoardCanvasRefs,
   type CulledPieceEntry,
@@ -49,6 +50,7 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
     rollWidthMm: p0.rollWidthMm,
     rollLengthMm: p0.rollLengthMm,
     trimStartMm: p0.trimStartMm,
+    trimEdgesMm: p0.trimEdgesMm,
     pieceGapMm: p0.pieceGapMm,
     hasDefectHandlers: Boolean(p0.onDefectSelect || p0.onDefectEdit)
   });
@@ -223,6 +225,7 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
             rollWidthMm: p.rollWidthMm,
             rollLengthMm: p.rollLengthMm,
             trimStartMm: p.trimStartMm,
+            trimEdgesMm: p.trimEdgesMm,
             placedPieces: p.placedPieces
           });
           pcGroup.position(snapped);
@@ -236,6 +239,10 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
               rollWidthMm: p.rollWidthMm,
               rollLengthMm: p.rollLengthMm,
               trimStartMm: p.trimStartMm,
+              trimLeftMm: p.trimEdgesMm?.left,
+              trimRightMm: p.trimEdgesMm?.right,
+              trimTopMm: p.trimEdgesMm?.top,
+              trimBottomMm: p.trimEdgesMm?.bottom,
               pieceGapMm: p.pieceGapMm,
               placedPieces: p.placedPieces
             }
@@ -287,11 +294,17 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
           return;
         }
 
-        const fitsW = pc.width <= p.rollWidthMm;
-        const fitsH = pc.height <= Math.max(0, p.rollLengthMm - p.trimStartMm);
-        const clampedX = fitsW ? Math.max(0, Math.min(p.rollWidthMm - pc.width, fx)) : fx;
+        const tb = resolveEffectiveTrimBounds(
+          p.rollWidthMm,
+          p.rollLengthMm,
+          p.trimStartMm,
+          p.trimEdgesMm
+        );
+        const fitsW = pc.width <= Math.max(0, tb.maxX - tb.minX);
+        const fitsH = pc.height <= Math.max(0, tb.maxY - tb.minY);
+        const clampedX = fitsW ? Math.max(tb.minX, Math.min(tb.maxX - pc.width, fx)) : fx;
         const clampedY = fitsH
-          ? Math.max(p.trimStartMm, Math.min(p.rollLengthMm - pc.height, fy))
+          ? Math.max(tb.minY, Math.min(tb.maxY - pc.height, fy))
           : fy;
         const check = validateRollPlacement(
           pc.shape,

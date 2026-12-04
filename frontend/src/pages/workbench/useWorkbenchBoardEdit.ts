@@ -14,6 +14,8 @@ import { requestJSON, toast } from '../../lib/core/util.js';
 import { LastConfirmSummary, STRATEGIES_2D } from './workbenchTypes';
 import {
   tryRotatePlacedPiece,
+  validateRollPlacement,
+  type TrimEdgesConstraint,
   ValidationPlacedPiece
 } from './boardPlacementValidation';
 import {
@@ -41,6 +43,9 @@ export interface UseWorkbenchBoardEditOptions {
   effectiveWindowStartY: number;
   pieceGapMm: number;
   trimStartMm: number;
+  trimEdgesMm?: TrimEdgesConstraint | null;
+  enforceWoodGrain?: boolean;
+  activeConstraintPack?: Record<string, any> | null;
   windowDefects2D: BoardDefect[];
   settings: StudioSettings;
   removeScheme2D: (id: string) => void;
@@ -503,6 +508,7 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
         rollWidthMm: effW,
         rollLengthMm: effL,
         trimStartMm,
+        trimEdgesMm: opts.trimEdgesMm,
         pieceGapMm,
         defects: windowDefects2D
       });
@@ -547,14 +553,24 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
         ? Math.max(activeScheme2D.canvasLengthMm, effectiveRollLengthMm)
         : effectiveRollLengthMm;
 
+      const grainLocked = demand?.grainLocked ?? demand?.rule?.grainLocked;
+      const rotationDemand = demand
+        ? {
+            allowRotation: demand.allowRotation,
+            allowHalfTurn: demand.allowHalfTurn,
+            grainLocked
+          }
+        : undefined;
       const attempt = tryRotatePlacedPiece({
         target,
         pieceIndex,
-        demand,
+        demand: rotationDemand,
         placedPieces: allPlaced,
         rollWidthMm: effW,
         rollLengthMm: effL,
         trimStartMm,
+        trimEdgesMm: opts.trimEdgesMm,
+        enforceWoodGrain: opts.enforceWoodGrain,
         pieceGapMm,
         defects: windowDefects2D
       });
@@ -669,7 +685,8 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
         trimStartMm,
         pieceGapMm,
         defects: windowDefects2D,
-        defaultDefectMarginMm: settings.defectMarginMm
+        defaultDefectMarginMm: settings.defectMarginMm,
+        constraintPack: opts.activeConstraintPack
       });
       const res: ValidateLayoutResponse = await requestJSON(
         '/api/v2/schemes/validate-layout',

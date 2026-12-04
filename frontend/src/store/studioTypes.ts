@@ -174,6 +174,8 @@ export interface SavedScheme2D {
   demands: DemandItem[];
   request: any;
   result: any;
+  /** 本方案冻结或求解时生效的声明式行业契约包快照 */
+  constraintPack?: Record<string, any> | null;
   /** 方案专属窗口疵点快照（多料联排每块料头/每卷母卷自带，切卡片时画布原生渲染） */
   defects?: SchemeDefectSnapshot[];
   /** 多料联排卡片角色 */

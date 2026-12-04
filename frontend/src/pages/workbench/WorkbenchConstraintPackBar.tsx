@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  listConstraintPacks,
+  getConstraintPackCatalogVersion,
+  getConstraintPackDescriptors,
+  subscribeConstraintPackCatalog,
   summarizeConstraintPackPrimitives
 } from '../../lib/domain/industry-profiles.js';
 import {
@@ -23,10 +25,14 @@ export const WorkbenchConstraintPackBar: React.FC<WorkbenchConstraintPackBarProp
   updateStudioSettings,
   topMargin = 10
 }) => {
-  const packs = listConstraintPacks() as Array<{
-    packId: Exclude<ConstraintPackId, 'none'>;
+  const [, setCatalogVersion] = useState<number>(() => getConstraintPackCatalogVersion());
+  useEffect(() => subscribeConstraintPackCatalog(setCatalogVersion), []);
+
+  const descriptors = getConstraintPackDescriptors() as ReadonlyArray<{
+    packId: string;
     name: string;
-    stagnationMs: number;
+    builtIn?: boolean;
+    pack: { stagnationMs: number };
   }>;
   const effectivePack = resolveEffectiveConstraintPack(settings);
   const customized = hasPackOverrides(settings);
@@ -64,9 +70,9 @@ export const WorkbenchConstraintPackBar: React.FC<WorkbenchConstraintPackBarProp
           }}
         >
           <option value="none">默认标准（无契约包）</option>
-          {packs.map((pk) => (
+          {descriptors.map((pk) => (
             <option key={pk.packId} value={pk.packId}>
-              {pk.name}
+              {pk.builtIn === false ? `${pk.name}（自定义）` : pk.name}
             </option>
           ))}
         </select>
@@ -81,8 +87,8 @@ export const WorkbenchConstraintPackBar: React.FC<WorkbenchConstraintPackBarProp
               : '开启极速早停：连续停滞无提升自动收工'
           }
           onClick={() => {
-            const packDef = packs.find((p) => p.packId === settings.constraintPackId);
-            const nextStag = settings.stagnationMs > 0 ? 0 : packDef?.stagnationMs || 2000;
+            const packDef = descriptors.find((p) => p.packId === settings.constraintPackId);
+            const nextStag = settings.stagnationMs > 0 ? 0 : packDef?.pack?.stagnationMs || 2000;
             const nextOverrides = { ...(settings.constraintPackOverrides || {}) };
             delete nextOverrides.stagnationMs;
             updateStudioSettings({

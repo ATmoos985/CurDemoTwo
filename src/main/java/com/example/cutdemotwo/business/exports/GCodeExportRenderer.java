@@ -43,6 +43,7 @@ final class GCodeExportRenderer {
     String render(CamContext ctx, CamExportOptions options) {
         CamExportOptions opt = options == null ? CamExportOptions.defaults() : options;
         double thermalSpreadRadiusMm = resolveThermalSpreadRadiusMm(ctx);
+        double effectiveMicroJointMinEdgeMm = resolveMicroJointMinEdgeMm(ctx, opt);
         int thermalCloseTransitions = 0;
         StringBuilder body = new StringBuilder(16384);
 
@@ -87,7 +88,7 @@ final class GCodeExportRenderer {
                             ctx.homeX(), ctx.homeY(),
                             opt.leadInMm(), opt.microJointWidthMm(),
                             true, opt.deduplicateCommonEdges(), 0.05,
-                            thermalSpreadRadiusMm
+                            thermalSpreadRadiusMm, effectiveMicroJointMinEdgeMm
                     )
             );
             thermalCloseTransitions = plan.thermalCloseTransitionCount();
@@ -129,8 +130,20 @@ final class GCodeExportRenderer {
         body.append(String.format(Locale.ROOT, "(TOTAL CUT DISTANCE: %.1f mm | TOTAL AIR DISTANCE: %.1f mm)%n", totalCutDist, totalAirDist));
 
         StringBuilder header = new StringBuilder(512);
-        writeHeader(header, ctx, opt, thermalSpreadRadiusMm, thermalCloseTransitions);
+        writeHeader(header, ctx, opt, thermalSpreadRadiusMm, thermalCloseTransitions, effectiveMicroJointMinEdgeMm);
         return header.append(body).toString();
+    }
+
+    private static double resolveMicroJointMinEdgeMm(CamContext ctx, CamExportOptions opt) {
+        if (opt != null && opt.microJointMinEdgeMm() > 0.0) {
+            return opt.microJointMinEdgeMm();
+        }
+        if (opt != null && opt.microJointWidthMm() > 0.0 && ctx != null && ctx.scheme() != null
+                && ctx.scheme().constraintPack() != null
+                && ctx.scheme().constraintPack().microJointMinEdgeMm() > 0.0) {
+            return ctx.scheme().constraintPack().microJointMinEdgeMm();
+        }
+        return 0.0;
     }
 
     private static double resolveThermalSpreadRadiusMm(CamContext ctx) {
@@ -138,6 +151,9 @@ final class GCodeExportRenderer {
             return 0.0;
         }
         var s = ctx.scheme();
+        if (s.constraintPack() != null) {
+            return Math.max(0.0, s.constraintPack().thermalSpreadRadiusMm());
+        }
         if (containsLaserKeyword(s.scenarioId())
                 || containsLaserKeyword(s.strategyId())
                 || containsLaserKeyword(s.strategyName())
@@ -161,14 +177,21 @@ final class GCodeExportRenderer {
     }
 
     private void writeHeader(StringBuilder sb, CamContext ctx, CamExportOptions opt,
-                             double thermalSpreadRadiusMm, int thermalCloseTransitions) {
+                             double thermalSpreadRadiusMm, int thermalCloseTransitions,
+                             double effectiveMicroJointMinEdgeMm) {
         sb.append("(------------------------------------------------------------------)\n");
         sb.append("( CAD/CAM FABRIC CUTTING PROGRAM - CNC G-CODE                      )\n");
         sb.append(String.format(Locale.ROOT, "( SCHEME ID     : %s )%n", CamSchemeGeometryAdapter.sanitizeDxfText(ctx.scheme().id())));
+        if (ctx.scheme().constraintPack() != null) {
+            ConstraintPack cp = ctx.scheme().constraintPack();
+            sb.append(String.format(Locale.ROOT, "( CONSTRAINT PACK: %s (%s) )%n",
+                    CamSchemeGeometryAdapter.sanitizeDxfText(cp.packId()),
+                    CamSchemeGeometryAdapter.sanitizeDxfText(cp.name())));
+        }
         sb.append(String.format(Locale.ROOT, "( BED STATION   : %.1f x %.1f mm (Global Y Start: %.1f mm) )%n",
                 ctx.widthMm(), ctx.bedLengthMm(), ctx.windowStartY()));
-        sb.append(String.format(Locale.ROOT, "( OPTIONS       : overcut=%.2fmm leadIn=%.2fmm microJoint=%.2fmm dedup=%s )%n",
-                opt.overcutMm(), opt.leadInMm(), opt.microJointWidthMm(), opt.deduplicateCommonEdges()));
+        sb.append(String.format(Locale.ROOT, "( OPTIONS       : overcut=%.2fmm leadIn=%.2fmm microJoint=%.2fmm minEdge=%.1fmm dedup=%s )%n",
+                opt.overcutMm(), opt.leadInMm(), opt.microJointWidthMm(), effectiveMicroJointMinEdgeMm, opt.deduplicateCommonEdges()));
         if (thermalSpreadRadiusMm > 0.0) {
             sb.append(String.format(Locale.ROOT, "( THERMAL SPREAD: radius=%.1fmm closeTransitions=%d )%n",
                     thermalSpreadRadiusMm, thermalCloseTransitions));

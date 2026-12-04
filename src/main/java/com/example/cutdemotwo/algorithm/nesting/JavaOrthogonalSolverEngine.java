@@ -3,6 +3,9 @@ package com.example.cutdemotwo.algorithm.nesting;
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.geometry.CoordinateFrame;
 import com.example.cutdemotwo.algorithm.geometry.EngineGeometry;
+import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPackRule;
+import com.example.cutdemotwo.algorithm.nesting.constraints.ConstraintPipeline;
+import com.example.cutdemotwo.algorithm.nesting.constraints.IndustryConstraintPackRegistry;
 import com.example.cutdemotwo.algorithm.toolpath.ToolpathOptimizerService;
 import com.example.cutdemotwo.contracts.geometry.CutStep;
 import com.example.cutdemotwo.contracts.geometry.Defect;
@@ -15,7 +18,12 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 纯 Java 二维非通切正交矩形排料后备引擎 {@code javaorthogonal}。
@@ -67,14 +75,20 @@ public class JavaOrthogonalSolverEngine implements ICutSolverEngine {
     public EngineResult solve(NestingProblem req) {
         ComputationCancellation.check();
         CoordinateFrame frame = CoordinateFrame.of(req);
+        ConstraintPipeline pipeline = IndustryConstraintPackRegistry.forProblem(req);
         ConstraintPack pack = req.constraintPack();
-        double trimLeft = pack != null ? Math.max(0.0, pack.trimLeftMm()) : 0.0;
-        double trimRight = pack != null ? Math.max(0.0, pack.trimRightMm()) : 0.0;
-        double trimTop = pack != null ? Math.max(0.0, pack.trimTopMm()) : 0.0;
-        double trimBottom = pack != null ? Math.max(0.0, pack.trimBottomMm()) : 0.0;
+
+        double[] baseX = pipeline.clipXBounds(req, null, 0.0, frame.width());
+        double[] baseY = pipeline.clipYBounds(req, null, 0.0, frame.height());
+        double trimLeft = Math.max(0.0, baseX[0]);
+        double trimRight = Math.max(0.0, frame.width() - baseX[1]);
+        double trimTop = Math.max(0.0, baseY[0]);
+        double trimBottom = Math.max(0.0, frame.height() - baseY[1]);
         double usableX0 = frame.isRightOrigin() ? trimRight : trimLeft;
         double usableX1 = Math.max(usableX0, frame.width() - (frame.isRightOrigin() ? trimLeft : trimRight));
-        double usableY0 = frame.isMirrorY() ? trimBottom : trimTop;
+        double usableY0 = frame.isMirrorY()
+                ? Math.max(0.0, trimBottom - frame.trimStart())
+                : Math.max(0.0, trimTop - frame.trimStart());
         double usableY1 = Math.max(usableY0, frame.activeLength() - (frame.isMirrorY() ? trimTop : trimBottom));
 
         double kerf = Math.max(0.0, req.process().kerf());
@@ -84,8 +98,8 @@ public class JavaOrthogonalSolverEngine implements ICutSolverEngine {
             freeRects.add(new Rect(usableX0, usableY0, usableX1 - usableX0, usableY1 - usableY0));
         }
 
-        List<Defect> defects = EngineGeometry.defects(req);
-        for (Defect d : defects) {
+        List<Defect> allDefects = EngineGeometry.defects(req);
+        for (Defect d : allDefects) {
             double lx = frame.toLocalX(d.getX(), d.getW());
             double ly = frame.toLocalY(d.getY(), d.getH());
             splitFreeRects(freeRects, new Rect(lx, ly, d.getW(), d.getH()));
@@ -98,38 +112,71 @@ public class JavaOrthogonalSolverEngine implements ICutSolverEngine {
         expanded.sort(Comparator.comparingDouble((NestingProblem.Part p) -> p.shape().width() * p.shape().height()).reversed());
 
         List<PlacedPiece> placed = new ArrayList<>();
+        List<Rect> occupiedGrossLocal = new ArrayList<>();
         int pieceId = 0;
         for (NestingProblem.Part part : expanded) {
             ComputationCancellation.check();
-            boolean allowRot = part.allowRotation() && !CutKernelGuillotineEngine.isGrainLocked(pack, part);
-            double bestScore = Double.POSITIVE_INFINITY;
-            double bestX = 0, bestY = 0, bestW = 0, bestH = 0;
-            boolean bestRot = false;
-            boolean found = false;
+            boolean allowRot = isRotationAllowed(pack, part);
+            double edgeMm = ConstraintPackRule.resolveEdgeBandingMm(pack, part);
+            double[] partPhysX = pipeline.clipXBounds(req, part, 0.0, frame.width());
+            double[] partPhysY = pipeline.clipYBounds(req, part, 0.0, frame.height());
+            double pLeft = Math.max(0.0, partPhysX[0]);
+            double pRight = Math.max(0.0, frame.width() - partPhysX[1]);
+            double pTop = Math.max(0.0, partPhysY[0]);
+            double pBottom = Math.max(0.0, frame.height() - partPhysY[1]);
+            double partLocalX0 = frame.isRightOrigin() ? pRight : pLeft;
+            double partLocalX1 = Math.max(partLocalX0, frame.width() - (frame.isRightOrigin() ? pLeft : pRight));
+            double partLocalY0 = frame.isMirrorY()
+                    ? Math.max(0.0, pBottom - frame.trimStart())
+                    : Math.max(0.0, pTop - frame.trimStart());
+            double partLocalY1 = Math.max(partLocalY0, frame.activeLength() - (frame.isMirrorY() ? pTop : pBottom));
 
-            for (int rot = 0; rot < 2; rot++) {
-                if (rot == 1 && (!allowRot || Math.abs(part.shape().width() - part.shape().height()) < EPS)) continue;
-                double pw = rot == 1 ? part.shape().height() : part.shape().width();
-                double ph = rot == 1 ? part.shape().width() : part.shape().height();
-                for (Rect fr : freeRects) {
-                    if (fr.w + EPS < pw || fr.h + EPS < ph) continue;
-                    double s = Math.min(fr.w - pw, fr.h - ph);
-                    if (s < bestScore - EPS) {
-                        bestScore = s;
-                        bestX = fr.x;
-                        bestY = fr.y;
-                        bestW = pw;
-                        bestH = ph;
-                        bestRot = (rot == 1);
-                        found = true;
+            PlacementCandidate cand = findBestPlacement(
+                    freeRects, part, allowRot, edgeMm, partLocalX0, partLocalX1, partLocalY0, partLocalY1);
+
+            // 若全避疵无解且该件存在软疵点可穿透，则回退为仅避让硬疵点 + 已排件占用区
+            if (cand == null && !pipeline.isNoop()) {
+                List<NestingProblem.Exclusion> hardExcl = pipeline.hardExclusionsFor(req, part);
+                if (hardExcl.size() < req.material().exclusions().size()) {
+                    List<Rect> hardFree = new ArrayList<>();
+                    if (partLocalX1 > partLocalX0 && partLocalY1 > partLocalY0) {
+                        hardFree.add(new Rect(partLocalX0, partLocalY0, partLocalX1 - partLocalX0, partLocalY1 - partLocalY0));
                     }
+                    for (NestingProblem.Exclusion ex : hardExcl) {
+                        double sx = Math.max(0.0, ex.x() - ex.clearance());
+                        double sy = Math.max(0.0, ex.y() - ex.clearance());
+                        double sw = ex.shape().width() + 2.0 * ex.clearance();
+                        double sh = ex.shape().height() + 2.0 * ex.clearance();
+                        splitFreeRects(hardFree, new Rect(frame.toLocalX(sx, sw), frame.toLocalY(sy, sh), sw, sh));
+                    }
+                    for (Rect occ : occupiedGrossLocal) {
+                        splitFreeRects(hardFree, new Rect(occ.x - effGap, occ.y - effGap, occ.w + 2 * effGap, occ.h + 2 * effGap));
+                    }
+                    cand = findBestPlacement(
+                            hardFree, part, allowRot, edgeMm, partLocalX0, partLocalX1, partLocalY0, partLocalY1);
                 }
             }
-            if (found) {
+
+            if (cand != null) {
+                double netLocalX = cand.grossX + edgeMm;
+                double netLocalY = cand.grossY + edgeMm;
                 placed.add(new PlacedPiece(pieceId++, part.name(),
-                        frame.toPhysicalX(bestX, bestW), frame.toPhysicalY(bestY, bestH),
-                        bestW, bestH, bestRot, part.id()));
-                splitFreeRects(freeRects, new Rect(bestX - effGap, bestY - effGap, bestW + 2 * effGap, bestH + 2 * effGap));
+                        frame.toPhysicalX(netLocalX, cand.netW), frame.toPhysicalY(netLocalY, cand.netH),
+                        cand.netW, cand.netH, cand.rotated, part.id()));
+                Rect grossRect = new Rect(cand.grossX, cand.grossY, cand.grossW, cand.grossH);
+                occupiedGrossLocal.add(grossRect);
+                splitFreeRects(freeRects, new Rect(
+                        grossRect.x - effGap, grossRect.y - effGap,
+                        grossRect.w + 2 * effGap, grossRect.h + 2 * effGap));
+            }
+        }
+
+        // 成套齐套绑定防呆：剔除出现断套的残余分组件，保持与 ConstraintPackRule.verifyKitCompleteness 一致
+        if (pack != null && pack.kitBindingEnabled() && !placed.isEmpty()) {
+            Set<Integer> broken = CrossCutSolverService.findBrokenKitDemandIds(
+                    req, placed.stream().map(PlacedPiece::getDemandId).toList());
+            if (!broken.isEmpty()) {
+                placed.removeIf(p -> broken.contains(p.getDemandId()));
             }
         }
 
@@ -156,6 +203,55 @@ public class JavaOrthogonalSolverEngine implements ICutSolverEngine {
         res.setRemnants(List.of());
         res.setSuggestedFeedLength(GuillotinePostProcessor.suggestedFeedLength(placed));
         return res;
+    }
+
+    private record PlacementCandidate(double grossX, double grossY, double grossW, double grossH,
+                                      double netW, double netH, boolean rotated) {}
+
+    private static boolean isRotationAllowed(ConstraintPack pack, NestingProblem.Part part) {
+        if (!part.allowRotation() || ConstraintPackRule.isGrainLocked(pack, part)) {
+            return false;
+        }
+        if (part.rule() != null && part.rule().allowedAnglesDeg() != null && !part.rule().allowedAnglesDeg().isEmpty()) {
+            return part.rule().allowedAnglesDeg().stream().anyMatch(a -> a != null && (Math.floorMod(a, 180) == 90));
+        }
+        return true;
+    }
+
+    private static PlacementCandidate findBestPlacement(
+            List<Rect> freeRects,
+            NestingProblem.Part part,
+            boolean allowRot,
+            double edgeMm,
+            double minX,
+            double maxX,
+            double minY,
+            double maxY
+    ) {
+        double bestScore = Double.POSITIVE_INFINITY;
+        PlacementCandidate best = null;
+        for (int rot = 0; rot < 2; rot++) {
+            if (rot == 1 && (!allowRot || Math.abs(part.shape().width() - part.shape().height()) < EPS)) continue;
+            double netW = rot == 1 ? part.shape().height() : part.shape().width();
+            double netH = rot == 1 ? part.shape().width() : part.shape().height();
+            double grossW = netW + 2.0 * edgeMm;
+            double grossH = netH + 2.0 * edgeMm;
+            for (Rect fr : freeRects) {
+                double rx0 = Math.max(fr.x, minX);
+                double ry0 = Math.max(fr.y, minY);
+                double rx1 = Math.min(fr.x2(), maxX);
+                double ry1 = Math.min(fr.y2(), maxY);
+                double rw = rx1 - rx0;
+                double rh = ry1 - ry0;
+                if (rw + EPS < grossW || rh + EPS < grossH) continue;
+                double s = Math.min(rw - grossW, rh - grossH);
+                if (s < bestScore - EPS) {
+                    bestScore = s;
+                    best = new PlacementCandidate(rx0, ry0, grossW, grossH, netW, netH, rot == 1);
+                }
+            }
+        }
+        return best;
     }
 
     private static void splitFreeRects(List<Rect> freeRects, Rect excl) {

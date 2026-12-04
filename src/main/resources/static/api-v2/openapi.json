@@ -1980,9 +1980,30 @@
       "get": {
         "summary": "管理员查询用户账户与权限台账",
         "parameters": [
-          { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "role", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "enabled", "in": "query", "required": false, "schema": { "type": "boolean" } }
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "enabled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -2286,16 +2307,80 @@
       "get": {
         "summary": "管理员分页检索全站持久化操作审计日志",
         "parameters": [
-          { "name": "actor", "in": "query", "schema": { "type": "string" } },
-          { "name": "actorType", "in": "query", "schema": { "type": "string" } },
-          { "name": "action", "in": "query", "schema": { "type": "string" } },
-          { "name": "targetType", "in": "query", "schema": { "type": "string" } },
-          { "name": "targetId", "in": "query", "schema": { "type": "string" } },
-          { "name": "outcome", "in": "query", "schema": { "type": "string" } },
-          { "name": "from", "in": "query", "schema": { "type": "integer", "format": "int64" } },
-          { "name": "to", "in": "query", "schema": { "type": "integer", "format": "int64" } },
-          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 0 } },
-          { "name": "size", "in": "query", "schema": { "type": "integer", "default": 20 } }
+          {
+            "name": "actor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -4156,7 +4241,10 @@
                 "properties": {
                   "status": {
                     "type": "string",
-                    "enum": ["PASSED", "FAILED"],
+                    "enum": [
+                      "PASSED",
+                      "FAILED"
+                    ],
                     "description": "检验结论，默认 PASSED"
                   },
                   "inspector": {
@@ -6151,6 +6239,42 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "createConstraintPack",
+        "summary": "创建企业自定义行业契约包",
+        "description": "创建并持久化企业自定义声明式约束契约包（需 PLAN_WRITE 权限，内置标准标识受保护返回 409）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertConstraintPackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "已创建的企业自定义契约包描述",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConstraintPackDescriptor"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效"
+          },
+          "403": {
+            "description": "无权写入"
+          },
+          "409": {
+            "description": "标识冲突或尝试覆盖内置标准包"
+          }
+        }
       }
     },
     "/api/v2/nesting/engines": {
@@ -7613,262 +7737,1237 @@
     "/api/v2/exports/schemes/{schemeId}/cam": {
       "get": {
         "summary": "导出 2D 排程方案生产级 CAM 裁切程序（DXF R12 / LWPOLYLINE / AAMA / HPGL PLT / CNC G-Code）",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "schemeId", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "format", "in": "query", "required": false, "schema": { "type": "string", "enum": ["dxf_r12", "dxf_lwpolyline", "dxf_aama", "plt", "nc"], "default": "dxf_lwpolyline" } },
-          { "name": "overcutMm", "in": "query", "required": false, "schema": { "type": "number", "minimum": 0, "maximum": 20, "default": 0 } },
-          { "name": "leadInMm", "in": "query", "required": false, "schema": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 } },
-          { "name": "microJointWidthMm", "in": "query", "required": false, "schema": { "type": "number", "minimum": 0, "maximum": 50, "default": 0 } },
-          { "name": "deduplicateCommonEdges", "in": "query", "required": false, "schema": { "type": "boolean", "default": false } },
-          { "name": "cutTool", "in": "query", "required": false, "schema": { "type": "string", "default": "T01" } },
-          { "name": "punchTool", "in": "query", "required": false, "schema": { "type": "string", "default": "T02" } },
-          { "name": "creaseTool", "in": "query", "required": false, "schema": { "type": "string", "default": "T03" } }
+          {
+            "name": "schemeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dxf_r12",
+                "dxf_lwpolyline",
+                "dxf_aama",
+                "plt",
+                "nc"
+              ],
+              "default": "dxf_lwpolyline"
+            }
+          },
+          {
+            "name": "overcutMm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20,
+              "default": 0
+            }
+          },
+          {
+            "name": "leadInMm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 0
+            }
+          },
+          {
+            "name": "microJointWidthMm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50,
+              "default": 0
+            }
+          },
+          {
+            "name": "deduplicateCommonEdges",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "cutTool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "T01"
+            }
+          },
+          {
+            "name": "punchTool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "T02"
+            }
+          },
+          {
+            "name": "creaseTool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "T03"
+            }
+          },
+          {
+            "name": "microJointMinEdgeMm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 500,
+              "default": 0
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "CAM 裁切文件流", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
-          "400": { "description": "参数非法或非 2D 方案", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "无权访问", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "404": { "description": "方案不存在", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "CAM 裁切文件流",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数非法或非 2D 方案",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "方案不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/exports/schemes/{schemeId}/slitting": {
       "get": {
         "summary": "导出 1D 分切方案机台配方（JSON / CSV / XLSX）",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "schemeId", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "format", "in": "query", "required": false, "schema": { "type": "string", "enum": ["json", "csv", "xlsx"], "default": "json" } }
+          {
+            "name": "schemeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv",
+                "xlsx"
+              ],
+              "default": "json"
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "分切配方数据", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
-          "400": { "description": "非 1D 方案或格式非法", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "无权访问", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "404": { "description": "方案不存在", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "分切配方数据",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "非 1D 方案或格式非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "方案不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/exports/schemes/{schemeId}/ticket.pdf": {
       "get": {
         "summary": "导出方案 A4 生产裁切随工单 PDF",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "schemeId", "in": "path", "required": true, "schema": { "type": "string" } }
+          {
+            "name": "schemeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "随工单 PDF 文档", "content": { "application/pdf": { "schema": { "type": "string", "format": "binary" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "无权访问", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "404": { "description": "方案不存在", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "随工单 PDF 文档",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "方案不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/exports/production-summary": {
       "get": {
         "summary": "导出多维生产排程、实绩与成本汇总报表（PDF / 5-Sheet XLSX）",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "format", "in": "query", "required": false, "schema": { "type": "string", "enum": ["pdf", "xlsx"], "default": "xlsx" } },
-          { "name": "taskId", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "state", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "from", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "to", "in": "query", "required": false, "schema": { "type": "string" } }
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pdf",
+                "xlsx"
+              ],
+              "default": "xlsx"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "生产汇总报表文件", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
-          "400": { "description": "查询参数或日期格式无效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "无权访问", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "生产汇总报表文件",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "查询参数或日期格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/exports/batch-zip": {
       "post": {
         "summary": "流式批量打包导出多方案 CAM 与工单文件（最多 50 个方案，含 manifest.json）",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/BatchZipExportRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/BatchZipExportRequest"
+              }
             }
           }
         },
         "responses": {
-          "200": { "description": "流式 ZIP 归档包", "content": { "application/zip": { "schema": { "type": "string", "format": "binary" } } } },
-          "400": { "description": "参数非法或超过 50 个方案上限", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "无权访问（禁止 AI Agent 调用）", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "404": { "description": "包含不存在的方案编号", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "流式 ZIP 归档包",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数非法或超过 50 个方案上限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问（禁止 AI Agent 调用）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "包含不存在的方案编号",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/inventory/import/rolls/preview": {
       "post": {
         "summary": "批量母卷导入只读预检（零落库，返回全量逐行校验错误）",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchRollImportRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRollImportRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "预检结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportResult" } } } },
-          "400": { "description": "请求格式无效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 WAREHOUSE 与 ADMIN 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "预检结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 WAREHOUSE 与 ADMIN 允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/inventory/import/rolls": {
       "post": {
         "summary": "批量母卷单事务原子提交（需 Idempotency-Key，任一行出错全批回滚）",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string" } }
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchRollImportRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRollImportRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "提交成功或幂等重放", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportResult" } } } },
-          "400": { "description": "缺少幂等键或行校验失败（全批已回滚）", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportValidationError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 WAREHOUSE 与 ADMIN 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "409": { "description": "同一幂等键用于不同导入载荷", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "提交成功或幂等重放",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少幂等键或行校验失败（全批已回滚）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 WAREHOUSE 与 ADMIN 允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "同一幂等键用于不同导入载荷",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/inventory/import/remnants/preview": {
       "post": {
         "summary": "批量料头导入只读预检",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchRemnantImportRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRemnantImportRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "预检结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportResult" } } } },
-          "400": { "description": "请求格式无效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 WAREHOUSE 与 ADMIN 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "预检结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 WAREHOUSE 与 ADMIN 允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/inventory/import/remnants": {
       "post": {
         "summary": "批量料头单事务原子提交",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string" } }
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchRemnantImportRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRemnantImportRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "提交成功或幂等重放", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportResult" } } } },
-          "400": { "description": "缺少幂等键或行校验失败（全批已回滚）", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportValidationError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 WAREHOUSE 与 ADMIN 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "409": { "description": "同一幂等键用于不同导入载荷", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "提交成功或幂等重放",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少幂等键或行校验失败（全批已回滚）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 WAREHOUSE 与 ADMIN 允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "同一幂等键用于不同导入载荷",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/inventory/import/defects/preview": {
       "post": {
         "summary": "批量瑕疵导入只读预检（含 0.1 mm 精度与母卷边界校验）",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchDefectImportRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDefectImportRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "预检结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportResult" } } } },
-          "400": { "description": "请求格式无效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 INSPECTOR 与 ADMIN 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "预检结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 INSPECTOR 与 ADMIN 允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/inventory/import/defects": {
       "post": {
         "summary": "批量瑕疵单事务原子提交",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string" } }
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchDefectImportRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDefectImportRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "提交成功或幂等重放", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportResult" } } } },
-          "400": { "description": "缺少幂等键或行校验失败（全批已回滚）", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchImportValidationError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 INSPECTOR 与 ADMIN 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "409": { "description": "同一幂等键用于不同导入载荷或母卷锁定冲突", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "提交成功或幂等重放",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少幂等键或行校验失败（全批已回滚）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchImportValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 INSPECTOR 与 ADMIN 允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "同一幂等键用于不同导入载荷或母卷锁定冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/mcp/local/status": {
       "get": {
         "summary": "查询本机 MCP 运行时与主流 AI 客户端连接状态",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "responses": {
-          "200": { "description": "状态探测成功", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalMcpStatusView" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 ADMIN 与 PLANNER 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "状态探测成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalMcpStatusView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 ADMIN 与 PLANNER 允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/mcp/local/connect": {
       "post": {
         "summary": "本机一键连接或同步指定 AI 客户端（Codex/Claude/WorkBuddy/Cursor）的 cutting MCP 配置",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalConnectRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpLocalConnectRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "已写入并备份原配置", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalConnectResponse" } } } },
-          "400": { "description": "客户端或回环地址参数非法", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "已写入并备份原配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpLocalConnectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "客户端或回环地址参数非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/mcp/local/disconnect": {
       "post": {
         "summary": "从本机 AI 客户端配置中移除 cutting MCP 条目",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalDisconnectRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpLocalDisconnectRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "已移除并保留其他配置", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalDisconnectResponse" } } } },
-          "400": { "description": "客户端参数非法", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "已移除并保留其他配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpLocalDisconnectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "客户端参数非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v2/mcp/local/probe": {
       "post": {
         "summary": "实测启动本机 MCP stdio 适配器并完成 initialize 与 tools/list 握手校验",
-        "security": [{ "BearerAuth": [] }],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": false,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalProbeRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpLocalProbeRequest"
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "握手测试结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpProbeResultView" } } } },
-          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
-          "403": { "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+          "200": {
+            "description": "握手测试结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpProbeResultView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/nesting/constraint-packs/{packId}": {
+      "put": {
+        "operationId": "updateConstraintPack",
+        "summary": "更新企业自定义行业契约包",
+        "description": "更新已持久化的企业自定义行业契约包（内置标准包返回 409 只读保护）。",
+        "parameters": [
+          {
+            "name": "packId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertConstraintPackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的契约包描述",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConstraintPackDescriptor"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效"
+          },
+          "403": {
+            "description": "无权写入"
+          },
+          "404": {
+            "description": "自定义契约包不存在"
+          },
+          "409": {
+            "description": "内置标准包禁止修改"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteConstraintPack",
+        "summary": "删除企业自定义行业契约包",
+        "description": "删除已持久化的企业自定义行业契约包（内置标准包返回 409 只读保护）。",
+        "parameters": [
+          {
+            "name": "packId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "packId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权写入"
+          },
+          "404": {
+            "description": "自定义契约包不存在"
+          },
+          "409": {
+            "description": "内置标准包禁止删除"
+          }
         }
       }
     }
@@ -9136,6 +10235,9 @@
           },
           "pack": {
             "$ref": "#/components/schemas/ConstraintPack"
+          },
+          "builtIn": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -11997,223 +13099,608 @@
       },
       "AuthLogoutResponse": {
         "type": "object",
-        "required": ["revoked"],
+        "required": [
+          "revoked"
+        ],
         "properties": {
-          "revoked": { "type": "boolean" }
+          "revoked": {
+            "type": "boolean"
+          }
         }
       },
       "AuthPasswordChangeRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["currentPassword", "newPassword"],
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
         "properties": {
-          "currentPassword": { "type": "string", "minLength": 1 },
-          "newPassword": { "type": "string", "minLength": 6 }
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 6
+          }
         }
       },
       "AuthPasswordChangeResponse": {
         "type": "object",
-        "required": ["updated"],
+        "required": [
+          "updated"
+        ],
         "properties": {
-          "updated": { "type": "boolean" }
+          "updated": {
+            "type": "boolean"
+          }
         }
       },
       "UserAccountView": {
         "type": "object",
-        "required": ["username", "displayName", "role", "enabled", "tokenVersion", "createdAt", "updatedAt"],
+        "required": [
+          "username",
+          "displayName",
+          "role",
+          "enabled",
+          "tokenVersion",
+          "createdAt",
+          "updatedAt"
+        ],
         "properties": {
-          "username": { "type": "string" },
-          "displayName": { "type": "string" },
-          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] },
-          "enabled": { "type": "boolean" },
-          "tokenVersion": { "type": "integer", "format": "int64" },
-          "createdAt": { "type": "integer", "format": "int64" },
-          "updatedAt": { "type": "integer", "format": "int64" },
-          "lastLoginAt": { "type": ["integer", "null"], "format": "int64" },
-          "passwordUpdatedAt": { "type": ["integer", "null"], "format": "int64" },
-          "superAdmin": { "type": "boolean" },
-          "roles": { "type": "array", "items": { "type": "string" } },
-          "customPermissions": { "type": ["array", "null"], "items": { "type": "string" } },
-          "effectivePermissions": { "type": "array", "items": { "type": "string" } },
-          "department": { "type": ["string", "null"] },
-          "phone": { "type": ["string", "null"] },
-          "mustChangePassword": { "type": "boolean" }
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "PLANNER",
+              "OPERATOR",
+              "INSPECTOR",
+              "WAREHOUSE",
+              "DEMO"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "tokenVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastLoginAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "passwordUpdatedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "superAdmin": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customPermissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "effectivePermissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          }
         }
       },
       "PermissionCatalogResponse": {
         "type": "object",
-        "required": ["superAdminUsername", "roles", "permissions"],
+        "required": [
+          "superAdminUsername",
+          "roles",
+          "permissions"
+        ],
         "properties": {
-          "superAdminUsername": { "type": "string" },
-          "roles": { "type": "array", "items": { "type": "object" } },
-          "permissions": { "type": "array", "items": { "type": "object" } }
+          "superAdminUsername": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
         }
       },
       "DeleteUserResponse": {
         "type": "object",
-        "required": ["deleted", "username"],
+        "required": [
+          "deleted",
+          "username"
+        ],
         "properties": {
-          "deleted": { "type": "boolean" },
-          "username": { "type": "string" }
+          "deleted": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string"
+          }
         }
       },
       "UserAccountListResponse": {
         "type": "object",
-        "required": ["items"],
+        "required": [
+          "items"
+        ],
         "properties": {
           "items": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/UserAccountView" }
+            "items": {
+              "$ref": "#/components/schemas/UserAccountView"
+            }
           }
         }
       },
       "CreateUserRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["username", "role", "password"],
+        "required": [
+          "username",
+          "role",
+          "password"
+        ],
         "properties": {
-          "username": { "type": "string" },
-          "displayName": { "type": "string" },
-          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] },
-          "password": { "type": "string", "minLength": 6 },
-          "roles": { "type": "array", "items": { "type": "string" } },
-          "customPermissions": { "type": ["array", "null"], "items": { "type": "string" } },
-          "department": { "type": ["string", "null"] },
-          "phone": { "type": ["string", "null"] },
-          "mustChangePassword": { "type": "boolean" }
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "PLANNER",
+              "OPERATOR",
+              "INSPECTOR",
+              "WAREHOUSE",
+              "DEMO"
+            ]
+          },
+          "password": {
+            "type": "string",
+            "minLength": 6
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customPermissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          }
         }
       },
       "UpdateUserRequest": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "displayName": { "type": "string" },
-          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] },
-          "roles": { "type": "array", "items": { "type": "string" } },
-          "customPermissions": { "type": ["array", "null"], "items": { "type": "string" } },
-          "resetPermissionsToDefault": { "type": "boolean" },
-          "department": { "type": ["string", "null"] },
-          "phone": { "type": ["string", "null"] }
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "PLANNER",
+              "OPERATOR",
+              "INSPECTOR",
+              "WAREHOUSE",
+              "DEMO"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customPermissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "resetPermissionsToDefault": {
+            "type": "boolean"
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       },
       "UserStatusRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["enabled"],
+        "required": [
+          "enabled"
+        ],
         "properties": {
-          "enabled": { "type": "boolean" }
+          "enabled": {
+            "type": "boolean"
+          }
         }
       },
       "ResetPasswordRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["newPassword"],
+        "required": [
+          "newPassword"
+        ],
         "properties": {
-          "newPassword": { "type": "string", "minLength": 6 },
-          "mustChangePassword": { "type": "boolean" }
+          "newPassword": {
+            "type": "string",
+            "minLength": 6
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          }
         }
       },
       "ResetPasswordResponse": {
         "type": "object",
-        "required": ["updated", "tokenVersion"],
+        "required": [
+          "updated",
+          "tokenVersion"
+        ],
         "properties": {
-          "updated": { "type": "boolean" },
-          "tokenVersion": { "type": "integer", "format": "int64" },
-          "mustChangePassword": { "type": "boolean" }
+          "updated": {
+            "type": "boolean"
+          },
+          "tokenVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          }
         }
       },
       "AgentCredentialView": {
         "type": "object",
-        "required": ["agentId", "name", "ownerUsername", "scopes", "enabled", "tokenVersion", "createdAt", "updatedAt"],
+        "required": [
+          "agentId",
+          "name",
+          "ownerUsername",
+          "scopes",
+          "enabled",
+          "tokenVersion",
+          "createdAt",
+          "updatedAt"
+        ],
         "properties": {
-          "agentId": { "type": "string" },
-          "name": { "type": "string" },
-          "ownerUsername": { "type": "string" },
+          "agentId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerUsername": {
+            "type": "string"
+          },
           "scopes": {
             "type": "array",
-            "items": { "type": "string" }
+            "items": {
+              "type": "string"
+            }
           },
-          "enabled": { "type": "boolean" },
-          "tokenVersion": { "type": "integer", "format": "int64" },
-          "description": { "type": ["string", "null"] },
-          "createdAt": { "type": "integer", "format": "int64" },
-          "updatedAt": { "type": "integer", "format": "int64" },
-          "expiresAt": { "type": ["integer", "null"], "format": "int64" },
-          "revokedAt": { "type": ["integer", "null"], "format": "int64" },
-          "lastUsedAt": { "type": ["integer", "null"], "format": "int64" }
+          "enabled": {
+            "type": "boolean"
+          },
+          "tokenVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "revokedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "lastUsedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
         }
       },
       "AgentCredentialListResponse": {
         "type": "object",
-        "required": ["items"],
+        "required": [
+          "items"
+        ],
         "properties": {
           "items": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/AgentCredentialView" }
+            "items": {
+              "$ref": "#/components/schemas/AgentCredentialView"
+            }
           }
         }
       },
       "CreateAgentRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "scopes"],
+        "required": [
+          "name",
+          "scopes"
+        ],
         "properties": {
-          "name": { "type": "string" },
+          "name": {
+            "type": "string"
+          },
           "scopes": {
             "type": "array",
-            "items": { "type": "string" }
+            "items": {
+              "type": "string"
+            }
           },
-          "description": { "type": "string" },
-          "ttlHours": { "type": "integer", "format": "int64" }
+          "description": {
+            "type": "string"
+          },
+          "ttlHours": {
+            "type": "integer",
+            "format": "int64"
+          }
         }
       },
       "CreateAgentResponse": {
         "type": "object",
-        "required": ["agent", "token"],
+        "required": [
+          "agent",
+          "token"
+        ],
         "properties": {
-          "agent": { "$ref": "#/components/schemas/AgentCredentialView" },
-          "token": { "type": "string" }
+          "agent": {
+            "$ref": "#/components/schemas/AgentCredentialView"
+          },
+          "token": {
+            "type": "string"
+          }
         }
       },
       "RevokeAgentRequest": {
         "type": "object",
         "properties": {
-          "reason": { "type": "string" }
+          "reason": {
+            "type": "string"
+          }
         }
       },
       "OperationAuditLogItem": {
         "type": "object",
-        "required": ["id", "occurredAt", "actor", "actorType", "action", "outcome"],
+        "required": [
+          "id",
+          "occurredAt",
+          "actor",
+          "actorType",
+          "action",
+          "outcome"
+        ],
         "properties": {
-          "id": { "type": "string" },
-          "occurredAt": { "type": "integer", "format": "int64" },
-          "actor": { "type": "string" },
-          "actorType": { "type": "string" },
-          "actorRole": { "type": ["string", "null"] },
-          "agentId": { "type": ["string", "null"] },
-          "action": { "type": "string" },
-          "targetType": { "type": ["string", "null"] },
-          "targetId": { "type": ["string", "null"] },
-          "httpMethod": { "type": ["string", "null"] },
-          "requestPath": { "type": ["string", "null"] },
-          "outcome": { "type": "string" },
-          "httpStatus": { "type": ["integer", "null"] },
-          "traceId": { "type": ["string", "null"] },
-          "clientIp": { "type": ["string", "null"] },
-          "detailJson": { "type": ["string", "null"] }
+          "id": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "actorType": {
+            "type": "string"
+          },
+          "actorRole": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "httpMethod": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requestPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "httpStatus": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "traceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clientIp": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detailJson": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       },
       "OperationAuditLogPage": {
         "type": "object",
-        "required": ["items", "total", "page", "size"],
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
         "properties": {
           "items": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/OperationAuditLogItem" }
+            "items": {
+              "$ref": "#/components/schemas/OperationAuditLogItem"
+            }
           },
-          "total": { "type": "integer", "format": "int64" },
-          "page": { "type": "integer" },
-          "size": { "type": "integer" }
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
         }
       },
       "DemandTemplate": {
@@ -12381,6 +13868,9 @@
             "items": {
               "type": "object"
             }
+          },
+          "constraintPack": {
+            "$ref": "#/components/schemas/ConstraintPack"
           }
         }
       },
@@ -12438,6 +13928,9 @@
               "string",
               "null"
             ]
+          },
+          "constraintPack": {
+            "$ref": "#/components/schemas/ConstraintPack"
           }
         }
       },
@@ -13134,14 +14627,10 @@
             "type": "boolean"
           },
           "constraintPack": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ConstraintPack"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ConstraintPack"
+          },
+          "constraintPackId": {
+            "type": "string"
           }
         }
       },
@@ -13522,26 +15011,6 @@
             "items": {
               "$ref": "#/components/schemas/MultiMaterialAllocatedItem"
             }
-          }
-        }
-      },
-      "MultiMaterialAllocatedItem": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "demandId",
-          "name",
-          "quantity"
-        ],
-        "properties": {
-          "demandId": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "quantity": {
-            "type": "integer"
           }
         }
       },
@@ -14915,6 +16384,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 86400
+          },
+          "constraintPackId": {
+            "type": "string"
+          },
+          "constraintPack": {
+            "$ref": "#/components/schemas/ConstraintPack"
           }
         }
       },
@@ -16360,20 +17835,48 @@
       },
       "BatchZipExportRequest": {
         "type": "object",
-        "required": ["schemeIds"],
+        "required": [
+          "schemeIds"
+        ],
         "properties": {
-          "schemeIds": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 50 },
-          "formats": { "type": "array", "items": { "type": "string" } },
+          "schemeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "camOptions": {
             "type": "object",
             "properties": {
-              "overcutMm": { "type": "number" },
-              "leadInMm": { "type": "number" },
-              "microJointWidthMm": { "type": "number" },
-              "deduplicateCommonEdges": { "type": "boolean" },
-              "cutTool": { "type": "string" },
-              "punchTool": { "type": "string" },
-              "creaseTool": { "type": "string" }
+              "overcutMm": {
+                "type": "number"
+              },
+              "leadInMm": {
+                "type": "number"
+              },
+              "microJointWidthMm": {
+                "type": "number"
+              },
+              "deduplicateCommonEdges": {
+                "type": "boolean"
+              },
+              "cutTool": {
+                "type": "string"
+              },
+              "punchTool": {
+                "type": "string"
+              },
+              "creaseTool": {
+                "type": "string"
+              }
             }
           }
         }
@@ -16381,349 +17884,992 @@
       "BatchImportRowError": {
         "type": "object",
         "properties": {
-          "rowIndex": { "type": "integer" },
-          "field": { "type": "string" },
-          "code": { "type": "string" },
-          "message": { "type": "string" }
+          "rowIndex": {
+            "type": "integer"
+          },
+          "field": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
         }
       },
       "BatchImportResult": {
         "type": "object",
         "properties": {
-          "importType": { "type": "string" },
-          "dryRun": { "type": "boolean" },
-          "valid": { "type": "boolean" },
-          "idempotencyKey": { "type": ["string", "null"] },
-          "idempotentReplay": { "type": "boolean" },
-          "documentId": { "type": "string" },
-          "revision": { "type": "integer" },
-          "totalRows": { "type": "integer" },
-          "validRows": { "type": "integer" },
-          "errorRows": { "type": "integer" },
-          "importedCount": { "type": "integer" },
-          "skippedCount": { "type": "integer" },
-          "errors": { "type": "array", "items": { "$ref": "#/components/schemas/BatchImportRowError" } },
-          "createdIds": { "type": "array", "items": { "type": "string" } }
+          "importType": {
+            "type": "string"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "idempotencyKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "idempotentReplay": {
+            "type": "boolean"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "totalRows": {
+            "type": "integer"
+          },
+          "validRows": {
+            "type": "integer"
+          },
+          "errorRows": {
+            "type": "integer"
+          },
+          "importedCount": {
+            "type": "integer"
+          },
+          "skippedCount": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchImportRowError"
+            }
+          },
+          "createdIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "BatchImportValidationError": {
         "type": "object",
         "properties": {
-          "code": { "type": "string" },
-          "message": { "type": "string" },
-          "errors": { "type": "array", "items": { "$ref": "#/components/schemas/BatchImportRowError" } },
-          "traceId": { "type": "string" },
-          "retryable": { "type": "boolean" }
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchImportRowError"
+            }
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
         }
       },
       "BatchRollImportRequest": {
         "type": "object",
-        "required": ["rows"],
+        "required": [
+          "rows"
+        ],
         "properties": {
-          "idempotencyKey": { "type": ["string", "null"] },
-          "operator": { "type": ["string", "null"] },
-          "rows": { "type": "array", "items": { "type": "object" } }
+          "idempotencyKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operator": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
         }
       },
       "BatchRemnantImportRequest": {
         "type": "object",
-        "required": ["rows"],
+        "required": [
+          "rows"
+        ],
         "properties": {
-          "idempotencyKey": { "type": ["string", "null"] },
-          "operator": { "type": ["string", "null"] },
-          "rows": { "type": "array", "items": { "type": "object" } }
+          "idempotencyKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operator": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
         }
       },
       "BatchDefectImportRequest": {
         "type": "object",
-        "required": ["rows"],
+        "required": [
+          "rows"
+        ],
         "properties": {
-          "idempotencyKey": { "type": ["string", "null"] },
-          "operator": { "type": ["string", "null"] },
-          "rows": { "type": "array", "items": { "type": "object" } }
+          "idempotencyKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operator": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
         }
       },
       "OverviewKpis": {
         "type": "object",
         "required": [
-          "openTasksCount", "openOrderPieces", "urgentTasksCount", "totalTasksCount",
-          "availableRollsCount", "availableRollLengthM", "pendingInspectionRollsCount", "quarantinedRollsCount",
-          "availableRemnantsCount", "availableRemnantAreaM2", "pendingDraftsCount", "staleDraftsCount",
-          "activeSchemesCount", "awaitingRollSchemesCount", "readyToCutSchemesCount", "dispatchedMesSchemesCount",
-          "completedSchemesCount", "avgPlannedUtilizationPct", "totalReports", "netGoodAreaM2",
-          "recoveredRemnantAreaM2", "shortageModelsCount", "reconciliationStatus", "ledgerRevision",
-          "ledgerEntryCount", "reconciliationIssueCount"
+          "openTasksCount",
+          "openOrderPieces",
+          "urgentTasksCount",
+          "totalTasksCount",
+          "availableRollsCount",
+          "availableRollLengthM",
+          "pendingInspectionRollsCount",
+          "quarantinedRollsCount",
+          "availableRemnantsCount",
+          "availableRemnantAreaM2",
+          "pendingDraftsCount",
+          "staleDraftsCount",
+          "activeSchemesCount",
+          "awaitingRollSchemesCount",
+          "readyToCutSchemesCount",
+          "dispatchedMesSchemesCount",
+          "completedSchemesCount",
+          "avgPlannedUtilizationPct",
+          "totalReports",
+          "netGoodAreaM2",
+          "recoveredRemnantAreaM2",
+          "shortageModelsCount",
+          "reconciliationStatus",
+          "ledgerRevision",
+          "ledgerEntryCount",
+          "reconciliationIssueCount"
         ],
         "properties": {
-          "openTasksCount": { "type": "integer" },
-          "openOrderPieces": { "type": "integer" },
-          "urgentTasksCount": { "type": "integer" },
-          "totalTasksCount": { "type": "integer" },
-          "availableRollsCount": { "type": "integer" },
-          "availableRollLengthM": { "type": "number" },
-          "pendingInspectionRollsCount": { "type": "integer" },
-          "quarantinedRollsCount": { "type": "integer" },
-          "availableRemnantsCount": { "type": "integer" },
-          "availableRemnantAreaM2": { "type": "number" },
-          "pendingDraftsCount": { "type": "integer", "format": "int64" },
-          "staleDraftsCount": { "type": "integer" },
-          "activeSchemesCount": { "type": "integer" },
-          "awaitingRollSchemesCount": { "type": "integer" },
-          "readyToCutSchemesCount": { "type": "integer" },
-          "dispatchedMesSchemesCount": { "type": "integer" },
-          "completedSchemesCount": { "type": "integer" },
-          "avgPlannedUtilizationPct": { "type": "number" },
-          "totalReports": { "type": "integer" },
-          "netGoodAreaM2": { "type": "number" },
-          "recoveredRemnantAreaM2": { "type": "number" },
-          "shortageModelsCount": { "type": "integer" },
-          "reconciliationStatus": { "type": "string" },
-          "ledgerRevision": { "type": "integer", "format": "int64" },
-          "ledgerEntryCount": { "type": "integer" },
-          "reconciliationIssueCount": { "type": "integer" }
+          "openTasksCount": {
+            "type": "integer"
+          },
+          "openOrderPieces": {
+            "type": "integer"
+          },
+          "urgentTasksCount": {
+            "type": "integer"
+          },
+          "totalTasksCount": {
+            "type": "integer"
+          },
+          "availableRollsCount": {
+            "type": "integer"
+          },
+          "availableRollLengthM": {
+            "type": "number"
+          },
+          "pendingInspectionRollsCount": {
+            "type": "integer"
+          },
+          "quarantinedRollsCount": {
+            "type": "integer"
+          },
+          "availableRemnantsCount": {
+            "type": "integer"
+          },
+          "availableRemnantAreaM2": {
+            "type": "number"
+          },
+          "pendingDraftsCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "staleDraftsCount": {
+            "type": "integer"
+          },
+          "activeSchemesCount": {
+            "type": "integer"
+          },
+          "awaitingRollSchemesCount": {
+            "type": "integer"
+          },
+          "readyToCutSchemesCount": {
+            "type": "integer"
+          },
+          "dispatchedMesSchemesCount": {
+            "type": "integer"
+          },
+          "completedSchemesCount": {
+            "type": "integer"
+          },
+          "avgPlannedUtilizationPct": {
+            "type": "number"
+          },
+          "totalReports": {
+            "type": "integer"
+          },
+          "netGoodAreaM2": {
+            "type": "number"
+          },
+          "recoveredRemnantAreaM2": {
+            "type": "number"
+          },
+          "shortageModelsCount": {
+            "type": "integer"
+          },
+          "reconciliationStatus": {
+            "type": "string"
+          },
+          "ledgerRevision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ledgerEntryCount": {
+            "type": "integer"
+          },
+          "reconciliationIssueCount": {
+            "type": "integer"
+          }
         }
       },
       "OverviewWorkflowCounts": {
         "type": "object",
         "required": [
-          "step1OpenTasks", "step2PendingDrafts", "step3DeliverableSchemes",
-          "step4ShortageModels", "step4PendingInspectionRolls", "step4TotalReports"
+          "step1OpenTasks",
+          "step2PendingDrafts",
+          "step3DeliverableSchemes",
+          "step4ShortageModels",
+          "step4PendingInspectionRolls",
+          "step4TotalReports"
         ],
         "properties": {
-          "step1OpenTasks": { "type": "integer" },
-          "step2PendingDrafts": { "type": "integer", "format": "int64" },
-          "step3DeliverableSchemes": { "type": "integer" },
-          "step4ShortageModels": { "type": "integer" },
-          "step4PendingInspectionRolls": { "type": "integer" },
-          "step4TotalReports": { "type": "integer" }
+          "step1OpenTasks": {
+            "type": "integer"
+          },
+          "step2PendingDrafts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "step3DeliverableSchemes": {
+            "type": "integer"
+          },
+          "step4ShortageModels": {
+            "type": "integer"
+          },
+          "step4PendingInspectionRolls": {
+            "type": "integer"
+          },
+          "step4TotalReports": {
+            "type": "integer"
+          }
         }
       },
       "OverviewOpenTaskTodoItem": {
         "type": "object",
         "properties": {
-          "id": { "type": "string" },
-          "name": { "type": "string" },
-          "materialModel": { "type": "string" },
-          "dimension": { "type": "string" },
-          "status": { "type": "string" },
-          "priority": { "type": "string" },
-          "dueDate": { "type": ["string", "null"] },
-          "orderedTotal": { "type": "integer" },
-          "plannedTotal": { "type": "integer" },
-          "completedTotal": { "type": "integer" },
-          "openTotal": { "type": "integer" },
-          "schemeCount": { "type": "integer", "format": "int64" }
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "materialModel": {
+            "type": "string"
+          },
+          "dimension": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "orderedTotal": {
+            "type": "integer"
+          },
+          "plannedTotal": {
+            "type": "integer"
+          },
+          "completedTotal": {
+            "type": "integer"
+          },
+          "openTotal": {
+            "type": "integer"
+          },
+          "schemeCount": {
+            "type": "integer",
+            "format": "int64"
+          }
         }
       },
       "OverviewPendingDraftTodoItem": {
         "type": "object",
         "properties": {
-          "draftId": { "type": "string" },
-          "taskId": { "type": ["string", "null"] },
-          "resultId": { "type": ["string", "null"] },
-          "materialType": { "type": ["string", "null"] },
-          "materialId": { "type": ["string", "null"] },
-          "status": { "type": "string" },
-          "stale": { "type": "boolean" },
-          "staleReasons": { "type": "array", "items": { "type": "string" } },
-          "expiresAt": { "type": ["string", "null"] },
-          "issuedAt": { "type": ["string", "null"] },
-          "batchGroupId": { "type": ["string", "null"] },
-          "workbenchUrl": { "type": ["string", "null"] },
-          "note": { "type": ["string", "null"] }
+          "draftId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resultId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "materialType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "materialId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "staleReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issuedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "batchGroupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workbenchUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       },
       "OverviewPendingRollTodoItem": {
         "type": "object",
         "properties": {
-          "rollId": { "type": "string" },
-          "rollModel": { "type": "string" },
-          "widthMm": { "type": "number" },
-          "totalLengthMm": { "type": "number" },
-          "currentRemainingLengthMm": { "type": "number" },
-          "storageLocation": { "type": "string" },
-          "inspectionStatus": { "type": "string" },
-          "createdAt": { "type": "string" }
+          "rollId": {
+            "type": "string"
+          },
+          "rollModel": {
+            "type": "string"
+          },
+          "widthMm": {
+            "type": "number"
+          },
+          "totalLengthMm": {
+            "type": "number"
+          },
+          "currentRemainingLengthMm": {
+            "type": "number"
+          },
+          "storageLocation": {
+            "type": "string"
+          },
+          "inspectionStatus": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
         }
       },
       "OverviewActiveSchemeTodoItem": {
         "type": "object",
         "properties": {
-          "id": { "type": "string" },
-          "title": { "type": ["string", "null"] },
-          "dimension": { "type": ["string", "null"] },
-          "taskId": { "type": ["string", "null"] },
-          "taskName": { "type": ["string", "null"] },
-          "materialModel": { "type": ["string", "null"] },
-          "rollId": { "type": ["string", "null"] },
-          "state": { "type": "string" },
-          "utilizationPct": { "type": "number" },
-          "occupiedLengthMm": { "type": "number" },
-          "placedCount": { "type": "integer" },
-          "requestedCount": { "type": "integer" },
-          "canBindRoll": { "type": "boolean" },
-          "canComplete": { "type": "boolean" },
-          "createdAt": { "type": ["string", "null"] }
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dimension": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taskName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "materialModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rollId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "utilizationPct": {
+            "type": "number"
+          },
+          "occupiedLengthMm": {
+            "type": "number"
+          },
+          "placedCount": {
+            "type": "integer"
+          },
+          "requestedCount": {
+            "type": "integer"
+          },
+          "canBindRoll": {
+            "type": "boolean"
+          },
+          "canComplete": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       },
       "OverviewTodoLists": {
         "type": "object",
-        "required": ["openTasksTop10", "pendingDraftsTop10", "pendingRollsTop10", "activeSchemesTop10"],
+        "required": [
+          "openTasksTop10",
+          "pendingDraftsTop10",
+          "pendingRollsTop10",
+          "activeSchemesTop10"
+        ],
         "properties": {
-          "openTasksTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewOpenTaskTodoItem" } },
-          "pendingDraftsTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewPendingDraftTodoItem" } },
-          "pendingRollsTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewPendingRollTodoItem" } },
-          "activeSchemesTop10": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewActiveSchemeTodoItem" } }
+          "openTasksTop10": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewOpenTaskTodoItem"
+            }
+          },
+          "pendingDraftsTop10": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewPendingDraftTodoItem"
+            }
+          },
+          "pendingRollsTop10": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewPendingRollTodoItem"
+            }
+          },
+          "activeSchemesTop10": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewActiveSchemeTodoItem"
+            }
+          }
         }
       },
       "OverviewEngineStatusItem": {
         "type": "object",
         "properties": {
-          "id": { "type": "string" },
-          "version": { "type": "string" },
-          "available": { "type": "boolean" },
-          "modes": { "type": "array", "items": { "type": "string" } }
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "OverviewHealth": {
         "type": "object",
         "required": [
-          "overallStatus", "storageStatus", "revision", "reconciliationStatus",
-          "slittingAvailable", "available2DEnginesCount", "total2DEnginesCount", "workers", "engines"
+          "overallStatus",
+          "storageStatus",
+          "revision",
+          "reconciliationStatus",
+          "slittingAvailable",
+          "available2DEnginesCount",
+          "total2DEnginesCount",
+          "workers",
+          "engines"
         ],
         "properties": {
-          "overallStatus": { "type": "string" },
-          "storageStatus": { "type": "string" },
-          "revision": { "type": "integer", "format": "int64" },
-          "reconciliationStatus": { "type": "string" },
-          "slittingAvailable": { "type": "boolean" },
-          "available2DEnginesCount": { "type": "integer" },
-          "total2DEnginesCount": { "type": "integer" },
-          "workers": { "type": "integer" },
-          "engines": { "type": "array", "items": { "$ref": "#/components/schemas/OverviewEngineStatusItem" } }
+          "overallStatus": {
+            "type": "string"
+          },
+          "storageStatus": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reconciliationStatus": {
+            "type": "string"
+          },
+          "slittingAvailable": {
+            "type": "boolean"
+          },
+          "available2DEnginesCount": {
+            "type": "integer"
+          },
+          "total2DEnginesCount": {
+            "type": "integer"
+          },
+          "workers": {
+            "type": "integer"
+          },
+          "engines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewEngineStatusItem"
+            }
+          }
         }
       },
       "OverviewSummaryResponse": {
         "type": "object",
-        "required": ["generatedAt", "kpis", "workflowCounts", "todo", "health"],
+        "required": [
+          "generatedAt",
+          "kpis",
+          "workflowCounts",
+          "todo",
+          "health"
+        ],
         "properties": {
-          "generatedAt": { "type": "string" },
-          "kpis": { "$ref": "#/components/schemas/OverviewKpis" },
-          "workflowCounts": { "$ref": "#/components/schemas/OverviewWorkflowCounts" },
-          "todo": { "$ref": "#/components/schemas/OverviewTodoLists" },
-          "health": { "$ref": "#/components/schemas/OverviewHealth" }
+          "generatedAt": {
+            "type": "string"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/OverviewKpis"
+          },
+          "workflowCounts": {
+            "$ref": "#/components/schemas/OverviewWorkflowCounts"
+          },
+          "todo": {
+            "$ref": "#/components/schemas/OverviewTodoLists"
+          },
+          "health": {
+            "$ref": "#/components/schemas/OverviewHealth"
+          }
         }
       },
       "McpHostFlagsDto": {
         "type": "object",
         "properties": {
-          "compute": { "type": "boolean" },
-          "businessRead": { "type": "boolean" },
-          "allowDraftScheme": { "type": "boolean" },
-          "allowDemandWrite": { "type": "boolean" }
+          "compute": {
+            "type": "boolean"
+          },
+          "businessRead": {
+            "type": "boolean"
+          },
+          "allowDraftScheme": {
+            "type": "boolean"
+          },
+          "allowDemandWrite": {
+            "type": "boolean"
+          }
         }
       },
       "McpClientStatusView": {
         "type": "object",
         "properties": {
-          "id": { "type": "string" },
-          "label": { "type": "string" },
-          "format": { "type": "string" },
-          "configPath": { "type": "string" },
-          "clientDetected": { "type": "boolean" },
-          "connected": { "type": "boolean" },
-          "enabled": { "type": "boolean" },
-          "entryMatchesCurrentRepo": { "type": "boolean" },
-          "configuredApiUrl": { "type": ["string", "null"] },
-          "configuredFlags": { "type": ["object", "null"] },
-          "hasAgentToken": { "type": "boolean" },
-          "restartHint": { "type": "string" }
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "configPath": {
+            "type": "string"
+          },
+          "clientDetected": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "entryMatchesCurrentRepo": {
+            "type": "boolean"
+          },
+          "configuredApiUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configuredFlags": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "hasAgentToken": {
+            "type": "boolean"
+          },
+          "restartHint": {
+            "type": "string"
+          }
         }
       },
       "LocalMcpStatusView": {
         "type": "object",
         "properties": {
-          "deploymentMode": { "type": "string" },
-          "localConnectAvailable": { "type": "boolean" },
-          "localConnectDisabledReason": { "type": ["string", "null"] },
-          "apiOrigin": { "type": "string" },
-          "cloudMcpEndpoint": { "type": "string" },
-          "repoRoot": { "type": "string" },
-          "entryScriptPath": { "type": "string" },
-          "entryScriptExists": { "type": "boolean" },
-          "nodeAvailable": { "type": "boolean" },
-          "nodeVersion": { "type": ["string", "null"] },
-          "dependenciesInstalled": { "type": "boolean" },
-          "authEnabled": { "type": "boolean" },
-          "clients": { "type": "array", "items": { "$ref": "#/components/schemas/McpClientStatusView" } }
+          "deploymentMode": {
+            "type": "string"
+          },
+          "localConnectAvailable": {
+            "type": "boolean"
+          },
+          "localConnectDisabledReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "apiOrigin": {
+            "type": "string"
+          },
+          "cloudMcpEndpoint": {
+            "type": "string"
+          },
+          "repoRoot": {
+            "type": "string"
+          },
+          "entryScriptPath": {
+            "type": "string"
+          },
+          "entryScriptExists": {
+            "type": "boolean"
+          },
+          "nodeAvailable": {
+            "type": "boolean"
+          },
+          "nodeVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dependenciesInstalled": {
+            "type": "boolean"
+          },
+          "authEnabled": {
+            "type": "boolean"
+          },
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpClientStatusView"
+            }
+          }
         }
       },
       "McpLocalConnectRequest": {
         "type": "object",
-        "required": ["clientId"],
+        "required": [
+          "clientId"
+        ],
         "properties": {
-          "clientId": { "type": "string" },
-          "flags": { "$ref": "#/components/schemas/McpHostFlagsDto" },
-          "agentToken": { "type": ["string", "null"] },
-          "autoIssueToken": { "type": ["boolean", "null"] },
-          "apiUrl": { "type": ["string", "null"] },
-          "preserveExistingTokenWhenBlank": { "type": ["boolean", "null"] }
+          "clientId": {
+            "type": "string"
+          },
+          "flags": {
+            "$ref": "#/components/schemas/McpHostFlagsDto"
+          },
+          "agentToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "autoIssueToken": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "apiUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preserveExistingTokenWhenBlank": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
         }
       },
       "McpIssuedAgentSummary": {
         "type": "object",
         "properties": {
-          "agentId": { "type": "string" },
-          "name": { "type": "string" },
-          "ownerUsername": { "type": "string" },
-          "scopes": { "type": "array", "items": { "type": "string" } }
+          "agentId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerUsername": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "McpLocalConnectResponse": {
         "type": "object",
         "properties": {
-          "connected": { "type": "boolean" },
-          "client": { "$ref": "#/components/schemas/McpClientStatusView" },
-          "issuedAgent": { "type": ["object", "null"] },
-          "backupPath": { "type": ["string", "null"] },
-          "createdNew": { "type": "boolean" },
-          "restartHint": { "type": "string" },
-          "message": { "type": "string" }
+          "connected": {
+            "type": "boolean"
+          },
+          "client": {
+            "$ref": "#/components/schemas/McpClientStatusView"
+          },
+          "issuedAgent": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "backupPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdNew": {
+            "type": "boolean"
+          },
+          "restartHint": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
         }
       },
       "McpLocalDisconnectRequest": {
         "type": "object",
-        "required": ["clientId"],
+        "required": [
+          "clientId"
+        ],
         "properties": {
-          "clientId": { "type": "string" }
+          "clientId": {
+            "type": "string"
+          }
         }
       },
       "McpLocalDisconnectResponse": {
         "type": "object",
         "properties": {
-          "connected": { "type": "boolean" },
-          "client": { "$ref": "#/components/schemas/McpClientStatusView" },
-          "backupPath": { "type": ["string", "null"] },
-          "message": { "type": "string" }
+          "connected": {
+            "type": "boolean"
+          },
+          "client": {
+            "$ref": "#/components/schemas/McpClientStatusView"
+          },
+          "backupPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
         }
       },
       "McpLocalProbeRequest": {
         "type": "object",
         "properties": {
-          "flags": { "$ref": "#/components/schemas/McpHostFlagsDto" },
-          "agentToken": { "type": ["string", "null"] },
-          "apiUrl": { "type": ["string", "null"] }
+          "flags": {
+            "$ref": "#/components/schemas/McpHostFlagsDto"
+          },
+          "agentToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "apiUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       },
       "McpProbeResultView": {
         "type": "object",
         "properties": {
-          "ok": { "type": "boolean" },
-          "nodeVersion": { "type": ["string", "null"] },
-          "toolCount": { "type": "integer" },
-          "sampleTools": { "type": "array", "items": { "type": "string" } },
-          "elapsedMs": { "type": "integer" },
-          "message": { "type": "string" }
+          "ok": {
+            "type": "boolean"
+          },
+          "nodeVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toolCount": {
+            "type": "integer"
+          },
+          "sampleTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "elapsedMs": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "UpsertConstraintPackRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "pack"
+        ],
+        "properties": {
+          "packId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "supportedModes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CROSSCUT",
+                "GUILLOTINE",
+                "ORTHOGONAL",
+                "CONTOUR"
+              ]
+            }
+          },
+          "pack": {
+            "$ref": "#/components/schemas/ConstraintPack"
+          }
         }
       }
     },

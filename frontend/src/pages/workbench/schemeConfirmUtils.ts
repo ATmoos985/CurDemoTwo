@@ -254,8 +254,10 @@ export function buildValidateLayoutPayload(params: {
   pieceGapMm: number;
   defects: BoardDefect[];
   defaultDefectMarginMm: number;
+  constraintPack?: Record<string, any> | null;
 }) {
-  const { scheme, demands, trimStartMm, pieceGapMm, defects, defaultDefectMarginMm } = params;
+  const { scheme, demands, trimStartMm, pieceGapMm, defects, defaultDefectMarginMm, constraintPack } =
+    params;
   const mainPlacements: any[] = scheme.result?.layout?.placements || [];
   const gapPlacements: any[] = scheme.result?.marker?.gapFillPlacements || [];
   const materialLengthMm = Math.max(
@@ -317,7 +319,11 @@ export function buildValidateLayoutPayload(params: {
       allowRotation: Boolean(d.allowRotation),
       allowHalfTurn: Boolean(d.allowHalfTurn),
       sizeLabel: d.sizeLabel,
-      shape: d.shape
-    }))
+      shape: d.shape,
+      ...(d.rule ? { rule: d.rule } : d.grainLocked !== undefined ? { rule: { grainLocked: d.grainLocked } } : {})
+    })),
+    ...(constraintPack ?? scheme.constraintPack ?? scheme.request?.constraintPack
+      ? { constraintPack: constraintPack ?? scheme.constraintPack ?? scheme.request?.constraintPack }
+      : {})
   };
 }

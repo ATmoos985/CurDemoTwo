@@ -236,4 +236,69 @@ describe('手调脏状态标记与校验重建闭环', () => {
     expect(failed.layoutDirty).toBe(true);
     expect(failed.layoutValidationErrors).toEqual(['裁片 #2 与母卷疵点冲突']);
   });
+
+  it('契约包四边修边安全区与顺纹锁角阻断手调越界与违规旋转', () => {
+    const trimEdges = { left: 20, right: 20, top: 15, bottom: 15 };
+    const leftBlocked = validateRollPlacement({
+      shape: { type: 'RECTANGLE', width: 400, height: 300 },
+      w: 400,
+      h: 300,
+      localX: 10,
+      localY: 50,
+      ignorePieceIndex: -1,
+      rollWidthMm: 1500,
+      rollLengthMm: 2000,
+      trimStartMm: 0,
+      trimEdgesMm: trimEdges,
+      pieceGapMm: 0,
+      defects: [],
+      placedPieces: []
+    });
+    expect(leftBlocked.ok).toBe(false);
+    expect(leftBlocked.reason).toContain('左修边');
+
+    const bottomBlocked = validateRollPlacement({
+      shape: { type: 'RECTANGLE', width: 400, height: 300 },
+      w: 400,
+      h: 300,
+      localX: 100,
+      localY: 1695,
+      ignorePieceIndex: -1,
+      rollWidthMm: 1500,
+      rollLengthMm: 2000,
+      trimStartMm: 0,
+      trimEdgesMm: trimEdges,
+      pieceGapMm: 0,
+      defects: [],
+      placedPieces: []
+    });
+    expect(bottomBlocked.ok).toBe(false);
+    expect(bottomBlocked.reason).toContain('下修边');
+
+    const grainBlocked = tryRotatePlacedPiece({
+      target: {
+        name: '木纹柜门',
+        x: 100,
+        y: 100,
+        w: 400,
+        l: 600,
+        rotationDegrees: 0,
+        shape: { type: 'RECTANGLE', width: 400, height: 600 }
+      },
+      pieceIndex: 0,
+      demand: { allowRotation: true },
+      placedPieces: [{ index: 0, name: '木纹柜门', x: 100, y: 100, width: 400, height: 600 }],
+      rollWidthMm: 1500,
+      rollLengthMm: 2000,
+      trimStartMm: 0,
+      trimEdgesMm: trimEdges,
+      enforceWoodGrain: true,
+      pieceGapMm: 0,
+      defects: []
+    });
+    expect(grainBlocked.ok).toBe(false);
+    if (!grainBlocked.ok) {
+      expect(grainBlocked.reason).toContain('顺纹锁定');
+    }
+  });
 });

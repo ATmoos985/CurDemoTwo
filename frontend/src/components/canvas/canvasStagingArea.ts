@@ -5,6 +5,7 @@ import {
   computeSnappedRollPosition,
   createLabelUpdater,
   makeShapeNode,
+  resolveEffectiveTrimBounds,
   type BoardCanvasLiveProps,
   type BoardCanvasRefs,
   type DragFeedbackState,
@@ -238,6 +239,7 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
             rollWidthMm: p.rollWidthMm,
             rollLengthMm: p.rollLengthMm,
             trimStartMm: p.trimStartMm,
+            trimEdgesMm: p.trimEdgesMm,
             placedPieces: p.placedPieces
           });
           if (p.vertical) {
@@ -295,13 +297,19 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
 
         const overRoll = cx >= 0 && cx <= p.rollWidthMm && cy >= 0 && cy <= p.rollLengthMm;
         if (overRoll) {
-          const fitsRollW = item.width <= p.rollWidthMm;
-          const fitsRollH = item.height <= Math.max(0, p.rollLengthMm - p.trimStartMm);
+          const tb = resolveEffectiveTrimBounds(
+            p.rollWidthMm,
+            p.rollLengthMm,
+            p.trimStartMm,
+            p.trimEdgesMm
+          );
+          const fitsRollW = item.width <= Math.max(0, tb.maxX - tb.minX);
+          const fitsRollH = item.height <= Math.max(0, tb.maxY - tb.minY);
           const targetX = fitsRollW
-            ? Math.max(0, Math.min(p.rollWidthMm - item.width, localX))
+            ? Math.max(tb.minX, Math.min(tb.maxX - item.width, localX))
             : localX;
           const targetY = fitsRollH
-            ? Math.max(p.trimStartMm, Math.min(p.rollLengthMm - item.height, localY))
+            ? Math.max(tb.minY, Math.min(tb.maxY - item.height, localY))
             : localY;
           const check = validateRollPlacement(
             item.shape,

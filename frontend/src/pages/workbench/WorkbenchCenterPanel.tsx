@@ -15,7 +15,8 @@ import {
   BoardLeftover,
   BoardPlacedPiece,
   BoardDefect,
-  BoardCutLine
+  BoardCutLine,
+  BoardTrimEdgesMm
 } from '../../components/WorkbenchBoardCanvas';
 import { toast, fmtN } from '../../lib/core/util.js';
 import { SlittingStripBar } from './SlittingStripBar';
@@ -23,7 +24,7 @@ import type { DefectScheduleRow } from './workbenchTypes';
 import { WorkbenchContextMenu } from './WorkbenchContextMenu';
 import { ToolpathPlayerBar } from './ToolpathPlayerBar';
 import { WorkbenchEmptyGuide } from './WorkbenchEmptyGuide';
-import { ExpandLeftIcon, ExpandRightIcon } from '../../components/ui/LayoutIcons';
+import { FloatingRightFab, PaneEdgeHandles } from './WorkbenchPaneOverlays';
 import {
   describeBatchRegularizationBadge,
   describeSlittingFastPreviewStatus,
@@ -81,6 +82,7 @@ export interface WorkbenchCenterPanelProps {
   effectiveRollWidthMm: number;
   effectiveRollLengthMm: number;
   trimStartMm: number;
+  trimEdgesMm?: BoardTrimEdgesMm | null;
   pieceGapMm: number;
   windowDefects2D: BoardDefect[];
   boardStagingDemands: BoardDemandSpec[];
@@ -131,67 +133,6 @@ function fmtElapsed(ms?: number): string {
   return n < 1000 ? `${n}ms` : `${(n / 1000).toFixed(1)}s`;
 }
 
-const PaneEdgeHandles: React.FC<{
-  leftCollapsed: boolean;
-  rightCollapsed: boolean;
-  onExpandLeftPane?: () => void;
-  onExpandRightPane?: () => void;
-}> = ({ leftCollapsed, rightCollapsed, onExpandLeftPane, onExpandRightPane }) => (
-  <>
-    {leftCollapsed && onExpandLeftPane && (
-      <button
-        type="button"
-        className="wb-edge-handle cp-edge-handle is-left"
-        data-tip="展开需求 (Alt+[)"
-        aria-label="展开需求栏"
-        title="展开需求栏 (Alt+[)"
-        onClick={onExpandLeftPane}
-      >
-        <ExpandLeftIcon />
-      </button>
-    )}
-    {rightCollapsed && onExpandRightPane && (
-      <button
-        type="button"
-        className="wb-edge-handle cp-edge-handle is-right"
-        data-tip="展开方案 (Alt+])"
-        aria-label="展开方案栏"
-        title="展开方案栏 (Alt+])"
-        onClick={onExpandRightPane}
-      >
-        <ExpandRightIcon />
-      </button>
-    )}
-  </>
-);
-
-const FloatingRightFab: React.FC<{
-  label: string;
-  bottomPx?: number;
-  runningSolve: boolean;
-  onExpandRightPane: () => void;
-}> = ({ label, runningSolve, onExpandRightPane }) => (
-  <button
-    type="button"
-    className={`btn pri wb-floating-right-fab${runningSolve ? '' : ' cp-cta-guide'}`}
-    aria-label={`${label}（展开右侧结果与操作栏）`}
-    title="展开右侧方案与主操作栏 (Alt+])"
-    data-testid="wb-floating-right-fab"
-    onClick={onExpandRightPane}
-    style={{ position: 'absolute', top: 44, right: 14, bottom: 'auto', width: 'auto' }}
-  >
-    {runningSolve && (
-      <i
-        className="wb-status-dot is-running cp-pulse-ring"
-        style={{ background: '#ffffff' }}
-        aria-hidden="true"
-      />
-    )}
-    <span>{label}</span>
-    <span aria-hidden="true">↗</span>
-  </button>
-);
-
 export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
   auth, is2D, stripRef, boardRef, leftCollapsed = false, rightCollapsed = false,
   onExpandLeftPane, onExpandRightPane, runningSolve = false, hasExternalPlan = false,
@@ -201,7 +142,7 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
   startCorner, showDimensions, setShowDimensions, showPath, setShowPath, selectedPieceIndex,
   setSelectedPieceIndex, selectedLeftoverId, setSelectedLeftoverId, cursor, setCursor,
   activeScheme2D, schemes2D, bestUtil2D, setActiveScheme2D, removeScheme2D, clearSchemes2D,
-  effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm, trimStartMm, pieceGapMm,
+  effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm, trimStartMm, trimEdgesMm, pieceGapMm,
   windowDefects2D, boardStagingDemands, boardPlacedPieces, boardLeftovers, boardCuts,
   activeHighlightKey, setHoveredDemandKey, highlightProjection, onHoverStrip1D, onTogglePinStrip1D,
   onClearPinnedHighlight, filterMatchedOnly1D, onToggleFilterMatchedOnly1D,
@@ -433,6 +374,7 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
             rollLengthMm={effectiveRollLengthMm}
             occupiedLengthMm={activeScheme2D?.occupiedLengthMm || 0}
             trimStartMm={trimStartMm}
+            trimEdgesMm={trimEdgesMm}
             pieceGapMm={pieceGapMm}
             defects={windowDefects2D}
             demands={boardStagingDemands}

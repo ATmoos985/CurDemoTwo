@@ -466,7 +466,8 @@ export async function executeSolve2D(
             complete,
             demands: structuredClone(validDemands),
             request: req,
-            result
+            result,
+            constraintPack: (req as any)?.constraintPack ?? (req as any)?.problem?.constraintPack ?? null
           };
           batchSchemeIds.add(schemeId);
           createdSchemes.push(scheme);

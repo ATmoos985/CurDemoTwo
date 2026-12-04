@@ -8,6 +8,7 @@ import type {
   BoardPlacedPiece,
   BoardPoint,
   BoardShapeGeometry,
+  BoardTrimEdgesMm,
   BoardZone,
   WorkbenchBoardCanvasProps
 } from './canvasTypes';
@@ -52,6 +53,7 @@ export type BoardCanvasLiveProps = Omit<WorkbenchBoardCanvasProps, 'ariaLabel' |
   leftovers: BoardLeftover[];
   cuts: BoardCutLine[];
   zones: BoardZone[];
+  trimEdgesMm: BoardTrimEdgesMm | null;
   rollShape: BoardShapeGeometry | null;
   feedPositionMm: number | null;
   selectedDefectId: string | null;
@@ -230,12 +232,41 @@ export function makeShapeNode(
   });
 }
 
+export interface EffectiveTrimBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export function resolveEffectiveTrimBounds(
+  rollWidthMm: number,
+  rollLengthMm: number,
+  trimStartMm: number,
+  trimEdgesMm?: BoardTrimEdgesMm | null
+): EffectiveTrimBounds {
+  const left = Math.max(0, Number(trimEdgesMm?.left) || 0);
+  const right = Math.max(0, Number(trimEdgesMm?.right) || 0);
+  const top = Math.max(0, Number(trimEdgesMm?.top) || 0);
+  const bottom = Math.max(0, Number(trimEdgesMm?.bottom) || 0);
+  const minX = Math.min(rollWidthMm, left);
+  const maxX = Math.max(minX, rollWidthMm - right);
+  const minY = Math.min(rollLengthMm, Math.max(Math.max(0, trimStartMm || 0), top));
+  const maxY = Math.max(minY, rollLengthMm - bottom);
+  return { left, right, top, bottom, minX, maxX, minY, maxY };
+}
+
 export function buildBaseSignature(p: {
   rollTitle: string;
   rollWidthMm: number;
   rollLengthMm: number;
   occupiedLengthMm: number;
   trimStartMm: number;
+  trimEdgesMm?: BoardTrimEdgesMm | null;
   demands: BoardDemandSpec[];
   zones: BoardZone[];
   rollShape: BoardShapeGeometry | null;
@@ -251,12 +282,16 @@ export function buildBaseSignature(p: {
     .map((d) => `${d.key}:${d.width}x${d.length}:${d.remainingQty}:${d.shape?.type || 'R'}:${d.shape?.holes?.length || 0}`)
     .join('|');
   const zoneSig = p.zones
-    .map((z) => `${z.id}:${z.kind}:${z.startY}:${z.lengthMm}:${z.label || ''}`)
+    .map((z) => `${z.id}:${z.kind}:${z.startX ?? 0}:${z.widthMm ?? ''}:${z.startY}:${z.lengthMm}:${z.label || ''}`)
     .join('|');
   const shapeSig = p.rollShape
     ? `${p.rollShape.type}:${p.rollShape.width}x${p.rollShape.height}:${p.rollShape.vertices?.length || 0}:${p.rollShape.holes?.length || 0}`
     : '';
-  return `${p.rollTitle}|${p.rollWidthMm}x${p.rollLengthMm}|occ=${p.occupiedLengthMm}|trim=${p.trimStartMm}|st=${p.showStaging ? 1 : 0}|dim=${p.showDimensions ? 1 : 0}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|rs=${p.renderStyle}|dk=${p.dark ? 1 : 0}|d=${demSig}|z=${zoneSig}|s=${shapeSig}`;
+  const te = p.trimEdgesMm;
+  const trimEdgeSig = te
+    ? `${Number(te.left) || 0},${Number(te.right) || 0},${Number(te.top) || 0},${Number(te.bottom) || 0}`
+    : '';
+  return `${p.rollTitle}|${p.rollWidthMm}x${p.rollLengthMm}|occ=${p.occupiedLengthMm}|trim=${p.trimStartMm}|te=${trimEdgeSig}|st=${p.showStaging ? 1 : 0}|dim=${p.showDimensions ? 1 : 0}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|rs=${p.renderStyle}|dk=${p.dark ? 1 : 0}|d=${demSig}|z=${zoneSig}|s=${shapeSig}`;
 }
 
 export function buildPiecesSignature(p: {
@@ -271,6 +306,7 @@ export function buildPiecesSignature(p: {
   rollWidthMm: number;
   rollLengthMm: number;
   trimStartMm: number;
+  trimEdgesMm?: BoardTrimEdgesMm | null;
   pieceGapMm: number;
   hasDefectHandlers: boolean;
 }): string {
@@ -286,7 +322,11 @@ export function buildPiecesSignature(p: {
         `${d.id}:${d.x},${d.y},${d.w}x${d.h}:${d.margin ?? 0}:${d.editable ? 1 : 0}:${d.fresh ? 1 : 0}:${d.label || ''}`
     )
     .join('|');
-  return `${p.rollWidthMm}x${p.rollLengthMm}|trim=${p.trimStartMm}|gap=${p.pieceGapMm}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|rs=${p.renderStyle}|dk=${p.dark ? 1 : 0}|selDef=${p.selectedDefectId || ''}|hd=${p.hasDefectHandlers ? 1 : 0}|pc=${pcSig}|df=${defSig}`;
+  const te = p.trimEdgesMm;
+  const trimEdgeSig = te
+    ? `${Number(te.left) || 0},${Number(te.right) || 0},${Number(te.top) || 0},${Number(te.bottom) || 0}`
+    : '';
+  return `${p.rollWidthMm}x${p.rollLengthMm}|trim=${p.trimStartMm}|te=${trimEdgeSig}|gap=${p.pieceGapMm}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|rs=${p.renderStyle}|dk=${p.dark ? 1 : 0}|selDef=${p.selectedDefectId || ''}|hd=${p.hasDefectHandlers ? 1 : 0}|pc=${pcSig}|df=${defSig}`;
 }
 
 export function ensureHatchTiles(cache: HatchCache): void {
@@ -334,6 +374,7 @@ export function computeSnappedRollPosition(params: {
   rollWidthMm: number;
   rollLengthMm: number;
   trimStartMm: number;
+  trimEdgesMm?: BoardTrimEdgesMm | null;
   placedPieces: BoardPlacedPiece[];
 }): { x: number; y: number } {
   const {
@@ -347,13 +388,15 @@ export function computeSnappedRollPosition(params: {
     rollWidthMm,
     rollLengthMm,
     trimStartMm,
+    trimEdgesMm,
     placedPieces
   } = params;
   const snapDist = Math.min(26, Math.max(10, 10 / Math.max(0.05, scale)));
   const gap = Math.max(0, pieceGapMm);
+  const bounds = resolveEffectiveTrimBounds(rollWidthMm, rollLengthMm, trimStartMm, trimEdgesMm);
 
-  const candX = [0, Math.max(0, rollWidthMm - w)];
-  const candY = [trimStartMm, Math.max(trimStartMm, rollLengthMm - h)];
+  const candX = [bounds.minX, Math.max(bounds.minX, bounds.maxX - w)];
+  const candY = [bounds.minY, Math.max(bounds.minY, bounds.maxY - h)];
 
   for (const other of placedPieces) {
     if (other.index === ignorePieceIndex) continue;

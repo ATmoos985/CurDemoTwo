@@ -13,6 +13,7 @@ import com.example.cutdemotwo.contracts.geometry.CutStep;
 import com.example.cutdemotwo.contracts.geometry.Defect;
 import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
 import com.example.cutdemotwo.contracts.geometry.RemnantPiece;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 
 import java.awt.geom.Area;
@@ -120,6 +121,37 @@ final class StudioLayoutValidator {
         // 2. 几何边界、修边、重叠、间距检查
         errors.addAll(collect2DGeometryErrors(placements, widthMm, heightMm, trimStartMm, pieceGapMm));
 
+        // 2b. 契约包四边修边安全区校验
+        ConstraintPack pack = req.constraintPack();
+        if (pack != null) {
+            try {
+                ConstraintPack.validatePrimitives(pack);
+                double trimLeft = Math.max(0.0, pack.trimLeftMm());
+                double trimRight = Math.max(0.0, pack.trimRightMm());
+                double trimTop = Math.max(0.0, pack.trimTopMm());
+                double trimBottom = Math.max(0.0, pack.trimBottomMm());
+                double minY = Math.max(trimStartMm, trimTop);
+                double maxX = widthMm - trimRight;
+                double maxY = heightMm - trimBottom;
+                for (SchedulingScheme.PlacementItem p : placements) {
+                    if (p == null) continue;
+                    double pw = p.shape() != null ? p.shape().width() : p.w();
+                    double pl = p.shape() != null ? p.shape().height() : p.l();
+                    String pname = Objects.toString(p.name(), "#" + p.id());
+                    if (p.x() < trimLeft - 0.05 || p.x() + pw > maxX + 0.05
+                            || p.y() < minY - 0.05 || p.y() + pl > maxY + 0.05) {
+                        errors.add("裁片「" + pname + "」越出契约包四边修边安全区（允许 X=["
+                                + String.format(Locale.ROOT, "%.1f", trimLeft) + ", "
+                                + String.format(Locale.ROOT, "%.1f", maxX) + "], Y=["
+                                + String.format(Locale.ROOT, "%.1f", minY) + ", "
+                                + String.format(Locale.ROOT, "%.1f", maxY) + "]）");
+                    }
+                }
+            } catch (RuntimeException packErr) {
+                errors.add("契约包参数非法：" + packErr.getMessage());
+            }
+        }
+
         // 3. 旋转许可与需求一致性检查
         Map<Integer, StudioCommandContracts.DemandLineView> demandMap = new LinkedHashMap<>();
         if (req.demands() != null) {
@@ -151,6 +183,16 @@ final class StudioLayoutValidator {
                 } catch (IllegalArgumentException rotErr) {
                     errors.add(rotErr.getMessage());
                 }
+                Boolean partGrainLock = dem.rule() != null ? dem.rule().grainLocked() : null;
+                boolean grainLocked = Boolean.TRUE.equals(partGrainLock)
+                        || (pack != null && pack.enforceWoodGrain() && !Boolean.FALSE.equals(partGrainLock));
+                if (grainLocked && Math.floorMod(p.rotationDegrees(), 360) != 0) {
+                    errors.add("裁片「" + Objects.toString(dem.name(), p.name())
+                            + "」受契约包顺纹锁定（仅允许 0°，实际 " + Math.floorMod(p.rotationDegrees(), 360) + "°）");
+                }
+            } else if (pack != null && pack.enforceWoodGrain() && Math.floorMod(p.rotationDegrees(), 360) != 0) {
+                errors.add("裁片「" + Objects.toString(p.name(), "#" + p.id())
+                        + "」受契约包顺纹锁定（仅允许 0°，实际 " + Math.floorMod(p.rotationDegrees(), 360) + "°）");
             }
         }
 

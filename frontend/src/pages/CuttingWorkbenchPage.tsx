@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useStudioStore } from '../store/useStudioStore';
+import { getStudioStoreState, useCuttingWorkbenchStore } from '../store/selectors';
 import type { DefaultDirectionMode, StudioSettings } from '../store/studioSettings';
-import type { WorkbenchBoardHandle } from '../components/canvas/canvasTypes';
+import { resolveEffectiveConstraintPack } from '../store/constraintPackSettings';
+import type { BoardTrimEdgesMm, WorkbenchBoardHandle } from '../components/canvas/canvasTypes';
 import type { AuthSession } from '../utils/authClient';
 import { toast } from '../lib/core/util.js';
 import '../styles/theme-workbench-v2.css';
@@ -113,7 +114,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
   initialRollId,
   initialDim
 }) => {
-  const s = useStudioStore();
+  const s = useCuttingWorkbenchStore();
   const extSettings = s.settings as StudioSettings & {
     showWorkflowGuide?: boolean;
     enabledStrategies2D?: string[];
@@ -275,8 +276,8 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     setActiveDemands2D: s.setActiveDemands2D, setSchemes2D: s.setSchemes2D,
     setSlitSpec: s.setSlitSpec, setSlitSchemes: s.setSlitSchemes,
     setActiveSlitScheme: s.setActiveSlitScheme,
-    getSchemes2D: () => useStudioStore.getState().schemes2D,
-    getSlitSchemes: () => useStudioStore.getState().slitSchemes,
+    getSchemes2D: () => getStudioStoreState().schemes2D,
+    getSlitSchemes: () => getStudioStoreState().slitSchemes,
     onDeeplinkHydratedDraft: markDraftHydratedClean,
     onDemandPoolLoaded: () => setDemandSourceTab('POOL')
   });
@@ -496,11 +497,33 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     if (solver.lastConfirmSummary?.schemeId) clearLocalDraftForTask();
   }, [solver.lastConfirmSummary?.schemeId, clearLocalDraftForTask]);
 
+  const activeConstraintPack2D = useMemo(
+    () =>
+      activeScheme2D?.constraintPack ??
+      activeScheme2D?.request?.constraintPack ??
+      resolveEffectiveConstraintPack(s.settings),
+    [activeScheme2D, s.settings]
+  );
+  const activeTrimEdgesMm2D = useMemo<BoardTrimEdgesMm | null>(() => {
+    const cp = activeConstraintPack2D;
+    if (!cp) return null;
+    const left = Math.max(0, Number(cp.trimLeftMm) || 0);
+    const right = Math.max(0, Number(cp.trimRightMm) || 0);
+    const top = Math.max(0, Number(cp.trimTopMm) || 0);
+    const bottom = Math.max(0, Number(cp.trimBottomMm) || 0);
+    if (left <= 0 && right <= 0 && top <= 0 && bottom <= 0) return null;
+    return { left, right, top, bottom };
+  }, [activeConstraintPack2D]);
+  const enforceWoodGrain2D = Boolean(activeConstraintPack2D?.enforceWoodGrain);
+
   const boardEdit = useWorkbenchBoardEdit({
     activeScheme2D, activeDemands2D: s.activeDemands2D, canvasMode: s.canvasMode, scenario2D: s.scenario2D,
     currentRoll2D, currentRemnant2D, materialModel2D: s.materialModel2D,
     effectiveRollWidthMm, effectiveRollLengthMm, effectiveWindowStartY,
-    pieceGapMm: s.pieceGapMm, trimStartMm: effectiveTrimStartMm, windowDefects2D, settings: s.settings,
+    pieceGapMm: s.pieceGapMm, trimStartMm: effectiveTrimStartMm,
+    trimEdgesMm: activeTrimEdgesMm2D, enforceWoodGrain: enforceWoodGrain2D,
+    activeConstraintPack: activeConstraintPack2D,
+    windowDefects2D, settings: s.settings,
     removeScheme2D: s.removeScheme2D, setSelectedPieceIndex, setSelectedLeftoverId,
     setLastConfirmSummary: solver.setLastConfirmSummary
   });
@@ -863,7 +886,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         cursor, setCursor, activeScheme2D, schemes2D: s.schemes2D, bestUtil2D,
         setActiveScheme2D: s.setActiveScheme2D, removeScheme2D: s.removeScheme2D,
         clearSchemes2D: s.clearSchemes2D, effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm,
-        trimStartMm: effectiveTrimStartMm, pieceGapMm: s.pieceGapMm, windowDefects2D,
+        trimStartMm: effectiveTrimStartMm, trimEdgesMm: activeTrimEdgesMm2D, pieceGapMm: s.pieceGapMm, windowDefects2D,
         boardStagingDemands, boardPlacedPieces, boardLeftovers, boardCuts,
         activeHighlightKey,
         setHoveredDemandKey,

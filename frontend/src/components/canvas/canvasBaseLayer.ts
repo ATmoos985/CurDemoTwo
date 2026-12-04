@@ -5,6 +5,7 @@ import {
   buildBaseSignature,
   ensureHatchTiles,
   makeShapeNode,
+  resolveEffectiveTrimBounds,
   type BoardCanvasLiveProps,
   type BoardCanvasRefs,
   type DragFeedbackState,
@@ -35,6 +36,7 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     rollLengthMm: p.rollLengthMm,
     occupiedLengthMm: p.occupiedLengthMm,
     trimStartMm: p.trimStartMm,
+    trimEdgesMm: p.trimEdgesMm,
     demands: p.demands,
     zones: p.zones,
     rollShape: p.rollShape,
@@ -340,6 +342,82 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     };
     syncTrimLabel();
     refs.baseScaleNodesRef.current.push(syncTrimLabel);
+  }
+
+  // 1.6b 四边契约修边禁入带与安全排料区虚线框（纯几何 trimEdgesMm 渲染）
+  const tb = resolveEffectiveTrimBounds(p.rollWidthMm, p.rollLengthMm, p.trimStartMm, p.trimEdgesMm);
+  if (tb.left > 0.05 || tb.right > 0.05 || tb.top > 0.05 || tb.bottom > 0.05) {
+    const bandFill = p.darkTheme ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.12)';
+    const bandStroke = p.darkTheme ? 'rgba(251, 191, 36, 0.55)' : 'rgba(217, 119, 6, 0.52)';
+    const drawTrimBand = (x: number, y: number, w: number, h: number) => {
+      if (w <= 0.05 || h <= 0.05) return;
+      rollGroup.add(
+        new Konva.Rect({
+          x,
+          y,
+          width: w,
+          height: h,
+          fill: bandFill,
+          listening: false
+        })
+      );
+    };
+    if (tb.left > 0.05) drawTrimBand(0, 0, Math.min(tb.left, p.rollWidthMm), p.rollLengthMm);
+    if (tb.right > 0.05) {
+      const rw = Math.min(tb.right, p.rollWidthMm);
+      drawTrimBand(Math.max(0, p.rollWidthMm - rw), 0, rw, p.rollLengthMm);
+    }
+    if (tb.top > p.trimStartMm + 0.05) {
+      const extraTop = Math.min(tb.top, p.rollLengthMm) - Math.max(0, p.trimStartMm);
+      drawTrimBand(0, Math.max(0, p.trimStartMm), p.rollWidthMm, extraTop);
+    }
+    if (tb.bottom > 0.05) {
+      const bh = Math.min(tb.bottom, p.rollLengthMm);
+      drawTrimBand(0, Math.max(0, p.rollLengthMm - bh), p.rollWidthMm, bh);
+    }
+    const safeW = Math.max(0, tb.maxX - tb.minX);
+    const safeH = Math.max(0, tb.maxY - tb.minY);
+    if (safeW > 1 && safeH > 1) {
+      rollGroup.add(
+        new Konva.Rect({
+          x: tb.minX,
+          y: tb.minY,
+          width: safeW,
+          height: safeH,
+          stroke: bandStroke,
+          strokeWidth: 1.2,
+          dash: [5, 4],
+          strokeScaleEnabled: false,
+          listening: false
+        })
+      );
+      const parts: string[] = [];
+      if (tb.left > 0) parts.push(`L${round1(tb.left)}`);
+      if (tb.right > 0) parts.push(`R${round1(tb.right)}`);
+      if (tb.top > 0) parts.push(`T${round1(tb.top)}`);
+      if (tb.bottom > 0) parts.push(`B${round1(tb.bottom)}`);
+      const safeTag = new Konva.Text({
+        text: `契约修边 ${parts.join('/')}`,
+        fill: p.darkTheme ? '#fbbf24' : '#b45309',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        listening: false
+      });
+      rollGroup.add(safeTag);
+      const syncSafeTag = () => {
+        const s = Math.max(0.002, refs.camRef.current.scale);
+        const isVert = propsRef.current.vertical;
+        safeTag.visible(safeW * s >= 72 && safeH * s >= 24);
+        safeTag.fontSize(9.5 / s);
+        safeTag.rotation(isVert ? 0 : 90);
+        if (isVert) {
+          safeTag.position({ x: tb.minX + 6 / s, y: tb.minY + 4 / s });
+        } else {
+          safeTag.position({ x: tb.maxX - 4 / s, y: tb.minY + 6 / s });
+        }
+      };
+      syncSafeTag();
+      refs.baseScaleNodesRef.current.push(syncSafeTag);
+    }
   }
 
   // 1.7 实占长度标记线

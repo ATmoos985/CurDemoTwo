@@ -59,6 +59,7 @@ public class ExportController {
             @RequestParam(defaultValue = "0") double overcutMm,
             @RequestParam(defaultValue = "0") double leadInMm,
             @RequestParam(defaultValue = "0") double microJointWidthMm,
+            @RequestParam(defaultValue = "0") double microJointMinEdgeMm,
             @RequestParam(defaultValue = "false") boolean deduplicateCommonEdges,
             @RequestParam(defaultValue = "T01") String cutTool,
             @RequestParam(defaultValue = "T02") String punchTool,
@@ -66,7 +67,7 @@ public class ExportController {
     ) {
         CamExportOptions options = new CamExportOptions(
                 overcutMm, leadInMm, microJointWidthMm, deduplicateCommonEdges,
-                cutTool, punchTool, creaseTool
+                cutTool, punchTool, creaseTool, microJointMinEdgeMm
         );
         var payload = camExportService.exportCam(schemeId, format, options);
         return downloadResponse(payload.fileName(), payload.contentType(), payload.bytes());

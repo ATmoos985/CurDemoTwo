@@ -2,6 +2,7 @@ package com.example.cutdemotwo.business.cutting;
 
 import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 
 import java.util.List;
@@ -74,6 +75,7 @@ public final class StudioCommandContracts {
         List<Defect> defects();
         List<SchedulingScheme.PlacementItem> placements();
         List<? extends DemandLineView> demands();
+        default ConstraintPack constraintPack() { return null; }
     }
 
     /** 确认排程方案命令只读视图。 */
@@ -105,6 +107,7 @@ public final class StudioCommandContracts {
         SchedulingScheme.Slitting1DPayload slitting1D();
         List<SchedulingScheme.TaskDemandAllocation> sourceAllocations();
         String draftId();
+        default ConstraintPack constraintPack() { return null; }
     }
 
     /** 虚拟母卷方案绑定实卷命令只读视图。 */

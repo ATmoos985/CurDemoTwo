@@ -172,6 +172,10 @@ export function computeDragAlignGuides(
     rollWidthMm: number;
     rollLengthMm: number;
     trimStartMm: number;
+    trimLeftMm?: number;
+    trimRightMm?: number;
+    trimTopMm?: number;
+    trimBottomMm?: number;
     pieceGapMm: number;
     placedPieces: readonly BoardPlacedPiece[];
   }
@@ -181,6 +185,10 @@ export function computeDragAlignGuides(
   const right = snappedX + w;
   const bottom = snappedY + h;
   const tol = 0.35;
+  const minX = Math.max(0, params.trimLeftMm || 0);
+  const maxX = Math.max(minX, params.rollWidthMm - Math.max(0, params.trimRightMm || 0));
+  const minY = Math.max(Math.max(0, params.trimStartMm || 0), Math.max(0, params.trimTopMm || 0));
+  const maxY = Math.max(minY, params.rollLengthMm - Math.max(0, params.trimBottomMm || 0));
 
   const pushGuide = (g: CadAlignGuideLine) => {
     if (guides.length >= 6) return;
@@ -189,15 +197,15 @@ export function computeDragAlignGuides(
     }
   };
 
-  if (Math.abs(snappedX) < tol) {
-    pushGuide({ axis: 'x', coord: 0, from: 0, to: bottom + 40 });
-  } else if (Math.abs(right - params.rollWidthMm) < tol) {
-    pushGuide({ axis: 'x', coord: params.rollWidthMm, from: 0, to: bottom + 40 });
+  if (Math.abs(snappedX - minX) < tol) {
+    pushGuide({ axis: 'x', coord: minX, from: minY, to: bottom + 40 });
+  } else if (Math.abs(right - maxX) < tol) {
+    pushGuide({ axis: 'x', coord: maxX, from: minY, to: bottom + 40 });
   }
-  if (Math.abs(snappedY - params.trimStartMm) < tol) {
-    pushGuide({ axis: 'y', coord: params.trimStartMm, from: 0, to: params.rollWidthMm });
-  } else if (Math.abs(bottom - params.rollLengthMm) < tol) {
-    pushGuide({ axis: 'y', coord: params.rollLengthMm, from: 0, to: params.rollWidthMm });
+  if (Math.abs(snappedY - minY) < tol) {
+    pushGuide({ axis: 'y', coord: minY, from: minX, to: maxX });
+  } else if (Math.abs(bottom - maxY) < tol) {
+    pushGuide({ axis: 'y', coord: maxY, from: minX, to: maxX });
   }
 
   let bestGapX: CadGapIndicator | null = null;

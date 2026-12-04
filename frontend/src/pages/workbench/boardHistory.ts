@@ -1,5 +1,6 @@
 import {
   validateRollPlacement,
+  type TrimEdgesConstraint,
   type ValidationDefect,
   type ValidationPlacedPiece
 } from './boardPlacementValidation';
@@ -119,6 +120,7 @@ export interface TryNudgePlacedPieceParams {
   rollWidthMm: number;
   rollLengthMm: number;
   trimStartMm: number;
+  trimEdgesMm?: TrimEdgesConstraint | null;
   pieceGapMm: number;
   defects: ValidationDefect[];
 }
@@ -140,6 +142,7 @@ export function tryNudgePlacedPiece(
     rollWidthMm,
     rollLengthMm,
     trimStartMm,
+    trimEdgesMm,
     pieceGapMm,
     defects
   } = params;
@@ -158,6 +161,7 @@ export function tryNudgePlacedPiece(
     rollWidthMm,
     rollLengthMm,
     trimStartMm,
+    trimEdgesMm,
     pieceGapMm,
     defects,
     placedPieces

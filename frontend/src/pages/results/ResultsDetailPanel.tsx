@@ -1,5 +1,6 @@
 import React from 'react';
 import { fmtM, fmtN } from '../../lib/core/util.js';
+import { summarizeConstraintPackPrimitives } from '../../lib/domain/industry-profiles.js';
 import { CadCanvasView } from '../../components/CadCanvasView';
 import { SlittingStripBar } from '../CuttingWorkbenchPage';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
@@ -112,6 +113,10 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
 
   if (!activeScheme) return null;
 
+  const frozenConstraintPack = activeScheme.constraintPack || null;
+  const frozenPackPrimitives: string[] = frozenConstraintPack
+    ? summarizeConstraintPackPrimitives(frozenConstraintPack)
+    : [];
   const isAwaitingComplete = Boolean(activeEntry?.canComplete);
   const exportPrimaryBtnClass = isAwaitingComplete ? 'btn sm soft-accent' : 'btn sm pri';
   const reconHref = `#/reconciliation?schemeId=${encodeURIComponent(activeScheme.id)}${
@@ -143,10 +148,31 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
                   ? '二维异形排料'
                   : '二维矩形开料'}
               </span>
+              {frozenConstraintPack && (
+                <span
+                  className="tag ok"
+                  data-testid="res-scheme-constraint-pack"
+                  title={`冻结契约包标识：${frozenConstraintPack.packId || ''}`}
+                >
+                  契约包：{frozenConstraintPack.name || frozenConstraintPack.packId}
+                </span>
+              )}
             </div>
             <div className="mp-res-detail-subtitle num">
               关联需求族「{activeScheme.taskName}」 · 创建于 {activeScheme.createdAt}
             </div>
+            {frozenPackPrimitives.length > 0 && (
+              <div
+                data-testid="res-scheme-constraint-primitives"
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}
+              >
+                {frozenPackPrimitives.map((pill) => (
+                  <span key={pill} className="tag num" style={{ fontSize: 11 }}>
+                    {pill}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="mp-res-detail-actions">

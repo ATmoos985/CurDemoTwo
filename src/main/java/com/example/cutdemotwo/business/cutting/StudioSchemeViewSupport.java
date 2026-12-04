@@ -116,7 +116,7 @@ final class StudioSchemeViewSupport {
                 s.requestedCount(), s.gapFillCount(), s.complete(), s.allocatedDemands(), s.linkedPlanIds(),
                 s.linkedExecutionId(), s.state(), s.suggestedRoll(), null, s.slitting1D(), s.mesWorkOrderNo(),
                 s.createdAt(), s.dispatchedAt(), s.completedAt(), s.cancelledAt(), s.cancelReason(),
-                s.sourceAllocations(), s.mesReceiptNo()
+                s.sourceAllocations(), s.mesReceiptNo(), s.constraintPack()
         );
     }
 

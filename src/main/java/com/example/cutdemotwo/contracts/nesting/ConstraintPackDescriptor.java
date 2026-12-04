@@ -1,17 +1,21 @@
 package com.example.cutdemotwo.contracts.nesting;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 import java.util.Optional;
 
 /**
- * 行业声明式约束契约包目录描述条目：包含适用工艺模式、中文说明与标准原语参数。
+ * 行业声明式约束契约包目录描述条目：包含适用工艺模式、中文说明、是否内置与标准原语参数。
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ConstraintPackDescriptor(
         String packId,
         String name,
         String description,
         List<String> supportedModes,
-        ConstraintPack pack
+        ConstraintPack pack,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean builtIn
 ) {
     private static final List<ConstraintPackDescriptor> STANDARD_CATALOG = List.of(
             descriptor(
@@ -21,7 +25,7 @@ public record ConstraintPackDescriptor(
             ),
             descriptor(
                     ConstraintPack.board(),
-                    List.of("GUILLOTINE", "CROSSCUT"),
+                    List.of("GUILLOTINE", "ORTHOGONAL", "CROSSCUT"),
                     "板材开料契约包：四边修边（10mm）、共边直切激励（1.0）、同单柜体成套齐套绑定、强制顺纹锁定旋转及封边留量（1.0mm）。"
             ),
             descriptor(
@@ -40,12 +44,23 @@ public record ConstraintPackDescriptor(
         supportedModes = supportedModes == null ? List.of() : List.copyOf(supportedModes);
     }
 
+    /** 兼容旧 5 参数构造器。 */
+    public ConstraintPackDescriptor(
+            String packId,
+            String name,
+            String description,
+            List<String> supportedModes,
+            ConstraintPack pack
+    ) {
+        this(packId, name, description, supportedModes, pack, null);
+    }
+
     private static ConstraintPackDescriptor descriptor(
             ConstraintPack pack,
             List<String> supportedModes,
             String description
     ) {
-        return new ConstraintPackDescriptor(pack.packId(), pack.name(), description, supportedModes, pack);
+        return new ConstraintPackDescriptor(pack.packId(), pack.name(), description, supportedModes, pack, Boolean.TRUE);
     }
 
     /** 返回全量 4 套标准行业声明式契约包只读目录。 */
