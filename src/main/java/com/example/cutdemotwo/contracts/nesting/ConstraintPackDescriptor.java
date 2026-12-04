@@ -16,7 +16,7 @@ public record ConstraintPackDescriptor(
     private static final List<ConstraintPackDescriptor> STANDARD_CATALOG = List.of(
             descriptor(
                     ConstraintPack.curtain(),
-                    List.of("CROSSCUT", "GUILLOTINE", "CONTOUR"),
+                    List.of("CROSSCUT", "GUILLOTINE", "ORTHOGONAL", "CONTOUR"),
                     "窗帘家纺契约包：提供左右布边修边（20mm/20mm），适配经纬双轴对花、疵点分级避让与同组倒顺毛。"
             ),
             descriptor(
@@ -31,7 +31,7 @@ public record ConstraintPackDescriptor(
             ),
             descriptor(
                     ConstraintPack.sheetMetal(),
-                    List.of("CONTOUR", "GUILLOTINE"),
+                    List.of("CONTOUR", "GUILLOTINE", "ORTHOGONAL"),
                     "钣金激光契约包：四边板边修边（5mm）、高权重共边切割激励（2.5）、引入线（3.0mm）与激光热影响分散半径（40.0mm），降低穿孔、空程与热变形。"
             )
     );

@@ -208,6 +208,17 @@ public final class SlittingValidation {
             throw new ValidationException("INVALID_INPUT",
                     "一维分切求解引擎 engine 仅支持 ortools-1d 或 highs-1d");
         }
+        String ksMode = p.knifeSequenceMode();
+        if (ksMode != null
+                && !SlittingProblem.KNIFE_SEQ_LEGACY.equalsIgnoreCase(ksMode)
+                && !SlittingProblem.KNIFE_SEQ_JOINT_STRIP_MOSP.equalsIgnoreCase(ksMode)) {
+            throw new ValidationException("INVALID_INPUT",
+                    "换刀与条序优化模式 knifeSequenceMode 仅支持 LEGACY 或 JOINT_STRIP_MOSP");
+        }
+        if (p.maxOpenStacks() != null && (p.maxOpenStacks() < 1 || p.maxOpenStacks() > 500)) {
+            throw new ValidationException("INVALID_INPUT",
+                    "最大同时开放订单栈数上限 maxOpenStacks 须在 1–500 之间");
+        }
     }
 
     public static void validateResult(SlittingProblem problem, SlittingResult result) {
@@ -223,6 +234,14 @@ public final class SlittingValidation {
         check("FEASIBLE".equals(r.status()) == !r.patterns().isEmpty(), "结果状态与排刀列表不一致");
         check(r.estimatedKnifeChanges() == null || r.estimatedKnifeChanges() >= 0, "预计换刀次数不能为负数");
         check(r.knifeChangesSaved() == null || r.knifeChangesSaved() >= 0, "减少换刀次数不能为负数");
+        if (r.knifeSequenceSummary() != null) {
+            var ks = r.knifeSequenceSummary();
+            check(ks.originalKnifeChanges() >= 0 && ks.estimatedKnifeChanges() >= 0 && ks.knifeChangesSaved() >= 0,
+                    "换刀条序摘要中的换刀次数不能为负数");
+            check(ks.stripReorderedPatterns() >= 0 && ks.maxOpenStacks() >= 0
+                    && ks.baselineMaxOpenStacks() >= 0 && ks.totalOpenStackSpan() >= 0,
+                    "换刀条序摘要中的开放栈与重排统计不能为负数");
+        }
 
         var orders = new LinkedHashMap<String, SlittingProblem.Order>();
         p.orders().forEach(o -> orders.put(o.id(), o));
@@ -308,6 +327,21 @@ public final class SlittingValidation {
             check(width > 0 && width == pattern.patternWidthMm()
                     && occupiedWidth <= pattern.rollWidthMm() && occupiedWidth <= carUsableWidth,
                     "工位组合宽度（含切缝损耗）、排刀幅宽或扣边可用幅宽不一致");
+            if (pattern.stripOrderMm() != null) {
+                var stripCounts = new HashMap<Integer, Integer>();
+                long stripSum = 0;
+                for (Integer wMm : pattern.stripOrderMm()) {
+                    check(wMm != null && wMm > 0, "刀型条序 stripOrderMm 包含无效幅宽");
+                    stripCounts.merge(wMm, 1, Integer::sum);
+                    stripSum = Math.addExact(stripSum, wMm);
+                }
+                var stationCounts = new HashMap<Integer, Integer>();
+                for (var st : pattern.stations()) {
+                    stationCounts.put(st.widthMm(), st.countPerRepetition());
+                }
+                check(stripCounts.equals(stationCounts) && stripSum == width,
+                        "刀型物理条序 stripOrderMm 与工位规格多重集或总宽度不一致");
+            }
 
             if (p.hasForbiddenNarrowEdge()) {
                 long tailEdge = pattern.rollWidthMm() - occupiedWidth;

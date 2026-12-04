@@ -55,6 +55,12 @@ final class CutKernelMultiBinCodec {
     static String buildProtocolJson(
             MultiBinProblem problem, List<MultiBinProblem.BinInput> bins,
             List<NestingProblem.Part> itemTypes, Integer threads) {
+        return buildProtocolJson(problem, bins, itemTypes, threads, false);
+    }
+
+    static String buildProtocolJson(
+            MultiBinProblem problem, List<MultiBinProblem.BinInput> bins,
+            List<NestingProblem.Part> itemTypes, Integer threads, boolean nonGuillotine) {
         ConstraintPack pack = problem.constraintPack();
         double packLeft = pack != null ? Math.max(0.0, pack.trimLeftMm()) : 0.0;
         double packRight = pack != null ? Math.max(0.0, pack.trimRightMm()) : 0.0;
@@ -99,7 +105,7 @@ final class CutKernelMultiBinCodec {
         int timeLimitSec = problem.timeLimitSeconds() > 0 ? problem.timeLimitSeconds() : 3;
         ProtocolMultiBinRequest payload = new ProtocolMultiBinRequest(
                 true, problem.schemaVersion() != null ? problem.schemaVersion() : "1",
-                CutKernelGuillotineEngine.nativeTimeLimitMs(timeLimitSec), threads, strategy, horizontalFirst,
+                CutKernelGuillotineEngine.nativeTimeLimitMs(timeLimitSec), threads, strategy, horizontalFirst, nonGuillotine,
                 proc != null ? toUnitsRounded(Math.max(0.0, proc.kerf())) : 0L,
                 proc != null ? toUnitsRounded(Math.max(0.0, proc.pieceGap())) : 0L,
                 pack != null ? Math.max(0.0, pack.commonEdgeBonus()) : 0.0,
@@ -459,11 +465,26 @@ final class CutKernelMultiBinCodec {
 
     record ProtocolRequest(
             String schemaVersion, long timeLimitMs, Integer threads, boolean streamIncumbents, long stagnationMs,
-            long rollW, long rollH, boolean horizontalFirst, boolean continuesAfterRegion,
+            long rollW, long rollH, boolean horizontalFirst, boolean nonGuillotine, boolean continuesAfterRegion,
             boolean rightOrigin, boolean mirrorY, long trimStart, long physicalRollH,
             long trimLeft, long trimRight, long trimTop, long trimBottom,
             long kerf, long pieceGap, double commonEdgeBonus, Integer maxStages,
-            long minReusableW, long minReusableH, List<ProtocolDefect> defects, List<ProtocolItemType> itemTypes) {}
+            long minReusableW, long minReusableH, List<ProtocolDefect> defects, List<ProtocolItemType> itemTypes) {
+        ProtocolRequest(
+                String schemaVersion, long timeLimitMs, Integer threads, boolean streamIncumbents, long stagnationMs,
+                long rollW, long rollH, boolean horizontalFirst, boolean continuesAfterRegion,
+                boolean rightOrigin, boolean mirrorY, long trimStart, long physicalRollH,
+                long trimLeft, long trimRight, long trimTop, long trimBottom,
+                long kerf, long pieceGap, double commonEdgeBonus, Integer maxStages,
+                long minReusableW, long minReusableH, List<ProtocolDefect> defects, List<ProtocolItemType> itemTypes) {
+            this(schemaVersion, timeLimitMs, threads, streamIncumbents, stagnationMs,
+                    rollW, rollH, horizontalFirst, false, continuesAfterRegion,
+                    rightOrigin, mirrorY, trimStart, physicalRollH,
+                    trimLeft, trimRight, trimTop, trimBottom,
+                    kerf, pieceGap, commonEdgeBonus, maxStages,
+                    minReusableW, minReusableH, defects, itemTypes);
+        }
+    }
 
     record ProtocolResponse(
             String schemaVersion, String status, long elapsedMs, long exploredNodes, int beamWidthReached,
@@ -476,7 +497,7 @@ final class CutKernelMultiBinCodec {
 
     private record ProtocolMultiBinRequest(
             boolean multiBin, String schemaVersion, long timeLimitMs, Integer threads, String strategy,
-            boolean horizontalFirst, long kerf, long pieceGap, double commonEdgeBonus, Integer maxStages,
+            boolean horizontalFirst, boolean nonGuillotine, long kerf, long pieceGap, double commonEdgeBonus, Integer maxStages,
             long minReusableW, long minReusableH, List<ProtocolBinSpec> bins, List<ProtocolItemType> itemTypes) {}
 
     private record ProtocolBinAllocationOut(

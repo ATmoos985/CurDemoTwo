@@ -33,8 +33,9 @@ public final class NestingValidation {
         require(p.process() != null, "必须提供加工约束");
         var c = p.process();
         boolean contour = "CONTOUR".equals(c.mode());
+        boolean orthogonal = "ORTHOGONAL".equals(c.mode());
         shape(p.material().shape(), contour);
-        supported(Set.of("CROSSCUT", "GUILLOTINE", "CONTOUR").contains(String.valueOf(c.mode())), "不支持的切割工艺");
+        supported(Set.of("CROSSCUT", "GUILLOTINE", "ORTHOGONAL", "CONTOUR").contains(String.valueOf(c.mode())), "不支持的切割工艺");
         supported(Set.of("CONTINUOUS", "SHEET").contains(String.valueOf(c.feedMode())), "不支持的送料方式");
         require(!p.sheet() || !p.material().continuesAfterRegion(), "整块材料不能声明后续连续材料");
         supported(Set.of("left-top", "right-top", "left-bottom", "right-bottom").contains(String.valueOf(c.startCorner())), "不支持的起刀角");
@@ -43,6 +44,8 @@ public final class NestingValidation {
                     "轮廓排料仅支持单块材料，使用 left-top 坐标基准和 none 首刀方向");
             supported(c.trimStart() == 0 && c.minReusableWidth() == 0 && c.minReusableHeight() == 0,
                     "轮廓排料尚不生成修边和余料回收划分，相关尺寸须为零");
+        } else if (orthogonal) {
+            supported(Set.of("none", "horizontal", "vertical").contains(String.valueOf(c.firstStageOrientation())), "不支持的首刀方向");
         } else supported(Set.of("horizontal", "vertical").contains(String.valueOf(c.firstStageOrientation())), "不支持的首刀方向");
         require(nonnegative(c.trimStart()) && c.trimStart() < p.height(), "修边长度必须小于加工区长度");
         require(nonnegative(c.minReusableWidth()) && nonnegative(c.minReusableHeight()), "余料回收尺寸无效");

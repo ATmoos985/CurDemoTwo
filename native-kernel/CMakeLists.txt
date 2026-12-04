@@ -33,6 +33,9 @@ add_library(cutkernel_guillotine_lib STATIC
     src/guillotine/pocket_refill.cpp
     src/guillotine/native_primitives.cpp
     src/guillotine/cut_extractor.cpp
+    src/orthogonal/orthogonal_solver.cpp
+    src/orthogonal/orthogonal_exact.cpp
+    src/orthogonal/orthogonal_multi_bin.cpp
 )
 
 target_include_directories(cutkernel_guillotine_lib PUBLIC
@@ -107,3 +110,9 @@ add_executable(cutkernel_multibin_irregular_tests
 )
 target_link_libraries(cutkernel_multibin_irregular_tests PRIVATE cutkernel_irregular_lib)
 add_test(NAME cutkernel_multibin_irregular_tests COMMAND cutkernel_multibin_irregular_tests)
+
+add_executable(cutkernel_orthogonal_tests
+    tests/test_orthogonal.cpp
+)
+target_link_libraries(cutkernel_orthogonal_tests PRIVATE cutkernel_guillotine_lib)
+add_test(NAME cutkernel_orthogonal_tests COMMAND cutkernel_orthogonal_tests)

@@ -126,7 +126,7 @@ else
     log_step "运行 CTest 单元测试"
     ctest --test-dir "${BUILD_DIR}" --output-on-failure
   else
-    for test_name in cutkernel_guillotine_tests cutkernel_irregular_tests cutkernel_multibin_tests cutkernel_multibin_irregular_tests; do
+    for test_name in cutkernel_guillotine_tests cutkernel_orthogonal_tests cutkernel_irregular_tests cutkernel_multibin_tests cutkernel_multibin_irregular_tests; do
       log_step "运行 ${test_name}"
       "${BUILD_DIR}/${test_name}"
     done

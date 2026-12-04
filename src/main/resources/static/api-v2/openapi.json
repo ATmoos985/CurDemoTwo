@@ -8213,6 +8213,7 @@
             "enum": [
               "CROSSCUT",
               "GUILLOTINE",
+              "ORTHOGONAL",
               "CONTOUR"
             ]
           },
@@ -10200,6 +10201,56 @@
               "null"
             ],
             "minimum": 0
+          },
+          "knifeSequenceSummary": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "type": "string"
+              },
+              "originalKnifeChanges": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "estimatedKnifeChanges": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "knifeChangesSaved": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "stripReorderedPatterns": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxOpenStacks": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "baselineMaxOpenStacks": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxOpenStacksLimit": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "openStackLimitSatisfied": {
+                "type": "boolean"
+              },
+              "totalOpenStackSpan": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           },
           "batchRegularization": {
             "type": [
@@ -13998,6 +14049,7 @@
             ],
             "enum": [
               "GUILLOTINE",
+              "ORTHOGONAL",
               "CONTOUR",
               "CROSSCUT",
               "SLITTING_1D",

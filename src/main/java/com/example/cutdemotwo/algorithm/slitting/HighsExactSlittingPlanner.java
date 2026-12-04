@@ -536,8 +536,7 @@ final class HighsExactSlittingPlanner {
             }
         }
 
-        var knifeOptimized = KnifeSetupSequenceOptimizer.optimize(
-                rawPatterns, problem.leftTrimMm(), problem.effectiveKerfMm());
+        var knifeOptimized = KnifeSetupSequenceOptimizer.optimizeForProblem(problem, rawPatterns);
         List<SlittingResult.Pattern> orderedPatterns =
                 ConstrainedSlittingSolver.renumberPatterns(knifeOptimized.orderedPatterns());
 
@@ -575,7 +574,7 @@ final class HighsExactSlittingPlanner {
                 knifeOptimized.knifeChangesSaved(),
                 regSummary,
                 seqSummary
-        );
+        ).withKnifeSequenceSummary(knifeOptimized.knifeSequenceSummary());
         SlittingValidation.validateResult(problem, result);
         return result;
     }

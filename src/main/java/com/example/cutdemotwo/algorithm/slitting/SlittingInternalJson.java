@@ -75,6 +75,8 @@ final class SlittingInternalJson {
         fieldOptInt(sb, "softMinWidthMm", p.softMinWidthMm());
         fieldOptInt(sb, "maxTailRolls", p.maxTailRolls());
         if (p.engine() != null) field(sb, "engine", p.engine(), false);
+        if (p.knifeSequenceMode() != null) field(sb, "knifeSequenceMode", p.knifeSequenceMode(), false);
+        fieldOptInt(sb, "maxOpenStacks", p.maxOpenStacks());
         sb.append('}');
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -114,7 +116,8 @@ final class SlittingInternalJson {
                 asStr(m.get("batchRegularizationMode")),
                 asOptInt(m.get("minRepetitionsPerPattern")),
                 asOptInt(m.get("maxExtraRolls")),
-                asStr(m.get("engine")), asOptInt(m.get("softMinWidthMm")), asOptInt(m.get("maxTailRolls")));
+                asStr(m.get("engine")), asOptInt(m.get("softMinWidthMm")), asOptInt(m.get("maxTailRolls")),
+                asStr(m.get("knifeSequenceMode")), asOptInt(m.get("maxOpenStacks")));
     }
 
     static byte[] writeResult(SlittingResult r) {
@@ -173,6 +176,9 @@ final class SlittingInternalJson {
                 }
                 sb.append(']');
             }
+            if (p.stripOrderMm() != null) {
+                fieldIntArray(sb, "stripOrderMm", p.stripOrderMm().stream().mapToInt(Integer::intValue).toArray(), false);
+            }
             sb.append('}');
         }
         sb.append("],\"fulfillment\":[");
@@ -227,6 +233,21 @@ final class SlittingInternalJson {
             fieldInt(sb, "smallCarGroups", sg.smallCarGroups());
             sb.append('}');
         }
+        if (r.knifeSequenceSummary() != null) {
+            var ks = r.knifeSequenceSummary();
+            sb.append(",\"knifeSequenceSummary\":{");
+            field(sb, "mode", ks.mode(), true);
+            fieldInt(sb, "originalKnifeChanges", ks.originalKnifeChanges());
+            fieldInt(sb, "estimatedKnifeChanges", ks.estimatedKnifeChanges());
+            fieldInt(sb, "knifeChangesSaved", ks.knifeChangesSaved());
+            fieldInt(sb, "stripReorderedPatterns", ks.stripReorderedPatterns());
+            fieldInt(sb, "maxOpenStacks", ks.maxOpenStacks());
+            fieldInt(sb, "baselineMaxOpenStacks", ks.baselineMaxOpenStacks());
+            fieldOptInt(sb, "maxOpenStacksLimit", ks.maxOpenStacksLimit());
+            fieldBool(sb, "openStackLimitSatisfied", ks.openStackLimitSatisfied());
+            fieldInt(sb, "totalOpenStackSpan", ks.totalOpenStackSpan());
+            sb.append('}');
+        }
         sb.append('}');
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -259,10 +280,14 @@ final class SlittingInternalJson {
                     sequenceBlocks.add(new SlittingResult.SequenceBlock(asInt(blk.get("repetitions")), perRoll));
                 }
             }
+            List<Integer> stripOrderMm = null;
+            if (p.get("stripOrderMm") != null) {
+                stripOrderMm = asList(p.get("stripOrderMm")).stream().map(SlittingInternalJson::asInt).toList();
+            }
             patterns.add(new SlittingResult.Pattern(
                     asStr(p.get("id")), asInt(p.get("rollWidthMm")), asInt(p.get("patternWidthMm")),
                     asLong(p.get("lengthMm")), asStr(p.get("surfaceTreatment")), asInt(p.get("repetitions")),
-                    stations, allocations, asOptInt(p.get("motherWidthMm")), sequenceBlocks));
+                    stations, allocations, asOptInt(p.get("motherWidthMm")), sequenceBlocks, stripOrderMm));
         }
         List<SlittingResult.Fulfillment> fulfillment = new ArrayList<>();
         for (Object item : asList(m.get("fulfillment"))) {
@@ -296,6 +321,16 @@ final class SlittingInternalJson {
                     asInt(a.get("tailRollCount")), asInt(a.get("tailPatternCount")),
                     asList(a.get("bottleneckWidths")).stream().map(SlittingInternalJson::asInt).toList());
         }
+        SlittingResult.KnifeSequenceSummary ksSummary = null;
+        if (m.get("knifeSequenceSummary") != null) {
+            var ks = asObj(m.get("knifeSequenceSummary"));
+            ksSummary = new SlittingResult.KnifeSequenceSummary(
+                    asStr(ks.get("mode")), asInt(ks.get("originalKnifeChanges")),
+                    asInt(ks.get("estimatedKnifeChanges")), asInt(ks.get("knifeChangesSaved")),
+                    asInt(ks.get("stripReorderedPatterns")), asInt(ks.get("maxOpenStacks")),
+                    asInt(ks.get("baselineMaxOpenStacks")), asOptInt(ks.get("maxOpenStacksLimit")),
+                    asBool(ks.get("openStackLimitSatisfied")), asInt(ks.get("totalOpenStackSpan")));
+        }
         return new SlittingResult(
                 asStr(m.get("schemaVersion")), asStr(m.get("unit")),
                 asStr(m.get("engine")), asStr(m.get("engineVersion")),
@@ -303,7 +338,8 @@ final class SlittingInternalJson {
                 patterns, fulfillment,
                 asLong(m.get("pieceAreaMm2")), asLong(m.get("motherAreaMm2")), asLong(m.get("usableAreaMm2")),
                 asInt(m.get("totalOverproduced")),
-                asOptInt(m.get("estimatedKnifeChanges")), asOptInt(m.get("knifeChangesSaved")), summary, seqSummary, adaptation);
+                asOptInt(m.get("estimatedKnifeChanges")), asOptInt(m.get("knifeChangesSaved")),
+                summary, seqSummary, adaptation, ksSummary);
     }
 
     static byte[] writeDiagnostics(OrToolsSlittingDiagnostics d) {

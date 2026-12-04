@@ -21,7 +21,8 @@ public record SlittingResult(
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer knifeChangesSaved,
         @JsonInclude(JsonInclude.Include.NON_NULL) BatchRegularizationSummary batchRegularization,
         @JsonInclude(JsonInclude.Include.NON_NULL) SequenceGroupSummary sequenceGroupSummary,
-        @JsonInclude(JsonInclude.Include.NON_NULL) RangeAdaptationSummary rangeAdaptation
+        @JsonInclude(JsonInclude.Include.NON_NULL) RangeAdaptationSummary rangeAdaptation,
+        @JsonInclude(JsonInclude.Include.NON_NULL) KnifeSequenceSummary knifeSequenceSummary
 ) {
     public SlittingResult {
         patterns = List.copyOf(patterns);
@@ -113,8 +114,45 @@ public record SlittingResult(
     ) {
         this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
                 patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
-                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, null);
+                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, null, null);
     }
+
+    public SlittingResult(
+            String schemaVersion,
+            String unit,
+            String engine,
+            String engineVersion,
+            String status,
+            boolean optimalityProven,
+            List<Pattern> patterns,
+            List<Fulfillment> fulfillment,
+            long pieceAreaMm2,
+            long motherAreaMm2,
+            long usableAreaMm2,
+            int totalOverproduced,
+            Integer estimatedKnifeChanges,
+            Integer knifeChangesSaved,
+            BatchRegularizationSummary batchRegularization,
+            SequenceGroupSummary sequenceGroupSummary,
+            RangeAdaptationSummary rangeAdaptation
+    ) {
+        this(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
+                patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
+                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, rangeAdaptation, null);
+    }
+
+    public record KnifeSequenceSummary(
+            String mode,
+            int originalKnifeChanges,
+            int estimatedKnifeChanges,
+            int knifeChangesSaved,
+            int stripReorderedPatterns,
+            int maxOpenStacks,
+            int baselineMaxOpenStacks,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxOpenStacksLimit,
+            boolean openStackLimitSatisfied,
+            int totalOpenStackSpan
+    ) {}
 
     public record RangeAdaptationSummary(int requestedMinWidthMm, int effectiveMinWidthMm, Integer softMinWidthMm,
                                          int tailRollCount, int tailPatternCount, List<Integer> bottleneckWidths) {
@@ -124,7 +162,14 @@ public record SlittingResult(
     public SlittingResult withRangeAdaptation(RangeAdaptationSummary summary) {
         return new SlittingResult(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
                 patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
-                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, summary);
+                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, summary, knifeSequenceSummary);
+    }
+
+    public SlittingResult withKnifeSequenceSummary(KnifeSequenceSummary summary) {
+        if (summary == null) return this;
+        return new SlittingResult(schemaVersion, unit, engine, engineVersion, status, optimalityProven,
+                patterns, fulfillment, pieceAreaMm2, motherAreaMm2, usableAreaMm2, totalOverproduced,
+                estimatedKnifeChanges, knifeChangesSaved, batchRegularization, sequenceGroupSummary, rangeAdaptation, summary);
     }
 
     /** 序号组（按逐车工位“幅宽 + 订单序号”连续合并）与订单序号分布统计摘要。 */
@@ -167,15 +212,17 @@ public record SlittingResult(
             List<Station> stations,
             List<Allocation> allocations,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer motherWidthMm,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<SequenceBlock> sequenceBlocks
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<SequenceBlock> sequenceBlocks,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Integer> stripOrderMm
     ) {
         public Pattern {
             stations = List.copyOf(stations);
             allocations = List.copyOf(allocations);
             sequenceBlocks = sequenceBlocks == null ? null : List.copyOf(sequenceBlocks);
+            stripOrderMm = stripOrderMm == null ? null : List.copyOf(stripOrderMm);
         }
 
-        /** 向后兼容 8 参构造器：单幅宽母卷场景下不输出额外 motherWidthMm 与 sequenceBlocks 字段。 */
+        /** 向后兼容 8 参构造器：单幅宽母卷场景下不输出额外 motherWidthMm、sequenceBlocks 与 stripOrderMm 字段。 */
         public Pattern(
                 String id,
                 int rollWidthMm,
@@ -186,7 +233,7 @@ public record SlittingResult(
                 List<Station> stations,
                 List<Allocation> allocations
         ) {
-            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, null, null);
+            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, null, null, null);
         }
 
         /** 向后兼容 9 参构造器：保留显式母卷宽调用方，未传入显式序号块时为 null。 */
@@ -201,7 +248,28 @@ public record SlittingResult(
                 List<Allocation> allocations,
                 Integer motherWidthMm
         ) {
-            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, motherWidthMm, null);
+            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, motherWidthMm, null, null);
+        }
+
+        /** 向后兼容 10 参构造器：保留显式序号块调用方，未启用条序优化时 stripOrderMm 为 null。 */
+        public Pattern(
+                String id,
+                int rollWidthMm,
+                int patternWidthMm,
+                long lengthMm,
+                String surfaceTreatment,
+                int repetitions,
+                List<Station> stations,
+                List<Allocation> allocations,
+                Integer motherWidthMm,
+                List<SequenceBlock> sequenceBlocks
+        ) {
+            this(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions, stations, allocations, motherWidthMm, sequenceBlocks, null);
+        }
+
+        public Pattern withStripOrderMm(List<Integer> orderMm) {
+            return new Pattern(id, rollWidthMm, patternWidthMm, lengthMm, surfaceTreatment, repetitions,
+                    stations, allocations, motherWidthMm, sequenceBlocks, orderMm);
         }
     }
 

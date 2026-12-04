@@ -62,6 +62,7 @@ struct SolveRequest {
     int64_t rollW = 0;
     int64_t rollH = 0; // active length in local coordinates
     bool horizontalFirst = true;
+    bool nonGuillotine = false;
     bool continuesAfterRegion = false;
 
     // Physical coordinate mapping metadata (for pattern repeat verification in physical frame)

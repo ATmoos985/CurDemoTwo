@@ -1,5 +1,6 @@
 package com.example.cutdemotwo.algorithm.slitting;
 
+import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingResult;
 
 import java.util.*;
@@ -15,16 +16,44 @@ public final class KnifeSetupSequenceOptimizer {
 
     private KnifeSetupSequenceOptimizer() {}
 
-    /** 换刀排序结果：包含重排后的刀组序列及预计换刀总次数/节省次数。 */
+    /** 换刀排序结果：包含重排后的刀组序列、预计换刀总次数/节省次数及可选联合优化摘要。 */
     public record OptimizationOutcome(
             List<SlittingResult.Pattern> orderedPatterns,
             int originalKnifeChanges,
             int estimatedKnifeChanges,
-            int knifeChangesSaved
+            int knifeChangesSaved,
+            SlittingResult.KnifeSequenceSummary knifeSequenceSummary
     ) {
         public OptimizationOutcome {
             orderedPatterns = List.copyOf(orderedPatterns);
         }
+
+        public OptimizationOutcome(
+                List<SlittingResult.Pattern> orderedPatterns,
+                int originalKnifeChanges,
+                int estimatedKnifeChanges,
+                int knifeChangesSaved
+        ) {
+            this(orderedPatterns, originalKnifeChanges, estimatedKnifeChanges, knifeChangesSaved, null);
+        }
+    }
+
+    public static OptimizationOutcome optimizeForProblem(SlittingProblem problem, List<SlittingResult.Pattern> patterns) {
+        if (problem != null && problem.isJointKnifeSequenceEnabled()) {
+            return optimizeJoint(patterns, problem.leftTrimMm(), problem.effectiveKerfMm(), problem.maxOpenStacks());
+        }
+        int leftTrim = problem == null ? 0 : problem.leftTrimMm();
+        int kerf = problem == null ? 0 : problem.effectiveKerfMm();
+        return optimize(patterns, leftTrim, kerf);
+    }
+
+    public static OptimizationOutcome optimizeJoint(
+            List<SlittingResult.Pattern> patterns, int leftTrimMm, int kerfMm, Integer maxOpenStacks) {
+        return KnifeStripAndMospOptimizer.optimizeJoint(patterns, leftTrimMm, kerfMm, maxOpenStacks);
+    }
+
+    public static Set<Integer> knifePositionsForStripOrder(List<Integer> stripOrderMm, int leftTrimMm, int kerfMm) {
+        return KnifeStripAndMospOptimizer.knifePositionsForStripOrder(stripOrderMm, leftTrimMm, kerfMm);
     }
 
     public static OptimizationOutcome optimize(List<SlittingResult.Pattern> patterns) {

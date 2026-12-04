@@ -1,0 +1,137 @@
+package com.example.cutdemotwo.algorithm.nesting;
+
+import com.example.cutdemotwo.algorithm.toolpath.CutBoundaryCompletionService;
+import com.example.cutdemotwo.algorithm.toolpath.ToolpathOptimizerService;
+import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
+import com.example.cutdemotwo.contracts.nesting.MultiBinProblem;
+import com.example.cutdemotwo.contracts.nesting.MultiBinResult;
+import com.example.cutdemotwo.contracts.nesting.NestingProblem;
+import com.example.cutdemotwo.contracts.nesting.NestingResult;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * 二维非通切正交矩形内核 {@code cutkernel-orthogonal} 与 {@code javaorthogonal} 端到端测试。
+ */
+class CutKernelOrthogonalEngineTests {
+
+    private static SolverFactory buildFactory() {
+        CutKernelDaemonPool pool = new CutKernelDaemonPool();
+        ToolpathOptimizerService toolpath = new ToolpathOptimizerService();
+        CutBoundaryCompletionService boundary = new CutBoundaryCompletionService();
+        return new SolverFactory(List.of(
+                new CutKernelGuillotineEngine(toolpath, boundary, pool),
+                new CutKernelOrthogonalEngine(toolpath, pool),
+                new JavaOrthogonalSolverEngine(toolpath)
+        ), true);
+    }
+
+    private static double utilizationPct(NestingResult res) {
+        return res.metrics().processingAreaMm2() > 0.0
+                ? (res.metrics().pieceAreaMm2() / res.metrics().processingAreaMm2() * 100.0)
+                : 0.0;
+    }
+
+    @Test
+    void pinwheelNonGuillotineReaches100PctAndBeatsGuillotine() {
+        SolverFactory factory = buildFactory();
+        NestingProblem.Material mat = new NestingProblem.Material(
+                "PINWHEEL-100", NestingProblem.Shape.rectangle(100.0, 100.0), List.of(), false, null);
+        List<NestingProblem.Part> parts = List.of(
+                new NestingProblem.Part(1, "Wing-60x40", NestingProblem.Shape.rectangle(60.0, 40.0), 4, true, false, null),
+                new NestingProblem.Part(2, "Core-20x20", NestingProblem.Shape.rectangle(20.0, 20.0), 1, false, false, null)
+        );
+        NestingProblem orthoProblem = new NestingProblem(
+                "1", "mm", mat, parts,
+                new NestingProblem.Process("ORTHOGONAL", "SHEET", "left-top", "none", 0, 0, 0, 0, "MAXIMIZE_PIECE_AREA", 0),
+                "cutkernel-orthogonal", 2, null);
+        NestingProblem guilProblem = new NestingProblem(
+                "1", "mm", mat, parts,
+                new NestingProblem.Process("GUILLOTINE", "SHEET", "left-top", "horizontal", 0, 0, 0, 0, "MAXIMIZE_PIECE_AREA", 0),
+                "cutkernel-guillotine", 2, null);
+
+        NestingResult orthoRes = factory.solve(orthoProblem);
+        NestingResult guilRes = factory.solve(guilProblem);
+
+        assertTrue(orthoRes.feasible(), "非通切正交结果必须通过矩形几何校验: " + orthoRes.message());
+        assertEquals("cutkernel-orthogonal", orthoRes.engine());
+        assertEquals(5, orthoRes.placements().size(), "风车算例应排满全部 5 件");
+        double orthoUtil = utilizationPct(orthoRes);
+        double guilUtil = utilizationPct(guilRes);
+        assertTrue(orthoUtil >= 99.9, "风车算例正交利用率应达到 100%，实际=" + orthoUtil);
+        assertTrue(orthoUtil > guilUtil + 15.0,
+                "非通切正交利用率应显著高于直刀通切: ortho=" + orthoUtil + "% vs guil=" + guilUtil + "%");
+    }
+
+    @Test
+    void defectsKerfPieceGapAndTrimPassRectangularValidator() {
+        SolverFactory factory = buildFactory();
+        NestingProblem.Material mat = new NestingProblem.Material(
+                "SHEET-2400",
+                NestingProblem.Shape.rectangle(2400.0, 1200.0),
+                List.of(new NestingProblem.Exclusion(1, 600.0, 300.0, NestingProblem.Shape.rectangle(150.0, 150.0), 0.0)),
+                false,
+                null
+        );
+        List<NestingProblem.Part> parts = List.of(
+                new NestingProblem.Part(1, "Panel-A", NestingProblem.Shape.rectangle(500.0, 350.0), 4, true, false, null),
+                new NestingProblem.Part(2, "Panel-B", NestingProblem.Shape.rectangle(400.0, 250.0), 6, true, false, null)
+        );
+        NestingProblem problem = new NestingProblem(
+                "1", "mm", mat, parts,
+                new NestingProblem.Process("ORTHOGONAL", "SHEET", "left-top", "none", 0, 200, 200, 3.0, "MAXIMIZE_PIECE_AREA", 5.0),
+                "auto", 2, ConstraintPack.sheetMetal());
+
+        NestingResult res = factory.solve(problem);
+        assertTrue(res.feasible(), "带疵点/刀缝/间距/修边的正交排料必须通过校验: " + res.message());
+        assertEquals("cutkernel-orthogonal", res.engine());
+        assertTrue(res.placements().size() >= 8);
+        assertFalse(res.cuts().isEmpty());
+    }
+
+    @Test
+    void multiBinOrthogonalRoutesAndConservesQuantity() {
+        SolverFactory factory = buildFactory();
+        MultiBinProblem mb = new MultiBinProblem(
+                "1", MultiBinProblem.STRATEGY_REMNANT_FIRST,
+                List.of(
+                        new MultiBinProblem.BinInput("REM-1000", 1000.0, 1000.0, 1, 30.0, true, 10, false, List.of(), null),
+                        new MultiBinProblem.BinInput("STD-2000", 2000.0, 1200.0, 3, 100.0, false, 0, false, List.of(), null)
+                ),
+                List.of(
+                        new NestingProblem.Part(1, "Wing", NestingProblem.Shape.rectangle(600.0, 400.0), 4, true, false, null),
+                        new NestingProblem.Part(2, "Core", NestingProblem.Shape.rectangle(200.0, 200.0), 1, false, false, null),
+                        new NestingProblem.Part(3, "Side", NestingProblem.Shape.rectangle(500.0, 400.0), 4, true, false, null)
+                ),
+                new NestingProblem.Process("ORTHOGONAL", "SHEET", "left-top", "none", 0, 0, 0, 0, "MAXIMIZE_PIECE_AREA", 0),
+                "auto", 3, null);
+
+        Optional<MultiBinResult> opt = factory.solveMultiBin(mb);
+        assertTrue(opt.isPresent(), "ORTHOGONAL 多板求解应返回结果");
+        MultiBinResult res = opt.get();
+        assertTrue(res.feasible(), "ORTHOGONAL 多板求解应可行: " + res.message());
+        assertEquals("cutkernel-orthogonal", res.engine());
+        assertEquals(9, res.totalPlaced());
+        assertTrue(res.binsUsed() <= 2);
+    }
+
+    @Test
+    void javaOrthogonalFallbackProducesValidResult() {
+        SolverFactory factory = new SolverFactory(List.of(new JavaOrthogonalSolverEngine()), true);
+        NestingProblem problem = new NestingProblem(
+                "1", "mm",
+                new NestingProblem.Material("M1", NestingProblem.Shape.rectangle(1000.0, 800.0), List.of(), false, null),
+                List.of(new NestingProblem.Part(1, "P1", NestingProblem.Shape.rectangle(300.0, 200.0), 6, true, false, null)),
+                new NestingProblem.Process("ORTHOGONAL", "SHEET", "left-top", "none", 0, 0, 0, 2.0, "MAXIMIZE_PIECE_AREA", 4.0),
+                "auto", 2, null);
+
+        NestingResult res = factory.solve(problem);
+        assertTrue(res.feasible(), res.message());
+        assertEquals("javaorthogonal", res.engine());
+        assertEquals(6, res.placements().size());
+    }
+}

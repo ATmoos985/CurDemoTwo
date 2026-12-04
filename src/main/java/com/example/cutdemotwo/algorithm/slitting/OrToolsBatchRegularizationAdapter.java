@@ -817,8 +817,7 @@ final class OrToolsBatchRegularizationAdapter {
             }
         }
 
-        var knifeOptimized = KnifeSetupSequenceOptimizer.optimize(
-                rawPatterns, problem.leftTrimMm(), problem.effectiveKerfMm());
+        var knifeOptimized = KnifeSetupSequenceOptimizer.optimizeForProblem(problem, rawPatterns);
         List<SlittingResult.Pattern> orderedPatterns =
                 ConstrainedSlittingSolver.renumberPatterns(knifeOptimized.orderedPatterns());
         List<SlittingResult.Fulfillment> fulfillment = problem.orders().stream().map(o -> {
@@ -839,7 +838,8 @@ final class OrToolsBatchRegularizationAdapter {
                 "1", "mm", "ortools-1d", "newsolver-ortools-9.10",
                 orderedPatterns.isEmpty() ? "NO_SOLUTION_FOUND" : "FEASIBLE",
                 false, orderedPatterns, fulfillment, pieceArea, motherArea, usableArea, totalOver,
-                knifeOptimized.estimatedKnifeChanges(), knifeOptimized.knifeChangesSaved(), regSummary, seqSummary);
+                knifeOptimized.estimatedKnifeChanges(), knifeOptimized.knifeChangesSaved(), regSummary, seqSummary)
+                .withKnifeSequenceSummary(knifeOptimized.knifeSequenceSummary());
         SlittingValidation.validateResult(problem, result);
         return result;
     }

@@ -1,4 +1,5 @@
 #include "cutkernel/guillotine_solver.hpp"
+#include "cutkernel/orthogonal_solver.hpp"
 #include "cutkernel/multi_bin_protocol.hpp"
 #include "cutkernel/daemon_loop.hpp"
 #include "nlohmann/json.hpp"
@@ -78,6 +79,7 @@ cutkernel::SolveRequest parseRequest(const json& j) {
     req.rollW = jsonOpt<int64_t>(j, "rollW", int64_t{0});
     req.rollH = jsonOpt<int64_t>(j, "rollH", int64_t{0});
     req.horizontalFirst = jsonOpt<bool>(j, "horizontalFirst", true);
+    req.nonGuillotine = jsonOpt<bool>(j, "nonGuillotine", false);
     req.continuesAfterRegion = jsonOpt<bool>(j, "continuesAfterRegion", false);
     req.rightOrigin = jsonOpt<bool>(j, "rightOrigin", false);
     req.mirrorY = jsonOpt<bool>(j, "mirrorY", false);
@@ -107,6 +109,7 @@ cutkernel::MultiBinRequest parseMultiBinRequest(const json& j) {
     req.threads = jsonOpt<int>(j, "threads", 0);
     req.strategy = jsonOpt<std::string>(j, "strategy", "REMNANT_FIRST");
     req.horizontalFirst = jsonOpt<bool>(j, "horizontalFirst", true);
+    req.nonGuillotine = jsonOpt<bool>(j, "nonGuillotine", false);
     req.kerf = jsonOpt<int64_t>(j, "kerf", int64_t{0});
     req.pieceGap = jsonOpt<int64_t>(j, "pieceGap", int64_t{0});
     req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
@@ -253,9 +256,13 @@ UnifiedResponse solveUnified(const UnifiedRequest& req, const cutkernel::Incumbe
     UnifiedResponse res;
     res.isMultiBin = req.isMultiBin;
     if (req.isMultiBin) {
-        res.multi = cutkernel::solveMultiBin(req.multi);
+        res.multi = req.multi.nonGuillotine
+            ? cutkernel::orthogonal::solveMultiBin(req.multi)
+            : cutkernel::solveMultiBin(req.multi);
     } else {
-        res.single = cutkernel::guillotine::solve(req.single, cb);
+        res.single = req.single.nonGuillotine
+            ? cutkernel::orthogonal::solve(req.single, cb)
+            : cutkernel::guillotine::solve(req.single, cb);
     }
     return res;
 }

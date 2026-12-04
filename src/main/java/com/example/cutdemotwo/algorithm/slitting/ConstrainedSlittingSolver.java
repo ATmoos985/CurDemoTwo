@@ -664,8 +664,8 @@ final class ConstrainedSlittingSolver {
             usableArea = Math.addExact(usableArea, Math.multiplyExact((long) fp.usableWidthMm(), repeatedLength));
         }
 
-        // 执行刀架换刀 TSP 排序并按最终顺序重编 PAT-1..PAT-N
-        var knifeOptimized = KnifeSetupSequenceOptimizer.optimize(rawPatterns, problem.leftTrimMm(), problem.effectiveKerfMm());
+        // 执行刀架换刀 TSP 排序（或联合条序+开放栈优化）并按最终顺序重编 PAT-1..PAT-N
+        var knifeOptimized = KnifeSetupSequenceOptimizer.optimizeForProblem(problem, rawPatterns);
         List<SlittingResult.Pattern> orderedPatterns = renumberPatterns(knifeOptimized.orderedPatterns());
 
         List<SlittingResult.Fulfillment> fulfillment = problem.orders().stream().map(o -> {
@@ -682,7 +682,7 @@ final class ConstrainedSlittingSolver {
                 orderedPatterns.isEmpty() ? "NO_SOLUTION_FOUND" : "FEASIBLE",
                 false, orderedPatterns, fulfillment, pieceArea, motherArea, usableArea, totalOver,
                 knifeOptimized.estimatedKnifeChanges(), knifeOptimized.knifeChangesSaved(), null, seqSummary
-        );
+        ).withKnifeSequenceSummary(knifeOptimized.knifeSequenceSummary());
         SlittingValidation.validateResult(problem, result);
         return result;
     }
@@ -714,7 +714,8 @@ final class ConstrainedSlittingSolver {
                     pat.stations(),
                     pat.allocations(),
                     pat.motherWidthMm(),
-                    pat.sequenceBlocks()
+                    pat.sequenceBlocks(),
+                    pat.stripOrderMm()
             ));
         }
         return out;

@@ -39,6 +39,7 @@ public class SolverFactory implements NestingSolver {
     /** Native engine id → registered stand-in that may run, with a stated reason, while the native one is unavailable. */
     private static final Map<String, String> FALLBACKS = Map.of(
             "cutkernel-guillotine", "javaguillotine",
+            "cutkernel-orthogonal", "javaorthogonal",
             "packingsolver", "javaguillotine",
             "cutkernel-irregular", "deepnest",
             "packingsolver-irregular", "deepnest"
@@ -104,6 +105,13 @@ public class SolverFactory implements NestingSolver {
         if (autoRequested)
             requested = switch (mode) {
                 case "CROSSCUT" -> "crosscut";
+                case "ORTHOGONAL" -> {
+                    ICutSolverEngine cutKernelOrtho = engineMap.get("cutkernel-orthogonal");
+                    if (cutKernelOrtho != null && cutKernelOrtho.isAvailable()) {
+                        yield "cutkernel-orthogonal";
+                    }
+                    yield "javaorthogonal";
+                }
                 case "CONTOUR" -> {
                     ICutSolverEngine cutKernelIrreg = engineMap.get("cutkernel-irregular");
                     if (cutKernelIrreg != null && cutKernelIrreg.isAvailable()) {
@@ -214,6 +222,35 @@ public class SolverFactory implements NestingSolver {
             String error = validateContourMultiBinResult(problem, rawOpt.get());
             if (error != null) {
                 log.warn("cutkernel-irregular 多板求解结果未通过几何/数量守恒校验：{}", error);
+                return Optional.of(MultiBinResult.failure("INVALID_RESULT", error, rawOpt.get().engine(), rawOpt.get().elapsedMs()));
+            }
+            return rawOpt;
+        }
+
+        if (mode != null && "ORTHOGONAL".equalsIgnoreCase(mode.trim())) {
+            boolean compatible = requested == null || requested.isBlank()
+                    || "auto".equalsIgnoreCase(requested)
+                    || "cutkernel-orthogonal".equalsIgnoreCase(requested);
+            if (!compatible) {
+                return Optional.empty();
+            }
+            for (NestingProblem.Part part : problem.parts()) {
+                if (part == null || part.shape() == null || !"RECTANGLE".equals(part.shape().type())
+                        || part.shape().hasHoles()) {
+                    return Optional.empty();
+                }
+            }
+            ICutSolverEngine engine = engineMap.get("cutkernel-orthogonal");
+            if (!(engine instanceof CutKernelOrthogonalEngine ortho) || !ortho.isAvailable()) {
+                return Optional.empty();
+            }
+            Optional<MultiBinResult> rawOpt = ortho.solveMultiBin(problem);
+            if (rawOpt.isEmpty() || !rawOpt.get().feasible() || rawOpt.get().allocations().isEmpty()) {
+                return rawOpt;
+            }
+            String error = validateMultiBinResult(problem, rawOpt.get());
+            if (error != null) {
+                log.warn("cutkernel-orthogonal 多板求解结果未通过几何/数量守恒校验：{}", error);
                 return Optional.of(MultiBinResult.failure("INVALID_RESULT", error, rawOpt.get().engine(), rawOpt.get().elapsedMs()));
             }
             return rawOpt;

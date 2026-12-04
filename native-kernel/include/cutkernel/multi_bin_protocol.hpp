@@ -31,6 +31,7 @@ struct MultiBinRequest {
     int threads = 0;
     std::string strategy = "REMNANT_FIRST"; // REMNANT_FIRST | MIN_COST | MIN_WASTE
     bool horizontalFirst = true;
+    bool nonGuillotine = false;
     int64_t kerf = 0;
     int64_t pieceGap = 0;
     double commonEdgeBonus = 0.0;

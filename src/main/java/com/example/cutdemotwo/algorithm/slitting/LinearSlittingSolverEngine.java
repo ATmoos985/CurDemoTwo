@@ -987,14 +987,14 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                     acc.allocations().entrySet().stream().map(e->new SlittingResult.Allocation(e.getKey(),e.getValue())).toList(),
                     null,explicitBlocks));
         }
-        var knifeOptimized = KnifeSetupSequenceOptimizer.optimize(patterns, p.leftTrimMm(), p.effectiveKerfMm());
+        var knifeOptimized = KnifeSetupSequenceOptimizer.optimizeForProblem(p, patterns);
         var orderedPatterns = ConstrainedSlittingSolver.renumberPatterns(knifeOptimized.orderedPatterns());
         var fulfillment=p.orders().stream().map(o->{int n=counts.getOrDefault(o.id(),0);return new SlittingResult.Fulfillment(
                 o.id(),o.quantity(),n,Math.max(0,o.quantity()-n),Math.max(0,n-o.quantity()));}).toList();
         var seqSummary = SlittingSequenceGroupSupport.computeSummary(p, orderedPatterns, fulfillment);
         var result=new SlittingResult("1","mm","ortools-1d","newsolver-ortools-9.10",orderedPatterns.isEmpty()?"NO_SOLUTION_FOUND":"FEASIBLE",false,
                 orderedPatterns,fulfillment,piece,mother,usable,fulfillment.stream().mapToInt(SlittingResult.Fulfillment::overproduced).sum(),
-                knifeOptimized.estimatedKnifeChanges(),knifeOptimized.knifeChangesSaved(),null,seqSummary);
+                knifeOptimized.estimatedKnifeChanges(),knifeOptimized.knifeChangesSaved(),null,seqSummary).withKnifeSequenceSummary(knifeOptimized.knifeSequenceSummary());
         SlittingValidation.validateResult(p,result);return result;
     }
 }
