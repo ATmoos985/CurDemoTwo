@@ -124,6 +124,7 @@ bool solveSubBlock(const PreparedContext& parentCtx, NfpCache& parentNfp, int wo
                     NfpCache localNfp(subCtx, &parentNfp, true);
                     SolutionState localSol = (si == 0 || si >= seeds.size()) ? best : seeds[si];
                     if (si == 1) stripOrderIls(subCtx, localNfp, localSol, effDead, seedBase + 211ULL + si * 97ULL, &subShared);
+                    else if (si == 2) sparrowOptimizeStrip(subCtx, localNfp, localSol, effDead, seedBase + 419ULL + si * 97ULL, &subShared);
                     else glsCompactStrip(subCtx, localNfp, localSol, effDead, seedBase + 317ULL + si * 97ULL, &subShared);
                 });
             }

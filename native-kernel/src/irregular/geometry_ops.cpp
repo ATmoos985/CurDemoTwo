@@ -487,6 +487,7 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
             po.proxyConvex = decomposeConvexCCW(po.proxyOuter);
             po.collConvex = (ctx.gapHalfPad64 > 0) ? decomposeConvexCCW(po.collOuter) : po.proxyConvex;
             po.collAreaMm2 = polygonAreaMm2(po.collOuter);
+            po.cdeProxy = buildCdeShapeProxy(po);
             pit.orientations.push_back(std::move(po));
         }
         if (typeSanitized) ctx.sanitizedCount += pit.qty;
@@ -502,6 +503,10 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
             ctx.itemTypes.push_back(std::move(pit));
         }
     }
+    int totalOris = 0;
+    for (const auto& it : ctx.itemTypes) totalOris += static_cast<int>(it.orientations.size());
+    ctx.denseAngleMode = (totalOris > 96) ||
+        (!ctx.itemTypes.empty() && totalOris > static_cast<int>(ctx.itemTypes.size()) * 8);
     return ctx;
 }
 
@@ -523,6 +528,7 @@ PreparedContext buildBinPreparedContextFromMaster(const PreparedContext& masterC
     ctx.kitGroups = masterCtx.kitGroups;
     ctx.itemTypes = masterCtx.itemTypes;
     ctx.sanitizedCount += masterCtx.sanitizedCount;
+    ctx.denseAngleMode = masterCtx.denseAngleMode;
 
     std::unordered_map<int, const IrregularItemType*> reqMap;
     reqMap.reserve(req.itemTypes.size());

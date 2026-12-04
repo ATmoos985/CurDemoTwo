@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cutkernel/irregular_protocol.hpp"
+#include "cutkernel/cde_proxy.hpp"
 #include "cutkernel/solve_progress.hpp"
 #include "cutkernel/spatial_index.hpp"
 #include "clipper2/clipper.h"
@@ -115,6 +116,7 @@ struct PreparedOri {
     IRect exactBbox, collBbox;
     std::vector<ConvexPoly> collConvex;
     std::vector<ConvexPoly> proxyConvex;
+    CdeShapeProxy cdeProxy;
     double exactAreaMm2 = 0.0, collAreaMm2 = 0.0;
 };
 
@@ -166,6 +168,7 @@ struct PreparedContext {
     std::vector<PreparedItemType> itemTypes;
     int totalRequested = 0, sanitizedCount = 0;
     double totalRequestedAreaMm2 = 0.0;
+    bool denseAngleMode = false;
     std::chrono::steady_clock::time_point startTime, deadline;
     std::shared_ptr<SolveProgressMonitor> progress;
 
@@ -518,6 +521,12 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                      std::chrono::steady_clock::time_point deadline,
                      uint64_t seedBase, SharedBestStrip* sharedBest, const LaserModel* laser);
+// sparrow_compactor.cpp
+bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
+                          std::chrono::steady_clock::time_point deadline,
+                          uint64_t seedBase = 20261204ULL,
+                          SharedBestStrip* sharedBest = nullptr,
+                          const LaserModel* laser = nullptr);
 void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& ps,
                       int64_t maxLen64, NfpCache& nfp,
                       std::chrono::steady_clock::time_point deadline);

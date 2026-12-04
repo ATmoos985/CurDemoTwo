@@ -571,6 +571,8 @@ void testLargeStripSlideAndFlipCompaction() {
 
 } // namespace
 
+#include "irregular_p0_tests.hpp"
+
 int main() {
     std::cout << "Starting irregular tests..." << std::endl;
     testContour14();
@@ -586,6 +588,9 @@ int main() {
     testGarment16Rot180Monotonicity();
     testDynamicPlacementGridConsistency();
     testLargeStripSlideAndFlipCompaction();
+    if (!cutkernel::irregular::p0_tests::testCdeInscribedCirclesProxy()) ++g_failures;
+    if (!cutkernel::irregular::p0_tests::testSparrowExploreCompressStrip()) ++g_failures;
+    if (!cutkernel::irregular::p0_tests::testDenseAngleFreeRotation36()) ++g_failures;
     if (g_failures > 0) {
         std::cerr << "TOTAL FAILURES: " << g_failures << std::endl;
         return 1;

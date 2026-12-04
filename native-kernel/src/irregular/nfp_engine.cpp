@@ -461,7 +461,7 @@ void NfpCache::prewarmAll(bool includeSoftStaticIfp, int workers) {
             }
         }
     }
-    if (!sharedPairSrc_ && totalOris <= 96 && totalOris > 0) {
+    if (!sharedPairSrc_ && !ctx_.denseAngleMode && totalOris <= 96 && totalOris > 0) {
         std::vector<std::array<int, 4>> pairs;
         pairs.reserve(static_cast<size_t>(totalOris * totalOris));
         for (int tA = 0; tA < nTypes; ++tA) {
@@ -542,6 +542,7 @@ double pairCollisionPenalty(const PreparedContext&,
     IRect ba{oriA.collBbox.minX + ax, oriA.collBbox.minY + ay, oriA.collBbox.maxX + ax, oriA.collBbox.maxY + ay};
     IRect bb{oriB.collBbox.minX + bx, oriB.collBbox.minY + by, oriB.collBbox.maxX + bx, oriB.collBbox.maxY + by};
     if (!ba.intersects(bb, 0)) return 0.0;
+    if (cdeBoundingDisjoint(oriA.cdeProxy, ax, ay, oriB.cdeProxy, bx, by)) return 0.0;
 
     auto canFitAnyHole = [](const PreparedOri& host, const IRect& guest) {
         for (const auto& h : host.collHoles) {
@@ -567,6 +568,10 @@ double pairCollisionPenalty(const PreparedContext&,
     }
 
     const bool needPush = (outPushX != nullptr || outPushY != nullptr);
+    if (!needPush) {
+        double cdePen = cdeInscribedOverlap(oriA.cdeProxy, ax, ay, oriB.cdeProxy, bx, by);
+        if (cdePen > 0.0) return cdePen;
+    }
     if (oriA.collConvex.size() == 1 && oriB.collConvex.size() == 1) {
         return satConvexOverlapScore(oriA.collConvex[0], ax, ay, oriB.collConvex[0], bx, by, outPushX, outPushY);
     }

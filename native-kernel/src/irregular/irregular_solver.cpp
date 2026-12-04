@@ -76,8 +76,26 @@ IrregularResponse solvePrepared(PreparedContext& ctx, NfpCache& nfp, cutkernel::
             }
         }
     }
-    int maxGen = bestSol.complete ? 4 : ((ctx.totalRequested >= 80) ? 14 : 32);
-    int64_t exploredStates = gaEngineLoop(ctx, nfp, bestSol, &stripSeeds, 42424242ULL, maxGen, false, gaDeadline, workers, &laserModel);
+    int64_t exploredStates = 0;
+    if (ctx.denseAngleMode) {
+        std::mt19937_64 dRng(20261204ULL);
+        for (int k = 0; k < 6 && !ctx.shouldStopAt(gaDeadline); ++k) {
+            auto seq = buildStrategyOrder(ctx, k, dRng);
+            auto s = constructCdeDenseAngle(ctx, seq, gaDeadline, 9001ULL + static_cast<uint64_t>(k) * 313ULL);
+            ++exploredStates;
+            if (!s.placements.empty() && validateSolutionExact(ctx, s.placements)) {
+                if (laserModel.active) s.softPenalty = evaluateLaserSolution(ctx, laserModel, s.placements).softPenalty;
+                addDiverseSeed(stripSeeds, s, 6);
+                if (computeFitness(ctx, s) < computeFitness(ctx, bestSol)) {
+                    bestSol = std::move(s);
+                    reportIrregularProgress(ctx, bestSol);
+                }
+            }
+        }
+    } else {
+        int maxGen = bestSol.complete ? 4 : ((ctx.totalRequested >= 80) ? 14 : 32);
+        exploredStates = gaEngineLoop(ctx, nfp, bestSol, &stripSeeds, 42424242ULL, maxGen, false, gaDeadline, workers, &laserModel);
+    }
 
     if (!bestSol.placements.empty() && !ctx.shouldStopAt(refineDeadline)) {
         if (!bestSol.complete && lnsKnapsackRefine(ctx, nfp, bestSol, refineDeadline, workers)) ++exploredStates;
@@ -87,7 +105,7 @@ IrregularResponse solvePrepared(PreparedContext& ctx, NfpCache& nfp, cutkernel::
                 ? static_cast<size_t>(std::min(workers, 6))
                 : ((ctx.isStripMode || ctx.totalRequested <= 48) ? std::min<size_t>(stripSeeds.size(), 2) : 1);
 
-            if (targetParallel > 1 && stripSeeds.size() < targetParallel && !ctx.shouldStopAt(refineDeadline - std::chrono::milliseconds(120))) {
+            if (!ctx.denseAngleMode && targetParallel > 1 && stripSeeds.size() < targetParallel && !ctx.shouldStopAt(refineDeadline - std::chrono::milliseconds(120))) {
                 static constexpr PlacementMode EXTRA_MODES[4] = {
                     PlacementMode::MAX_CONTACT_LOCAL, PlacementMode::MIN_BBOX, PlacementMode::COMPACT_GRAVITY, PlacementMode::BOTTOM_LEFT
                 };
@@ -131,8 +149,13 @@ IrregularResponse solvePrepared(PreparedContext& ctx, NfpCache& nfp, cutkernel::
                         NfpCache localNfp(ctx, &nfp, true);
                         SolutionState localSol = (si == 0 || si >= stripSeeds.size()) ? bestSol : stripSeeds[si];
                         bool chg = false;
-                        if ((ctx.isStripMode || (!laserModel.active && bestSol.complete)) && ctx.totalRequested <= 140 &&
-                            (si == 1 || (useZeroWorker && nThr >= 4 && si == 2))) {
+                        if (ctx.denseAngleMode) {
+                            chg = sparrowOptimizeStrip(ctx, localNfp, localSol, refineDeadline, 20261204ULL + si * 10007ULL, &sharedBest, &laserModel);
+                        } else if ((ctx.isStripMode || (!laserModel.active && bestSol.complete)) &&
+                                   (si == 2 || (nThr >= 5 && si == 4))) {
+                            chg = sparrowOptimizeStrip(ctx, localNfp, localSol, refineDeadline, 20261204ULL + si * 10007ULL, &sharedBest, &laserModel);
+                        } else if ((ctx.isStripMode || (!laserModel.active && bestSol.complete)) && ctx.totalRequested <= 140 &&
+                                   (si == 1 || (useZeroWorker && nThr >= 4 && si == 3))) {
                             chg = stripOrderIls(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest, &laserModel);
                         } else {
                             chg = glsCompactStrip(ctx, localNfp, localSol, refineDeadline, 20261129ULL + si * 10007ULL, &sharedBest, &laserModel);
@@ -154,7 +177,16 @@ IrregularResponse solvePrepared(PreparedContext& ctx, NfpCache& nfp, cutkernel::
                     SolutionState seedSol = (si == 0) ? bestSol : stripSeeds[si];
                     auto seedEnd = (si + 1 == nSeeds) ? refineDeadline
                         : std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max<int64_t>(250, remMs / static_cast<int64_t>(nSeeds))));
-                    if (glsCompactStrip(ctx, nfp, seedSol, seedEnd, 20261129ULL + si * 10007ULL, nullptr, &laserModel)) ++exploredStates;
+                    if (ctx.denseAngleMode || (ctx.isStripMode && si == 0)) {
+                        auto spEnd = ctx.denseAngleMode ? seedEnd
+                            : std::min(seedEnd, std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max<int64_t>(180, remMs * 55 / 100)));
+                        if (sparrowOptimizeStrip(ctx, nfp, seedSol, spEnd, 20261204ULL + si * 10007ULL, nullptr, &laserModel)) ++exploredStates;
+                        if (!ctx.denseAngleMode && !ctx.shouldStopAt(seedEnd)) {
+                            if (glsCompactStrip(ctx, nfp, seedSol, seedEnd, 20261129ULL + si * 10007ULL, nullptr, &laserModel)) ++exploredStates;
+                        }
+                    } else {
+                        if (glsCompactStrip(ctx, nfp, seedSol, seedEnd, 20261129ULL + si * 10007ULL, nullptr, &laserModel)) ++exploredStates;
+                    }
                     if (computeFitness(ctx, seedSol) < computeFitness(ctx, bestSol)) {
                         bestSol = std::move(seedSol);
                         reportIrregularProgress(ctx, bestSol);
