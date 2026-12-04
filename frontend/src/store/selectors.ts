@@ -15,6 +15,11 @@ export function getStudioSettingsSnapshot(): StudioSettings {
   return useStudioStore.getState().settings;
 }
 
+/** 同步读取工作台 Store 最新状态快照（用于非渲染回调，避免页面层直接依赖 useStudioStore） */
+export function getStudioStoreState() {
+  return useStudioStore.getState();
+}
+
 /** 系统设置域 Hook：仅暴露 settings 与 updateStudioSettings */
 export function useStudioSettingsStore() {
   return useStudioStore(
@@ -190,6 +195,105 @@ export function useWorkspaceNavBadges() {
       candidateCount: s.schemes2D.length + s.slitSchemes.length,
       clusterCount: s.clusters.length,
       enabledAlgoCount: s.settings.enabledStrategies2D.length
+    }))
+  );
+}
+
+/** 排料工作台主页面按需订阅 Hook（基于 useShallow 精确切片，替代无选择器全量订阅） */
+export function useCuttingWorkbenchStore() {
+  return useStudioStore(
+    useShallow((s) => ({
+      activeDimension: s.activeDimension,
+      scenario2D: s.scenario2D,
+      multiWidthsText2D: s.multiWidthsText2D,
+      scenario1D: s.scenario1D,
+      settings: s.settings,
+      clusters: s.clusters,
+      clusterSelections: s.clusterSelections,
+      canvasMode: s.canvasMode,
+      canvasWidthMm: s.canvasWidthMm,
+      canvasLengthMm: s.canvasLengthMm,
+      windowStartY2D: s.windowStartY2D,
+      pieceGapMm: s.pieceGapMm,
+      trimStartMm: s.trimStartMm,
+      selectedRollId: s.selectedRollId,
+      selectedRemnantId: s.selectedRemnantId,
+      multiPreferRemnants: s.multiPreferRemnants,
+      multiMaxRemnants: s.multiMaxRemnants,
+      multiCandidateRollIds: s.multiCandidateRollIds,
+      multiMaterialSummary: s.multiMaterialSummary,
+      materialModel2D: s.materialModel2D,
+      loadedTaskId: s.loadedTaskId,
+      loadedTaskName: s.loadedTaskName,
+      loadedExternalRef: s.loadedExternalRef,
+      activeDemands2D: s.activeDemands2D,
+      selectedStrategies2D: s.selectedStrategies2D,
+      strategyRuns2D: s.strategyRuns2D,
+      schemes2D: s.schemes2D,
+      activeSchemeId2D: s.activeSchemeId2D,
+      slitMaterialMode: s.slitMaterialMode,
+      slitWidthMode: s.slitWidthMode,
+      slitProfile: s.slitProfile,
+      slitMotherWidthMm: s.slitMotherWidthMm,
+      slitLeftTrimMm: s.slitLeftTrimMm,
+      slitRightTrimMm: s.slitRightTrimMm,
+      slitMinWidthMm: s.slitMinWidthMm,
+      slitMaxWidthMm: s.slitMaxWidthMm,
+      slitWidthStepMm: s.slitWidthStepMm,
+      slitSoftMinWidthMm: s.slitSoftMinWidthMm,
+      slitMaxTailRolls: s.slitMaxTailRolls,
+      slitOverCap: s.slitOverCap,
+      slitMaxKnives: s.slitMaxKnives,
+      slitMinBladeSpacingMm: s.slitMinBladeSpacingMm,
+      slitKerfMm: s.slitKerfMm,
+      slitForbiddenNarrowEdgeMinMm: s.slitForbiddenNarrowEdgeMinMm,
+      slitForbiddenNarrowEdgeMaxMm: s.slitForbiddenNarrowEdgeMaxMm,
+      slitBatchRegularizationMode: s.slitBatchRegularizationMode,
+      slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern,
+      slitMaxExtraRolls: s.slitMaxExtraRolls,
+      slitFixedLengthMm: s.slitFixedLengthMm,
+      slitAvoidDefects: s.slitAvoidDefects,
+      slitRollId: s.slitRollId,
+      slitMaterialModel: s.slitMaterialModel,
+      slitLoadedTaskId: s.slitLoadedTaskId,
+      slitLoadedTaskName: s.slitLoadedTaskName,
+      slitOrders: s.slitOrders,
+      slitSchemes: s.slitSchemes,
+      activeSlitSchemeId: s.activeSlitSchemeId,
+      setActiveDimension: s.setActiveDimension,
+      setScenario2D: s.setScenario2D,
+      setMultiWidthsText2D: s.setMultiWidthsText2D,
+      setScenario1D: s.setScenario1D,
+      updateStudioSettings: s.updateStudioSettings,
+      syncTemplatesFromServer: s.syncTemplatesFromServer,
+      setClusterCount: s.setClusterCount,
+      loadClusterInto2D: s.loadClusterInto2D,
+      loadClusterInto1D: s.loadClusterInto1D,
+      loadDemandFamilyIntoWorkbench: s.loadDemandFamilyIntoWorkbench,
+      syncDemandFamilyProgress: s.syncDemandFamilyProgress,
+      syncMergedDemandFamiliesProgress: s.syncMergedDemandFamiliesProgress,
+      setCanvasSpec: s.setCanvasSpec,
+      setActiveDemands2D: s.setActiveDemands2D,
+      updateDemand2D: s.updateDemand2D,
+      removeDemand2D: s.removeDemand2D,
+      addBlankDemand2D: s.addBlankDemand2D,
+      applyDirectionMode2D: s.applyDirectionMode2D,
+      setStrategyRuns2D: s.setStrategyRuns2D,
+      addSchemes2D: s.addSchemes2D,
+      setSchemes2D: s.setSchemes2D,
+      setMultiMaterialSummary: s.setMultiMaterialSummary,
+      removeScheme2D: s.removeScheme2D,
+      clearSchemes2D: s.clearSchemes2D,
+      setActiveScheme2D: s.setActiveScheme2D,
+      markSchemeDispatched: s.markSchemeDispatched,
+      setSlitSpec: s.setSlitSpec,
+      updateSlitOrder: s.updateSlitOrder,
+      addSlitOrder: s.addSlitOrder,
+      removeSlitOrder: s.removeSlitOrder,
+      setSlitSchemes: s.setSlitSchemes,
+      setActiveSlitScheme: s.setActiveSlitScheme,
+      markSlitSchemeDispatched: s.markSlitSchemeDispatched,
+      restoreWorkbenchDraft: s.restoreWorkbenchDraft
     }))
   );
 }

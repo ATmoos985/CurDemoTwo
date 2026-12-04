@@ -21,6 +21,7 @@ import {
 import { NavCategory, buildNavCategories, getNavItemIconByPage } from './components/navCategories';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
 import { AccountMenuDrawer } from './components/AccountMenuDrawer';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { isDemoShowcaseSession } from './utils/rbacPermissions';
 import { canAccessAdminSecurity } from './utils/securityApi';
 import {
@@ -617,30 +618,33 @@ export const App: React.FC = () => {
   const showPresentation = isDemoMode ? route.page !== 'showcase' : route.page === 'overview' && !isModalVisible && !isProfileVisible;
   if (showPresentation) {
     return (
-      <main className="cp-room-host">
-        {isDemoMode && (
-          <div className="cp-room-user-corner">
-            <AccountMenuDrawer
-              auth={auth}
-              drawerOpen={false}
-              demoOnly={true}
-              onOpenDrawer={openProfileDrawer}
-              onCloseDrawer={handleProfileClose}
-              onRefreshAuth={handleRefreshAuth}
-              onLogout={handleLogout}
-              onOpenSettings={openSettings}
-            />
-          </div>
-        )}
-        <Suspense fallback={<RouteLoadingFallback />}>
-          <OverviewDashboardPage auth={auth} health={health} onRefreshHealth={refreshHealth} />
-        </Suspense>
-      </main>
+      <AppErrorBoundary resetKey="overview" scopeLabel="产品介绍页">
+        <main className="cp-room-host">
+          {isDemoMode && (
+            <div className="cp-room-user-corner">
+              <AccountMenuDrawer
+                auth={auth}
+                drawerOpen={false}
+                demoOnly={true}
+                onOpenDrawer={openProfileDrawer}
+                onCloseDrawer={handleProfileClose}
+                onRefreshAuth={handleRefreshAuth}
+                onLogout={handleLogout}
+                onOpenSettings={openSettings}
+              />
+            </div>
+          )}
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <OverviewDashboardPage auth={auth} health={health} onRefreshHealth={refreshHealth} />
+          </Suspense>
+        </main>
+      </AppErrorBoundary>
     );
   }
 
   return (
-    <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''} ${overlayNav ? 'overlay-nav' : ''}`}>
+    <AppErrorBoundary scopeLabel="应用外壳">
+      <div className={`app app-magpie ${navCollapsed ? 'nav-collapsed' : ''} ${overlayNav ? 'overlay-nav' : ''}`}>
       <nav className="nav" id="nav" aria-label="功能导航">
         <div className="mp-nav-head">
           <a
@@ -844,7 +848,9 @@ export const App: React.FC = () => {
         </header>
         <div className="mp-main-viewport">
           <div className="mp-route-stage" key={effectiveRoute.page}>
-            <Suspense fallback={<RouteLoadingFallback />}>{renderMain()}</Suspense>
+            <AppErrorBoundary resetKey={effectiveRoute.page} scopeLabel="业务页面">
+              <Suspense fallback={<RouteLoadingFallback />}>{renderMain()}</Suspense>
+            </AppErrorBoundary>
           </div>
         </div>
       </main>
@@ -858,6 +864,7 @@ export const App: React.FC = () => {
           onCapabilitiesLoaded={(summary) => setHealth(summary)}
         />
       )}
-    </div>
+      </div>
+    </AppErrorBoundary>
   );
 };
