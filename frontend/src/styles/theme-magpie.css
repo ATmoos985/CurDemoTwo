@@ -1757,11 +1757,16 @@ dialog.settings-center-dialog {
 
 /* Unified Light CAD Toolbar & Global Light-Grid Interactive Board */
 .studio-center .ctool {
-  height: 38px;
+  height: auto;
+  min-height: 36px;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
   background: var(--cp-surface);
   border-bottom: 1px solid var(--cp-divider);
   color: var(--cp-ink);
-  padding: 0 10px;
+  padding: 4px 10px;
+  row-gap: 4px;
 }
 
 .studio-center .ctool .vseg {
@@ -1828,14 +1833,7 @@ dialog.settings-center-dialog {
   height: 100%;
   flex: 1;
   min-height: 240px;
-  background-color: var(--canvas, #f4f5f7);
-  background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.095) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.095) 1px, transparent 1px),
-    linear-gradient(to right, rgba(15, 23, 42, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.055) 1px, transparent 1px);
-  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
-  background-position: 0 0;
+  background-color: var(--canvas, #f1f5f9);
   overflow: hidden;
   user-select: none;
 }

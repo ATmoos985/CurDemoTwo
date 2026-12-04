@@ -75,11 +75,12 @@ export function renderOverlay(
     const dx = m.p2.x - m.p1.x;
     const dy = m.p2.y - m.p1.y;
     const dist = Math.hypot(dx, dy);
+    const angDeg = round1((Math.atan2(dy, dx) * 180) / Math.PI);
     overlay.add(
       new Konva.Line({
         points: [m.p1.x, m.p1.y, m.p2.x, m.p2.y],
-        stroke: '#5b61f6',
-        strokeWidth: 2,
+        stroke: '#0ea5e9',
+        strokeWidth: 1.8,
         dash: [6, 4],
         strokeScaleEnabled: false,
         listening: false
@@ -88,14 +89,14 @@ export function renderOverlay(
         x: m.p1.x,
         y: m.p1.y,
         radius: 4 / s,
-        fill: '#5b61f6',
+        fill: '#0ea5e9',
         listening: false
       }),
       new Konva.Circle({
         x: m.p2.x,
         y: m.p2.y,
         radius: 4 / s,
-        fill: '#5b61f6',
+        fill: '#0ea5e9',
         listening: false
       })
     );
@@ -108,7 +109,7 @@ export function renderOverlay(
       listening: false
     });
     const txt = new Konva.Text({
-      text: `${round1(dist)} mm  (ΔX ${round1(Math.abs(dx))}, ΔY ${round1(Math.abs(dy))})`,
+      text: `${round1(dist)} mm  (ΔX ${round1(Math.abs(dx))}, ΔY ${round1(Math.abs(dy))} · ${angDeg}°)`,
       fill: '#ffffff',
       fontSize: 11 / s,
       fontStyle: '600',
@@ -185,6 +186,106 @@ export function renderOverlay(
     );
     tagTxt.position({ x: -bw / 2 + padX, y: -bh - 6 / s + padY });
     overlay.add(tagGrp);
+  }
+
+  const snap = refs.snapHintRef.current;
+  if (snap && propsRef.current.tool === 'measure') {
+    if (snap.kind === 'midpoint') {
+      const r = 5.5 / s;
+      overlay.add(
+        new Konva.Line({
+          points: [
+            snap.point.x,
+            snap.point.y - r,
+            snap.point.x + r * 0.88,
+            snap.point.y + r * 0.65,
+            snap.point.x - r * 0.88,
+            snap.point.y + r * 0.65
+          ],
+          closed: true,
+          stroke: '#f59e0b',
+          strokeWidth: 2,
+          strokeScaleEnabled: false,
+          listening: false
+        })
+      );
+    } else {
+      const sz = 9 / s;
+      overlay.add(
+        new Konva.Rect({
+          x: snap.point.x - sz / 2,
+          y: snap.point.y - sz / 2,
+          width: sz,
+          height: sz,
+          stroke: '#06b6d4',
+          strokeWidth: 2,
+          strokeScaleEnabled: false,
+          listening: false
+        })
+      );
+    }
+  }
+
+  const dragGuides = refs.dragGuidesRef.current;
+  if (dragGuides) {
+    for (const g of dragGuides.guides) {
+      const pts = g.axis === 'x' ? [g.coord, g.from, g.coord, g.to] : [g.from, g.coord, g.to, g.coord];
+      overlay.add(
+        new Konva.Line({
+          points: pts,
+          stroke: '#06b6d4',
+          strokeWidth: 1.2,
+          dash: [5, 4],
+          strokeScaleEnabled: false,
+          listening: false
+        })
+      );
+    }
+    for (const gp of dragGuides.gaps) {
+      overlay.add(
+        new Konva.Line({
+          points: [gp.x1, gp.y1, gp.x2, gp.y2],
+          stroke: '#ec4899',
+          strokeWidth: 1.5,
+          strokeScaleEnabled: false,
+          listening: false
+        })
+      );
+      if (gp.gapMm > 0 || Math.hypot(gp.x2 - gp.x1, gp.y2 - gp.y1) * s >= 12) {
+        const gGrp = new Konva.Group({
+          x: (gp.x1 + gp.x2) / 2,
+          y: (gp.y1 + gp.y2) / 2,
+          rotation: isVert ? 0 : 90,
+          listening: false
+        });
+        const gTxt = new Konva.Text({
+          text: `${gp.gapMm} mm`,
+          fill: '#ffffff',
+          fontSize: 9.5 / s,
+          fontStyle: '600',
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+          listening: false
+        });
+        const px = 5 / s;
+        const py = 2.5 / s;
+        const bw = gTxt.width() + px * 2;
+        const bh = 9.5 / s + py * 2;
+        gGrp.add(
+          new Konva.Rect({
+            x: -bw / 2,
+            y: -bh / 2,
+            width: bw,
+            height: bh,
+            fill: '#be185d',
+            cornerRadius: 3 / s,
+            listening: false
+          }),
+          gTxt
+        );
+        gTxt.position({ x: -bw / 2 + px, y: -bh / 2 + py });
+        overlay.add(gGrp);
+      }
+    }
   }
 
   dynLayer.batchDraw();

@@ -10,6 +10,7 @@ export interface BoardShapeGeometry {
   width: number;
   height: number;
   vertices?: BoardPoint[];
+  holes?: BoardPoint[][];
 }
 
 export interface BoardDemandSpec {
@@ -125,11 +126,16 @@ export interface WorkbenchBoardCanvasProps {
   interactivePieces?: boolean;
   vertical?: boolean;
   tool?: 'pan' | 'measure' | 'defect' | 'move';
+  renderStyle?: 'filled' | 'wireframe';
+  showGrid?: boolean;
+  showCrosshair?: boolean;
   showDimensions: boolean;
   showPath: boolean;
   highlightedDemandKey: string | null;
   selectedPieceIndex: number | null;
   ariaLabel?: string;
+  onToggleTool?: (nextTool: 'pan' | 'measure') => void;
+  onToggleRenderStyle?: () => void;
   onDropStagingPiece?: (demandKey: string, localX: number, localY: number) => void;
   onMovePlacedPiece?: (pieceIndex: number, localX: number, localY: number) => void;
   onNudgePlacedPiece?: (pieceIndex: number, dxMm: number, dyMm: number) => void;

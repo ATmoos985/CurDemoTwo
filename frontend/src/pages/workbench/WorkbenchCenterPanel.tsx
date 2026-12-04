@@ -214,6 +214,9 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
 }) => {
   const [contextMenu, setContextMenu] = useState<BoardContextMenuEvent | null>(null);
   const [simCutStep, setSimCutStep] = useState<number | null>(null);
+  const [canvasTool, setCanvasTool] = useState<'pan' | 'measure'>('pan');
+  const [renderStyle, setRenderStyle] = useState<'filled' | 'wireframe'>('filled');
+  const [showCrosshair, setShowCrosshair] = useState<boolean>(true);
   const patternsListRef = useRef<HTMLDivElement | null>(null);
   const lastScrolledPinRef = useRef<string>('');
 
@@ -339,7 +342,34 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
 
           <span className="div" role="separator" aria-orientation="vertical" />
 
-          <div className="ctool-group" role="group" aria-label="图层开关">
+          <div className="ctool-group" role="group" aria-label="图层与CAD工具">
+            <button
+              type="button"
+              aria-pressed={canvasTool === 'measure'}
+              title="两点精确测距，自动捕捉顶点与边中点，Shift 锁定正交 (快捷键 M)"
+              onClick={() => {
+                setCanvasTool((t) => (t === 'measure' ? 'pan' : 'measure'));
+                if (canvasTool === 'measure') boardRef.current?.clearMeasure();
+              }}
+            >
+              测距 (M)
+            </button>
+            <button
+              type="button"
+              aria-pressed={renderStyle === 'wireframe'}
+              title="切换 CAD 纯线框视图与半透明填充视图 (快捷键 W)"
+              onClick={() => setRenderStyle((s) => (s === 'filled' ? 'wireframe' : 'filled'))}
+            >
+              线框 (W)
+            </button>
+            <button
+              type="button"
+              aria-pressed={showCrosshair}
+              title="切换全视口 CAD 光标十字准星"
+              onClick={() => setShowCrosshair((v) => !v)}
+            >
+              准星
+            </button>
             <button type="button" aria-pressed={showDimensions} onClick={() => setShowDimensions((s) => !s)}>标尺尺寸</button>
             <button type="button" aria-pressed={showPath} onClick={() => setShowPath((s) => !s)}>切割刀路</button>
           </div>
@@ -374,7 +404,7 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
             {activeScheme2D
               ? `${activeScheme2D.widthMm}×${fmtN(activeScheme2D.occupiedLengthMm, 1)} mm · ${activeScheme2D.utilizationPct}%`
               : `${effectiveRollWidthMm}×${effectiveRollLengthMm} mm`}
-            {cursor ? ` · X ${fmtN(cursor.x, 0)} / Y ${fmtN(cursor.y, 0)}` : ''}
+            {cursor ? ` · X ${fmtN(cursor.x, 1)} / Y ${fmtN(cursor.y, 1)}` : ''}
           </span>
         </div>
 
@@ -413,8 +443,18 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
             simCutStep={simCutStep}
             startCorner={startCorner}
             vertical={vertical}
+            tool={canvasTool}
+            renderStyle={renderStyle}
+            showCrosshair={showCrosshair}
             showDimensions={showDimensions}
             showPath={showPath}
+            onToggleTool={(next) => {
+              setCanvasTool(next);
+              if (next !== 'measure') boardRef.current?.clearMeasure();
+            }}
+            onToggleRenderStyle={() =>
+              setRenderStyle((s) => (s === 'filled' ? 'wireframe' : 'filled'))
+            }
             highlightedDemandKey={activeHighlightKey}
             selectedPieceIndex={selectedPieceIndex}
             onDropStagingPiece={onDropStagingPiece}

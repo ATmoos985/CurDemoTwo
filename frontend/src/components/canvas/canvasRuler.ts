@@ -46,6 +46,9 @@ export interface DrawScreenRulersParams {
   rollLengthMm: number;
   vertical: boolean;
   cursorLocal: BoardPoint | null;
+  cursorStage?: BoardPoint | null;
+  showCrosshair?: boolean;
+  snapBadge?: string | null;
   dark: boolean;
   dpr?: number;
 }
@@ -67,8 +70,20 @@ export function drawScreenRulers(
   ctx: CanvasRenderingContext2D,
   params: DrawScreenRulersParams
 ): void {
-  const { width, height, cam, rollOffset, rollWidthMm, rollLengthMm, vertical, cursorLocal, dark } =
-    params;
+  const {
+    width,
+    height,
+    cam,
+    rollOffset,
+    rollWidthMm,
+    rollLengthMm,
+    vertical,
+    cursorLocal,
+    cursorStage = null,
+    showCrosshair = false,
+    snapBadge = null,
+    dark
+  } = params;
   if (width <= RULER_THICKNESS || height <= RULER_THICKNESS) return;
 
   const s = Math.max(0.002, cam.scale);
@@ -235,6 +250,50 @@ export function drawScreenRulers(
     }
   }
   ctx.restore();
+
+  // ---- FULL-VIEWPORT CAD CROSSHAIR (when inside workspace pane) ----
+  if (
+    showCrosshair &&
+    cursorStage &&
+    cursorStage.x >= RULER_THICKNESS &&
+    cursorStage.y >= RULER_THICKNESS &&
+    cursorStage.x <= width &&
+    cursorStage.y <= height
+  ) {
+    const cx = Math.round(cursorStage.x) + 0.5;
+    const cy = Math.round(cursorStage.y) + 0.5;
+    ctx.save();
+    ctx.strokeStyle = dark ? 'rgba(56, 189, 248, 0.34)' : 'rgba(37, 99, 235, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(cx, RULER_THICKNESS);
+    ctx.lineTo(cx, height);
+    ctx.moveTo(RULER_THICKNESS, cy);
+    ctx.lineTo(width, cy);
+    ctx.stroke();
+
+    if (snapBadge && cursorLocal) {
+      const label = `${snapBadge} · ${Math.round(cursorLocal.x)}, ${Math.round(cursorLocal.y)}`;
+      ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      const tw = ctx.measureText(label).width;
+      const bw = tw + 10;
+      const bh = 18;
+      const bx = cx + 10 + bw > width ? cx - bw - 10 : cx + 10;
+      const by = cy - bh - 8 < RULER_THICKNESS ? cy + 10 : cy - bh - 8;
+      ctx.setLineDash([]);
+      ctx.fillStyle = dark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(24, 24, 27, 0.88)';
+      ctx.strokeStyle = dark ? '#38bdf8' : '#2563eb';
+      ctx.lineWidth = 1;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + 5, by + bh / 2);
+    }
+    ctx.restore();
+  }
 
   // ---- TOP-LEFT CORNER BADGE ("mm") ----
   ctx.fillStyle = cornerBg;

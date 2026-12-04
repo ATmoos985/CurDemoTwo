@@ -14,7 +14,8 @@ import {
   type ValidateRollPlacementFn
 } from './canvasKonvaHelpers';
 import type { CameraController } from './canvasCamera';
-import { syncCulledPieces } from './canvasDynamicOverlay';
+import { renderOverlay, syncCulledPieces } from './canvasDynamicOverlay';
+import { computeDragAlignGuides } from './canvasSnap';
 import {
   buildBatchPieceScene,
   createBatchPiecesShape,
@@ -43,6 +44,8 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
     interactivePieces: p0.interactivePieces,
     vertical: p0.vertical,
     tool: p0.tool,
+    renderStyle: p0.renderStyle,
+    dark: p0.darkTheme,
     rollWidthMm: p0.rollWidthMm,
     rollLengthMm: p0.rollLengthMm,
     trimStartMm: p0.trimStartMm,
@@ -77,18 +80,20 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
     const batchShape = createBatchPiecesShape(Konva, batchScene, refs, propsRef);
     placedLayerGroup.add(batchShape);
   } else {
+    const isWire = p0.renderStyle === 'wireframe';
+    const allowPieceDrag = p0.interactivePieces && p0.tool !== 'measure' && p0.tool !== 'defect';
     for (const pc of p0.placedPieces) {
-    const style = styleForDemand(pc.demandId, pc.index, pc.gapFill);
+    const style = styleForDemand(pc.demandId, pc.index, pc.gapFill, p0.darkTheme);
     const pcGroup = new Konva.Group({
       x: pc.x,
       y: pc.y,
-      draggable: p0.interactivePieces
+      draggable: allowPieceDrag
     });
 
     const bodyNode = makeShapeNode(Konva, pc.shape, pc.width, pc.height, {
-      fill: style.fill,
+      fill: isWire ? 'rgba(15, 23, 42, 0.002)' : style.fill,
       stroke: style.stroke,
-      strokeWidth: 1.4,
+      strokeWidth: isWire ? 1.25 : 1.4,
       ...(pc.gapFill ? { dash: [5, 3] } : {})
     });
     pcGroup.add(bodyNode);
@@ -130,6 +135,8 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
     });
 
     pcGroup.on('click tap', (e: any) => {
+      const curTool = propsRef.current.tool;
+      if (curTool === 'measure' || curTool === 'defect') return;
       e.cancelBubble = true;
       propsRef.current.onSelectLeftover?.(null);
       propsRef.current.onSelectPiece?.(pc.index);
@@ -162,14 +169,18 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
       const origY = pc.y;
 
       pcGroup.on('mousedown touchstart', (e: any) => {
+        const curTool = propsRef.current.tool;
+        if (curTool === 'measure' || curTool === 'defect') return;
         e.cancelBubble = true;
       });
       pcGroup.on('mouseenter', () => {
-        host.style.cursor = 'grab';
+        const curTool = propsRef.current.tool;
+        host.style.cursor = curTool === 'measure' || curTool === 'defect' ? 'crosshair' : 'grab';
         propsRef.current.onHoverDemandKey?.(pc.demandKey);
       });
       pcGroup.on('mouseleave', () => {
-        host.style.cursor = '';
+        const curTool = propsRef.current.tool;
+        host.style.cursor = curTool === 'measure' || curTool === 'defect' ? 'crosshair' : '';
         propsRef.current.onHoverDemandKey?.(null);
       });
       pcGroup.on('dragstart', (e: any) => {
@@ -196,6 +207,8 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
           bodyNode.stroke('#5b61f6');
           bodyNode.strokeWidth(2.2);
           bodyNode.dash([6, 4]);
+          refs.dragGuidesRef.current = null;
+          renderOverlay(refs, propsRef);
           setDragFeedback({ tone: 'return', text: '松手退回左侧待排区' });
         } else {
           bodyNode.dash(pc.gapFill ? [5, 3] : []);
@@ -213,6 +226,21 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
             placedPieces: p.placedPieces
           });
           pcGroup.position(snapped);
+          refs.dragGuidesRef.current = computeDragAlignGuides(
+            snapped.x,
+            snapped.y,
+            pc.width,
+            pc.height,
+            {
+              ignorePieceIndex: pc.index,
+              rollWidthMm: p.rollWidthMm,
+              rollLengthMm: p.rollLengthMm,
+              trimStartMm: p.trimStartMm,
+              pieceGapMm: p.pieceGapMm,
+              placedPieces: p.placedPieces
+            }
+          );
+          renderOverlay(refs, propsRef);
           const check = validateRollPlacement(
             pc.shape,
             pc.width,
@@ -226,7 +254,7 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
             bodyNode.strokeWidth(2.4);
             setDragFeedback({
               tone: 'ok',
-              text: `微调落位 · X ${Math.round(snapped.x)}, Y ${Math.round(snapped.y)} mm`
+              text: `微调落位 · X ${round1(snapped.x)}, Y ${round1(snapped.y)} mm`
             });
           } else {
             bodyNode.stroke('#e11d48');
@@ -242,7 +270,9 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
         bodyNode.shadowEnabled(false);
         bodyNode.dash(pc.gapFill ? [5, 3] : []);
         bodyNode.stroke(style.stroke);
-        bodyNode.strokeWidth(1.4);
+        bodyNode.strokeWidth(isWire ? 1.25 : 1.4);
+        refs.dragGuidesRef.current = null;
+        renderOverlay(refs, propsRef);
         setDragFeedback(null);
 
         const p = propsRef.current;

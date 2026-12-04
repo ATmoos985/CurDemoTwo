@@ -35,9 +35,25 @@ export function attachWorkbenchKeyboard(
       }
     }
 
+    if (!mod && !e.altKey) {
+      if (lowerKey === 'm' && p.onToggleTool) {
+        e.preventDefault();
+        p.onToggleTool(p.tool === 'measure' ? 'pan' : 'measure');
+        return;
+      }
+      if (lowerKey === 'w' && p.onToggleRenderStyle) {
+        e.preventDefault();
+        p.onToggleRenderStyle();
+        return;
+      }
+    }
+
     const selIdx = p.selectedPieceIndex;
     if (selIdx == null) {
       if (e.key === 'Escape') {
+        if (p.tool === 'measure' && p.onToggleTool) {
+          p.onToggleTool('pan');
+        }
         p.onSelectLeftover?.(null);
       }
       return;
@@ -62,6 +78,9 @@ export function attachWorkbenchKeyboard(
       e.preventDefault();
       p.onRotatePlacedPiece?.(selIdx);
     } else if (e.key === 'Escape') {
+      if (p.tool === 'measure' && p.onToggleTool) {
+        p.onToggleTool('pan');
+      }
       p.onSelectPiece?.(null);
       p.onSelectLeftover?.(null);
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && !mod) {

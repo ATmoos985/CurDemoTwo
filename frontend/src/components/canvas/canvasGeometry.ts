@@ -12,30 +12,49 @@ export interface PieceVisualStyle {
 }
 
 export const PIECE_PALETTE: PieceVisualStyle[] = [
-  { fill: '#eef2ff', stroke: '#5b61f6', text: '#312e81' },
-  { fill: '#ecfdf5', stroke: '#10b981', text: '#065f46' },
-  { fill: '#eff6ff', stroke: '#3b82f6', text: '#1e3a8a' },
-  { fill: '#f5f3ff', stroke: '#8b5cf6', text: '#4c1d95' },
-  { fill: '#f0fdfa', stroke: '#14b8a6', text: '#115e59' },
-  { fill: '#fff7ed', stroke: '#f97316', text: '#7c2d12' },
-  { fill: '#fdf2f8', stroke: '#ec4899', text: '#831843' },
-  { fill: '#f0f9ff', stroke: '#0ea5e9', text: '#0c4a6e' }
+  { fill: 'rgba(59, 130, 246, 0.11)', stroke: '#2563eb', text: '#1e3a8a' },
+  { fill: 'rgba(16, 185, 129, 0.11)', stroke: '#059669', text: '#065f46' },
+  { fill: 'rgba(99, 102, 241, 0.11)', stroke: '#4f46e5', text: '#312e81' },
+  { fill: 'rgba(14, 165, 233, 0.11)', stroke: '#0284c7', text: '#0c4a6e' },
+  { fill: 'rgba(20, 184, 166, 0.11)', stroke: '#0d9488', text: '#115e59' },
+  { fill: 'rgba(245, 158, 11, 0.11)', stroke: '#d97706', text: '#78350f' },
+  { fill: 'rgba(139, 92, 246, 0.11)', stroke: '#7c3aed', text: '#4c1d95' },
+  { fill: 'rgba(236, 72, 153, 0.10)', stroke: '#db2777', text: '#831843' }
+];
+
+export const PIECE_PALETTE_DARK: PieceVisualStyle[] = [
+  { fill: 'rgba(56, 189, 248, 0.16)', stroke: '#38bdf8', text: '#e0f2fe' },
+  { fill: 'rgba(52, 211, 153, 0.16)', stroke: '#34d399', text: '#d1fae5' },
+  { fill: 'rgba(129, 140, 248, 0.18)', stroke: '#818cf8', text: '#e0e7ff' },
+  { fill: 'rgba(251, 191, 36, 0.15)', stroke: '#fbbf24', text: '#fef3c7' },
+  { fill: 'rgba(45, 212, 191, 0.16)', stroke: '#2dd4bf', text: '#ccfbf1' },
+  { fill: 'rgba(251, 146, 60, 0.16)', stroke: '#fb923c', text: '#ffedd5' },
+  { fill: 'rgba(167, 139, 250, 0.17)', stroke: '#a78bfa', text: '#ede9fe' },
+  { fill: 'rgba(244, 114, 182, 0.16)', stroke: '#f472b6', text: '#fce7f3' }
 ];
 
 export const GAP_FILL_STYLE: PieceVisualStyle = {
-  fill: '#d1fae5',
+  fill: 'rgba(16, 185, 129, 0.16)',
   stroke: '#059669',
   text: '#065f46'
+};
+
+export const GAP_FILL_STYLE_DARK: PieceVisualStyle = {
+  fill: 'rgba(52, 211, 153, 0.18)',
+  stroke: '#34d399',
+  text: '#d1fae5'
 };
 
 export function styleForDemand(
   demandId: number | undefined,
   fallbackIdx: number,
-  gapFill?: boolean
+  gapFill?: boolean,
+  darkTheme = false
 ): PieceVisualStyle {
-  if (gapFill) return GAP_FILL_STYLE;
+  if (gapFill) return darkTheme ? GAP_FILL_STYLE_DARK : GAP_FILL_STYLE;
   const seed = Math.abs(Number.isFinite(demandId) ? Number(demandId) : fallbackIdx);
-  return PIECE_PALETTE[seed % PIECE_PALETTE.length];
+  const palette = darkTheme ? PIECE_PALETTE_DARK : PIECE_PALETTE;
+  return palette[seed % palette.length];
 }
 
 export function round1(v: number): number {

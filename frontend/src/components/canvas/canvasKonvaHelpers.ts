@@ -11,6 +11,7 @@ import type {
   BoardZone,
   WorkbenchBoardCanvasProps
 } from './canvasTypes';
+import type { CadSnapResult, DragAlignGuidesResult } from './canvasSnap';
 import { CameraState, createHatchTile } from './canvasGeometry';
 
 export interface DragFeedbackState {
@@ -61,10 +62,14 @@ export type BoardCanvasLiveProps = Omit<WorkbenchBoardCanvasProps, 'ariaLabel' |
   interactivePieces: boolean;
   vertical: boolean;
   tool: 'pan' | 'move' | 'defect' | 'measure';
+  renderStyle: 'filled' | 'wireframe';
+  showGrid: boolean;
+  showCrosshair: boolean;
 };
 
 export interface BoardCanvasRefs {
   hostRef: MutableRefObject<HTMLDivElement | null>;
+  gridCanvasRef: MutableRefObject<HTMLCanvasElement | null>;
   rulerCanvasRef: MutableRefObject<HTMLCanvasElement | null>;
   stageRef: MutableRefObject<any>;
   baseLayerRef: MutableRefObject<any>;
@@ -94,6 +99,9 @@ export interface BoardCanvasRefs {
   camRef: MutableRefObject<CameraState>;
   rollOffsetRef: MutableRefObject<BoardPoint>;
   cursorLocalRef: MutableRefObject<BoardPoint | null>;
+  cursorStageRef: MutableRefObject<BoardPoint | null>;
+  snapHintRef: MutableRefObject<CadSnapResult | null>;
+  dragGuidesRef: MutableRefObject<DragAlignGuidesResult | null>;
   stagingOffsetsRef: MutableRefObject<Map<string, BoardPoint>>;
   stagingBoundsRef: MutableRefObject<{ x: number; y: number; width: number; height: number }>;
   didInitialFitRef: MutableRefObject<boolean>;
@@ -122,6 +130,37 @@ export function isDocumentDarkTheme(): boolean {
   return document.documentElement.dataset.theme === 'dark';
 }
 
+export function hasShapeHoles(shape?: BoardShapeGeometry | null): boolean {
+  return Boolean(shape?.holes && shape.holes.some((ring) => Array.isArray(ring) && ring.length >= 3));
+}
+
+export function traceShapePath(
+  ctx: { moveTo: (x: number, y: number) => void; lineTo: (x: number, y: number) => void; rect: (x: number, y: number, w: number, h: number) => void; closePath: () => void },
+  shape: BoardShapeGeometry | undefined,
+  w: number,
+  h: number
+): void {
+  if (shape?.type === 'POLYGON' && shape.vertices && shape.vertices.length >= 3) {
+    ctx.moveTo(shape.vertices[0].x, shape.vertices[0].y);
+    for (let i = 1; i < shape.vertices.length; i++) {
+      ctx.lineTo(shape.vertices[i].x, shape.vertices[i].y);
+    }
+    ctx.closePath();
+  } else {
+    ctx.rect(0, 0, w, h);
+  }
+  if (Array.isArray(shape?.holes)) {
+    for (const ring of shape.holes) {
+      if (!Array.isArray(ring) || ring.length < 3) continue;
+      ctx.moveTo(ring[0].x, ring[0].y);
+      for (let i = 1; i < ring.length; i++) {
+        ctx.lineTo(ring[i].x, ring[i].y);
+      }
+      ctx.closePath();
+    }
+  }
+}
+
 export function makeShapeNode(
   Konva: any,
   shape: BoardShapeGeometry | undefined,
@@ -129,6 +168,49 @@ export function makeShapeNode(
   h: number,
   attrs: Record<string, any>
 ) {
+  if (hasShapeHoles(shape)) {
+    return new Konva.Shape({
+      width: w,
+      height: h,
+      strokeScaleEnabled: false,
+      perfectDrawEnabled: false,
+      ...attrs,
+      sceneFunc: (ctx: any, node: any) => {
+        const raw = ctx?._context as CanvasRenderingContext2D | undefined;
+        const fillVal = node.fill?.();
+        const patternImg = node.fillPatternImage?.();
+        if (raw && (fillVal || patternImg)) {
+          raw.save();
+          raw.beginPath();
+          traceShapePath(raw, shape, w, h);
+          if (patternImg) {
+            const pat = raw.createPattern(patternImg, 'repeat');
+            if (pat) raw.fillStyle = pat;
+          } else {
+            raw.fillStyle = fillVal;
+          }
+          raw.fill('evenodd');
+          raw.restore();
+        }
+        ctx.beginPath();
+        traceShapePath(ctx, shape, w, h);
+        ctx.strokeShape(node);
+      },
+      hitFunc: (ctx: any, node: any) => {
+        const raw = ctx?._context as CanvasRenderingContext2D | undefined;
+        if (raw) {
+          raw.beginPath();
+          traceShapePath(raw, shape, w, h);
+          raw.fillStyle = node.colorKey;
+          raw.fill('evenodd');
+        } else {
+          ctx.beginPath();
+          traceShapePath(ctx, shape, w, h);
+          ctx.fillStrokeShape(node);
+        }
+      }
+    });
+  }
   if (shape?.type === 'POLYGON' && shape.vertices && shape.vertices.length >= 3) {
     return new Konva.Line({
       points: shape.vertices.flatMap((pt) => [pt.x, pt.y]),
@@ -158,21 +240,23 @@ export function buildBaseSignature(p: {
   zones: BoardZone[];
   rollShape: BoardShapeGeometry | null;
   showStaging: boolean;
+  showDimensions: boolean;
   interactivePieces: boolean;
   vertical: boolean;
   tool: string;
+  renderStyle: string;
   dark: boolean;
 }): string {
   const demSig = p.demands
-    .map((d) => `${d.key}:${d.width}x${d.length}:${d.remainingQty}:${d.shape?.type || 'R'}`)
+    .map((d) => `${d.key}:${d.width}x${d.length}:${d.remainingQty}:${d.shape?.type || 'R'}:${d.shape?.holes?.length || 0}`)
     .join('|');
   const zoneSig = p.zones
     .map((z) => `${z.id}:${z.kind}:${z.startY}:${z.lengthMm}:${z.label || ''}`)
     .join('|');
   const shapeSig = p.rollShape
-    ? `${p.rollShape.type}:${p.rollShape.width}x${p.rollShape.height}:${p.rollShape.vertices?.length || 0}`
+    ? `${p.rollShape.type}:${p.rollShape.width}x${p.rollShape.height}:${p.rollShape.vertices?.length || 0}:${p.rollShape.holes?.length || 0}`
     : '';
-  return `${p.rollTitle}|${p.rollWidthMm}x${p.rollLengthMm}|occ=${p.occupiedLengthMm}|trim=${p.trimStartMm}|st=${p.showStaging ? 1 : 0}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|dk=${p.dark ? 1 : 0}|d=${demSig}|z=${zoneSig}|s=${shapeSig}`;
+  return `${p.rollTitle}|${p.rollWidthMm}x${p.rollLengthMm}|occ=${p.occupiedLengthMm}|trim=${p.trimStartMm}|st=${p.showStaging ? 1 : 0}|dim=${p.showDimensions ? 1 : 0}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|rs=${p.renderStyle}|dk=${p.dark ? 1 : 0}|d=${demSig}|z=${zoneSig}|s=${shapeSig}`;
 }
 
 export function buildPiecesSignature(p: {
@@ -182,6 +266,8 @@ export function buildPiecesSignature(p: {
   interactivePieces: boolean;
   vertical: boolean;
   tool: string;
+  renderStyle: string;
+  dark: boolean;
   rollWidthMm: number;
   rollLengthMm: number;
   trimStartMm: number;
@@ -191,7 +277,7 @@ export function buildPiecesSignature(p: {
   const pcSig = p.placedPieces
     .map(
       (pc) =>
-        `${pc.id}:${pc.index}:${pc.demandKey}:${pc.x},${pc.y},${pc.width}x${pc.height}:${pc.rotationDegrees || 0}:${pc.gapFill ? 1 : 0}:${pc.shape?.type || 'R'}:${pc.shape?.vertices?.length || 0}`
+        `${pc.id}:${pc.index}:${pc.demandKey}:${pc.x},${pc.y},${pc.width}x${pc.height}:${pc.rotationDegrees || 0}:${pc.gapFill ? 1 : 0}:${pc.shape?.type || 'R'}:${pc.shape?.vertices?.length || 0}:${pc.shape?.holes?.length || 0}`
     )
     .join('|');
   const defSig = p.defects
@@ -200,7 +286,7 @@ export function buildPiecesSignature(p: {
         `${d.id}:${d.x},${d.y},${d.w}x${d.h}:${d.margin ?? 0}:${d.editable ? 1 : 0}:${d.fresh ? 1 : 0}:${d.label || ''}`
     )
     .join('|');
-  return `${p.rollWidthMm}x${p.rollLengthMm}|trim=${p.trimStartMm}|gap=${p.pieceGapMm}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|selDef=${p.selectedDefectId || ''}|hd=${p.hasDefectHandlers ? 1 : 0}|pc=${pcSig}|df=${defSig}`;
+  return `${p.rollWidthMm}x${p.rollLengthMm}|trim=${p.trimStartMm}|gap=${p.pieceGapMm}|ip=${p.interactivePieces ? 1 : 0}|v=${p.vertical ? 1 : 0}|t=${p.tool}|rs=${p.renderStyle}|dk=${p.dark ? 1 : 0}|selDef=${p.selectedDefectId || ''}|hd=${p.hasDefectHandlers ? 1 : 0}|pc=${pcSig}|df=${defSig}`;
 }
 
 export function ensureHatchTiles(cache: HatchCache): void {
@@ -442,38 +528,36 @@ export function createLabelUpdater(
 export function syncPieceHighlightState(
   refs: BoardCanvasRefs,
   selectedPieceIndex: number | null | undefined,
-  highlightedDemandKey: string | null | undefined
+  highlightedDemandKey: string | null | undefined,
+  darkTheme = false
 ): void {
   const entries = refs.pieceNodeMapRef.current;
   const batchActive = Boolean(refs.batchRenderActiveRef?.current);
   if (!entries.length && !batchActive) return;
+  const selStroke = darkTheme ? '#f8fafc' : '#18181b';
+  const hiStroke = darkTheme ? '#38bdf8' : '#2563eb';
+  const hiShadow = darkTheme ? 'rgba(56, 189, 248, 0.36)' : 'rgba(37, 99, 235, 0.28)';
   let touchedBase = false;
   let touchedPieces = batchActive;
   for (const item of entries) {
     const isSelected = selectedPieceIndex != null && item.placedIndex === selectedPieceIndex;
     const isHighlighted = highlightedDemandKey != null && item.demandKey === highlightedDemandKey;
     if (isSelected) {
-      item.outline.stroke('#18181b');
-      item.outline.strokeWidth(2.6);
-      item.outline.shadowEnabled(true);
-      item.outline.shadowColor('rgba(91, 97, 246, 0.34)');
-      item.outline.shadowBlur(10);
-    } else if (isHighlighted) {
-      item.outline.stroke('#5b61f6');
+      item.outline.stroke(selStroke);
       item.outline.strokeWidth(2.4);
       item.outline.shadowEnabled(true);
-      item.outline.shadowColor('rgba(91, 97, 246, 0.26)');
-      item.outline.shadowBlur(8);
+      item.outline.shadowColor(hiShadow);
+      item.outline.shadowBlur(6);
+    } else if (isHighlighted) {
+      item.outline.stroke(hiStroke);
+      item.outline.strokeWidth(2.2);
+      item.outline.shadowEnabled(true);
+      item.outline.shadowColor(hiShadow);
+      item.outline.shadowBlur(5);
     } else {
       item.outline.stroke(item.baseStroke);
-      item.outline.strokeWidth(1.4);
-      if (item.placedIndex != null) {
-        item.outline.shadowEnabled(false);
-      } else {
-        item.outline.shadowEnabled(true);
-        item.outline.shadowColor('rgba(15, 23, 42, 0.08)');
-        item.outline.shadowBlur(5);
-      }
+      item.outline.strokeWidth(1.3);
+      item.outline.shadowEnabled(false);
     }
     if (item.layerKind === 'base') touchedBase = true;
     else touchedPieces = true;

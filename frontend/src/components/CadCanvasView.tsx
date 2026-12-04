@@ -14,6 +14,9 @@ export interface CadCanvasViewProps {
   vertical?: boolean;
   showPath?: boolean;
   showDimensions?: boolean;
+  renderStyle?: 'filled' | 'wireframe';
+  showGrid?: boolean;
+  showCrosshair?: boolean;
   viewMode?: 'station' | 'full' | 'inspection';
   fullMode?: 'strip' | 'tile';
   minHeight?: number;
@@ -31,15 +34,31 @@ export interface CadCanvasViewProps {
 
 function normalizeShape(raw: any): BoardShapeGeometry | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
+  const mapRing = (ring: any[]) =>
+    ring.map((pt: any) => ({
+      x: Number(pt.x ?? pt.v ?? 0),
+      y: Number(pt.y ?? pt.u ?? 0)
+    }));
+  const holes = Array.isArray(raw.holes)
+    ? raw.holes
+        .filter((ring: any) => Array.isArray(ring) && ring.length >= 3)
+        .map(mapRing)
+    : undefined;
   if (raw.type === 'POLYGON' && Array.isArray(raw.vertices) && raw.vertices.length >= 3) {
     return {
       type: 'POLYGON',
       width: Number(raw.width || 0),
       height: Number(raw.height || 0),
-      vertices: raw.vertices.map((pt: any) => ({
-        x: Number(pt.x ?? pt.v ?? 0),
-        y: Number(pt.y ?? pt.u ?? 0)
-      }))
+      vertices: mapRing(raw.vertices),
+      ...(holes && holes.length > 0 ? { holes } : {})
+    };
+  }
+  if (holes && holes.length > 0) {
+    return {
+      type: 'RECTANGLE',
+      width: Number(raw.width || 0),
+      height: Number(raw.height || 0),
+      holes
     };
   }
   return undefined;
@@ -236,6 +255,9 @@ export const CadCanvasView: React.FC<CadCanvasViewProps> = ({
   vertical = true,
   showPath = false,
   showDimensions = true,
+  renderStyle = 'filled',
+  showGrid = true,
+  showCrosshair = true,
   viewMode = 'station',
   minHeight = 360,
   ariaLabel = '二维排料 CAD 画布',
@@ -344,6 +366,9 @@ export const CadCanvasView: React.FC<CadCanvasViewProps> = ({
         interactivePieces={false}
         vertical={vertical}
         tool={tool}
+        renderStyle={renderStyle}
+        showGrid={showGrid}
+        showCrosshair={showCrosshair}
         showDimensions={showDimensions}
         showPath={showPath}
         highlightedDemandKey={null}

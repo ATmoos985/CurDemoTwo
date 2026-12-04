@@ -7,8 +7,10 @@ import {
   computeViewportWorldRect,
   isWorldBoxVisible,
   mapArrowKeyToRollDelta,
-  rollLocalBoxToWorldRect
+  rollLocalBoxToWorldRect,
+  styleForDemand
 } from '../canvasGeometry';
+import { drawWorldCadGrid } from '../canvasCadGrid';
 
 describe('CAD 标尺步长与细粒度刻度选择', () => {
   it('高倍放大下支持 1mm / 5mm / 10mm 细粒度刻度', () => {
@@ -96,5 +98,61 @@ describe('右键菜单防溢出、双指触控缩放、方向键映射与刀路�
     expect(segments[0].cutDistMm).toBe(1500);
     expect(totalCutMm).toBe(2000);
     expect(totalRapidMm).toBeGreaterThan(1500);
+  });
+});
+
+describe('双主题 CAD 工程色板与世界坐标网格同步', () => {
+  it('styleForDemand 在浅色/暗色主题与补缝件下返回不同工程色值', () => {
+    const light = styleForDemand(1, 0, false, false);
+    const dark = styleForDemand(1, 0, false, true);
+    const gapDark = styleForDemand(1, 0, true, true);
+    expect(light.fill).not.toBe(dark.fill);
+    expect(light.text).not.toBe(dark.text);
+    expect(gapDark.fill).not.toBe(dark.fill);
+  });
+
+  it('drawWorldCadGrid 按相机缩放绘制主/次网格线与原点 (0,0) 轴标', () => {
+    let cleared = false;
+    let strokes = 0;
+    let originRects = 0;
+    let movedCount = 0;
+    const mockCtx: any = {
+      strokeStyle: '',
+      lineWidth: 1,
+      clearRect() {
+        cleared = true;
+      },
+      save() {},
+      restore() {},
+      beginPath() {},
+      rect() {},
+      clip() {},
+      moveTo() {
+        movedCount += 1;
+      },
+      lineTo() {},
+      stroke() {
+        strokes += 1;
+      },
+      strokeRect() {
+        originRects += 1;
+      }
+    };
+
+    drawWorldCadGrid(mockCtx, {
+      width: 900,
+      height: 600,
+      cam: { x: 100, y: 120, scale: 0.5 },
+      rollOffset: { x: 0, y: 0 },
+      vertical: true,
+      dark: true,
+      showRulers: true
+    });
+
+    expect(cleared).toBe(true);
+    expect(movedCount).toBeGreaterThan(10);
+    // 次网格 + 主网格 + X/Y 轴至少 4 次 stroke
+    expect(strokes).toBeGreaterThanOrEqual(4);
+    expect(originRects).toBe(1);
   });
 });

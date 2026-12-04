@@ -4,6 +4,7 @@ import { round1 } from './canvasGeometry';
 import {
   buildBaseSignature,
   ensureHatchTiles,
+  makeShapeNode,
   type BoardCanvasLiveProps,
   type BoardCanvasRefs,
   type DragFeedbackState,
@@ -38,9 +39,11 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     zones: p.zones,
     rollShape: p.rollShape,
     showStaging: p.showStaging,
+    showDimensions: p.showDimensions,
     interactivePieces: p.interactivePieces,
     vertical: p.vertical,
     tool: p.tool,
+    renderStyle: p.renderStyle,
     dark: p.darkTheme
   });
   if (sig === refs.lastBaseSigRef.current) {
@@ -71,14 +74,11 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
   // 1.2 母卷顶部拖动手柄条
   const handleGroup = new Konva.Group();
   const handleBg = new Konva.Rect({
-    fill: p.darkTheme ? '#1e293b' : '#ffffff',
-    stroke: p.darkTheme ? 'rgba(148, 163, 184, 0.28)' : 'rgba(15, 23, 42, 0.14)',
-    strokeWidth: 1,
+    fill: p.darkTheme ? '#0f172a' : '#f8fafc',
+    stroke: p.darkTheme ? '#334155' : '#94a3b8',
+    strokeWidth: 1.1,
     strokeScaleEnabled: false,
-    cornerRadius: 6,
-    shadowColor: 'rgba(15, 23, 42, 0.12)',
-    shadowBlur: 6,
-    shadowOffsetY: 2
+    cornerRadius: 3
   });
   const handleTitle = new Konva.Text({
     text: `${p.rollTitle} · ${Math.round(p.rollWidthMm)}×${Math.round(p.rollLengthMm)} mm`,
@@ -135,7 +135,7 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     }
     handleBg.position({ x: 0, y: 0 });
     handleBg.size({ width: barW, height: barH });
-    handleBg.cornerRadius(6 / s);
+    handleBg.cornerRadius(3 / s);
     handleTitle.position({ x: padX, y: 7 / s });
     handleHint.visible(showHint);
     if (showHint) {
@@ -145,37 +145,18 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
   syncHandleBar();
   refs.baseScaleNodesRef.current.push(syncHandleBar);
 
-  // 1.3 母卷纸面
-  const sheetFill = p.darkTheme ? '#1e293b' : '#ffffff';
-  const sheetStroke = p.darkTheme ? '#475569' : '#cbd5e1';
-  const rollSheet =
-    p.rollShape?.type === 'POLYGON' && p.rollShape.vertices && p.rollShape.vertices.length >= 3
-      ? new Konva.Line({
-          points: p.rollShape.vertices.flatMap((pt) => [pt.x, pt.y]),
-          closed: true,
-          fill: sheetFill,
-          stroke: sheetStroke,
-          strokeWidth: 1.5,
-          strokeScaleEnabled: false,
-          shadowColor: p.darkTheme ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.13)',
-          shadowBlur: 20,
-          shadowOffsetY: 6
-        })
-      : new Konva.Rect({
-          x: 0,
-          y: 0,
-          width: p.rollWidthMm,
-          height: p.rollLengthMm,
-          fill: sheetFill,
-          stroke: sheetStroke,
-          strokeWidth: 1.5,
-          strokeScaleEnabled: false,
-          shadowColor: p.darkTheme ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.13)',
-          shadowBlur: 20,
-          shadowOffsetY: 6
-        });
+  // 1.3 母卷纸面（支持带内孔 POLYGON/RECTANGLE 真镂空 + 工程线框双边）
+  const sheetFill = p.darkTheme ? '#111c2e' : '#ffffff';
+  const sheetStroke = p.darkTheme ? '#475569' : '#334155';
+  const rollSheet = makeShapeNode(Konva, p.rollShape ?? undefined, p.rollWidthMm, p.rollLengthMm, {
+    fill: sheetFill,
+    stroke: sheetStroke,
+    strokeWidth: 1.5
+  });
   rollSheet.on('mouseenter', () => {
-    if (propsRef.current.tool === 'pan') host.style.cursor = 'grab';
+    const t = propsRef.current.tool;
+    if (t === 'pan') host.style.cursor = 'grab';
+    else if (t === 'measure' || t === 'defect') host.style.cursor = 'crosshair';
   });
   rollSheet.on('mouseleave', () => {
     host.style.cursor =
@@ -207,6 +188,23 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     if (local) cur.onContextInspect?.({ x: lx, y: ly });
   });
   rollGroup.add(rollSheet);
+  if (Array.isArray(p.rollShape?.holes)) {
+    for (const ring of p.rollShape.holes) {
+      if (!Array.isArray(ring) || ring.length < 3) continue;
+      rollGroup.add(
+        new Konva.Line({
+          points: ring.flatMap((pt) => [pt.x, pt.y]),
+          closed: true,
+          fill: p.darkTheme ? 'rgba(239, 68, 68, 0.08)' : 'rgba(239, 68, 68, 0.05)',
+          stroke: p.darkTheme ? '#f87171' : '#dc2626',
+          strokeWidth: 1.2,
+          dash: [5, 3],
+          strokeScaleEnabled: false,
+          listening: false
+        })
+      );
+    }
+  }
 
   // 1.4 内部米线参考
   const meterStep =
@@ -221,7 +219,7 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     rollGroup.add(
       new Konva.Line({
         points: [0, y, p.rollWidthMm, y],
-        stroke: 'rgba(15, 23, 42, 0.06)',
+        stroke: p.darkTheme ? 'rgba(148, 163, 184, 0.09)' : 'rgba(15, 23, 42, 0.06)',
         strokeWidth: 1,
         strokeScaleEnabled: false,
         listening: false
@@ -377,6 +375,76 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     };
     syncOcc();
     refs.baseScaleNodesRef.current.push(syncOcc);
+  }
+
+  // 1.8 外廓 CAD 工程尺寸标注线（延伸线 + 双箭头 + 等宽读数）
+  if (p.showDimensions) {
+    const dimColor = p.darkTheme ? '#64748b' : '#475569';
+    const dimTextColor = p.darkTheme ? '#94a3b8' : '#334155';
+    const dimGrp = new Konva.Group({ listening: false });
+    const extW1 = new Konva.Line({ stroke: dimColor, strokeWidth: 1, strokeScaleEnabled: false });
+    const extW2 = new Konva.Line({ stroke: dimColor, strokeWidth: 1, strokeScaleEnabled: false });
+    const lineW = new Konva.Line({ stroke: dimColor, strokeWidth: 1, strokeScaleEnabled: false });
+    const txtW = new Konva.Text({
+      text: `${round1(p.rollWidthMm)} mm`,
+      fill: dimTextColor,
+      fontStyle: '600',
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+    });
+    const extH1 = new Konva.Line({ stroke: dimColor, strokeWidth: 1, strokeScaleEnabled: false });
+    const extH2 = new Konva.Line({ stroke: dimColor, strokeWidth: 1, strokeScaleEnabled: false });
+    const lineH = new Konva.Line({ stroke: dimColor, strokeWidth: 1, strokeScaleEnabled: false });
+    const txtH = new Konva.Text({
+      text: `${round1(p.rollLengthMm)} mm`,
+      fill: dimTextColor,
+      fontStyle: '600',
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+    });
+    dimGrp.add(extW1, extW2, lineW, txtW, extH1, extH2, lineH, txtH);
+    rollGroup.add(dimGrp);
+
+    const syncCadDims = () => {
+      const s = Math.max(0.002, refs.camRef.current.scale);
+      const isVert = propsRef.current.vertical;
+      const wPx = p.rollWidthMm * s;
+      const hPx = p.rollLengthMm * s;
+      dimGrp.visible(wPx >= 48 || hPx >= 48);
+      if (!dimGrp.visible()) return;
+
+      const off = 16 / s;
+      const tick = 5 / s;
+      const fz = 10 / s;
+
+      // 宽度尺寸置于底端外侧（避免遮挡顶部拖动手柄条）
+      const wy = p.rollLengthMm + off;
+      extW1.points([0, p.rollLengthMm + 3 / s, 0, wy + tick]);
+      extW2.points([p.rollWidthMm, p.rollLengthMm + 3 / s, p.rollWidthMm, wy + tick]);
+      lineW.points([0, wy, p.rollWidthMm, wy]);
+      txtW.fontSize(fz);
+      txtW.visible(wPx >= 56);
+      txtW.rotation(isVert ? 0 : 90);
+      if (isVert) {
+        txtW.position({ x: p.rollWidthMm / 2 - txtW.width() / 2, y: wy + 4 / s });
+      } else {
+        txtW.position({ x: p.rollWidthMm / 2 + fz * 0.5, y: wy + 6 / s });
+      }
+
+      // 长度尺寸置于左侧外侧（纵向 X<0, 注意避开待排区）或右侧外侧
+      const hx = -(p.showStaging ? 14 / s : off);
+      extH1.points([-3 / s, 0, hx - tick, 0]);
+      extH2.points([-3 / s, p.rollLengthMm, hx - tick, p.rollLengthMm]);
+      lineH.points([hx, 0, hx, p.rollLengthMm]);
+      txtH.fontSize(fz);
+      txtH.visible(hPx >= 56 && !p.showStaging);
+      txtH.rotation(isVert ? -90 : 0);
+      if (isVert) {
+        txtH.position({ x: hx - fz * 1.25, y: p.rollLengthMm / 2 + txtH.width() / 2 });
+      } else {
+        txtH.position({ x: hx - txtH.width() - 6 / s, y: p.rollLengthMm / 2 - fz * 0.6 });
+      }
+    };
+    syncCadDims();
+    refs.baseScaleNodesRef.current.push(syncCadDims);
   }
 
   const fitSig = `${p.rollWidthMm}x${p.rollLengthMm}-${p.vertical ? 'V' : 'H'}-${p.showStaging ? 'S' : 'N'}-${p.demands.map((d) => d.key).join(',')}`;

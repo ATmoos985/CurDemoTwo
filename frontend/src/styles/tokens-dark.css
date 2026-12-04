@@ -142,14 +142,9 @@
   color: #ffffff;
 }
 
-/* 画布工程网格暗色高对比度护眼底盘 */
+/* 画布工程视口暗色高对比度护眼底盘（自适应世界网格由 canvasGrid 绘制） */
 :root[data-theme="dark"] .wb-board-stage {
-  background-color: var(--canvas, #0d1524);
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-color: #0b1220;
 }
 
 :root[data-theme="dark"] .wb-board-zoom-pill {

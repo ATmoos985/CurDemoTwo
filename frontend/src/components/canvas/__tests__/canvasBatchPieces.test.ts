@@ -207,4 +207,93 @@ describe('高密度 Path2D 批直绘层（>=300 件自动切换，3000 件 <50ms
       y: tail.y
     });
   });
+
+  it('带内孔（holes）裁片在 Path2D 批直绘中使用 evenodd 填充并在孔洞内部穿透命中', () => {
+    const holedPieces: BoardPlacedPiece[] = [
+      {
+        id: 'H-1',
+        index: 0,
+        demandId: 1,
+        demandKey: 'D-1',
+        name: '镂空框件',
+        x: 100,
+        y: 100,
+        width: 200,
+        height: 200,
+        shape: {
+          type: 'POLYGON',
+          width: 200,
+          height: 200,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 200, y: 0 },
+            { x: 200, y: 200 },
+            { x: 0, y: 200 }
+          ],
+          holes: [
+            [
+              { x: 50, y: 50 },
+              { x: 150, y: 50 },
+              { x: 150, y: 150 },
+              { x: 50, y: 150 }
+            ]
+          ]
+        }
+      },
+      {
+        id: 'H-INNER',
+        index: 1,
+        demandId: 2,
+        demandKey: 'D-2',
+        name: '孔内套料小件',
+        x: 165,
+        y: 165,
+        width: 60,
+        height: 60,
+        shape: { type: 'RECTANGLE', width: 60, height: 60 }
+      }
+    ];
+
+    // 点击外框环带（120, 120）应命中外框 H-1
+    expect(hitTestBatchPieces(holedPieces, 120, 120)?.index).toBe(0);
+    // 点击孔洞内部未套料区域（155, 155）应穿透孔洞返回 null
+    expect(hitTestBatchPieces(holedPieces, 155, 155)).toBeNull();
+    // 点击孔洞内部套料小件（180, 180）应直接命中 H-INNER
+    expect(hitTestBatchPieces(holedPieces, 180, 180)?.index).toBe(1);
+
+    const fillRules: Array<string | undefined> = [];
+    const filledTexts: string[] = [];
+    class MockPath2D implements Path2DLike {
+      rect() {}
+      moveTo() {}
+      lineTo() {}
+      closePath() {}
+    }
+    const { ctx } = createMockCtx();
+    const origFill = ctx.fill;
+    ctx.fill = function (_path?: unknown, rule?: string) {
+      fillRules.push(rule);
+      return origFill.call(ctx);
+    };
+    ctx.save = () => {};
+    ctx.restore = () => {};
+    ctx.fillText = (txt: string) => {
+      filledTexts.push(txt);
+    };
+    ctx.font = '';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+
+    const scene = buildBatchPieceScene(holedPieces, undefined, MockPath2D);
+    drawBatchPiecesToContext(ctx, scene, {
+      scale: 0.6,
+      darkTheme: true,
+      wireframe: false,
+      enableLodLabels: true,
+      vertical: true
+    });
+
+    expect(fillRules).toContain('evenodd');
+    expect(filledTexts.some((t) => t.includes('镂空框件'))).toBe(true);
+  });
 });

@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 import type { BoardPoint } from './canvasTypes';
 import type { CameraState } from './canvasGeometry';
 import { drawScreenRulers, RULER_THICKNESS } from './canvasRuler';
+import { drawWorldCadGrid } from './canvasCadGrid';
 import type { BoardCanvasLiveProps, BoardCanvasRefs } from './canvasKonvaHelpers';
 import { renderOverlay, syncCulledPieces, updateFeedLineVisual } from './canvasDynamicOverlay';
 import {
@@ -23,6 +24,7 @@ export interface CameraController {
   getRollWorldRect: () => { x: number; y: number; width: number; height: number };
   syncAllRollGroupsTransform: () => void;
   stageToRollLocal: (stagePt: { x: number; y: number }) => BoardPoint | null;
+  drawGridNow: () => void;
   drawRulersNow: () => void;
   scheduleRulerDraw: () => void;
   applyCameraImmediate: () => void;
@@ -81,6 +83,39 @@ export function createCameraController(
     }
   };
 
+  const drawGridNow = () => {
+    const canvas = refs.gridCanvasRef.current;
+    const host = refs.hostRef.current;
+    if (!canvas || !host) return;
+    const p = propsRef.current;
+    const vw = host.clientWidth;
+    const vh = host.clientHeight;
+    if (!p.showGrid || vw <= 8 || vh <= 8) {
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.round(vw * dpr);
+    const targetH = Math.round(vh * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawWorldCadGrid(ctx, {
+      width: vw,
+      height: vh,
+      cam: refs.camRef.current,
+      rollOffset: refs.rollOffsetRef.current,
+      vertical: p.vertical,
+      dark: p.darkTheme,
+      showRulers: p.showDimensions
+    });
+  };
+
   const drawRulersNow = () => {
     const canvas = refs.rulerCanvasRef.current;
     const host = refs.hostRef.current;
@@ -112,6 +147,9 @@ export function createCameraController(
       rollLengthMm: p.rollLengthMm,
       vertical: p.vertical,
       cursorLocal: refs.cursorLocalRef.current,
+      cursorStage: refs.cursorStageRef.current,
+      showCrosshair: p.showCrosshair,
+      snapBadge: refs.snapHintRef.current?.label || (p.tool === 'measure' ? '测距' : null),
       dark: p.darkTheme,
       dpr
     });
@@ -172,6 +210,7 @@ export function createCameraController(
     refs.piecesLayerRef.current?.batchDraw();
     refs.toolpathLayerRef.current?.batchDraw();
     refs.dynamicLayerRef.current?.batchDraw();
+    drawGridNow();
     drawRulersNow();
 
     const relPct =
@@ -511,6 +550,7 @@ export function createCameraController(
     getRollWorldRect,
     syncAllRollGroupsTransform,
     stageToRollLocal,
+    drawGridNow,
     drawRulersNow,
     scheduleRulerDraw,
     applyCameraImmediate,

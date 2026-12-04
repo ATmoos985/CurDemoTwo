@@ -14,6 +14,7 @@ import type {
   WorkbenchBoardHandle
 } from './canvas/canvasTypes';
 import type { CameraState } from './canvas/canvasGeometry';
+import type { CadSnapResult, DragAlignGuidesResult } from './canvas/canvasSnap';
 import {
   isDocumentDarkTheme,
   syncPieceHighlightState,
@@ -71,11 +72,16 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
   interactivePieces = true,
   vertical = true,
   tool = 'pan',
+  renderStyle = 'filled',
+  showGrid = true,
+  showCrosshair = true,
   showDimensions,
   showPath,
   highlightedDemandKey,
   selectedPieceIndex,
   ariaLabel = '二维交互排料工作台画布',
+  onToggleTool,
+  onToggleRenderStyle,
   onDropStagingPiece,
   onMovePlacedPiece,
   onNudgePlacedPiece,
@@ -97,6 +103,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
   boardRef
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const gridCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rulerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dragFeedback, setDragFeedback] = useState<DragFeedbackState | null>(null);
   const [zoomPct, setZoomPct] = useState<number>(100);
@@ -150,6 +157,9 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
   });
   const rollOffsetRef = useRef<BoardPoint>({ x: 0, y: 0 });
   const cursorLocalRef = useRef<BoardPoint | null>(null);
+  const cursorStageRef = useRef<BoardPoint | null>(null);
+  const snapHintRef = useRef<CadSnapResult | null>(null);
+  const dragGuidesRef = useRef<DragAlignGuidesResult | null>(null);
   const stagingOffsetsRef = useRef<Map<string, BoardPoint>>(new Map());
   const stagingBoundsRef = useRef<{ x: number; y: number; width: number; height: number }>({
     x: 0,
@@ -170,6 +180,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
 
   const refs: BoardCanvasRefs = {
     hostRef,
+    gridCanvasRef,
     rulerCanvasRef,
     stageRef,
     baseLayerRef,
@@ -194,6 +205,9 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     camRef,
     rollOffsetRef,
     cursorLocalRef,
+    cursorStageRef,
+    snapHintRef,
+    dragGuidesRef,
     stagingOffsetsRef,
     stagingBoundsRef,
     didInitialFitRef,
@@ -231,11 +245,16 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     interactivePieces,
     vertical,
     tool,
+    renderStyle,
+    showGrid,
+    showCrosshair,
     showDimensions,
     showPath,
     highlightedDemandKey,
     selectedPieceIndex,
     darkTheme,
+    onToggleTool,
+    onToggleRenderStyle,
     onDropStagingPiece,
     onMovePlacedPiece,
     onNudgePlacedPiece,
@@ -314,11 +333,13 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     if (host) {
       host.style.cursor = tool === 'defect' || tool === 'measure' ? 'crosshair' : '';
     }
-    if (tool !== 'measure' && measureLineRef.current) {
+    if (tool !== 'measure' && (measureLineRef.current || snapHintRef.current)) {
       measureLineRef.current = null;
+      snapHintRef.current = null;
       renderOverlay(refs, propsRef);
     }
-  }, [tool]);
+    cam.scheduleRulerDraw();
+  }, [tool, cam]);
 
   // 键盘快捷键
   useEffect(() => attachWorkbenchKeyboard(propsRef), []);
@@ -336,9 +357,11 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     zones,
     rollShape,
     showStaging,
+    showDimensions,
     interactivePieces,
     vertical,
     tool,
+    renderStyle,
     darkTheme
   ]);
 
@@ -352,6 +375,8 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     interactivePieces,
     vertical,
     tool,
+    renderStyle,
+    darkTheme,
     rollWidthMm,
     rollLengthMm,
     trimStartMm,
@@ -381,18 +406,24 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     updateFeedLineVisual(refs, propsRef, true);
   }, [feedPositionMm, rollWidthMm, rollLengthMm, vertical]);
 
-  // 尺寸标尺开关或暗色主题切换时重绘屏幕固定标尺
+  // 尺寸标尺、自适应世界网格或暗色主题/准星切换时重绘
   useEffect(() => {
+    cam.drawGridNow();
     cam.drawRulersNow();
-  }, [showDimensions, darkTheme, vertical, rollWidthMm, rollLengthMm, cam]);
+  }, [showGrid, showDimensions, showCrosshair, darkTheme, vertical, rollWidthMm, rollLengthMm, cam]);
 
   // 轻量级高亮与选中视觉切换
   useEffect(() => {
-    syncPieceHighlightState(refs, selectedPieceIndex, highlightedDemandKey);
-  }, [highlightedDemandKey, selectedPieceIndex, placedPieces, demands]);
+    syncPieceHighlightState(refs, selectedPieceIndex, highlightedDemandKey, darkTheme);
+  }, [highlightedDemandKey, selectedPieceIndex, placedPieces, demands, darkTheme, renderStyle]);
 
   return (
     <div className="wb-board-stage" aria-label={ariaLabel}>
+      <canvas
+        ref={gridCanvasRef}
+        className="wb-board-grid-canvas"
+        aria-hidden="true"
+      />
       <div ref={hostRef} className="wb-board-konva-host" tabIndex={0} />
       <canvas
         ref={rulerCanvasRef}

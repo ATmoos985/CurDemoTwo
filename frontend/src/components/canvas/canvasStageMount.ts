@@ -5,6 +5,7 @@ import { computeTouchPinchTransform, round1 } from './canvasGeometry';
 import type { BoardCanvasLiveProps, BoardCanvasRefs } from './canvasKonvaHelpers';
 import type { CameraController } from './canvasCamera';
 import { renderOverlay } from './canvasDynamicOverlay';
+import { applyOrthoLock, findCadSnapPoint } from './canvasSnap';
 import {
   dispatchBatchPiecePointerAction,
   hitTestBatchPieces,
@@ -109,6 +110,7 @@ export function mountWorkbenchStage(
     piecesLayer.batchDraw();
     toolpathLayer.batchDraw();
     dynamicLayer.batchDraw();
+    cam.drawGridNow();
     cam.scheduleRulerDraw();
   });
   baseRollGroup.on('dragend', (e: any) => {
@@ -169,7 +171,17 @@ export function mountWorkbenchStage(
     if (isLeft && curTool === 'measure') {
       const local = cam.stageToRollLocal(stagePt);
       if (local) {
-        refs.measureLineRef.current = { p1: local, p2: local };
+        const pCur = propsRef.current;
+        const snap = findCadSnapPoint(local, {
+          scale: refs.camRef.current.scale,
+          rollWidthMm: pCur.rollWidthMm,
+          rollLengthMm: pCur.rollLengthMm,
+          occupiedLengthMm: pCur.occupiedLengthMm,
+          placedPieces: pCur.placedPieces
+        });
+        const anchorPt = snap ? snap.point : { x: round1(local.x), y: round1(local.y) };
+        refs.snapHintRef.current = snap;
+        refs.measureLineRef.current = { p1: anchorPt, p2: anchorPt };
         activeToolDrag = { kind: 'measure', pointerId: evt.pointerId };
         renderOverlay(refs, propsRef);
         propsRef.current.onInteract?.();
@@ -263,8 +275,22 @@ export function mountWorkbenchStage(
       const local = cam.stageToRollLocal(getPointerFromClient(evt.clientX, evt.clientY));
       if (!local) return;
       if (activeToolDrag.kind === 'measure' && refs.measureLineRef.current) {
-        refs.measureLineRef.current = { ...refs.measureLineRef.current, p2: local };
+        const pCur = propsRef.current;
+        const snap = findCadSnapPoint(local, {
+          scale: refs.camRef.current.scale,
+          rollWidthMm: pCur.rollWidthMm,
+          rollLengthMm: pCur.rollLengthMm,
+          occupiedLengthMm: pCur.occupiedLengthMm,
+          placedPieces: pCur.placedPieces
+        });
+        refs.snapHintRef.current = snap;
+        let p2 = snap ? snap.point : { x: round1(local.x), y: round1(local.y) };
+        if (!snap && evt.shiftKey) {
+          p2 = applyOrthoLock(refs.measureLineRef.current.p1, p2);
+        }
+        refs.measureLineRef.current = { ...refs.measureLineRef.current, p2 };
         renderOverlay(refs, propsRef);
+        cam.scheduleRulerDraw();
       } else if (activeToolDrag.kind === 'defect' && refs.defectDraftRef.current) {
         refs.defectDraftRef.current = { ...refs.defectDraftRef.current, p2: clampToRoll(local) };
         renderOverlay(refs, propsRef);
@@ -371,11 +397,17 @@ export function mountWorkbenchStage(
   stage.on('mousemove pointermove', () => {
     const pt = stage.getPointerPosition();
     if (!pt) {
+      refs.cursorStageRef.current = null;
       refs.cursorLocalRef.current = null;
+      if (refs.snapHintRef.current) {
+        refs.snapHintRef.current = null;
+        renderOverlay(refs, propsRef);
+      }
       propsRef.current.onCursorMove?.(null);
       cam.scheduleRulerDraw();
       return;
     }
+    refs.cursorStageRef.current = { x: pt.x, y: pt.y };
     const local = cam.stageToRollLocal(pt);
     const p = propsRef.current;
     if (
@@ -389,14 +421,40 @@ export function mountWorkbenchStage(
       refs.cursorLocalRef.current = rounded;
       propsRef.current.onCursorMove?.(rounded);
     } else {
-      refs.cursorLocalRef.current = null;
+      refs.cursorLocalRef.current = local ? { x: round1(local.x), y: round1(local.y) } : null;
       propsRef.current.onCursorMove?.(null);
+    }
+
+    if (p.tool === 'measure' && local && !activeToolDrag) {
+      const snap = findCadSnapPoint(local, {
+        scale: refs.camRef.current.scale,
+        rollWidthMm: p.rollWidthMm,
+        rollLengthMm: p.rollLengthMm,
+        occupiedLengthMm: p.occupiedLengthMm,
+        placedPieces: p.placedPieces
+      });
+      const prev = refs.snapHintRef.current;
+      const changed =
+        Boolean(snap) !== Boolean(prev) ||
+        (snap && prev && (snap.point.x !== prev.point.x || snap.point.y !== prev.point.y || snap.kind !== prev.kind));
+      if (changed) {
+        refs.snapHintRef.current = snap;
+        renderOverlay(refs, propsRef);
+      }
+    } else if (p.tool !== 'measure' && refs.snapHintRef.current) {
+      refs.snapHintRef.current = null;
+      renderOverlay(refs, propsRef);
     }
     cam.scheduleRulerDraw();
   });
 
   stage.on('mouseleave', () => {
+    refs.cursorStageRef.current = null;
     refs.cursorLocalRef.current = null;
+    if (refs.snapHintRef.current) {
+      refs.snapHintRef.current = null;
+      renderOverlay(refs, propsRef);
+    }
     propsRef.current.onCursorMove?.(null);
     cam.scheduleRulerDraw();
   });

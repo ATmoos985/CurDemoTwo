@@ -141,16 +141,45 @@ export function renderToolpathLayer(
         );
       }
 
+      const cutColor = isCurrent ? '#f97316' : isDone ? '#e11d48' : 'rgba(225, 29, 72, 0.24)';
       pathGroup.add(
         new Konva.Line({
           points: [seg.cutStart.x, seg.cutStart.y, seg.cutEnd.x, seg.cutEnd.y],
-          stroke: isCurrent ? '#f97316' : isDone ? '#e11d48' : 'rgba(225, 29, 72, 0.22)',
+          stroke: cutColor,
           strokeWidth: isCurrent ? 3.2 : isDone ? 1.6 : 1,
           dash: isCurrent ? undefined : isDone ? (isSimMode ? undefined : [6, 4]) : [3, 4],
           strokeScaleEnabled: false,
           listening: false
         })
       );
+
+      // CAM 走刀方向中点矢量箭头（清晰标识每刀起止方向）
+      if ((isDone || isCurrent) && seg.cutDistMm >= 12 && segments.length <= 450) {
+        const mx = (seg.cutStart.x + seg.cutEnd.x) / 2;
+        const my = (seg.cutStart.y + seg.cutEnd.y) / 2;
+        const angDeg = (Math.atan2(seg.cutEnd.y - seg.cutStart.y, seg.cutEnd.x - seg.cutStart.x) * 180) / Math.PI;
+        const arrowNode = new Konva.Line({
+          x: mx,
+          y: my,
+          rotation: angDeg,
+          points: [-5, -3.5, 2, 0, -5, 3.5],
+          stroke: cutColor,
+          strokeWidth: isCurrent ? 2 : 1.4,
+          strokeScaleEnabled: false,
+          lineCap: 'round',
+          lineJoin: 'round',
+          listening: false
+        });
+        pathGroup.add(arrowNode);
+        const syncArrow = () => {
+          const s = Math.max(0.002, refs.camRef.current.scale);
+          arrowNode.visible(seg.cutDistMm * s >= 24);
+          const sc = 1 / s;
+          arrowNode.scale({ x: sc, y: sc });
+        };
+        syncArrow();
+        refs.toolpathScaleNodesRef.current.push(syncArrow);
+      }
 
       if (isCurrent) {
         const headHalo = new Konva.Circle({

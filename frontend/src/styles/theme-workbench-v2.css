@@ -624,17 +624,21 @@
 .studio-2d-page.wb-v2 .studio-center .ctool {
   flex: none;
   min-height: 34px;
-  height: 34px;
-  padding: 3px 8px;
+  height: auto;
+  padding: 4px 8px;
   background: var(--cp-surface);
   border-bottom: 1px solid var(--cp-divider);
   color: var(--cp-ink-2);
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 4px 6px;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
+}
+
+.studio-2d-page.wb-v2 .studio-center .ctool .ctool-group {
+  flex-wrap: wrap;
 }
 
 .studio-2d-page.wb-v2 .studio-center .ctool::-webkit-scrollbar {

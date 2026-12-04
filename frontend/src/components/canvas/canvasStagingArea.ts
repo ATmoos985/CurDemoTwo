@@ -1,6 +1,6 @@
 import type { MutableRefObject } from 'react';
 import Konva from '../../vendor/konva';
-import { computeStagingLayout, round1 } from './canvasGeometry';
+import { computeStagingLayout, round1, styleForDemand } from './canvasGeometry';
 import {
   computeSnappedRollPosition,
   createLabelUpdater,
@@ -52,12 +52,12 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
       y: staging.bounds.y,
       width: staging.bounds.width,
       height: staging.bounds.height,
-      fill: p0.darkTheme ? 'rgba(30, 41, 59, 0.55)' : 'rgba(255, 255, 255, 0.42)',
-      stroke: p0.darkTheme ? 'rgba(148, 163, 184, 0.25)' : 'rgba(15, 23, 42, 0.16)',
-      strokeWidth: 1.2,
-      dash: [6, 5],
+      fill: p0.darkTheme ? 'rgba(15, 23, 42, 0.52)' : 'rgba(255, 255, 255, 0.45)',
+      stroke: p0.darkTheme ? 'rgba(148, 163, 184, 0.28)' : 'rgba(51, 65, 85, 0.24)',
+      strokeWidth: 1.1,
+      dash: [6, 4],
       strokeScaleEnabled: false,
-      cornerRadius: 8,
+      cornerRadius: 3,
       listening: false
     })
   );
@@ -116,20 +116,22 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
     const startX = savedPos ? savedPos.x : item.x;
     const startY = savedPos ? savedPos.y : item.y;
 
+    const itemStyle = p0.darkTheme
+      ? styleForDemand(item.demandId, 0, false, true)
+      : item.style;
+    const isWire = p0.renderStyle === 'wireframe';
+
     const pieceGroup = new Konva.Group({
       x: startX,
       y: startY,
-      draggable: p0.interactivePieces
+      draggable: p0.interactivePieces && p0.tool !== 'measure' && p0.tool !== 'defect'
     });
 
     const bodyNode = makeShapeNode(Konva, item.shape, item.width, item.height, {
-      fill: item.style.fill,
-      stroke: item.style.stroke,
-      strokeWidth: 1.4,
-      shadowColor: 'rgba(15, 23, 42, 0.08)',
-      shadowBlur: 5,
-      shadowOffsetY: 2,
-      shadowEnabled: true
+      fill: isWire ? 'rgba(15, 23, 42, 0.002)' : itemStyle.fill,
+      stroke: itemStyle.stroke,
+      strokeWidth: isWire ? 1.25 : 1.4,
+      shadowEnabled: false
     });
     pieceGroup.add(bodyNode);
 
@@ -140,7 +142,7 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
       `${Math.round(item.width)}×${Math.round(item.height)}`,
       item.width,
       item.height,
-      item.style.text,
+      itemStyle.text,
       false,
       refs.camRef,
       propsRef
@@ -178,7 +180,7 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
       node: pieceGroup,
       outline: bodyNode,
       demandKey: item.demandKey,
-      baseStroke: item.style.stroke,
+      baseStroke: itemStyle.stroke,
       placedIndex: null,
       layerKind: 'base'
     });
@@ -262,18 +264,17 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
             setDragFeedback({ tone: 'err', text: check.reason });
           }
         } else {
-          bodyNode.stroke(item.style.stroke);
-          bodyNode.strokeWidth(1.5);
+          bodyNode.stroke(itemStyle.stroke);
+          bodyNode.strokeWidth(isWire ? 1.25 : 1.4);
           setDragFeedback(null);
         }
       });
       pieceGroup.on('dragend', (e: any) => {
         e.cancelBubble = true;
         host.style.cursor = '';
-        bodyNode.shadowBlur(5);
-        bodyNode.shadowColor('rgba(15, 23, 42, 0.08)');
-        bodyNode.stroke(item.style.stroke);
-        bodyNode.strokeWidth(1.4);
+        bodyNode.shadowEnabled(false);
+        bodyNode.stroke(itemStyle.stroke);
+        bodyNode.strokeWidth(isWire ? 1.25 : 1.4);
         setDragFeedback(null);
 
         const p = propsRef.current;
