@@ -28,6 +28,7 @@ import { SettingsCraftTab } from './settings/SettingsCraftTab';
 import { SettingsRemnantTab } from './settings/SettingsRemnantTab';
 import { SettingsEnginesTab } from './settings/SettingsEnginesTab';
 import { SettingsIntegrationTab } from './settings/SettingsIntegrationTab';
+import { SettingsAiMcpTab } from './settings/SettingsAiMcpTab';
 
 const UsersAdminPage = lazy(() =>
   import('../pages/UsersAdminPage').then((m) => ({ default: m.UsersAdminPage }))
@@ -58,6 +59,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     remnant: null,
     engines: null,
     integration: null,
+    'ai-mcp': null,
     users: null,
     audit: null
   });
@@ -67,6 +69,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     remnant: null,
     engines: null,
     integration: null,
+    'ai-mcp': null,
     users: null,
     audit: null
   });
@@ -399,7 +402,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return countChangedFields(normalizedDraft, storeSettings);
   }, [draft, storeSettings]);
 
-  const isRealtimeTab = activeTab === 'users' || activeTab === 'audit';
+  const isRealtimeTab = activeTab === 'ai-mcp' || activeTab === 'users' || activeTab === 'audit';
   const activeTabMeta = visibleTabs.find((t) => t.id === activeTab) || visibleTabs[0];
 
   const searchHits = useMemo(() => {
@@ -679,6 +682,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   patchDraft={patchDraft}
                   healthInfo={healthInfo}
                   highlightedRowId={highlightedRowId}
+                  onSwitchTab={(tab) => setActiveTab(tab)}
+                />
+                <SettingsAiMcpTab
+                  panelRef={(el) => {
+                    panelRefs.current['ai-mcp'] = el;
+                  }}
+                  open={open}
+                  active={activeTab === 'ai-mcp'}
+                  auth={auth}
+                  onClose={() => dialogRef.current?.close()}
+                  highlightedRowId={highlightedRowId}
                 />
 
                 <div
@@ -724,7 +738,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {isRealtimeTab ? (
             <>
               <span className="muted" style={{ fontSize: 12 }}>
-                安全台账与操作审计实时落库生效，无需点击参数保存
+                {activeTab === 'ai-mcp'
+                  ? 'AI 客户端连接配置与握手校验即时写入生效，无需点击参数保存'
+                  : '安全台账与操作审计实时落库生效，无需点击参数保存'}
               </span>
               <div className="sc-foot-mid" role="status">
                 {changedCount > 0 && (

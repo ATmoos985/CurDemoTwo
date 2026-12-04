@@ -777,7 +777,215 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   background: var(--cp-surface-hover);
 }
 
-/* 10. 响应式适配 */
+/* 10. AI 与 MCP 设置页签专属样式（全部复用 --cp-* 变量，支持浅/暗双主题） */
+.sc-ai-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sc-ai-banner {
+  margin: 0 18px 10px;
+  padding: 9px 12px;
+  border-radius: var(--cp-radius-ctrl);
+  border-left: 3px solid var(--cp-accent);
+  background: var(--cp-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--cp-ink);
+}
+
+.sc-ai-banner span {
+  font-size: 11.5px;
+  color: var(--cp-ink-2);
+  word-break: break-all;
+}
+
+.sc-ai-banner.is-ok {
+  border-left-color: var(--ok);
+  background: var(--ok-bg);
+}
+
+.sc-ai-banner.is-warn {
+  border-left-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.sc-ai-banner.is-err {
+  border-left-color: var(--err);
+  background: var(--err-bg);
+}
+
+.sc-ai-presets-wrap {
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--cp-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sc-ai-presets-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sc-ai-presets-head strong {
+  font-size: 12.5px;
+  color: var(--cp-ink);
+}
+
+.sc-ai-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sc-ai-preset-chip {
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: var(--cp-radius-ctrl);
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-subtle);
+  color: var(--cp-ink);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sc-ai-preset-chip:hover {
+  border-color: var(--cp-border-strong);
+  background: var(--cp-surface-hover);
+}
+
+.sc-ai-preset-chip.is-active {
+  border-color: var(--cp-accent);
+  background: var(--cp-accent-soft);
+}
+
+.sc-ai-preset-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.sc-ai-preset-chip small {
+  font-size: 11px;
+  color: var(--cp-ink-3);
+  line-height: 1.4;
+}
+
+.sc-ai-client-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 18px 16px;
+  gap: 8px;
+}
+
+.sc-ai-client-card {
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-ctrl);
+  background: var(--cp-surface-subtle);
+  overflow: hidden;
+}
+
+.sc-ai-client-card.is-connected {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--cp-border));
+}
+
+.sc-ai-client-main {
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sc-ai-client-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sc-ai-client-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sc-ai-client-title-row strong {
+  font-size: 13px;
+  color: var(--cp-ink);
+}
+
+.sc-ai-client-path {
+  font-size: 11px;
+  color: var(--cp-ink-3);
+  word-break: break-all;
+}
+
+.sc-ai-client-preview {
+  border-top: 1px solid var(--cp-divider);
+  padding: 10px 12px;
+  background: var(--cp-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sc-ai-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--cp-ink-2);
+}
+
+.sc-ai-code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--cp-radius-ctrl);
+  border: 1px solid var(--cp-border);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-height: 220px;
+}
+
+.sc-ai-cloud-panel {
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--cp-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sc-ai-fold-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* 11. 响应式适配 */
 @media (max-width: 820px) {
   dialog.settings-center-dialog .sc-body,
   dialog.mp-account-dialog .mp-account-body {
@@ -793,7 +1001,8 @@ dialog.mp-account-dialog .mp-account-scroll > * {
   .sc-search-box {
     width: 150px;
   }
-  .mp-cfg-vis-grid {
+  .mp-cfg-vis-grid,
+  .sc-ai-preset-grid {
     grid-template-columns: 1fr;
   }
 }

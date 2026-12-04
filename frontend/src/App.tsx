@@ -123,6 +123,7 @@ const VALID_SETTINGS_TABS: SettingsTabId[] = [
   'remnant',
   'engines',
   'integration',
+  'ai-mcp',
   'users',
   'audit'
 ];

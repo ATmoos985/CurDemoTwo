@@ -813,6 +813,39 @@ class AuthSecurityFilterTests {
         assertEquals(401, invoke(filter, "GET", "/api/v2/capabilities", guestBearer).getStatus());
     }
 
+    @Test
+    void mcpLocalEndpointsRestrictAccessToAdminAndPlannerOnly() throws Exception {
+        InMemorySecurityCredentialStore store = new InMemorySecurityCredentialStore();
+        AuthService service = new AuthService(true, TEST_SECRET, "", 12, Clock.systemUTC(), store);
+        AuthSecurityFilter filter = new AuthSecurityFilter(service, 2_097_152L, 600, Clock.systemUTC());
+        SecurityAdminService adminService = new SecurityAdminService(store, service);
+
+        String adminToken = "Bearer " + service.authenticate("admin", "admin123").orElseThrow().token();
+        String plannerToken = "Bearer " + service.authenticate("planner", "planner123").orElseThrow().token();
+        String operatorToken = "Bearer " + service.authenticate("operator", "operator123").orElseThrow().token();
+        String inspectorToken = "Bearer " + service.authenticate("inspector", "inspector123").orElseThrow().token();
+        String warehouseToken = "Bearer " + service.authenticate("warehouse", "warehouse123").orElseThrow().token();
+        String demoToken = "Bearer " + service.authenticate("demo", "demo123").orElseThrow().token();
+        String agentToken = "Bearer " + adminService.issueAgent(
+                "MCPAgent", List.of("DEMAND_READ", "INVENTORY_READ", "PLAN_COMPUTE", "DRAFT_WRITE", "DEMAND_WRITE"),
+                "test", 24L, "admin"
+        ).token();
+
+        for (String allowed : List.of(adminToken, plannerToken)) {
+            assertEquals(200, invoke(filter, "GET", "/api/v2/mcp/local/status", allowed).getStatus());
+            assertEquals(200, invoke(filter, "POST", "/api/v2/mcp/local/connect", allowed).getStatus());
+            assertEquals(200, invoke(filter, "POST", "/api/v2/mcp/local/disconnect", allowed).getStatus());
+            assertEquals(200, invoke(filter, "POST", "/api/v2/mcp/local/probe", allowed).getStatus());
+        }
+
+        for (String denied : List.of(operatorToken, inspectorToken, warehouseToken, demoToken, agentToken)) {
+            assertEquals(403, invoke(filter, "GET", "/api/v2/mcp/local/status", denied).getStatus());
+            assertEquals(403, invoke(filter, "POST", "/api/v2/mcp/local/connect", denied).getStatus());
+            assertEquals(403, invoke(filter, "POST", "/api/v2/mcp/local/disconnect", denied).getStatus());
+            assertEquals(403, invoke(filter, "POST", "/api/v2/mcp/local/probe", denied).getStatus());
+        }
+    }
+
     private MockHttpServletResponse invoke(AuthSecurityFilter filter, String method, String uri, String authHeader) throws Exception {
         var req = new MockHttpServletRequest(method, uri);
         if (authHeader != null) {

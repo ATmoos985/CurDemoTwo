@@ -20,6 +20,7 @@ export type SettingsTabId =
   | 'remnant'
   | 'engines'
   | 'integration'
+  | 'ai-mcp'
   | 'users'
   | 'audit';
 export type SlittingProfile = 'FAST' | 'QUALITY';

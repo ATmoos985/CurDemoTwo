@@ -1,6 +1,15 @@
 import type { AgentScopeCode } from './rbacPermissions';
 
-export type McpClientKind = 'codex' | 'claude' | 'cursor' | 'pi' | 'http';
+export type McpClientKind =
+  | 'codex'
+  | 'claude'
+  | 'claude-code'
+  | 'workbuddy'
+  | 'cursor'
+  | 'pi'
+  | 'http';
+
+export type McpCloudClientKind = 'codex' | 'claude-code' | 'workbuddy' | 'cursor' | 'claude';
 
 export type McpToolScenario = 'INSIGHT' | 'COMPUTE' | 'ORCHESTRATION' | 'DEMAND_WRITE';
 
@@ -159,10 +168,24 @@ export const MCP_CLIENTS: readonly McpClientDefinition[] = [
     description: 'Claude Desktop 本机 stdio MCP 客户端配置'
   },
   {
+    id: 'claude-code',
+    label: 'Claude Code',
+    format: 'JSON',
+    configPathHint: '~/.claude.json（Windows：%USERPROFILE%\\.claude.json）',
+    description: 'Claude Code CLI 本机 stdio MCP 配置（type: "stdio"）'
+  },
+  {
+    id: 'workbuddy',
+    label: 'WorkBuddy',
+    format: 'JSON',
+    configPathHint: '~/.workbuddy/mcp.json（Windows：%USERPROFILE%\\.workbuddy\\mcp.json）',
+    description: 'WorkBuddy 桌面端本机 stdio MCP 配置（自动启用的 cutting 服务）'
+  },
+  {
     id: 'cursor',
     label: 'Cursor',
     format: 'JSON',
-    configPathHint: '<项目根目录>/.cursor/mcp.json（或 ~/.cursor/mcp.json）',
+    configPathHint: '~/.cursor/mcp.json（或 <项目根目录>/.cursor/mcp.json）',
     description: 'Cursor IDE 集成 MCP 工具配置文件'
   },
   {
@@ -176,7 +199,7 @@ export const MCP_CLIENTS: readonly McpClientDefinition[] = [
     id: 'http',
     label: 'Streamable HTTP',
     format: 'SHELL',
-    configPathHint: '本机或受控内网终端启动脚本（默认 POST http://127.0.0.1:3080/mcp）',
+    configPathHint: '本机或云端服务器终端启动脚本（默认 POST http://127.0.0.1:3080/mcp）',
     description: '基于 Node 22 原生 HTTP 的受保护 Streamable HTTP 服务端启动命令'
   }
 ];
@@ -583,19 +606,36 @@ export function generateMcpClientConfig(input: GenerateMcpConfigInput): Generate
     );
     configText = shellLines.join('\n');
   } else {
-    const serverEntry: Record<string, unknown> =
-      input.client === 'pi'
-        ? {
-            transport: 'stdio',
-            command: 'node',
-            args: [entryScript],
-            env: envMap
-          }
-        : {
-            command: 'node',
-            args: [entryScript],
-            env: envMap
-          };
+    let serverEntry: Record<string, unknown>;
+    if (input.client === 'pi') {
+      serverEntry = {
+        transport: 'stdio',
+        command: 'node',
+        args: [entryScript],
+        env: envMap
+      };
+    } else if (input.client === 'workbuddy') {
+      serverEntry = {
+        type: 'stdio',
+        command: 'node',
+        args: [entryScript],
+        env: envMap,
+        disabled: false
+      };
+    } else if (input.client === 'claude-code') {
+      serverEntry = {
+        type: 'stdio',
+        command: 'node',
+        args: [entryScript],
+        env: envMap
+      };
+    } else {
+      serverEntry = {
+        command: 'node',
+        args: [entryScript],
+        env: envMap
+      };
+    }
     configText = JSON.stringify(
       {
         mcpServers: {
@@ -624,5 +664,140 @@ export function generateMcpClientConfig(input: GenerateMcpConfigInput): Generate
     warnings,
     normalizedOrigin: loopback.origin,
     loopbackValid: loopback.valid
+  };
+}
+
+export interface GenerateCloudMcpConfigInput {
+  client: McpCloudClientKind;
+  endpointUrl: string;
+  mcpApiToken: string;
+  agentToken?: string;
+  revealToken?: boolean;
+}
+
+export interface GeneratedCloudMcpConfigResult {
+  client: McpCloudClientKind;
+  format: 'TOML' | 'JSON';
+  configText: string;
+  endpointUrl: string;
+  warnings: string[];
+}
+
+export function generateCloudMcpClientConfig(
+  input: GenerateCloudMcpConfigInput
+): GeneratedCloudMcpConfigResult {
+  const rawUrl = String(input.endpointUrl || '').trim() || 'https://cutplan.example.com/mcp';
+  const warnings: string[] = [];
+  let normalizedUrl = rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    normalizedUrl = parsed.toString().replace(/\/+$/, '');
+    if (parsed.protocol !== 'https:') {
+      warnings.push('云端生产部署建议通过 HTTPS 反向代理（Caddy/Nginx）对外暴露 /mcp 端点');
+    }
+  } catch {
+    warnings.push('云端 MCP 地址格式无效，请输入完整 URL，例如 https://cutplan.example.com/mcp');
+  }
+
+  const rawMcpToken = String(input.mcpApiToken || '').trim();
+  if (rawMcpToken.length < 16) {
+    warnings.push('MCP_API_TOKEN 长度须至少 16 位字符，否则 Streamable HTTP 服务将拒绝启动');
+  }
+  const shownMcpToken = rawMcpToken
+    ? input.revealToken !== false
+      ? rawMcpToken
+      : maskSecretToken(rawMcpToken)
+    : '<至少16位 MCP_API_TOKEN>';
+
+  const rawAgentToken = String(input.agentToken || '').trim();
+  const shownAgentToken = rawAgentToken
+    ? input.revealToken !== false
+      ? rawAgentToken
+      : maskSecretToken(rawAgentToken)
+    : '';
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${shownMcpToken}`
+  };
+  if (shownAgentToken) {
+    headers['X-Cutting-Agent-Token'] = shownAgentToken;
+  }
+
+  if (input.client === 'codex') {
+    const lines = [
+      '[mcp_servers.cutting]',
+      `url = ${JSON.stringify(normalizedUrl)}`,
+      '',
+      '[mcp_servers.cutting.http_headers]'
+    ];
+    for (const [k, v] of Object.entries(headers)) {
+      lines.push(`${k} = ${JSON.stringify(v)}`);
+    }
+    return {
+      client: input.client,
+      format: 'TOML',
+      configText: lines.join('\n'),
+      endpointUrl: normalizedUrl,
+      warnings
+    };
+  }
+
+  if (input.client === 'claude') {
+    const remoteArgs = [
+      '-y',
+      'mcp-remote',
+      normalizedUrl,
+      '--header',
+      `Authorization: Bearer ${shownMcpToken}`
+    ];
+    if (shownAgentToken) {
+      remoteArgs.push('--header', `X-Cutting-Agent-Token: ${shownAgentToken}`);
+    }
+    return {
+      client: input.client,
+      format: 'JSON',
+      configText: JSON.stringify(
+        {
+          mcpServers: {
+            cutting: {
+              command: 'npx',
+              args: remoteArgs
+            }
+          }
+        },
+        null,
+        2
+      ),
+      endpointUrl: normalizedUrl,
+      warnings
+    };
+  }
+
+  const entry: Record<string, unknown> = {
+    type: input.client === 'workbuddy' || input.client === 'claude-code' ? 'http' : undefined,
+    url: normalizedUrl,
+    headers
+  };
+  if (entry.type === undefined) {
+    delete entry.type;
+  }
+  if (input.client === 'workbuddy') {
+    entry.disabled = false;
+  }
+
+  return {
+    client: input.client,
+    format: 'JSON',
+    configText: JSON.stringify(
+      {
+        mcpServers: {
+          cutting: entry
+        }
+      },
+      null,
+      2
+    ),
+    endpointUrl: normalizedUrl,
+    warnings
   };
 }

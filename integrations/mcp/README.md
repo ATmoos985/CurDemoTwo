@@ -31,6 +31,8 @@ npm test --prefix integrations/mcp
 
 ## 各本机 Harness 一键接入配置（连接 `http://127.0.0.1:8080`）
 
+> **推荐方式（设置页一键连接）**：打开系统右上角 **设置 → AI 与 MCP 连接**，即可直接对 **Codex CLI / Claude Desktop / Claude Code / WorkBuddy / Cursor** 点击“一键连接”自动写入本机配置文件，并点击“实测握手”验证 25 工具发现；若未来迁移至云端服务器，可切换至该页签中的「云端服务器（Streamable HTTP）」模式。
+
 请将示例中的 `/abs/path/to/CurDemoTwo` 替换为你的本机仓库绝对路径（Windows 路径可用正斜杠 `C:/path/to/CurDemoTwo`）。
 
 > **认证令牌说明（`CUTTING_AGENT_TOKEN` / `X-Cutting-Agent-Token`）**：
@@ -117,7 +119,52 @@ CUTTING_MCP_ALLOW_DEMAND_WRITE = "true"
 }
 ```
 
-### 5. 可选本机/内网 Streamable HTTP 模式（强制 Bearer 鉴权）
+### 5. WorkBuddy（`~/.workbuddy/mcp.json`）
+
+```json
+{
+  "mcpServers": {
+    "cutting": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/abs/path/to/CurDemoTwo/integrations/mcp/src/index.mjs"],
+      "env": {
+        "CUTTING_API_URL": "http://127.0.0.1:8080",
+        "CUTTING_AGENT_TOKEN": "<开启企业认证时填入受限Agent令牌；免登模式可留空>",
+        "CUTTING_MCP_COMPUTE": "true",
+        "CUTTING_MCP_BUSINESS_READ": "true",
+        "CUTTING_MCP_ALLOW_DRAFT_SCHEME": "true",
+        "CUTTING_MCP_ALLOW_DEMAND_WRITE": "false"
+      },
+      "disabled": false
+    }
+  }
+}
+```
+
+### 6. Claude Code（`~/.claude.json`）
+
+```json
+{
+  "mcpServers": {
+    "cutting": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/abs/path/to/CurDemoTwo/integrations/mcp/src/index.mjs"],
+      "env": {
+        "CUTTING_API_URL": "http://127.0.0.1:8080",
+        "CUTTING_AGENT_TOKEN": "<开启企业认证时填入受限Agent令牌；免登模式可留空>",
+        "CUTTING_MCP_COMPUTE": "true",
+        "CUTTING_MCP_BUSINESS_READ": "true",
+        "CUTTING_MCP_ALLOW_DRAFT_SCHEME": "true",
+        "CUTTING_MCP_ALLOW_DEMAND_WRITE": "false"
+      }
+    }
+  }
+}
+```
+
+### 7. 可选本机/云端 Streamable HTTP 模式（强制 Bearer 鉴权）
 
 当 `MCP_TRANSPORT=http` 时启动 HTTP JSON-RPC 端点（默认 `POST http://127.0.0.1:3080/mcp`），强制要求至少 16 位字符的 `MCP_API_TOKEN`（用于保护 MCP HTTP 接入层），并统一通过环境变量 `CUTTING_AGENT_TOKEN` 或请求头 `X-Cutting-Agent-Token` 透传后端受限 Agent Bearer 凭据（兼容旧别名 `CUTTING_API_TOKEN` / `X-Cutting-Api-Token`）：
 

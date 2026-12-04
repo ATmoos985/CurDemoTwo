@@ -16,6 +16,12 @@ import {
   issueAgent,
   issueMyAgent
 } from '../../utils/securityApi';
+import {
+  LocalMcpClientId,
+  LocalMcpStatusView,
+  connectLocalMcpClient,
+  fetchLocalMcpStatus
+} from '../../utils/mcpLocalApi';
 
 const REPO_PATH_STORAGE_KEY = 'cutplan.aihub.repoPath';
 
@@ -83,6 +89,8 @@ export const AiHubConnectionWizard: React.FC<AiHubConnectionWizardProps> = ({
   const [issuing, setIssuing] = useState(false);
   const [issueError, setIssueError] = useState('');
   const [issuedMeta, setIssuedMeta] = useState<{ agentId: string; owner: string } | null>(null);
+  const [localStatus, setLocalStatus] = useState<LocalMcpStatusView | null>(null);
+  const [directConnecting, setDirectConnecting] = useState(false);
 
   useEffect(() => {
     try {
@@ -91,6 +99,28 @@ export const AiHubConnectionWizard: React.FC<AiHubConnectionWizardProps> = ({
       // 忽略本地存储异常
     }
   }, [repoPath]);
+
+  useEffect(() => {
+    if (!canManageMyAgents(auth)) return;
+    let cancelled = false;
+    fetchLocalMcpStatus()
+      .then((data) => {
+        if (cancelled) return;
+        setLocalStatus(data);
+        if (data.repoRoot && !localStorage.getItem(REPO_PATH_STORAGE_KEY)) {
+          setRepoPath(data.repoRoot);
+        }
+        if (data.apiOrigin) {
+          setApiUrl(data.apiOrigin);
+        }
+      })
+      .catch(() => {
+        // 离线或无权时保持手动配置
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth]);
 
   const canMyAgent = canManageMyAgents(auth);
   const canAdminAgent = canIssueAllAgents(auth);
@@ -173,6 +203,38 @@ export const AiHubConnectionWizard: React.FC<AiHubConnectionWizardProps> = ({
       toast(`已复制${label}`);
     } catch {
       toast(`自动复制失败，请手动选中复制${label}`);
+    }
+  };
+
+  const mappedLocalClientId: LocalMcpClientId | null =
+    client === 'codex' ||
+    client === 'claude-code' ||
+    client === 'workbuddy' ||
+    client === 'cursor'
+      ? client
+      : client === 'claude'
+      ? 'claude-desktop'
+      : null;
+
+  const handleDirectLocalConnect = async () => {
+    if (!mappedLocalClientId || directConnecting || !localStatus?.localConnectAvailable) return;
+    setDirectConnecting(true);
+    try {
+      const res = await connectLocalMcpClient({
+        clientId: mappedLocalClientId,
+        flags,
+        agentToken: agentToken.trim() || undefined,
+        autoIssueToken: true,
+        apiUrl,
+        preserveExistingTokenWhenBlank: true
+      });
+      toast(`${res.message}（${res.restartHint}）`);
+      const next = await fetchLocalMcpStatus();
+      setLocalStatus(next);
+    } catch (err: any) {
+      toast(err?.message || '写入本机配置失败', true);
+    } finally {
+      setDirectConnecting(false);
     }
   };
 
@@ -465,7 +527,20 @@ export const AiHubConnectionWizard: React.FC<AiHubConnectionWizardProps> = ({
               建议配置文件位置：{generated.configPathHint}
             </span>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {mappedLocalClientId && localStatus?.localConnectAvailable && (
+              <button
+                type="button"
+                className="btn pri sm"
+                disabled={directConnecting}
+                onClick={() => void handleDirectLocalConnect()}
+              >
+                {directConnecting ? '写入中…' : '一键直连写入本机配置'}
+              </button>
+            )}
+            <a href="#/settings/ai-mcp" className="btn sm">
+              在设置中管理连接
+            </a>
             <button
               type="button"
               className="btn sm"

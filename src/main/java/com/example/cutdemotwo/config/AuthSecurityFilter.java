@@ -255,7 +255,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
             return false;
         }
         if (AuthContext.ROLE_DEMO.equals(role)) {
-            if (isMyAgentsPath(path)) {
+            if (isMyAgentsPath(path) || isMcpLocalPath(path)) {
                 return false;
             }
             if (("POST".equals(method) && "/api/v2/auth/logout".equals(path))
@@ -274,7 +274,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                             || path.equals("/api/v2/nesting/solve")
             );
         }
-        if (isMyAgentsPath(path)) {
+        if (isMyAgentsPath(path) || isMcpLocalPath(path)) {
             boolean allowedMethod = "GET".equals(method) || "HEAD".equals(method) || "POST".equals(method);
             return allowedMethod && (AuthContext.ROLE_ADMIN.equals(role) || AuthContext.ROLE_PLANNER.equals(role));
         }
@@ -355,6 +355,11 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
     private static boolean isMyAgentsPath(String path) {
         String lower = path.toLowerCase(Locale.ROOT);
         return lower.equals("/api/v2/auth/my-agents") || lower.startsWith("/api/v2/auth/my-agents/");
+    }
+
+    private static boolean isMcpLocalPath(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.equals("/api/v2/mcp/local") || lower.startsWith("/api/v2/mcp/local/");
     }
 
     private static boolean isAgentAuthorized(List<String> scopes, String method, String path) {

@@ -7739,6 +7739,64 @@
           "409": { "description": "同一幂等键用于不同导入载荷或母卷锁定冲突", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
         }
       }
+    },
+    "/api/v2/mcp/local/status": {
+      "get": {
+        "summary": "查询本机 MCP 运行时与主流 AI 客户端连接状态",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "状态探测成功", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalMcpStatusView" } } } },
+          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "403": { "description": "仅 ADMIN 与 PLANNER 允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
+    "/api/v2/mcp/local/connect": {
+      "post": {
+        "summary": "本机一键连接或同步指定 AI 客户端（Codex/Claude/WorkBuddy/Cursor）的 cutting MCP 配置",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalConnectRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "已写入并备份原配置", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalConnectResponse" } } } },
+          "400": { "description": "客户端或回环地址参数非法", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "403": { "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
+    "/api/v2/mcp/local/disconnect": {
+      "post": {
+        "summary": "从本机 AI 客户端配置中移除 cutting MCP 条目",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalDisconnectRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "已移除并保留其他配置", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalDisconnectResponse" } } } },
+          "400": { "description": "客户端参数非法", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "403": { "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
+    "/api/v2/mcp/local/probe": {
+      "post": {
+        "summary": "实测启动本机 MCP stdio 适配器并完成 initialize 与 tools/list 握手校验",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpLocalProbeRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "握手测试结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/McpProbeResultView" } } } },
+          "401": { "description": "未认证", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "403": { "description": "仅 ADMIN/PLANNER 且仅限本机回环访问允许", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
     }
   },
   "components": {
@@ -16275,6 +16333,118 @@
           "workflowCounts": { "$ref": "#/components/schemas/OverviewWorkflowCounts" },
           "todo": { "$ref": "#/components/schemas/OverviewTodoLists" },
           "health": { "$ref": "#/components/schemas/OverviewHealth" }
+        }
+      },
+      "McpHostFlagsDto": {
+        "type": "object",
+        "properties": {
+          "compute": { "type": "boolean" },
+          "businessRead": { "type": "boolean" },
+          "allowDraftScheme": { "type": "boolean" },
+          "allowDemandWrite": { "type": "boolean" }
+        }
+      },
+      "McpClientStatusView": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "format": { "type": "string" },
+          "configPath": { "type": "string" },
+          "clientDetected": { "type": "boolean" },
+          "connected": { "type": "boolean" },
+          "enabled": { "type": "boolean" },
+          "entryMatchesCurrentRepo": { "type": "boolean" },
+          "configuredApiUrl": { "type": ["string", "null"] },
+          "configuredFlags": { "type": ["object", "null"] },
+          "hasAgentToken": { "type": "boolean" },
+          "restartHint": { "type": "string" }
+        }
+      },
+      "LocalMcpStatusView": {
+        "type": "object",
+        "properties": {
+          "deploymentMode": { "type": "string" },
+          "localConnectAvailable": { "type": "boolean" },
+          "localConnectDisabledReason": { "type": ["string", "null"] },
+          "apiOrigin": { "type": "string" },
+          "cloudMcpEndpoint": { "type": "string" },
+          "repoRoot": { "type": "string" },
+          "entryScriptPath": { "type": "string" },
+          "entryScriptExists": { "type": "boolean" },
+          "nodeAvailable": { "type": "boolean" },
+          "nodeVersion": { "type": ["string", "null"] },
+          "dependenciesInstalled": { "type": "boolean" },
+          "authEnabled": { "type": "boolean" },
+          "clients": { "type": "array", "items": { "$ref": "#/components/schemas/McpClientStatusView" } }
+        }
+      },
+      "McpLocalConnectRequest": {
+        "type": "object",
+        "required": ["clientId"],
+        "properties": {
+          "clientId": { "type": "string" },
+          "flags": { "$ref": "#/components/schemas/McpHostFlagsDto" },
+          "agentToken": { "type": ["string", "null"] },
+          "autoIssueToken": { "type": ["boolean", "null"] },
+          "apiUrl": { "type": ["string", "null"] },
+          "preserveExistingTokenWhenBlank": { "type": ["boolean", "null"] }
+        }
+      },
+      "McpIssuedAgentSummary": {
+        "type": "object",
+        "properties": {
+          "agentId": { "type": "string" },
+          "name": { "type": "string" },
+          "ownerUsername": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "McpLocalConnectResponse": {
+        "type": "object",
+        "properties": {
+          "connected": { "type": "boolean" },
+          "client": { "$ref": "#/components/schemas/McpClientStatusView" },
+          "issuedAgent": { "type": ["object", "null"] },
+          "backupPath": { "type": ["string", "null"] },
+          "createdNew": { "type": "boolean" },
+          "restartHint": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      },
+      "McpLocalDisconnectRequest": {
+        "type": "object",
+        "required": ["clientId"],
+        "properties": {
+          "clientId": { "type": "string" }
+        }
+      },
+      "McpLocalDisconnectResponse": {
+        "type": "object",
+        "properties": {
+          "connected": { "type": "boolean" },
+          "client": { "$ref": "#/components/schemas/McpClientStatusView" },
+          "backupPath": { "type": ["string", "null"] },
+          "message": { "type": "string" }
+        }
+      },
+      "McpLocalProbeRequest": {
+        "type": "object",
+        "properties": {
+          "flags": { "$ref": "#/components/schemas/McpHostFlagsDto" },
+          "agentToken": { "type": ["string", "null"] },
+          "apiUrl": { "type": ["string", "null"] }
+        }
+      },
+      "McpProbeResultView": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "nodeVersion": { "type": ["string", "null"] },
+          "toolCount": { "type": "integer" },
+          "sampleTools": { "type": "array", "items": { "type": "string" } },
+          "elapsedMs": { "type": "integer" },
+          "message": { "type": "string" }
         }
       }
     },

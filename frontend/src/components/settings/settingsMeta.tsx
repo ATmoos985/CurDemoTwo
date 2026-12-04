@@ -136,6 +136,24 @@ export const TABS: TabMeta[] = [
     )
   },
   {
+    id: 'ai-mcp',
+    label: 'AI 与 MCP 连接',
+    group: 'workspace',
+    realtime: true,
+    icon: (
+      <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+        <path
+          d="M6.5 3.2v3.3M11.5 3.2v3.3M4.5 6.5h9v2.7a4.5 4.5 0 0 1-9 0V6.5ZM9 13.7v2.3"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    )
+  },
+  {
     id: 'users',
     label: '用户与 Agent',
     group: 'security',
@@ -310,6 +328,11 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-row-ticket-cuts', title: 'A4 随工单打印直刀顺序表', keywords: '打印 工单 a4 直刀 坐标' },
   { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-cnc-post-card', title: 'CNC G-Code 后处理参数', keywords: 'cnc gcode 进给 空程 下刀 抬刀 后处理', developerOnly: true },
   { tabId: 'integration', tabLabel: '导出与打印', rowId: 'cfg-row-openapi', title: '开放接口与外部系统集成契约', keywords: 'openapi mes mcp 接口 流水', developerOnly: true },
+
+  { tabId: 'ai-mcp', tabLabel: 'AI 与 MCP 连接', rowId: 'cfg-row-ai-mcp-mode', title: 'AI 与 MCP 连接模式（本机直连 / 云端服务器）', keywords: 'ai mcp codex claude workbuddy cursor 本机 云端 连接 握手' },
+  { tabId: 'ai-mcp', tabLabel: 'AI 与 MCP 连接', rowId: 'cfg-row-ai-mcp-presets', title: 'AI 工具权限档位（安全只读 / 排产副驾驶）', keywords: 'ai mcp 权限 只读 试排 草案 建单 安全红线' },
+  { tabId: 'ai-mcp', tabLabel: 'AI 与 MCP 连接', rowId: 'cfg-row-ai-mcp-clients', title: '本机 AI 客户端一键连接（Codex / Claude / WorkBuddy / Cursor）', keywords: 'codex claude workbuddy cursor 一键连接 断开 同步' },
+  { tabId: 'ai-mcp', tabLabel: 'AI 与 MCP 连接', rowId: 'cfg-row-ai-mcp-cloud', title: '云端 Streamable HTTP MCP 接入配置', keywords: '云端 服务器 http bearer mcp_api_token 远程' },
 
   { tabId: 'users', tabLabel: '用户与 Agent', rowId: 'settings-tab-users', title: '用户账户与 AI Agent 凭证管理', keywords: '用户 账号 agent 角色 密码 权限', adminOnly: true },
   { tabId: 'audit', tabLabel: '操作审计', rowId: 'settings-tab-audit', title: '全站操作审计流水检索', keywords: '审计 日志 记录 操作人', adminOnly: true }

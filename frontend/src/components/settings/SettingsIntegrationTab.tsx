@@ -10,6 +10,7 @@ export interface SettingsIntegrationTabProps {
   patchDraft: (patch: Partial<StudioSettings>) => void;
   healthInfo: any;
   highlightedRowId?: string | null;
+  onSwitchTab?: (tab: 'ai-mcp') => void;
 }
 
 export const SettingsIntegrationTab: React.FC<SettingsIntegrationTabProps> = ({
@@ -17,7 +18,8 @@ export const SettingsIntegrationTab: React.FC<SettingsIntegrationTabProps> = ({
   draft,
   patchDraft,
   healthInfo,
-  highlightedRowId
+  highlightedRowId,
+  onSwitchTab
 }) => {
   return (
     <div
@@ -33,18 +35,39 @@ export const SettingsIntegrationTab: React.FC<SettingsIntegrationTabProps> = ({
             titleId="cfg-group-ai-hub"
             badge={<span className="sc-state-chip ok">25 工具 · 零直扣库存</span>}
             action={
-              <a href="#/ai-hub" className="btn pri sm">
-                打开 AI 协同中心 →
-              </a>
+              onSwitchTab ? (
+                <button
+                  type="button"
+                  className="btn pri sm"
+                  onClick={() => onSwitchTab('ai-mcp')}
+                >
+                  前往 AI 与 MCP 连接 →
+                </button>
+              ) : (
+                <a href="#/ai-hub" className="btn pri sm">
+                  打开 AI 协同中心 →
+                </a>
+              )
             }
           >
             <SettingsRow
               label="外部智能体一键接入"
-              description="支持 Codex CLI、Claude Desktop、Cursor、Pi 与 Streamable HTTP；自动注入 CUTTING_AGENT_TOKEN 并提供 25 工具全景地图"
+              description="支持 Codex CLI、Claude Desktop、Claude Code、WorkBuddy 与 Cursor 一键写入本机配置，并预留云端 Streamable HTTP 模式"
             >
-              <a href="#/ai-hub" className="btn sm">
-                生成配置与查看目录
-              </a>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {onSwitchTab && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => onSwitchTab('ai-mcp')}
+                  >
+                    设置页一键连接
+                  </button>
+                )}
+                <a href="#/ai-hub" className="btn sm">
+                  打开 25 工具中心
+                </a>
+              </div>
             </SettingsRow>
           </SettingsGroupCard>
 
