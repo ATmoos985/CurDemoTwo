@@ -41,6 +41,7 @@ public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final String HMAC_ALGORITHM = "HmacSHA256";
+    private static final int MIN_EXPLICIT_SECRET_LENGTH = 16;
     private static final int MAX_FAILED_LOGIN_ATTEMPTS = 8;
     private static final long LOGIN_WINDOW_SECONDS = 900L;
     private static final long LOGIN_LOCK_SECONDS = 300L;
@@ -167,13 +168,14 @@ public class AuthService {
             @Value("${cutdemo.auth.secret:}") String secret,
             @Value("${cutdemo.auth.users:}") String usersConfig,
             @Value("${cutdemo.auth.token-ttl-hours:12}") long tokenTtlHours,
+            @Value("${cutdemo.auth.require-explicit-secret:false}") boolean requireExplicitSecret,
             SecurityCredentialStore credentialStore
     ) {
-        this(enabled, secret, usersConfig, tokenTtlHours, Clock.systemUTC(), credentialStore);
+        this(enabled, secret, usersConfig, tokenTtlHours, Clock.systemUTC(), credentialStore, requireExplicitSecret);
     }
 
     public AuthService(boolean enabled, String secret, String usersConfig, long tokenTtlHours, Clock clock) {
-        this(enabled, secret, usersConfig, tokenTtlHours, clock, new InMemorySecurityCredentialStore());
+        this(enabled, secret, usersConfig, tokenTtlHours, clock, new InMemorySecurityCredentialStore(), false);
     }
 
     public AuthService(
@@ -184,12 +186,30 @@ public class AuthService {
             Clock clock,
             SecurityCredentialStore credentialStore
     ) {
+        this(enabled, secret, usersConfig, tokenTtlHours, clock, credentialStore, false);
+    }
+
+    public AuthService(
+            boolean enabled,
+            String secret,
+            String usersConfig,
+            long tokenTtlHours,
+            Clock clock,
+            SecurityCredentialStore credentialStore,
+            boolean requireExplicitSecret
+    ) {
         this.enabled = enabled;
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.credentialStore = credentialStore == null ? new InMemorySecurityCredentialStore() : credentialStore;
         long ttlHours = tokenTtlHours < 1 ? 12 : tokenTtlHours;
         this.tokenTtlSeconds = ttlHours * 3600L;
-        if (secret == null || secret.isBlank()) {
+        String trimmedSecret = secret == null ? "" : secret.trim();
+        if (enabled && requireExplicitSecret && trimmedSecret.length() < MIN_EXPLICIT_SECRET_LENGTH) {
+            throw new IllegalStateException(
+                    "cutdemo.auth.enabled=true 且已启用强密钥校验，必须显式配置不少于 "
+                            + MIN_EXPLICIT_SECRET_LENGTH + " 字符的 cutdemo.auth.secret / CUTDEMO_AUTH_SECRET");
+        }
+        if (trimmedSecret.isEmpty()) {
             byte[] random = new byte[32];
             new SecureRandom().nextBytes(random);
             this.secretBytes = random;
@@ -197,7 +217,7 @@ public class AuthService {
                 log.warn("cutdemo.auth.secret 未显式配置，已生成进程内随机签名密钥；服务重启后既有令牌将失效");
             }
         } else {
-            this.secretBytes = secret.trim().getBytes(StandardCharsets.UTF_8);
+            this.secretBytes = trimmedSecret.getBytes(StandardCharsets.UTF_8);
         }
         seedInitialUsersIfEmpty(usersConfig);
     }

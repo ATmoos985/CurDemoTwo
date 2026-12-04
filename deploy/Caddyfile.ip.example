@@ -2,10 +2,10 @@
 # Preserve existing HTTP routes. Do not replace the existing Caddyfile with this example.
 {
     auto_https disable_redirects
-    default_sni 47.77.181.58
+    default_sni YOUR_SERVER_IP
 }
 
-https://47.77.181.58 {
+https://YOUR_SERVER_IP {
     tls {
         issuer acme {
             dir https://acme-v02.api.letsencrypt.org/directory
