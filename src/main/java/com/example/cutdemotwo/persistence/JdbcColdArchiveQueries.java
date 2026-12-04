@@ -42,11 +42,25 @@ final class JdbcColdArchiveQueries {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate readOnlyTransaction;
     private final ObjectMapper json;
+    private final JdbcSchemeIndexSupport schemeIndexes;
 
     JdbcColdArchiveQueries(JdbcTemplate jdbc, TransactionTemplate readOnlyTransaction, ObjectMapper json) {
         this.jdbc = jdbc;
         this.readOnlyTransaction = readOnlyTransaction;
         this.json = json;
+        this.schemeIndexes = new JdbcSchemeIndexSupport(jdbc, readOnlyTransaction, json);
+    }
+
+    void maintainSchemeLinks(String schemeId, SchedulingScheme scheme) {
+        schemeIndexes.maintainSchemeLinks(schemeId, scheme);
+    }
+
+    void deleteSchemeLinks(String schemeId) {
+        schemeIndexes.deleteSchemeLinks(schemeId);
+    }
+
+    void pruneOrphanedSchemeLinks() {
+        schemeIndexes.pruneOrphanedSchemeLinks();
     }
 
     HotColdModels.HotInventoryBootstrap loadHotSnapshot() {
@@ -552,6 +566,41 @@ final class JdbcColdArchiveQueries {
                 (rs, i) -> json.readValue(rs.getString(1), type), value);
     }
 
+    <T> Optional<HotColdModels.OrderedEntry<T>> findFirstByIndexedColumnOrFallback(
+            String table, String column, String value, Class<T> type, java.util.function.Predicate<T> predicate
+    ) {
+        if (value == null || value.isBlank()) return Optional.empty();
+        Optional<HotColdModels.OrderedEntry<T>> indexed = jdbc.query(
+                "SELECT id, sort_order, data_json FROM " + table + " WHERE " + column + " = ? ORDER BY sort_order ASC",
+                (org.springframework.jdbc.core.ResultSetExtractor<Optional<HotColdModels.OrderedEntry<T>>>) rs -> {
+                    while (rs.next()) {
+                        T val = json.readValue(rs.getString(3), type);
+                        if (predicate.test(val)) {
+                            return Optional.of(new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), val));
+                        }
+                    }
+                    return Optional.empty();
+                },
+                value
+        );
+        if (indexed != null && indexed.isPresent()) {
+            return indexed;
+        }
+        return jdbc.query(
+                "SELECT id, sort_order, data_json FROM " + table + " WHERE " + column + " IS NULL AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
+                (org.springframework.jdbc.core.ResultSetExtractor<Optional<HotColdModels.OrderedEntry<T>>>) rs -> {
+                    while (rs.next()) {
+                        T val = json.readValue(rs.getString(3), type);
+                        if (predicate.test(val)) {
+                            return Optional.of(new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), val));
+                        }
+                    }
+                    return Optional.empty();
+                },
+                escapeLikePattern(value)
+        );
+    }
+
     <T> Optional<HotColdModels.OrderedEntry<T>> findFirstMatching(
             String table, String needle, Class<T> type, java.util.function.Predicate<T> predicate
     ) {
@@ -593,56 +642,11 @@ final class JdbcColdArchiveQueries {
     }
 
     List<SchedulingScheme> findSchemesForPlanIds(Set<String> planIds, Set<String> taskIds) {
-        if (planIds == null || planIds.isEmpty()) return List.of();
-        return readOnlyTransaction.execute(status -> {
-            Map<String, SchedulingScheme> byId = new LinkedHashMap<>();
-            Set<String> remaining = new LinkedHashSet<>(planIds);
-            if (taskIds != null && !taskIds.isEmpty()) {
-                List<String> taskList = new ArrayList<>(taskIds);
-                for (int i = 0; i < taskList.size(); i += 100) {
-                    List<String> chunk = taskList.subList(i, Math.min(taskList.size(), i + 100));
-                    String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
-                    List<SchedulingScheme> found = jdbc.query(
-                            "SELECT data_json FROM scheduling_scheme WHERE task_id IN (" + placeholders + ") ORDER BY sort_order ASC",
-                            (rs, idx) -> json.readValue(rs.getString(1), SchedulingScheme.class),
-                            chunk.toArray()
-                    );
-                    for (SchedulingScheme sc : found) {
-                        byId.put(sc.id(), sc);
-                        remaining.removeAll(sc.linkedPlanIds());
-                    }
-                }
-            }
-            for (String pid : new ArrayList<>(remaining)) {
-                if (!remaining.contains(pid)) continue;
-                SchedulingScheme matched = jdbc.query(
-                        "SELECT data_json FROM scheduling_scheme WHERE data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
-                        (org.springframework.jdbc.core.ResultSetExtractor<SchedulingScheme>) rs -> {
-                            while (rs.next()) {
-                                SchedulingScheme sc = json.readValue(rs.getString(1), SchedulingScheme.class);
-                                if (sc.linkedPlanIds().contains(pid)) return sc;
-                            }
-                            return null;
-                        },
-                        escapeLikeJsonQuoted(pid)
-                );
-                if (matched != null) {
-                    byId.put(matched.id(), matched);
-                    remaining.removeAll(matched.linkedPlanIds());
-                }
-            }
-            return List.copyOf(byId.values());
-        });
+        return schemeIndexes.findSchemesForPlanIds(planIds, taskIds);
     }
 
     List<SchedulingScheme> findActiveSchemesByPlanId(String planId) {
-        if (planId == null || planId.isBlank()) return List.of();
-        List<SchedulingScheme> rows = jdbc.query(
-                "SELECT data_json FROM scheduling_scheme WHERE state NOT IN ('CANCELLED','REVERSED') AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
-                escapeLikeJsonQuoted(planId)
-        );
-        return rows.stream().filter(sc -> sc.linkedPlanIds().contains(planId)).toList();
+        return schemeIndexes.findActiveSchemesByPlanId(planId);
     }
 
     List<SchedulingScheme> findSchemesByRollId(String rollId) {
@@ -655,38 +659,11 @@ final class JdbcColdArchiveQueries {
     }
 
     List<SchedulingScheme> querySchemes(String stateFilter, String taskIdFilter) {
-        StringBuilder sql = new StringBuilder("SELECT data_json FROM scheduling_scheme WHERE 1=1");
-        List<Object> args = new ArrayList<>();
-        if (stateFilter != null && !stateFilter.isBlank() && !"ALL".equalsIgnoreCase(stateFilter)) {
-            sql.append(" AND state = ?");
-            args.add(stateFilter.trim().toUpperCase(java.util.Locale.ROOT));
-        }
-        String cleanTaskId = (taskIdFilter == null || taskIdFilter.isBlank()) ? null : taskIdFilter.trim();
-        if (cleanTaskId != null) {
-            sql.append(" AND (task_id = ? OR data_json LIKE ? ESCAPE '!')");
-            args.add(cleanTaskId);
-            args.add(escapeLikeJsonQuoted(cleanTaskId));
-        }
-        sql.append(" ORDER BY sort_order ASC");
-        List<SchedulingScheme> rows = jdbc.query(sql.toString(),
-                (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
-                args.toArray());
-        if (cleanTaskId != null) {
-            return rows.stream().filter(s -> s.involvesTask(cleanTaskId)).toList();
-        }
-        return rows;
+        return schemeIndexes.querySchemes(stateFilter, taskIdFilter);
     }
 
     long countActiveSchemesForTask(String taskId) {
-        if (taskId == null || taskId.isBlank()) return 0L;
-        String clean = taskId.trim();
-        Long cnt = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM scheduling_scheme WHERE state NOT IN ('CANCELLED','REVERSED') AND (task_id = ? OR data_json LIKE ? ESCAPE '!')",
-                Long.class,
-                clean,
-                escapeLikeJsonQuoted(clean)
-        );
-        return cnt == null ? 0L : cnt;
+        return schemeIndexes.countActiveSchemesForTask(taskId);
     }
 
     List<MotherRollInfo> listMotherRollsPage(int limit, int offset) {
@@ -702,7 +679,7 @@ final class JdbcColdArchiveQueries {
         return "%" + escapeLikeBody(needle) + "%";
     }
 
-    private static String escapeLikeJsonQuoted(String literal) {
+    static String escapeLikeJsonQuoted(String literal) {
         return "%\"" + escapeLikeBody(literal) + "\"%";
     }
 

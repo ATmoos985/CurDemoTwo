@@ -213,12 +213,12 @@ public class JdbcInventoryStore implements InventoryStore {
             int changed = jdbc.update("UPDATE cutdemo_revision SET revision = revision + 1, remnant_seq = ?, defect_seq = ? WHERE id = 1 AND revision = ?",
                     snapshot.remnantSeq(), snapshot.defectSeq(), snapshot.revision());
             if (changed != 1) throw new InventoryConflictException();
-            sync("mother_roll", List.of("material_model", "remaining_mm", "used_mm"), snapshot.rolls(), MotherRollInfo::getRollId,
-                    r -> Arrays.asList(r.getRollModel(), r.getCurrentRemainingLength(), r.getUsedLength()));
+            sync("mother_roll", List.of("material_model", "remaining_mm", "used_mm", "scrap_idempotency_key"), snapshot.rolls(), MotherRollInfo::getRollId,
+                    r -> Arrays.asList(r.getRollModel(), r.getCurrentRemainingLength(), r.getUsedLength(), r.getScrapIdempotencyKey()));
             sync("remnant_stock", List.of("source_roll_id", "parent_remnant_id", "status", "width_mm", "length_mm"), snapshot.remnants(), RemnantStock::getId,
                     r -> Arrays.asList(r.getSourceRollId(), r.getParentRemnantId(), r.getStatus(), r.getWidth(), r.getLength()));
-            sync("cutting_task", List.of("revision", "material_model"), values(snapshot.tasks()), CuttingTask::id,
-                    t -> Arrays.asList(t.revision(), t.materialModel()));
+            sync("cutting_task", List.of("revision", "material_model", "external_ref", "replenish_idempotency_key"), values(snapshot.tasks()), CuttingTask::id,
+                    t -> Arrays.asList(t.revision(), t.materialModel(), t.externalRef(), t.replenishIdempotencyKey()));
             sync("cutting_plan", List.of("task_id", "status"), values(snapshot.plans()), CuttingPlan::id,
                     p -> Arrays.asList(p.request().getTaskId(), p.status()));
             sync("cut_report", List.of("task_id", "roll_id", "source_remnant_id", "status"), values(snapshot.receipts()), r -> r.get("planId").toString(),
@@ -234,9 +234,13 @@ public class JdbcInventoryStore implements InventoryStore {
                         values(snapshot.templates()), DemandTemplate::id,
                         t -> Arrays.asList(t.dimension(), t.materialModel()));
             }
-            sync("scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension"),
+            sync("scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension", "idempotency_key", "mes_receipt_no"),
                     values(snapshot.schemes()), SchedulingScheme::id,
-                    s -> Arrays.asList(s.taskId(), s.rollId(), s.state(), s.dimension()));
+                    s -> Arrays.asList(s.taskId(), s.rollId(), s.state(), s.dimension(), s.idempotencyKey(), s.mesReceiptNo()));
+            for (var scheme : values(snapshot.schemes())) {
+                coldQueries.maintainSchemeLinks(scheme.id(), scheme);
+            }
+            coldQueries.pruneOrphanedSchemeLinks();
             var posted = transfers();
             InventoryTransfer.requireAppendOnly(posted, snapshot.transfers());
             for (var document : snapshot.transfers().values()) {
@@ -314,15 +318,15 @@ public class JdbcInventoryStore implements InventoryStore {
                     delta.remnantSeq(), delta.defectSeq(), delta.expectedRevision());
             if (changed != 1) throw new InventoryConflictException();
 
-            applyTableDelta("mother_roll", List.of("material_model", "remaining_mm", "used_mm"),
+            applyTableDelta("mother_roll", List.of("material_model", "remaining_mm", "used_mm", "scrap_idempotency_key"),
                     delta.upsertedRolls(), delta.deletedRollIds(),
-                    r -> Arrays.asList(r.getRollModel(), r.getCurrentRemainingLength(), r.getUsedLength()));
+                    r -> Arrays.asList(r.getRollModel(), r.getCurrentRemainingLength(), r.getUsedLength(), r.getScrapIdempotencyKey()));
             applyTableDelta("remnant_stock", List.of("source_roll_id", "parent_remnant_id", "status", "width_mm", "length_mm"),
                     delta.upsertedRemnants(), delta.deletedRemnantIds(),
                     r -> Arrays.asList(r.getSourceRollId(), r.getParentRemnantId(), r.getStatus(), r.getWidth(), r.getLength()));
-            applyTableDelta("cutting_task", List.of("revision", "material_model"),
+            applyTableDelta("cutting_task", List.of("revision", "material_model", "external_ref", "replenish_idempotency_key"),
                     delta.upsertedTasks(), delta.deletedTaskIds(),
-                    t -> Arrays.asList(t.revision(), t.materialModel()));
+                    t -> Arrays.asList(t.revision(), t.materialModel(), t.externalRef(), t.replenishIdempotencyKey()));
             applyTableDelta("cutting_plan", List.of("task_id", "status"),
                     delta.upsertedPlans(), delta.deletedPlanIds(),
                     p -> Arrays.asList(p.request().getTaskId(), p.status()));
@@ -342,9 +346,19 @@ public class JdbcInventoryStore implements InventoryStore {
             applyTableDelta("execution_order", List.of("idempotency_key", "plan_id", "task_id", "material_type", "material_id", "state", "version", "expires_at"),
                     delta.upsertedExecutions(), delta.deletedExecutionIds(),
                     e -> Arrays.asList(e.idempotencyKey(), e.planId(), e.taskId(), e.materialType(), e.materialId(), e.state(), e.version(), e.expiresAt()));
-            applyTableDelta("scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension"),
+            applyTableDelta("scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension", "idempotency_key", "mes_receipt_no"),
                     delta.upsertedSchemes(), delta.deletedSchemeIds(),
-                    s -> Arrays.asList(s.taskId(), s.rollId(), s.state(), s.dimension()));
+                    s -> Arrays.asList(s.taskId(), s.rollId(), s.state(), s.dimension(), s.idempotencyKey(), s.mesReceiptNo()));
+            if (delta.upsertedSchemes() != null) {
+                for (var item : delta.upsertedSchemes()) {
+                    coldQueries.maintainSchemeLinks(item.id(), item.value());
+                }
+            }
+            if (delta.deletedSchemeIds() != null) {
+                for (String deletedId : delta.deletedSchemeIds()) {
+                    coldQueries.deleteSchemeLinks(deletedId);
+                }
+            }
 
             for (var document : delta.appendedTransfers()) {
                 jdbc.update("INSERT INTO inventory_transfer (id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?)",
@@ -506,8 +520,8 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public boolean hasAnyCutReportForRoll(String rollId) { return coldQueries.hasAnyCutReportForRoll(rollId); }
     @Override public Optional<Map<String, Object>> findCutReportByDispositionRevokeKey(String idempotencyKey) { return coldQueries.findCutReportByDispositionRevokeKey(idempotencyKey); }
     @Override public Optional<HotColdModels.OrderedEntry<CuttingTask>> findCuttingTask(String id) { return coldQueries.findOrderedById("cutting_task", id, CuttingTask.class); }
-    @Override public Optional<HotColdModels.OrderedEntry<CuttingTask>> findTaskByExternalRef(String externalRef) { return coldQueries.findFirstMatching("cutting_task", externalRef, CuttingTask.class, t -> Objects.equals(externalRef, t.externalRef())); }
-    @Override public Optional<HotColdModels.OrderedEntry<CuttingTask>> findTaskByReplenishKey(String key) { return coldQueries.findFirstMatching("cutting_task", key, CuttingTask.class, t -> Objects.equals(key, t.replenishIdempotencyKey())); }
+    @Override public Optional<HotColdModels.OrderedEntry<CuttingTask>> findTaskByExternalRef(String externalRef) { return coldQueries.findFirstByIndexedColumnOrFallback("cutting_task", "external_ref", externalRef, CuttingTask.class, t -> Objects.equals(externalRef, t.externalRef())); }
+    @Override public Optional<HotColdModels.OrderedEntry<CuttingTask>> findTaskByReplenishKey(String key) { return coldQueries.findFirstByIndexedColumnOrFallback("cutting_task", "replenish_idempotency_key", key, CuttingTask.class, t -> Objects.equals(key, t.replenishIdempotencyKey())); }
     @Override public List<CuttingTask> listAllTasks() { return coldQueries.listAllOrdered("cutting_task", CuttingTask.class); }
     @Override public void streamCuttingTasks(int batchSize, Consumer<List<CuttingTask>> consumer) { coldQueries.streamBySortOrder("cutting_task", CuttingTask.class, batchSize, consumer); }
     @Override public Optional<HotColdModels.OrderedEntry<CuttingPlan>> findCuttingPlan(String id) { return coldQueries.findOrderedById("cutting_plan", id, CuttingPlan.class); }
@@ -515,8 +529,8 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public Optional<HotColdModels.OrderedEntry<ExecutionOrder>> findExecutionOrder(String id) { return coldQueries.findOrderedById("execution_order", id, ExecutionOrder.class); }
     @Override public List<ExecutionOrder> listTaskExecutions(String taskId) { return coldQueries.findByColumn("execution_order", "task_id", taskId, ExecutionOrder.class); }
     @Override public Optional<HotColdModels.OrderedEntry<SchedulingScheme>> findSchedulingScheme(String id) { return coldQueries.findOrderedById("scheduling_scheme", id, SchedulingScheme.class); }
-    @Override public Optional<SchedulingScheme> findSchemeByIdempotencyKey(String key) { return coldQueries.findFirstMatching("scheduling_scheme", key, SchedulingScheme.class, s -> Objects.equals(key, s.idempotencyKey())).map(HotColdModels.OrderedEntry::value); }
-    @Override public Optional<SchedulingScheme> findSchemeByMesReceiptNo(String receiptNo) { return coldQueries.findFirstMatching("scheduling_scheme", receiptNo, SchedulingScheme.class, s -> Objects.equals(receiptNo, s.mesReceiptNo())).map(HotColdModels.OrderedEntry::value); }
+    @Override public Optional<SchedulingScheme> findSchemeByIdempotencyKey(String key) { return coldQueries.findFirstByIndexedColumnOrFallback("scheduling_scheme", "idempotency_key", key, SchedulingScheme.class, s -> Objects.equals(key, s.idempotencyKey())).map(HotColdModels.OrderedEntry::value); }
+    @Override public Optional<SchedulingScheme> findSchemeByMesReceiptNo(String receiptNo) { return coldQueries.findFirstByIndexedColumnOrFallback("scheduling_scheme", "mes_receipt_no", receiptNo, SchedulingScheme.class, s -> Objects.equals(receiptNo, s.mesReceiptNo())).map(HotColdModels.OrderedEntry::value); }
     @Override public List<SchedulingScheme> listAllSchemes() { return coldQueries.listAllOrdered("scheduling_scheme", SchedulingScheme.class); }
     @Override public List<SchedulingScheme> findSchemesForPlanIds(Set<String> planIds, Set<String> taskIds) { return coldQueries.findSchemesForPlanIds(planIds, taskIds); }
     @Override public List<SchedulingScheme> findActiveSchemesByPlanId(String planId) { return coldQueries.findActiveSchemesByPlanId(planId); }
@@ -524,7 +538,7 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public List<SchedulingScheme> querySchemes(String stateFilter, String taskIdFilter) { return coldQueries.querySchemes(stateFilter, taskIdFilter); }
     @Override public long countActiveSchemesForTask(String taskId) { return coldQueries.countActiveSchemesForTask(taskId); }
     @Override public Optional<HotColdModels.OrderedEntry<MotherRollInfo>> findMotherRoll(String rollId) { return coldQueries.findOrderedById("mother_roll", rollId, MotherRollInfo.class); }
-    @Override public Optional<MotherRollInfo> findMotherRollByScrapKey(String key) { return coldQueries.findFirstMatching("mother_roll", key, MotherRollInfo.class, r -> Objects.equals(key, r.getScrapIdempotencyKey())).map(HotColdModels.OrderedEntry::value); }
+    @Override public Optional<MotherRollInfo> findMotherRollByScrapKey(String key) { return coldQueries.findFirstByIndexedColumnOrFallback("mother_roll", "scrap_idempotency_key", key, MotherRollInfo.class, r -> Objects.equals(key, r.getScrapIdempotencyKey())).map(HotColdModels.OrderedEntry::value); }
     @Override public List<MotherRollInfo> listAllMotherRolls() { return coldQueries.listAllOrdered("mother_roll", MotherRollInfo.class); }
     @Override public List<MotherRollInfo> listMotherRollsPage(int limit, int offset) { return coldQueries.listMotherRollsPage(limit, offset); }
     @Override public void streamMotherRolls(int batchSize, Consumer<List<MotherRollInfo>> consumer) { coldQueries.streamBySortOrder("mother_roll", MotherRollInfo.class, batchSize, consumer); }

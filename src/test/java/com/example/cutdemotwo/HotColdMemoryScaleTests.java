@@ -517,6 +517,56 @@ class HotColdMemoryScaleTests {
                 "工作台任务视图计算不应触发任何 scheduling_scheme SQL 查询: " + capturedSql);
     }
 
+    @Test
+    void v19IndexedLookupsAvoidLikeScanOnPersistedColdRecords() {
+        DataSource rawDs = OptimizationTestDatabase.create();
+        Flyway.configure().dataSource(rawDs).cleanDisabled(true).load().migrate();
+
+        RemnantService setup = new RemnantService(new JdbcInventoryStore(rawDs), false);
+        String taskId = setup.inWrite("ADD_TASK", "V19-SEED", "tester", tx -> {
+            MotherRollInfo roll = new MotherRollInfo("V19-ROLL-1", "MAT-V19", 1500.0, 4000.0, 0, 0.0);
+            roll.setScrapIdempotencyKey("SCRAP-KEY-V19-001");
+            tx.saveRoll(roll);
+            CuttingTask task = tx.saveTask(new CuttingTask(
+                    null, "V19 索引测试任务", "MAT-V19", "EXT-V19-001", 0L,
+                    List.of(new CuttingTask.Line(1, "片A", 300.0, 400.0, 4, true)),
+                    null, null, null, null, null, null, null, null, null, null, null, null, null,
+                    "REPLENISH-KEY-V19-001"
+            ));
+            SchedulingScheme scheme = new SchedulingScheme(
+                    "V19-SCH-1", "IDEM-V19-001", "V19索引方案", "RECT_2D", "SHORTEN", "S1", "策略",
+                    task.id(), "V19 索引测试任务", "EXT-V19-001", "STOCK_ROLL", "V19-ROLL-1", null, "MAT-V19",
+                    1500.0, 1000.0, 0.0, 400.0, 0.0, 0.0, 70.0, 0.48,
+                    4, 4, 0, true, Map.of("1", 4), List.of("V19-PLAN-A", "V19-PLAN-B"), null,
+                    SchedulingScheme.STATE_READY_TO_CUT, null, null, null, null,
+                    "2026-12-05T00:00:00", null, null, null, null, List.of(), "MES-RCPT-V19-001"
+            );
+            tx.putScheme(scheme);
+            return task.id();
+        });
+
+        List<String> capturedSql = Collections.synchronizedList(new ArrayList<>());
+        AtomicInteger schemeRowsFetched = new AtomicInteger(0);
+        DataSource spyDs = sqlAndRowCountingDataSource(rawDs, capturedSql, "scheduling_scheme", schemeRowsFetched);
+        JdbcInventoryStore spyStore = new JdbcInventoryStore(spyDs);
+
+        capturedSql.clear();
+        schemeRowsFetched.set(0);
+
+        assertEquals(taskId, spyStore.findTaskByExternalRef("EXT-V19-001").orElseThrow().id());
+        assertEquals(taskId, spyStore.findTaskByReplenishKey("REPLENISH-KEY-V19-001").orElseThrow().id());
+        assertEquals("V19-ROLL-1", spyStore.findMotherRollByScrapKey("SCRAP-KEY-V19-001").orElseThrow().getRollId());
+        assertEquals("V19-SCH-1", spyStore.findSchemeByIdempotencyKey("IDEM-V19-001").orElseThrow().id());
+        assertEquals("V19-SCH-1", spyStore.findSchemeByMesReceiptNo("MES-RCPT-V19-001").orElseThrow().id());
+        assertEquals(1, spyStore.findActiveSchemesByPlanId("V19-PLAN-B").size());
+        assertEquals(1, spyStore.findSchemesForPlanIds(java.util.Set.of("V19-PLAN-B"), java.util.Set.of()).size());
+        assertEquals(1, spyStore.querySchemes("READY_TO_CUT", taskId).size());
+        assertEquals(1L, spyStore.countActiveSchemesForTask(taskId));
+
+        assertTrue(capturedSql.stream().noneMatch(s -> s.toUpperCase(Locale.ROOT).contains(" LIKE ")),
+                "V19 持久化冷对象命中 B-Tree / 关联表索引时不得触发任何 LIKE 扫描: " + capturedSql);
+    }
+
     private static DataSource sqlRecordingDataSource(DataSource target, List<String> sqlLog) {
         return sqlAndRowCountingDataSource(target, sqlLog, null, null);
     }
