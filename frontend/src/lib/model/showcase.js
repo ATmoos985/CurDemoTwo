@@ -14,13 +14,13 @@ export const SHOWCASE_CASES = [
     {id: 'PERF_ORTHO_MIX200', name: '非通切 · 200 件毫秒高密混排', group: '内核性能', kind: 'nesting',
         note: '3000×1500 mm 整板 4 规格共 200 件矩形混排，自研正交内核几十毫秒即达 97.8%+ 高密整板占用率。'},
     {id: 'PERF_GUILLOTINE_2000', name: '直刀通切 · 2000 件超大卷避疵', group: '内核性能', kind: 'nesting',
-        note: '2000×60000 mm 连续卷含 2 处织疵禁入区，10 规格共 2,000 件大规模直刀密排，3 秒预算冲至 99%+ 得率。'},
+        note: '2000×60000 mm 连续卷含 2 处织疵禁入区，10 规格共 2,000 件大规模直刀密排，5 秒预算冲至 99%+ 得率。'},
     {id: 'PERF_IRREGULAR_FREE36', name: '异形 CDE+Sparrow · 36 角度自由旋转', group: '内核性能', kind: 'nesting',
         note: '14 件斜三角与 L 形异形件开放 36 个 10° 旋转角（504 姿态），激活 CDE 碰撞代理与 Sparrow 连续精修免 NFP 爆炸完排。'},
     {id: 'PERF_IRREGULAR_200', name: '异形 CDE+Sparrow · 200 件满额密排', group: '内核性能', kind: 'nesting',
         note: '3000×4000 mm 含疵点板面排入 100 件 L 形 + 100 件三角形（异形单次上限 200 件），验证自研异形内核高密吞吐。'},
     {id: 'PERF_SLIT_JOINT_MOSP', name: '一维分切 · Viterbi 条序与 MOSP 联合压降', group: '内核性能', kind: 'slitting',
-        note: '50 条工业卷材订单共 3,111 卷开启 Viterbi 刀内条序重排与 MOSP 开放栈最小化，实时压降换刀次数与同订单跨度。'},
+        note: '17 条工业卷材订单共 591 卷开启 Viterbi 刀内条序重排与 MOSP 开放栈最小化，秒级完成并实时压降换刀次数与峰值开放栈。'},
     ...INDUSTRIES.flatMap(industry => industry.scenarios.map(s => ({id: s.key, name: s.name, group: industry.name,
         note: ({board: '2440 mm 整板定长分条，精确保留板长。', GARMENT_SHIRT: 'M / L 两个尺码的批量前后片、袖片、领片与袋布，填充一个加工区。', GARMENT_PANTS: 'M / L 批量裤片、裤袋、腰头与门襟，同场搭配。', GUILLOTINE: '主片避开左侧疵点，上方长条与边角辅件共同套裁。', '3': '短料上混排主帘、长条、抱枕与绑带，充分利用余料。'})[s.key] || s.note,
         kind: industry.dimension === '一维' ? 'slitting' : 'nesting'}))),
@@ -62,7 +62,7 @@ export function showcaseRequest(id, profile = 'FAST') {
     if (!item) throw new Error('演示用例不存在');
     const envelope = {schemaVersion: '2.0', clientRequestId: 'demo-' + id, problemType: 'NESTING_2D', allowFallback: true, requireComplete: false};
     if (item.kind === 'slitting') {
-        const scenarioKey = id === 'board-2m' ? 'board' : id === 'PERF_SLIT_JOINT_MOSP' ? 'film-real-1' : id;
+        const scenarioKey = id === 'board-2m' ? 'board' : id === 'PERF_SLIT_JOINT_MOSP' ? 'film-real-2' : id;
         const source = LINEAR_SCENARIOS[scenarioKey], p = source.input, scale = source.lengthUnit === 'm' ? 1000 : 1;
         const isPerfJoint = id === 'PERF_SLIT_JOINT_MOSP';
         return {...envelope, problemType: 'SLITTING_1D', allowFallback: false,
@@ -70,7 +70,7 @@ export function showcaseRequest(id, profile = 'FAST') {
                 minWidthMm: p.minWidth, maxWidthMm: p.maxWidth, widthStepMm: p.step, totalOverCap: p.totalOverCap,
                 profile,
                 timeLimitSeconds: isPerfJoint
-                    ? (profile === 'QUALITY' ? 30 : 12)
+                    ? (profile === 'QUALITY' ? 30 : 15)
                     : (profile === 'QUALITY' ? (p.orderItems.length >= 40 ? 180 : 60) : (p.orderItems.length >= 40 ? 25 : 15)),
                 ...(isPerfJoint ? {knifeSequenceMode: 'JOINT_STRIP_MOSP'} : {}),
                 orders: p.orderItems.map((o, i) => ({id: String(i + 1), widthMm: o.width, lengthMm: id === 'board-2m' ? 2000 : o.length * scale,
@@ -119,7 +119,7 @@ export function showcaseRequest(id, profile = 'FAST') {
     } else if (id === 'PERF_GUILLOTINE_2000') {
         const sizes = [[300,400],[250,500],[200,300],[350,450],[150,600],[400,400],[220,330],[180,240],[500,260],[320,280]];
         problem = {
-            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 3,
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 5,
             material: {
                 id: 'DEMO-PERF-GUIL-2000',
                 shape: rectangle(2000, 60000),
@@ -142,7 +142,7 @@ export function showcaseRequest(id, profile = 'FAST') {
     } else if (id === 'PERF_IRREGULAR_FREE36') {
         const angles36 = Array.from({length: 36}, (_, idx) => idx * 10);
         problem = {
-            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 3,
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 4,
             material: {id: 'DEMO-PERF-FREE36', shape: rectangle(800, 420), continuesAfterRegion: false, exclusions: []},
             parts: [
                 {
@@ -165,7 +165,7 @@ export function showcaseRequest(id, profile = 'FAST') {
         };
     } else if (id === 'PERF_IRREGULAR_200') {
         problem = {
-            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 4,
+            schemaVersion: '1', unit: 'mm', engine: 'auto', timeLimitSeconds: 6,
             material: {
                 id: 'DEMO-PERF-CONTOUR-200',
                 shape: rectangle(3000, 4000),

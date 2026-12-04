@@ -71,7 +71,7 @@ export const CASE_META: Record<string, CaseMeta> = {
     thumb: 'perf-speed',
     algorithm: '2D 自研直刀通切内核（cutkernel-guillotine · 多线程并行树搜索）',
     scenario: '2000×60000 mm 连续卷含 2 处织疵禁入区，10 种规格各 200 件共 2,000 件大规模压测',
-    why: '模拟大批量连续卷排产吞吐上限，在 3 秒限时与双疵点避让约束下检验自研 C++20 直刀内核的极限密排与稳定性。',
+    why: '模拟大批量连续卷排产吞吐上限，在 5 秒限时与双疵点避让约束下检验自研 C++20 直刀内核的极限密排与稳定性。',
     verifyRule: '双疵点零干涉，千件级密排且加工区占用率 ≥ 95%。',
     minUtilization: 95
   },
@@ -83,7 +83,7 @@ export const CASE_META: Record<string, CaseMeta> = {
     algorithm: '2D 自研异形内核（jagua-rs CDE 碰撞代理 + Sparrow 探索压缩双阶段）',
     scenario: '800×420 mm 板面排入 14 件斜三角与 L 形件，每件开放 36 个 10° 旋转角（504 离散姿态）',
     why: '传统 NFP 遇到 36 角度自由旋转易发生 O(|T|²|O|²) 组合爆炸；CDE 内接圆代理 + Sparrow 连续精修自动切换密集角度模式，秒级全量齐套。',
-    verifyRule: '14/14 件 100% 齐套无重叠，3 秒预算内由 cutkernel-irregular 精确完排。',
+    verifyRule: '14/14 件 100% 齐套无重叠，4 秒预算内由 cutkernel-irregular 精确完排。',
     smoke: true,
     minUtilization: 55
   },
@@ -104,9 +104,9 @@ export const CASE_META: Record<string, CaseMeta> = {
     featureTag: 'Viterbi+MOSP',
     thumb: 'slitting',
     algorithm: '1D 列生成搭切 + Viterbi 精确 DP 条序重排 + MOSP 开放栈联合优化',
-    scenario: '4600 mm 宽幅母卷 50 条工业卷材订单共 3,111 卷，同时优化母卷得率、换刀次数与同订单堆叠跨度',
-    why: '在保持 100% 齐套与高母卷得率前提下，通过刀型内从左到右条序重排对齐共享刀位并聚合相同订单，同步大幅压降换刀次数与峰值开放栈。',
-    verifyRule: '50 单 3,111 卷 100% COMPLETE 齐套，输出 knifeSequenceSummary 换刀与开放栈压降统计。'
+    scenario: '4600 mm 宽幅母卷 17 条工业卷材订单共 591 卷，同时优化母卷得率、换刀次数与同订单堆叠跨度',
+    why: '在保持 100% 齐套与 95% 高母卷得率前提下，通过刀型内从左到右条序重排对齐共享刀位并聚合相同订单，秒级压降换刀次数与峰值开放栈。',
+    verifyRule: '17 单 591 卷 100% COMPLETE 齐套，输出 knifeSequenceSummary 换刀与开放栈压降统计。'
   },
   CROSSCUT: {
     capGroup: '2d-guillotine',

@@ -308,9 +308,12 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
     }
 
     static long nativeTimeLimitMs(int requestedSeconds) {
-        double margin = Math.min(0.45, Math.max(0.18, requestedSeconds * 0.08));
-        double budget = Math.max(0.35, requestedSeconds - margin);
-        return Math.max(350L, Math.round(budget * 1000.0));
+        if (requestedSeconds <= 1) {
+            return 650L;
+        }
+        double margin = Math.min(1.0, Math.max(0.55, requestedSeconds * 0.15));
+        double budget = Math.max(0.50, requestedSeconds - margin);
+        return Math.max(500L, Math.round(budget * 1000.0));
     }
 
     static String buildProtocolJson(NestingProblem problem, List<Part> itemTypes, String mode) {

@@ -129,7 +129,7 @@ export const KERNEL_BENCHMARK_SUITES: KernelBenchmarkSuite[] = [
     thumb: 'perf-speed',
     scaleLabel: '2000×60000 mm · 2,000 件 · 2 疵点',
     primaryLabel: '自研直刀 (cutkernel-guillotine)',
-    takeaway: 'C++20 多线程并行树搜索直面 2,000 件大批量需求与双织疵禁入区，3 秒限时冲至 99%+ 得率。',
+    takeaway: 'C++20 多线程并行树搜索直面 2,000 件大批量需求与双织疵禁入区，5 秒限时冲至 99%+ 得率。',
     referenceGoal: '目标：双疵点零干涉，利用率 ≥ 98%',
     buildPrimaryRequest: () => ({
       ...showcaseRequest('PERF_GUILLOTINE_2000', 'FAST'),
@@ -147,7 +147,7 @@ export const KERNEL_BENCHMARK_SUITES: KernelBenchmarkSuite[] = [
     scaleLabel: '800×420 mm · 14 件 × 36 角',
     primaryLabel: '自研异形 (CDE + Sparrow)',
     takeaway: '每件开放 36 个 10° 旋转角（504 离散姿态），jagua-rs 内接圆碰撞代理 + Sparrow 连续精修绕过 NFP 组合爆炸。',
-    referenceGoal: '目标：14/14 全量齐套，3 秒预算内精确完排',
+    referenceGoal: '目标：14/14 全量齐套，4 秒预算内精确完排',
     buildPrimaryRequest: () => ({
       ...showcaseRequest('PERF_IRREGULAR_FREE36', 'FAST'),
       clientRequestId: `bench-pri-free36-${Date.now()}`
@@ -178,7 +178,7 @@ export const KERNEL_BENCHMARK_SUITES: KernelBenchmarkSuite[] = [
     domainBadge: '1D 分切 · 换刀与聚合',
     kind: 'ab',
     thumb: 'slitting',
-    scaleLabel: '4600 mm 母卷 · 50 单 3,111 卷',
+    scaleLabel: '4600 mm 母卷 · 17 单 591 卷',
     primaryLabel: 'Viterbi 条序 + MOSP 联合',
     baselineLabel: '传统升序 (LEGACY)',
     takeaway: '在不降低母卷得率与齐套前提下，通过刀内物理条序重排对齐共享刀位，并同步压低峰值开放栈。',

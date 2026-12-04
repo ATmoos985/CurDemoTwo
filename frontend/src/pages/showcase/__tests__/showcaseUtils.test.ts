@@ -457,9 +457,18 @@ describe('ShowcasePage 元数据、算例评估与对比表', () => {
     const free36Req: any = showcaseRequest('PERF_IRREGULAR_FREE36');
     expect(free36Req.problem.material.shape.height).toBeGreaterThanOrEqual(400);
     expect(free36Req.problem.parts[0].rule.allowedAnglesDeg).toHaveLength(36);
+    expect(free36Req.problem.timeLimitSeconds).toBe(4);
+
+    const guil2000Req: any = showcaseRequest('PERF_GUILLOTINE_2000');
+    expect(guil2000Req.problem.timeLimitSeconds).toBe(5);
+
+    const irreg200Req: any = showcaseRequest('PERF_IRREGULAR_200');
+    expect(irreg200Req.problem.timeLimitSeconds).toBe(6);
 
     const slitJointReq: any = showcaseRequest('PERF_SLIT_JOINT_MOSP');
     expect(slitJointReq.problem.knifeSequenceMode).toBe('JOINT_STRIP_MOSP');
+    expect(slitJointReq.problem.orders).toHaveLength(17);
+    expect(slitJointReq.problem.timeLimitSeconds).toBe(15);
     const slitDraft = buildSlitDraftFromRequest(slitJointReq);
     expect(slitDraft.knifeSequenceMode).toBe('JOINT_STRIP_MOSP');
     const appliedLegacy = applySlitDraftToRequest(

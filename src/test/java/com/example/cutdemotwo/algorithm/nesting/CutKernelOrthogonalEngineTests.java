@@ -134,4 +134,19 @@ class CutKernelOrthogonalEngineTests {
         assertEquals("javaorthogonal", res.engine());
         assertEquals(6, res.placements().size());
     }
+
+    @Test
+    void nativeTimeLimitMsReservesAdequateExitMargin() {
+        int[] budgets = {1, 2, 3, 5, 8};
+        for (int sec : budgets) {
+            long gMs = CutKernelGuillotineEngine.nativeTimeLimitMs(sec);
+            long iMs = CutKernelIrregularEngine.nativeTimeLimitMs(sec);
+            assertEquals(gMs, iMs, "直刀与异形原生缓冲口径应保持一致");
+            long margin = sec * 1000L - gMs;
+            assertTrue(margin >= 350L, "总时限 " + sec + "s 至少应预留 350ms 退出缓冲，实际=" + margin);
+            if (sec >= 3) {
+                assertTrue(margin >= 550L, "总时限 " + sec + "s 至少应预留 550ms 退出缓冲，实际=" + margin);
+            }
+        }
+    }
 }

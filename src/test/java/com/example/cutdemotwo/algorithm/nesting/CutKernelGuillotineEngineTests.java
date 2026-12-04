@@ -99,7 +99,7 @@ class CutKernelGuillotineEngineTests {
         JsonNode root = JSON.readTree(raw);
 
         assertEquals("1", root.get("schemaVersion").asText());
-        assertEquals(4600L, root.get("timeLimitMs").asLong());
+        assertEquals(4250L, root.get("timeLimitMs").asLong());
         assertEquals(CutKernelGuillotineEngine.nativeTimeLimitMs(5), root.get("timeLimitMs").asLong());
         int threads = root.get("threads").asInt();
         assertTrue(threads >= 1 && threads <= 6, "threads 应在 1..6 之间: " + threads);
@@ -329,9 +329,9 @@ class CutKernelGuillotineEngineTests {
 
     @Test
     void nativeBudgetMemoryGuardConcurrencyPermitAndThreadScaling() throws Exception {
-        assertEquals(820L, CutKernelGuillotineEngine.nativeTimeLimitMs(1));
-        assertEquals(4600L, CutKernelGuillotineEngine.nativeTimeLimitMs(5));
-        assertEquals(19550L, CutKernelGuillotineEngine.nativeTimeLimitMs(20));
+        assertEquals(650L, CutKernelGuillotineEngine.nativeTimeLimitMs(1));
+        assertEquals(4250L, CutKernelGuillotineEngine.nativeTimeLimitMs(5));
+        assertEquals(19000L, CutKernelGuillotineEngine.nativeTimeLimitMs(20));
 
         assertEquals(6, CutKernelGuillotineEngine.resolveThreads(1, 8));
         assertEquals(3, CutKernelGuillotineEngine.resolveThreads(2, 8));
