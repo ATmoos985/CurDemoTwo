@@ -24,7 +24,7 @@ const MODERN_ROUTES = [
   ['showcase', '能力展示'],
   ['settings', '设置'],
   ['profile', '个人中心'],
-  ['users', '用户与 AI Agent 管理'],
+  ['users', '用户权限管理'],
   ['audit-logs', '全站操作审计']
 ];
 
@@ -75,10 +75,11 @@ const LEGACY_REDIRECTS = [
       const catLabels = await page
         .locator('#nav .nav-group-label')
         .evaluateAll((els) => els.map((e) => e.textContent.trim()));
-      assert.deepEqual(catLabels, ['生产主流程', '库存与车间（可选）', '核算与试验（可选）']);
+      assert.deepEqual(catLabels, ['生产主流程', '库存与车间（可选）', '核算与试验（可选）', '系统治理']);
       assert.equal(await page.locator('#nav-sub-flow').isHidden(), false);
       assert.equal(await page.locator('#nav-sub-inventory').isHidden(), true);
       assert.equal(await page.locator('#nav-sub-analytics').isHidden(), true);
+      assert.equal(await page.locator('#nav-sub-governance').isHidden(), false);
 
       // 点击左上角 CutPlan 徽标（展开态）直达产品全景概览
       await page.locator('.mp-nav-brand').click();

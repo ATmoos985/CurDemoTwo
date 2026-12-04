@@ -1,5 +1,6 @@
 package com.example.cutdemotwo.config;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -68,7 +69,9 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         lock.readLock().lock();
         try {
             return users.values().stream()
-                    .sorted(Comparator.comparing(UserRecord::createdAt).thenComparing(UserRecord::username))
+                    .sorted(Comparator.comparing(UserRecord::superAdmin).reversed()
+                            .thenComparing(UserRecord::createdAt)
+                            .thenComparing(UserRecord::username))
                     .toList();
         } finally {
             lock.readLock().unlock();
@@ -104,19 +107,59 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
     }
 
     @Override
-    public UserRecord updateUserProfile(String username, String displayName, String role, long updatedAt) {
+    public UserRecord updateUserGovernance(
+            String username,
+            String displayName,
+            String role,
+            List<String> roles,
+            List<String> customPermissions,
+            String department,
+            String phone,
+            long updatedAt
+    ) {
         lock.writeLock().lock();
         try {
             UserRecord existing = users.get(username);
             if (existing == null) {
                 throw new IllegalArgumentException("用户不存在：" + username);
             }
-            boolean roleChanged = !existing.role().equals(role);
-            if (roleChanged && AuthContext.ROLE_ADMIN.equals(existing.role()) && existing.enabled()
-                    && countActiveAdminsLocked() <= 1) {
+            List<String> nextRoles = AuthContext.normalizeRoles(role, roles);
+            if (existing.superAdmin()) {
+                if (!AuthContext.ROLE_ADMIN.equals(role) || !nextRoles.contains(AuthContext.ROLE_ADMIN)) {
+                    throw new IllegalStateException("不能降级超级管理员账号（不能降级最后一个活跃管理员账号）");
+                }
+                UserRecord updated = new UserRecord(
+                        existing.username(),
+                        displayName,
+                        AuthContext.ROLE_ADMIN,
+                        existing.passwordHash(),
+                        true,
+                        existing.tokenVersion(),
+                        existing.createdAt(),
+                        updatedAt,
+                        existing.lastLoginAt(),
+                        existing.passwordUpdatedAt(),
+                        true,
+                        List.of(AuthContext.ROLE_ADMIN),
+                        null,
+                        department,
+                        phone,
+                        existing.mustChangePassword()
+                );
+                users.put(username, updated);
+                persistUsersLocked();
+                return updated;
+            }
+            boolean nextHasAdmin = nextRoles.contains(AuthContext.ROLE_ADMIN)
+                    || (customPermissions != null && customPermissions.contains(AuthContext.PERM_ADMIN_SECURITY));
+            if (existing.hasAdminPrivilege() && existing.enabled() && !nextHasAdmin && countActiveAdminsLocked() <= 1) {
                 throw new IllegalStateException("不能降级最后一个活跃管理员账号");
             }
-            long nextVer = roleChanged ? existing.tokenVersion() + 1 : existing.tokenVersion();
+            List<String> sanitizedCustom = AuthContext.sanitizeCustomPermissions(customPermissions);
+            boolean authorityChanged = !existing.role().equals(role)
+                    || !existing.roles().equals(nextRoles)
+                    || !Objects.equals(existing.customPermissions(), sanitizedCustom);
+            long nextVer = authorityChanged ? existing.tokenVersion() + 1 : existing.tokenVersion();
             UserRecord updated = new UserRecord(
                     existing.username(),
                     displayName,
@@ -127,7 +170,13 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
                     existing.createdAt(),
                     updatedAt,
                     existing.lastLoginAt(),
-                    existing.passwordUpdatedAt()
+                    existing.passwordUpdatedAt(),
+                    false,
+                    nextRoles,
+                    sanitizedCustom,
+                    department,
+                    phone,
+                    existing.mustChangePassword()
             );
             users.put(username, updated);
             persistUsersLocked();
@@ -145,8 +194,10 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
             if (existing == null) {
                 throw new IllegalArgumentException("用户不存在：" + username);
             }
-            if (!enabled && AuthContext.ROLE_ADMIN.equals(existing.role()) && existing.enabled()
-                    && countActiveAdminsLocked() <= 1) {
+            if (!enabled && existing.superAdmin()) {
+                throw new IllegalStateException("不能禁用超级管理员账号（不能禁用最后一个活跃管理员账号）");
+            }
+            if (!enabled && existing.hasAdminPrivilege() && existing.enabled() && countActiveAdminsLocked() <= 1) {
                 throw new IllegalStateException("不能禁用最后一个活跃管理员账号");
             }
             long nextVer = existing.enabled() != enabled ? existing.tokenVersion() + 1 : existing.tokenVersion();
@@ -160,7 +211,13 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
                     existing.createdAt(),
                     updatedAt,
                     existing.lastLoginAt(),
-                    existing.passwordUpdatedAt()
+                    existing.passwordUpdatedAt(),
+                    existing.superAdmin(),
+                    existing.roles(),
+                    existing.customPermissions(),
+                    existing.department(),
+                    existing.phone(),
+                    existing.mustChangePassword()
             );
             users.put(username, updated);
             persistUsersLocked();
@@ -171,7 +228,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
     }
 
     @Override
-    public UserRecord updatePassword(String username, String newPasswordHash, long updatedAt) {
+    public UserRecord updatePassword(String username, String newPasswordHash, boolean mustChangePassword, long updatedAt) {
         lock.writeLock().lock();
         try {
             UserRecord existing = users.get(username);
@@ -188,11 +245,105 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
                     existing.createdAt(),
                     updatedAt,
                     existing.lastLoginAt(),
-                    updatedAt
+                    updatedAt,
+                    existing.superAdmin(),
+                    existing.roles(),
+                    existing.customPermissions(),
+                    existing.department(),
+                    existing.phone(),
+                    mustChangePassword
             );
             users.put(username, updated);
             persistUsersLocked();
             return updated;
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public UserRecord bumpTokenVersion(String username, long updatedAt) {
+        lock.writeLock().lock();
+        try {
+            UserRecord existing = users.get(username);
+            if (existing == null) {
+                throw new IllegalArgumentException("用户不存在：" + username);
+            }
+            UserRecord updated = new UserRecord(
+                    existing.username(),
+                    existing.displayName(),
+                    existing.role(),
+                    existing.passwordHash(),
+                    existing.enabled(),
+                    existing.tokenVersion() + 1,
+                    existing.createdAt(),
+                    updatedAt,
+                    existing.lastLoginAt(),
+                    existing.passwordUpdatedAt(),
+                    existing.superAdmin(),
+                    existing.roles(),
+                    existing.customPermissions(),
+                    existing.department(),
+                    existing.phone(),
+                    existing.mustChangePassword()
+            );
+            users.put(username, updated);
+            persistUsersLocked();
+            return updated;
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public void deleteUser(String username) {
+        lock.writeLock().lock();
+        try {
+            UserRecord existing = users.get(username);
+            if (existing == null) {
+                throw new IllegalArgumentException("用户不存在：" + username);
+            }
+            if (existing.superAdmin()) {
+                throw new IllegalStateException("不能删除超级管理员账号");
+            }
+            if (existing.hasAdminPrivilege() && existing.enabled() && countActiveAdminsLocked() <= 1) {
+                throw new IllegalStateException("不能删除最后一个活跃管理员账号");
+            }
+            users.remove(username);
+            persistUsersLocked();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public void ensureSuperAdminFlag(String username, long updatedAt) {
+        lock.writeLock().lock();
+        try {
+            UserRecord existing = users.get(username);
+            if (existing == null) return;
+            if (!existing.superAdmin() || !AuthContext.ROLE_ADMIN.equals(existing.role()) || !existing.enabled()) {
+                UserRecord updated = new UserRecord(
+                        existing.username(),
+                        existing.displayName(),
+                        AuthContext.ROLE_ADMIN,
+                        existing.passwordHash(),
+                        true,
+                        existing.tokenVersion(),
+                        existing.createdAt(),
+                        updatedAt,
+                        existing.lastLoginAt(),
+                        existing.passwordUpdatedAt(),
+                        true,
+                        List.of(AuthContext.ROLE_ADMIN),
+                        null,
+                        existing.department(),
+                        existing.phone(),
+                        existing.mustChangePassword()
+                );
+                users.put(username, updated);
+                persistUsersLocked();
+            }
         } finally {
             lock.writeLock().unlock();
         }
@@ -214,7 +365,13 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
                         existing.createdAt(),
                         existing.updatedAt(),
                         loginAt,
-                        existing.passwordUpdatedAt()
+                        existing.passwordUpdatedAt(),
+                        existing.superAdmin(),
+                        existing.roles(),
+                        existing.customPermissions(),
+                        existing.department(),
+                        existing.phone(),
+                        existing.mustChangePassword()
                 ));
                 persistUsersLocked();
             }
@@ -361,7 +518,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
 
     private long countActiveAdminsLocked() {
         return users.values().stream()
-                .filter(u -> u.enabled() && AuthContext.ROLE_ADMIN.equals(u.role()))
+                .filter(u -> u.enabled() && u.hasAdminPrivilege())
                 .count();
     }
 
@@ -370,10 +527,11 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         try {
             Files.createDirectories(directory);
             if (Files.exists(usersFile)) {
-                UserRecord[] loaded = JSON.readValue(Files.readAllBytes(usersFile), UserRecord[].class);
-                if (loaded != null) {
-                    for (UserRecord user : loaded) {
-                        if (user != null && user.username() != null) {
+                JsonNode root = JSON.readTree(Files.readAllBytes(usersFile));
+                if (root != null && root.isArray()) {
+                    for (JsonNode node : root) {
+                        UserRecord user = parseLegacyCompatibleUser(node);
+                        if (user != null) {
                             users.put(user.username(), user);
                         }
                     }
@@ -404,6 +562,58 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         } finally {
             lock.writeLock().unlock();
         }
+    }
+
+    private static UserRecord parseLegacyCompatibleUser(JsonNode node) {
+        if (node == null || !node.isObject()) return null;
+        String username = node.path("username").asString("");
+        if (username.isBlank()) return null;
+        String displayName = node.path("displayName").asString(username);
+        String role = node.path("role").asString(AuthContext.ROLE_OPERATOR);
+        String passwordHash = node.path("passwordHash").asString("");
+        boolean enabled = node.path("enabled").asBoolean(true);
+        long tokenVersion = node.path("tokenVersion").asLong(1L);
+        long createdAt = node.path("createdAt").asLong(0L);
+        long updatedAt = node.path("updatedAt").asLong(createdAt);
+        Long lastLoginAt = node.hasNonNull("lastLoginAt") ? node.get("lastLoginAt").asLong() : null;
+        Long passwordUpdatedAt = node.hasNonNull("passwordUpdatedAt") ? node.get("passwordUpdatedAt").asLong() : null;
+        boolean superAdmin = node.has("superAdmin") ? node.get("superAdmin").asBoolean(false) : "admin".equals(username);
+
+        List<String> roles = new ArrayList<>();
+        if (node.has("roles") && node.get("roles").isArray()) {
+            for (JsonNode r : node.get("roles")) {
+                if (r.isString()) roles.add(r.asString());
+            }
+        }
+        List<String> customPermissions = null;
+        if (node.has("customPermissions") && node.get("customPermissions").isArray()) {
+            customPermissions = new ArrayList<>();
+            for (JsonNode p : node.get("customPermissions")) {
+                if (p.isString()) customPermissions.add(p.asString());
+            }
+        }
+        String department = node.hasNonNull("department") ? node.get("department").asString() : null;
+        String phone = node.hasNonNull("phone") ? node.get("phone").asString() : null;
+        boolean mustChangePassword = node.path("mustChangePassword").asBoolean(false);
+
+        return new UserRecord(
+                username,
+                displayName,
+                role,
+                passwordHash,
+                enabled,
+                tokenVersion,
+                createdAt,
+                updatedAt,
+                lastLoginAt,
+                passwordUpdatedAt,
+                superAdmin,
+                AuthContext.normalizeRoles(role, roles),
+                customPermissions,
+                department,
+                phone,
+                mustChangePassword
+        );
     }
 
     private void persistUsersLocked() {

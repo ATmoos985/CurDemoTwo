@@ -1978,7 +1978,12 @@
     },
     "/api/v2/users": {
       "get": {
-        "summary": "管理员查询用户账户台账",
+        "summary": "管理员查询用户账户与权限台账",
+        "parameters": [
+          { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "role", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "enabled", "in": "query", "required": false, "schema": { "type": "boolean" } }
+        ],
         "responses": {
           "200": {
             "description": "成功",
@@ -1993,7 +1998,7 @@
         }
       },
       "post": {
-        "summary": "管理员创建新用户账户（PBKDF2WithHmacSHA256 加盐存储）",
+        "summary": "管理员创建新用户账户（PBKDF2WithHmacSHA256 加盐存储，支持多角色与自定义能力域）",
         "requestBody": {
           "required": true,
           "content": {
@@ -2018,9 +2023,26 @@
         }
       }
     },
+    "/api/v2/permissions/catalog": {
+      "get": {
+        "summary": "管理员查询角色与 6 维能力域权限目录",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionCatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/users/{username}": {
       "put": {
-        "summary": "管理员更新用户显示名与角色",
+        "summary": "管理员更新用户显示名、角色组合、细粒度能力域及部门联系方式",
         "parameters": [
           {
             "name": "username",
@@ -2044,6 +2066,58 @@
         "responses": {
           "200": {
             "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAccountView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "管理员删除非超级管理员账号",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteUserResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/users/{username}/force-logout": {
+      "post": {
+        "summary": "管理员强制踢下线（递增 tokenVersion 使所有在线令牌失效）",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -11905,7 +11979,31 @@
           "createdAt": { "type": "integer", "format": "int64" },
           "updatedAt": { "type": "integer", "format": "int64" },
           "lastLoginAt": { "type": ["integer", "null"], "format": "int64" },
-          "passwordUpdatedAt": { "type": ["integer", "null"], "format": "int64" }
+          "passwordUpdatedAt": { "type": ["integer", "null"], "format": "int64" },
+          "superAdmin": { "type": "boolean" },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "customPermissions": { "type": ["array", "null"], "items": { "type": "string" } },
+          "effectivePermissions": { "type": "array", "items": { "type": "string" } },
+          "department": { "type": ["string", "null"] },
+          "phone": { "type": ["string", "null"] },
+          "mustChangePassword": { "type": "boolean" }
+        }
+      },
+      "PermissionCatalogResponse": {
+        "type": "object",
+        "required": ["superAdminUsername", "roles", "permissions"],
+        "properties": {
+          "superAdminUsername": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "object" } },
+          "permissions": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "DeleteUserResponse": {
+        "type": "object",
+        "required": ["deleted", "username"],
+        "properties": {
+          "deleted": { "type": "boolean" },
+          "username": { "type": "string" }
         }
       },
       "UserAccountListResponse": {
@@ -11926,16 +12024,25 @@
           "username": { "type": "string" },
           "displayName": { "type": "string" },
           "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] },
-          "password": { "type": "string", "minLength": 6 }
+          "password": { "type": "string", "minLength": 6 },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "customPermissions": { "type": ["array", "null"], "items": { "type": "string" } },
+          "department": { "type": ["string", "null"] },
+          "phone": { "type": ["string", "null"] },
+          "mustChangePassword": { "type": "boolean" }
         }
       },
       "UpdateUserRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["role"],
         "properties": {
           "displayName": { "type": "string" },
-          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] }
+          "role": { "type": "string", "enum": ["ADMIN", "PLANNER", "OPERATOR", "INSPECTOR", "WAREHOUSE", "DEMO"] },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "customPermissions": { "type": ["array", "null"], "items": { "type": "string" } },
+          "resetPermissionsToDefault": { "type": "boolean" },
+          "department": { "type": ["string", "null"] },
+          "phone": { "type": ["string", "null"] }
         }
       },
       "UserStatusRequest": {
@@ -11951,7 +12058,8 @@
         "additionalProperties": false,
         "required": ["newPassword"],
         "properties": {
-          "newPassword": { "type": "string", "minLength": 6 }
+          "newPassword": { "type": "string", "minLength": 6 },
+          "mustChangePassword": { "type": "boolean" }
         }
       },
       "ResetPasswordResponse": {
@@ -11959,7 +12067,8 @@
         "required": ["updated", "tokenVersion"],
         "properties": {
           "updated": { "type": "boolean" },
-          "tokenVersion": { "type": "integer", "format": "int64" }
+          "tokenVersion": { "type": "integer", "format": "int64" },
+          "mustChangePassword": { "type": "boolean" }
         }
       },
       "AgentCredentialView": {

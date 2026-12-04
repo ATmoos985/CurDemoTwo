@@ -23,24 +23,31 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 企业认证与 HMAC-SHA256 令牌服务：
  * <ul>
- *   <li>支持 {@code sys_user} / File PBKDF2WithHmacSHA256 加盐密码校验、首次启动空库平滑播种；</li>
- *   <li>令牌携带 {@code jti}、{@code ver}、{@code actorType}、{@code agentId}、{@code scopes}，支持登出吊销与改密/禁用即时失效；</li>
- *   <li>默认 {@code cutdemo.auth.enabled=false}，保留 5 参构造器向后兼容单元测试。</li>
+ *   <li>支持 {@code sys_user} / File PBKDF2WithHmacSHA256 加盐密码校验、首次启动空库平滑播种与超级管理员标识对齐；</li>
+ *   <li>令牌携带 {@code jti}、{@code ver}、{@code actorType}、{@code agentId}、{@code scopes}，支持登出吊销、强制踢下线与改密/改权/禁用即时失效；</li>
+ *   <li>支持登录防爆破短时锁定与 AI Agent {@code last_used_at} 安全追踪；默认 {@code cutdemo.auth.enabled=false}。</li>
  * </ul>
  */
 @Service
 public class AuthService {
+    public static final String SUPER_ADMIN_USERNAME = "admin";
     public static final String GUEST_USERNAME = "guest";
     public static final String GUEST_DISPLAY_NAME = "游客";
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final String HMAC_ALGORITHM = "HmacSHA256";
+    private static final int MAX_FAILED_LOGIN_ATTEMPTS = 8;
+    private static final long LOGIN_WINDOW_SECONDS = 900L;
+    private static final long LOGIN_LOCK_SECONDS = 300L;
+    private static final int MAX_LOGIN_LOCK_KEYS = 4096;
+
     private static final String DEFAULT_USERS = String.join(";",
-            "admin:admin123:ADMIN:系统管理员",
+            "admin:admin123:ADMIN:超级管理员",
             "planner:planner123:PLANNER:排程计划员",
             "operator:operator123:OPERATOR:裁床操作员",
             "inspector:inspector123:INSPECTOR:质检员",
@@ -54,7 +61,38 @@ public class AuthService {
 
     public record UserAccount(String username, String password, String role, String displayName) {}
 
-    public record LoginResult(String token, String username, String displayName, String role, String expiresAt) {}
+    public record LoginResult(
+            String token,
+            String username,
+            String displayName,
+            String role,
+            String expiresAt,
+            List<String> roles,
+            List<String> permissions,
+            boolean superAdmin,
+            String department,
+            boolean mustChangePassword
+    ) {
+        public LoginResult(String token, String username, String displayName, String role, String expiresAt) {
+            this(
+                    token,
+                    username,
+                    displayName,
+                    role,
+                    expiresAt,
+                    AuthContext.normalizeRoles(role, null),
+                    AuthContext.resolveEffectivePermissions(SUPER_ADMIN_USERNAME.equals(username), AuthContext.normalizeRoles(role, null), null),
+                    SUPER_ADMIN_USERNAME.equals(username),
+                    null,
+                    false
+            );
+        }
+
+        public LoginResult {
+            roles = roles == null ? List.of() : List.copyOf(roles);
+            permissions = permissions == null ? List.of() : List.copyOf(permissions);
+        }
+    }
 
     public record MeResponse(
             boolean enabled,
@@ -66,20 +104,62 @@ public class AuthService {
             String actorType,
             String agentId,
             List<String> scopes,
-            String expiresAt
+            String expiresAt,
+            boolean superAdmin,
+            List<String> permissions,
+            String department,
+            boolean mustChangePassword
     ) {
         public MeResponse(boolean enabled, boolean authenticated, String username, String displayName, String role, List<String> roles) {
-            this(enabled, authenticated, username, displayName, role, roles, AuthContext.ACTOR_USER, null, List.of(), null);
+            this(
+                    enabled, authenticated, username, displayName, role, roles,
+                    AuthContext.ACTOR_USER, null, List.of(), null,
+                    !enabled,
+                    AuthContext.resolveEffectivePermissions(!enabled, roles, null),
+                    null,
+                    false
+            );
+        }
+
+        public MeResponse(
+                boolean enabled,
+                boolean authenticated,
+                String username,
+                String displayName,
+                String role,
+                List<String> roles,
+                String actorType,
+                String agentId,
+                List<String> scopes,
+                String expiresAt
+        ) {
+            this(
+                    enabled, authenticated, username, displayName, role, roles,
+                    actorType, agentId, scopes, expiresAt,
+                    !enabled,
+                    AuthContext.resolveEffectivePermissions(!enabled, roles, null),
+                    null,
+                    false
+            );
+        }
+
+        public MeResponse {
+            roles = roles == null ? List.of() : List.copyOf(roles);
+            scopes = scopes == null ? List.of() : List.copyOf(scopes);
+            permissions = permissions == null ? List.of() : List.copyOf(permissions);
         }
     }
 
     private record VerifiedClaims(AuthContext.Principal principal, long expiresAtEpochSec) {}
+
+    private record LoginAttemptState(long windowStartSec, int failures, long lockedUntilSec) {}
 
     private final boolean enabled;
     private final byte[] secretBytes;
     private final long tokenTtlSeconds;
     private final SecurityCredentialStore credentialStore;
     private final Clock clock;
+    private final ConcurrentHashMap<String, LoginAttemptState> loginAttempts = new ConcurrentHashMap<>();
 
     @Autowired
     public AuthService(
@@ -130,6 +210,52 @@ public class AuthService {
         return clock;
     }
 
+    public Optional<Long> checkLoginLockout(String username, String clientIp) {
+        String key = loginAttemptKey(username, clientIp);
+        if (key == null) return Optional.empty();
+        LoginAttemptState state = loginAttempts.get(key);
+        if (state == null) return Optional.empty();
+        long nowSec = clock.instant().getEpochSecond();
+        if (state.lockedUntilSec() > nowSec) {
+            return Optional.of(state.lockedUntilSec() - nowSec);
+        }
+        return Optional.empty();
+    }
+
+    public void recordLoginFailure(String username, String clientIp) {
+        String key = loginAttemptKey(username, clientIp);
+        if (key == null) return;
+        long nowSec = clock.instant().getEpochSecond();
+        if (loginAttempts.size() > MAX_LOGIN_LOCK_KEYS) {
+            loginAttempts.entrySet().removeIf(e ->
+                    e.getValue().lockedUntilSec() <= nowSec && (nowSec - e.getValue().windowStartSec()) > LOGIN_WINDOW_SECONDS);
+        }
+        loginAttempts.compute(key, (k, existing) -> {
+            if (existing == null || (nowSec - existing.windowStartSec()) > LOGIN_WINDOW_SECONDS) {
+                return new LoginAttemptState(nowSec, 1, 0L);
+            }
+            if (existing.lockedUntilSec() > nowSec) {
+                return existing;
+            }
+            int nextFailures = existing.failures() + 1;
+            long lockedUntil = nextFailures >= MAX_FAILED_LOGIN_ATTEMPTS ? nowSec + LOGIN_LOCK_SECONDS : 0L;
+            return new LoginAttemptState(existing.windowStartSec(), nextFailures, lockedUntil);
+        });
+    }
+
+    public void clearLoginFailures(String username, String clientIp) {
+        String key = loginAttemptKey(username, clientIp);
+        if (key != null) {
+            loginAttempts.remove(key);
+        }
+    }
+
+    private static String loginAttemptKey(String username, String clientIp) {
+        if (username == null || username.isBlank()) return null;
+        String ip = (clientIp == null || clientIp.isBlank()) ? "local" : clientIp.trim();
+        return username.trim().toLowerCase(Locale.ROOT) + "|" + ip;
+    }
+
     public Optional<LoginResult> authenticate(String username, String password) {
         if (username == null || username.isBlank() || password == null || password.isEmpty()) {
             return Optional.empty();
@@ -159,7 +285,12 @@ public class AuthService {
                 user.username(),
                 user.displayName(),
                 user.role(),
-                expiresAt.toString()
+                expiresAt.toString(),
+                user.roles(),
+                user.effectivePermissions(),
+                user.superAdmin(),
+                user.department(),
+                user.mustChangePassword()
         ));
     }
 
@@ -181,7 +312,12 @@ public class AuthService {
                 GUEST_USERNAME,
                 GUEST_DISPLAY_NAME,
                 AuthContext.ROLE_DEMO,
-                expiresAt.toString()
+                expiresAt.toString(),
+                List.of(AuthContext.ROLE_DEMO),
+                List.of(AuthContext.PERM_READ_ONLY),
+                false,
+                null,
+                false
         );
     }
 
@@ -248,7 +384,7 @@ public class AuthService {
         if (!PasswordHasher.matches(currentPassword, user.passwordHash())) {
             throw new IllegalArgumentException("当前密码不正确");
         }
-        credentialStore.updatePassword(user.username(), PasswordHasher.hash(newPassword), clock.millis());
+        credentialStore.updatePassword(user.username(), PasswordHasher.hash(newPassword), false, clock.millis());
     }
 
     public MeResponse me(String authorizationHeader) {
@@ -256,19 +392,33 @@ public class AuthService {
             return new MeResponse(
                     false, false, "LOCAL", "本地免登模式",
                     AuthContext.ROLE_ADMIN, List.of(AuthContext.ROLE_ADMIN),
-                    AuthContext.ACTOR_USER, null, List.of(), null
+                    AuthContext.ACTOR_USER, null, List.of(), null,
+                    true, AuthContext.ALL_PERMISSIONS, null, false
             );
         }
         Optional<VerifiedClaims> verified = extractBearerToken(authorizationHeader).flatMap(this::verifyTokenWithExpiry);
         if (verified.isPresent()) {
             AuthContext.Principal p = verified.get().principal();
+            String department = null;
+            boolean mustChangePassword = false;
+            if (!p.isAgent() && !GUEST_USERNAME.equals(p.username())) {
+                Optional<SecurityCredentialStore.UserRecord> userOpt = credentialStore.findUser(p.username());
+                if (userOpt.isPresent()) {
+                    department = userOpt.get().department();
+                    mustChangePassword = userOpt.get().mustChangePassword();
+                }
+            }
             return new MeResponse(
                     true, true, p.username(), p.displayName(), p.role(), p.roles(),
                     p.actorType(), p.agentId(), p.scopes(),
-                    Instant.ofEpochSecond(verified.get().expiresAtEpochSec()).toString()
+                    Instant.ofEpochSecond(verified.get().expiresAtEpochSec()).toString(),
+                    p.superAdmin(), p.permissions(), department, mustChangePassword
             );
         }
-        return new MeResponse(true, false, "", "", "", List.of(), "", null, List.of(), null);
+        return new MeResponse(
+                true, false, "", "", "", List.of(), "", null, List.of(), null,
+                false, List.of(), null, false
+        );
     }
 
     public static Optional<String> extractBearerToken(String authorizationHeader) {
@@ -350,7 +500,9 @@ public class AuthService {
                     null,
                     List.of(),
                     jti.isBlank() ? null : jti,
-                    1L
+                    1L,
+                    false,
+                    List.of(AuthContext.PERM_READ_ONLY)
             );
             return Optional.of(new VerifiedClaims(guestPrincipal, exp));
         }
@@ -366,13 +518,15 @@ public class AuthService {
                 user.username(),
                 user.displayName(),
                 user.role(),
-                List.of(user.role()),
+                user.roles(),
                 true,
                 AuthContext.ACTOR_USER,
                 null,
                 List.of(),
                 jti.isBlank() ? null : jti,
-                ver
+                ver,
+                user.superAdmin(),
+                user.effectivePermissions()
         );
         return Optional.of(new VerifiedClaims(principal, exp));
     }
@@ -390,6 +544,11 @@ public class AuthService {
         if (agent.expiresAt() != null && agent.expiresAt() <= nowMs) {
             return Optional.empty();
         }
+        try {
+            credentialStore.touchAgentLastUsed(agent.agentId(), nowMs);
+        } catch (RuntimeException ex) {
+            log.debug("更新 Agent 最近使用时间失败（不影响鉴权）: agentId={}", agent.agentId(), ex);
+        }
         List<String> effectiveScopes = agent.scopes().stream()
                 .filter(AuthContext.AGENT_ALLOWED_SCOPES::contains)
                 .distinct()
@@ -404,7 +563,9 @@ public class AuthService {
                 agent.agentId(),
                 effectiveScopes,
                 jti.isBlank() ? null : jti,
-                ver
+                ver,
+                false,
+                List.of()
         );
         return Optional.of(new VerifiedClaims(principal, exp));
     }
@@ -416,6 +577,8 @@ public class AuthService {
         claims.put("name", user.displayName());
         claims.put("actorType", AuthContext.ACTOR_USER);
         claims.put("role", user.role());
+        claims.put("roles", user.roles());
+        claims.put("superAdmin", user.superAdmin());
         claims.put("ver", user.tokenVersion());
         claims.put("iat", issuedAtEpochSec);
         claims.put("exp", expiresAtEpochSec);
@@ -456,9 +619,9 @@ public class AuthService {
     }
 
     private void seedInitialUsersIfEmpty(String usersConfig) {
+        long nowMs = clock.millis();
         if (credentialStore.countUsers() > 0) {
             if ((usersConfig == null || usersConfig.isBlank()) && credentialStore.findUser("demo").isEmpty()) {
-                long nowMs = clock.millis();
                 credentialStore.createUserIfAbsent(new SecurityCredentialStore.UserRecord(
                         "demo",
                         "演示专员",
@@ -472,10 +635,12 @@ public class AuthService {
                         nowMs
                 ));
             }
+            credentialStore.ensureSuperAdminFlag(SUPER_ADMIN_USERNAME, nowMs);
             return;
         }
-        long nowMs = clock.millis();
         for (UserAccount account : parseUsers(usersConfig)) {
+            boolean isSuper = SUPER_ADMIN_USERNAME.equals(account.username())
+                    && AuthContext.ROLE_ADMIN.equals(account.role());
             credentialStore.createUserIfAbsent(new SecurityCredentialStore.UserRecord(
                     account.username(),
                     account.displayName(),
@@ -486,7 +651,13 @@ public class AuthService {
                     nowMs,
                     nowMs,
                     null,
-                    nowMs
+                    nowMs,
+                    isSuper,
+                    List.of(account.role()),
+                    null,
+                    null,
+                    null,
+                    false
             ));
         }
     }

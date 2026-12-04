@@ -181,7 +181,8 @@ export const App: React.FC = () => {
   const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>(() => ({
     flow: true,
     inventory: Boolean(loadStudioSettings().expandInventoryNav),
-    analytics: false
+    analytics: false,
+    governance: true
   }));
   const [desktopNavCollapsed, setNavCollapsed] = useState<boolean>(() => {
     try {
@@ -386,7 +387,9 @@ export const App: React.FC = () => {
     toast(
       session.isGuest
         ? '已进入游客预览模式（仅开放产品宣传页与示例库）'
-        : `欢迎回来，${session.displayName}（${roleDisplayName(session.role)}）`
+        : session.mustChangePassword
+        ? `欢迎回来，${session.displayName}；管理员已标记需修改初始密码`
+        : `欢迎回来，${session.displayName}（${session.superAdmin ? '超级管理员' : roleDisplayName(session.role)}）`
     );
   };
 
@@ -712,11 +715,7 @@ export const App: React.FC = () => {
                 className={`nav-settings-link mp-foot-action ${
                   isSettingsRoute || isModalVisible ? 'on' : ''
                 }`}
-                aria-current={
-                  isSettingsRoute || route.page === 'users' || route.page === 'audit-logs'
-                    ? 'page'
-                    : undefined
-                }
+                aria-current={isSettingsRoute ? 'page' : undefined}
                 aria-haspopup="dialog"
                 aria-expanded={isModalVisible}
                 title="系统与引擎设置"

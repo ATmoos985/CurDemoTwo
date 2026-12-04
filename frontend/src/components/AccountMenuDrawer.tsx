@@ -128,8 +128,12 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
     : !auth.enabled
     ? 'S'
     : (auth.displayName || auth.username || 'L').slice(0, 1).toUpperCase();
-  const roleText = isGuest ? '游客模式' : roleDisplayName(auth.role);
-  const pillText = isGuest ? '游客' : !auth.enabled ? `免登沙盒 · ${roleText}` : roleText;
+  const roleText = isGuest ? '游客模式' : auth.superAdmin ? '超级管理员' : roleDisplayName(auth.role);
+  const pillText = isGuest
+    ? '游客'
+    : !auth.enabled
+    ? `免登沙盒 · ${roleText}`
+    : roleText;
   const formattedExpiry = auth.expiresAt
     ? new Date(auth.expiresAt).toLocaleString('zh-CN', { hour12: false })
     : '长期有效';
@@ -400,7 +404,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                         <path d="M8 2.1 13 4v3.8c0 3-2 5-5 6.1-3-1.1-5-3.1-5-6.1V4l5-1.9Z" />
                         <circle cx="8" cy="7.2" r="1.4" />
                       </svg>
-                      <span>用户与 Agent 管理</span>
+                      <span>用户权限管理</span>
                     </a>
                     <a
                       href="#/audit-logs"
@@ -478,7 +482,7 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                     setGuideOpen(true);
                   }}
                 >
-                  <span>免登沙盒 · 开启企业 5 角色认证指引</span>
+                  <span>免登沙盒 · 开启企业 RBAC 认证指引</span>
                   <span className="mp-menu-hint">▸</span>
                 </button>
               </div>

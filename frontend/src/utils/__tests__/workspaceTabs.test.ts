@@ -84,14 +84,20 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     expect(next[0].pinned).toBe(true);
   });
 
-  it('profile、settings、login、users、audit-logs 不会产生多余工作页签', () => {
+  it('profile、settings、login 不会产生多余工作页签，管理员访问 users 与 audit-logs 可纳入工作页签', () => {
     let tabs = loadInitialWorkspaceTabs(parseHashRoute('#/workbench'), true, '#/workbench');
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/profile'), '#/profile', true);
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/settings/engines'), '#/settings/engines', true);
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/login'), '#/login', true);
+    expect(tabs.map((t) => t.id)).toEqual(['workbench']);
+
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/users'), '#/users', true);
     tabs = syncTabsWithRoute(tabs, parseHashRoute('#/audit-logs'), '#/audit-logs', true);
-    expect(tabs.map((t) => t.id)).toEqual(['workbench']);
+    expect(tabs.map((t) => t.id)).toEqual(['workbench', 'users', 'audit-logs']);
+    expect(tabs[1].label).toBe('用户权限管理');
+
+    const prunedForNonAdmin = pruneUnauthorizedTabs(tabs, false);
+    expect(prunedForNonAdmin.map((t) => t.id)).toEqual(['workbench']);
   });
 
   it('关闭当前激活页签时自动聚焦左侧相邻页签，固定工作台不可关闭', () => {
@@ -112,7 +118,7 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     expect(closedInactive.nextHref).toBeNull();
   });
 
-  it('异常或已迁出的安全页签无论管理员或非管理员在加载时都会被自动清理', () => {
+  it('非管理员加载时会自动清理 adminOnly 的安全治理页签，管理员则保留并同步标签', () => {
     const legacyTabs = [
       { id: 'workbench', label: '搭切工作台', href: '#/workbench', pinned: true },
       { id: 'users', label: '用户与 Agent', href: '#/users' },
@@ -126,10 +132,11 @@ describe('workspaceTabs 多页面工作页签纯函数模型', () => {
     expect(prunedPlanner.map((t) => t.id)).toEqual(['workbench', 'inventory']);
 
     const prunedAdmin = pruneUnauthorizedTabs(legacyTabs, true);
-    expect(prunedAdmin.map((t) => t.id)).toEqual(['workbench', 'inventory']);
+    expect(prunedAdmin.map((t) => t.id)).toEqual(['workbench', 'users', 'audit-logs', 'inventory']);
+    expect(prunedAdmin[1].label).toBe('用户权限管理');
 
     const restoredAsAdmin = loadInitialWorkspaceTabs(parseHashRoute('#/workbench'), true, '#/workbench');
-    expect(restoredAsAdmin.map((t) => t.id)).toEqual(['workbench', 'inventory']);
+    expect(restoredAsAdmin.map((t) => t.id)).toEqual(['workbench', 'users', 'audit-logs', 'inventory']);
   });
 
   it('支持关闭其他与关闭全部可关闭页签', () => {

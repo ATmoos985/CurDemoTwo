@@ -128,7 +128,7 @@ export function isLocalSandboxSession(auth?: AuthSession | null): boolean {
 }
 
 export function isDemoShowcaseSession(auth?: AuthSession | null): boolean {
-  if (!auth || isAgentSession(auth)) {
+  if (!auth || isAgentSession(auth) || auth.superAdmin) {
     return false;
   }
   if (auth.isGuest) {
@@ -137,7 +137,27 @@ export function isDemoShowcaseSession(auth?: AuthSession | null): boolean {
   if (!auth.enabled || !auth.authenticated) {
     return false;
   }
-  return normalizeUserRole(auth.role) === 'DEMO';
+  const role = normalizeUserRole(auth.role);
+  if (role !== 'DEMO') {
+    return false;
+  }
+  const roles = Array.isArray(auth.roles) ? auth.roles.map(normalizeUserRole).filter(Boolean) : [];
+  if (roles.some((r) => r && r !== 'DEMO')) {
+    return false;
+  }
+  if (Array.isArray(auth.permissions) && auth.permissions.some((p) => p !== 'READ_ONLY')) {
+    return false;
+  }
+  return true;
+}
+
+export function resolveDefaultPermissionsForRoles(roles: readonly string[]): CapabilityDomain[] {
+  const normalized = roles
+    .map((r) => normalizeUserRole(r))
+    .filter((r): r is UserRoleCode => r !== null);
+  return CAPABILITY_DEFINITIONS
+    .filter((def) => normalized.some((r) => def.allowedRoles.includes(r)))
+    .map((def) => def.domain);
 }
 
 export function canAgentUseScope(auth: AuthSession | null | undefined, scope: AgentScopeCode): boolean {
@@ -152,11 +172,11 @@ export function canAgentUseScope(auth: AuthSession | null | undefined, scope: Ag
 }
 
 /**
- * 评估当前主体是否具备指定业务能力域权限，严格对齐 `AuthSecurityFilter.java:246-320`：
+ * 评估当前主体是否具备指定业务能力域权限，严格对齐 `AuthSecurityFilter.java` 鉴权规则：
  * - `enabled=false` 免登模式：全部能力域放行
  * - 未认证或主体缺失：全部拒绝
  * - `AGENT` 主体：严禁写入排产落库/开工报工/质检/仓储/系统管理；仅当拥有读类或试排/草案作用域时放行 `READ_ONLY`
- * - `USER` 主体：按角色严格匹配 6 大能力域
+ * - `USER` 主体：超级管理员直通；存在显式 `permissions` 时以显式列表为准；否则取 `roles` 并集
  */
 export function canPerformAction(
   auth: AuthSession | null | undefined,
@@ -175,12 +195,34 @@ export function canPerformAction(
     const scopes = Array.isArray(auth.scopes) ? auth.scopes : [];
     return scopes.length > 0;
   }
+  if (auth.superAdmin) {
+    return true;
+  }
+  if (Array.isArray(auth.permissions) && auth.permissions.length > 0) {
+    return auth.permissions.map((p) => String(p).toUpperCase()).includes(domain);
+  }
   const def = CAPABILITY_MAP.get(domain);
-  const role = normalizeUserRole(auth.role);
-  if (!def || !role) {
+  if (!def) {
     return false;
   }
-  return def.allowedRoles.includes(role);
+  const candidateRoles = new Set<UserRoleCode>();
+  const primary = normalizeUserRole(auth.role);
+  if (primary) candidateRoles.add(primary);
+  if (Array.isArray(auth.roles)) {
+    for (const r of auth.roles) {
+      const normalized = normalizeUserRole(r);
+      if (normalized) candidateRoles.add(normalized);
+    }
+  }
+  if (candidateRoles.size === 0) {
+    return false;
+  }
+  for (const r of candidateRoles) {
+    if (def.allowedRoles.includes(r)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function describeCapabilityGuard(
@@ -247,8 +289,7 @@ export function canManageMyAgents(auth?: AuthSession | null): boolean {
   if (!auth?.authenticated || isAgentSession(auth)) {
     return false;
   }
-  const role = normalizeUserRole(auth.role);
-  return role === 'ADMIN' || role === 'PLANNER';
+  return canPerformAction(auth, 'ADMIN_SECURITY') || canPerformAction(auth, 'PLAN_WRITE');
 }
 
 export function canIssueAllAgents(auth?: AuthSession | null): boolean {
@@ -258,5 +299,5 @@ export function canIssueAllAgents(auth?: AuthSession | null): boolean {
   if (!auth?.authenticated || isAgentSession(auth)) {
     return false;
   }
-  return normalizeUserRole(auth.role) === 'ADMIN';
+  return canPerformAction(auth, 'ADMIN_SECURITY');
 }

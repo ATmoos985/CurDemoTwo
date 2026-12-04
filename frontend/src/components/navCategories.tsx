@@ -1,6 +1,7 @@
 import React from 'react';
 import { AuthSession } from '../utils/authClient';
 import { isDemoShowcaseSession } from '../utils/rbacPermissions';
+import { canAccessAdminSecurity } from '../utils/securityApi';
 import { ParsedRoute } from '../utils/routeUtils';
 
 export interface NavSubItem {
@@ -257,6 +258,29 @@ export function buildNavCategories(params: {
       ]
     }
   ];
+
+  if (auth && canAccessAdminSecurity(auth)) {
+    categories.push({
+      id: 'governance',
+      label: '系统治理',
+      items: [
+        {
+          id: 'users',
+          label: '用户权限管理',
+          href: '#/users',
+          icon: NAV_PAGE_ICONS.users,
+          isActive: (r) => r.page === 'users'
+        },
+        {
+          id: 'audit-logs',
+          label: '操作审计流水',
+          href: '#/audit-logs',
+          icon: NAV_PAGE_ICONS['audit-logs'],
+          isActive: (r) => r.page === 'audit-logs'
+        }
+      ]
+    });
+  }
 
   return categories;
 }

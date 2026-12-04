@@ -1,4 +1,5 @@
 import type { SavedScheme2D, WorkbenchDraftPayload } from './studioTypes';
+import { getActiveAuthUsername } from '../utils/authClient';
 
 export type { WorkbenchDraftPayload } from './studioTypes';
 
@@ -6,7 +7,9 @@ export const WORKBENCH_DRAFT_PREFIX = 'cutplan.workbench.draft.v1.';
 
 export function workbenchDraftKey(taskId: string | null | undefined): string {
   const clean = (taskId || '').trim();
-  return `${WORKBENCH_DRAFT_PREFIX}${clean || 'scratch'}`;
+  const activeUser = getActiveAuthUsername();
+  const userPrefix = activeUser ? `u.${activeUser}.` : '';
+  return `${WORKBENCH_DRAFT_PREFIX}${userPrefix}${clean || 'scratch'}`;
 }
 
 /** 精简待保存的未确认方案（保留 placements / cuts / leftovers / demands 与核心元数据）。 */

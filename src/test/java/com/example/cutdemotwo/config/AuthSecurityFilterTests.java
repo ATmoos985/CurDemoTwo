@@ -846,6 +846,69 @@ class AuthSecurityFilterTests {
         }
     }
 
+    @Test
+    void superAdminProtectionMultiRoleCustomPermissionsAndLoginLockoutWork() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-04T06:00:00Z"));
+        InMemorySecurityCredentialStore store = new InMemorySecurityCredentialStore();
+        AuthService service = new AuthService(true, TEST_SECRET, "", 12, clock, store);
+        AuthSecurityFilter filter = new AuthSecurityFilter(service, 2_097_152L, 600, clock);
+        SecurityAdminService adminService = new SecurityAdminService(store, service, clock);
+        AuthController controller = new AuthController(service);
+
+        // 1. admin 为超级管理员，不可被禁用、降级或删除
+        var adminView = adminService.findUser("admin").orElseThrow();
+        assertTrue(adminView.superAdmin());
+        assertEquals(AuthContext.ALL_PERMISSIONS, adminView.effectivePermissions());
+        assertThrows(IllegalStateException.class, () -> adminService.updateUserStatus("admin", false));
+        assertThrows(IllegalStateException.class, () -> adminService.deleteUser("admin", "admin2"));
+        assertThrows(IllegalStateException.class, () -> adminService.updateUser("admin", "普通", "PLANNER"));
+
+        // 2. 多角色兼岗（PLANNER + WAREHOUSE）同时放行排产与仓储写，拦截质检写
+        adminService.createUser(
+                "combo_user", "兼岗主管", "PLANNER",
+                List.of("PLANNER", "WAREHOUSE"), null,
+                "PassCombo123", "一号裁剪车间", "13800001111", true
+        );
+        var comboLogin = service.authenticate("combo_user", "PassCombo123").orElseThrow();
+        assertTrue(comboLogin.mustChangePassword());
+        assertEquals(List.of("PLANNER", "WAREHOUSE"), comboLogin.roles());
+        String comboBearer = "Bearer " + comboLogin.token();
+        assertEquals(200, invoke(filter, "POST", "/api/v2/demand-pool", comboBearer).getStatus());
+        assertEquals(200, invoke(filter, "POST", "/api/v2/rolls", comboBearer).getStatus());
+        assertEquals(403, invoke(filter, "POST", "/api/v2/quality/rolls/R-1/inspect-complete", comboBearer).getStatus());
+
+        // 3. 细粒度自定义权限覆写即时生效且使旧令牌失效，恢复默认后回退角色默认权限
+        adminService.updateUserGovernance(
+                "combo_user", "兼岗主管", "PLANNER",
+                List.of("PLANNER", "WAREHOUSE"),
+                List.of(AuthContext.PERM_READ_ONLY, AuthContext.PERM_QUALITY_WRITE),
+                false, "一号裁剪车间", "13800001111"
+        );
+        assertEquals(401, invoke(filter, "POST", "/api/v2/demand-pool", comboBearer).getStatus());
+        String comboBearer2 = "Bearer " + service.authenticate("combo_user", "PassCombo123").orElseThrow().token();
+        assertEquals(200, invoke(filter, "POST", "/api/v2/quality/rolls/R-1/inspect-complete", comboBearer2).getStatus());
+        assertEquals(403, invoke(filter, "POST", "/api/v2/demand-pool", comboBearer2).getStatus());
+
+        // 4. 强制下线递增 tokenVersion 使令牌失效 + Agent lastUsedAt 真实刷新
+        adminService.forceLogoutUser("combo_user");
+        assertEquals(401, invoke(filter, "GET", "/api/v2/rolls", comboBearer2).getStatus());
+
+        var issuedAgent = adminService.issueAgent("追踪Agent", List.of("DEMAND_READ"), "test", 24L, "admin");
+        assertNull(issuedAgent.agent().lastUsedAt());
+        assertEquals(200, invoke(filter, "GET", "/api/v2/demand-pool", "Bearer " + issuedAgent.token()).getStatus());
+        assertNotNull(store.findAgent(issuedAgent.agent().agentId()).orElseThrow().lastUsedAt());
+
+        // 5. 连续错误密码 8 次触发 429 防爆破锁定
+        var req = new MockHttpServletRequest("POST", "/api/v2/auth/login");
+        req.setRemoteAddr("10.0.0.99");
+        for (int i = 0; i < 8; i++) {
+            assertEquals(401, controller.login(new AuthController.LoginRequest("combo_user", "wrong"), req).getStatusCode().value());
+        }
+        assertEquals(429, controller.login(new AuthController.LoginRequest("combo_user", "PassCombo123"), req).getStatusCode().value());
+        clock.advanceSeconds(301);
+        assertEquals(200, controller.login(new AuthController.LoginRequest("combo_user", "PassCombo123"), req).getStatusCode().value());
+    }
+
     private MockHttpServletResponse invoke(AuthSecurityFilter filter, String method, String uri, String authHeader) throws Exception {
         var req = new MockHttpServletRequest(method, uri);
         if (authHeader != null) {

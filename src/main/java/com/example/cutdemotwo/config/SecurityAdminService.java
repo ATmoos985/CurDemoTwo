@@ -9,12 +9,14 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * 管理员安全管理服务：提供用户全生命周期管理、AI Agent 受限凭证签发与吊销，以及定期清理过期吊销表记录。
+ * 管理员安全管理服务：提供用户全生命周期治理（超级管理员保护、多角色兼岗、细粒度能力域授权、强制踢下线与删除）、
+ * 角色权限目录输出、AI Agent 受限凭证签发与吊销，以及定期清理过期吊销表记录。
  */
 @Service
 public class SecurityAdminService {
@@ -30,7 +32,36 @@ public class SecurityAdminService {
             long createdAt,
             long updatedAt,
             Long lastLoginAt,
-            Long passwordUpdatedAt
+            Long passwordUpdatedAt,
+            boolean superAdmin,
+            List<String> roles,
+            List<String> customPermissions,
+            List<String> effectivePermissions,
+            String department,
+            String phone,
+            boolean mustChangePassword
+    ) {}
+
+    public record RoleCatalogItem(
+            String role,
+            String label,
+            String summary,
+            List<String> defaultPermissions,
+            boolean protectedSuperRole
+    ) {}
+
+    public record PermissionCatalogItem(
+            String permission,
+            String label,
+            String summary,
+            String endpointsHint,
+            List<String> defaultRoles
+    ) {}
+
+    public record PermissionCatalogResponse(
+            String superAdminUsername,
+            List<RoleCatalogItem> roles,
+            List<PermissionCatalogItem> permissions
     ) {}
 
     public record AgentCredentialView(
@@ -66,12 +97,69 @@ public class SecurityAdminService {
     }
 
     public List<UserAccountView> listUsers() {
-        return store.listUsers().stream().map(SecurityAdminService::toUserView).toList();
+        return listUsers(null, null, null);
+    }
+
+    public List<UserAccountView> listUsers(String query, String roleFilter, Boolean enabledFilter) {
+        String cleanQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String cleanRole = roleFilter == null ? "" : roleFilter.trim().toUpperCase(Locale.ROOT);
+        return store.listUsers().stream()
+                .filter(u -> {
+                    if (enabledFilter != null && u.enabled() != enabledFilter) {
+                        return false;
+                    }
+                    if (!cleanRole.isEmpty() && !"ALL".equals(cleanRole)) {
+                        boolean hasRole = cleanRole.equalsIgnoreCase(u.role())
+                                || u.roles().stream().anyMatch(r -> cleanRole.equalsIgnoreCase(r));
+                        if (!hasRole) return false;
+                    }
+                    if (!cleanQuery.isEmpty()) {
+                        String uName = u.username().toLowerCase(Locale.ROOT);
+                        String dName = (u.displayName() == null ? "" : u.displayName()).toLowerCase(Locale.ROOT);
+                        String dept = (u.department() == null ? "" : u.department()).toLowerCase(Locale.ROOT);
+                        String phone = (u.phone() == null ? "" : u.phone()).toLowerCase(Locale.ROOT);
+                        if (!uName.contains(cleanQuery) && !dName.contains(cleanQuery)
+                                && !dept.contains(cleanQuery) && !phone.contains(cleanQuery)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                })
+                .map(SecurityAdminService::toUserView)
+                .toList();
+    }
+
+    public Optional<UserAccountView> findUser(String username) {
+        if (username == null || username.isBlank()) {
+            return Optional.empty();
+        }
+        return store.findUser(username.trim()).map(SecurityAdminService::toUserView);
+    }
+
+    public boolean isSuperAdmin(String username) {
+        if (username == null || username.isBlank()) return false;
+        return store.findUser(username.trim()).map(SecurityCredentialStore.UserRecord::superAdmin).orElse(false);
     }
 
     public UserAccountView createUser(String username, String displayName, String role, String password) {
+        return createUser(username, displayName, role, null, null, password, null, null, false);
+    }
+
+    public UserAccountView createUser(
+            String username,
+            String displayName,
+            String role,
+            List<String> roles,
+            List<String> customPermissions,
+            String password,
+            String department,
+            String phone,
+            boolean mustChangePassword
+    ) {
         String cleanUsername = requireValidUsername(username);
         String cleanRole = requireValidRole(role);
+        List<String> cleanRoles = validateAndNormalizeRoles(cleanRole, roles);
+        List<String> cleanPerms = AuthContext.sanitizeCustomPermissions(customPermissions);
         String cleanDisplay = (displayName == null || displayName.isBlank()) ? cleanUsername : displayName.trim();
         if (password == null || password.length() < 6) {
             throw new IllegalArgumentException("初始密码长度不能少于 6 位");
@@ -87,7 +175,13 @@ public class SecurityAdminService {
                 nowMs,
                 nowMs,
                 null,
-                nowMs
+                nowMs,
+                false,
+                cleanRoles,
+                cleanPerms,
+                blankToNull(department),
+                blankToNull(phone),
+                mustChangePassword
         ));
         return toUserView(created);
     }
@@ -96,7 +190,58 @@ public class SecurityAdminService {
         String cleanUsername = requireValidUsername(username);
         String cleanRole = requireValidRole(role);
         String cleanDisplay = (displayName == null || displayName.isBlank()) ? cleanUsername : displayName.trim();
-        return toUserView(store.updateUserProfile(cleanUsername, cleanDisplay, cleanRole, clock.millis()));
+        SecurityCredentialStore.UserRecord existing = store.findUser(cleanUsername)
+                .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + cleanUsername));
+        return toUserView(store.updateUserGovernance(
+                cleanUsername,
+                cleanDisplay,
+                cleanRole,
+                AuthContext.normalizeRoles(cleanRole, null),
+                existing.customPermissions(),
+                existing.department(),
+                existing.phone(),
+                clock.millis()
+        ));
+    }
+
+    public UserAccountView updateUserGovernance(
+            String username,
+            String displayName,
+            String role,
+            List<String> roles,
+            List<String> customPermissions,
+            boolean resetPermissionsToDefault,
+            String department,
+            String phone
+    ) {
+        String cleanUsername = requireValidUsername(username);
+        SecurityCredentialStore.UserRecord existing = store.findUser(cleanUsername)
+                .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + cleanUsername));
+        String cleanRole = (role == null || role.isBlank()) ? existing.role() : requireValidRole(role);
+        List<String> cleanRoles = roles == null
+                ? AuthContext.normalizeRoles(cleanRole, existing.roles().contains(cleanRole) ? existing.roles() : List.of(cleanRole))
+                : validateAndNormalizeRoles(cleanRole, roles);
+        String cleanDisplay = (displayName == null || displayName.isBlank()) ? existing.displayName() : displayName.trim();
+        List<String> nextCustomPerms;
+        if (resetPermissionsToDefault) {
+            nextCustomPerms = null;
+        } else if (customPermissions != null) {
+            nextCustomPerms = AuthContext.sanitizeCustomPermissions(customPermissions);
+        } else {
+            nextCustomPerms = existing.customPermissions();
+        }
+        String nextDept = department != null ? blankToNull(department) : existing.department();
+        String nextPhone = phone != null ? blankToNull(phone) : existing.phone();
+        return toUserView(store.updateUserGovernance(
+                cleanUsername,
+                cleanDisplay,
+                cleanRole,
+                cleanRoles,
+                nextCustomPerms,
+                nextDept,
+                nextPhone,
+                clock.millis()
+        ));
     }
 
     public UserAccountView updateUserStatus(String username, boolean enabled) {
@@ -105,14 +250,124 @@ public class SecurityAdminService {
     }
 
     public long resetUserPassword(String username, String newPassword) {
+        return resetUserPassword(username, newPassword, false);
+    }
+
+    public long resetUserPassword(String username, String newPassword, boolean mustChangePassword) {
         String cleanUsername = requireValidUsername(username);
         if (newPassword == null || newPassword.length() < 6) {
             throw new IllegalArgumentException("重置密码长度不能少于 6 位");
         }
         SecurityCredentialStore.UserRecord updated = store.updatePassword(
-                cleanUsername, PasswordHasher.hash(newPassword), clock.millis()
+                cleanUsername, PasswordHasher.hash(newPassword), mustChangePassword, clock.millis()
         );
         return updated.tokenVersion();
+    }
+
+    public UserAccountView forceLogoutUser(String username) {
+        String cleanUsername = requireValidUsername(username);
+        return toUserView(store.bumpTokenVersion(cleanUsername, clock.millis()));
+    }
+
+    public void deleteUser(String username, String actorUsername) {
+        String cleanUsername = requireValidUsername(username);
+        if (actorUsername != null && Objects.equals(cleanUsername, actorUsername.trim())) {
+            throw new IllegalStateException("不能删除当前正在登录的本人账号");
+        }
+        store.deleteUser(cleanUsername);
+    }
+
+    public PermissionCatalogResponse getPermissionCatalog() {
+        List<RoleCatalogItem> roles = List.of(
+                new RoleCatalogItem(
+                        AuthContext.ROLE_ADMIN,
+                        "系统管理员",
+                        "全站业务与安全治理（其中 admin 为不可禁用/不可删减权限的超级管理员）",
+                        AuthContext.defaultPermissionsForRole(AuthContext.ROLE_ADMIN),
+                        false
+                ),
+                new RoleCatalogItem(
+                        AuthContext.ROLE_PLANNER,
+                        "排产计划员",
+                        "需求池维护、纸样模板、工作台试排确认落库、方案冲销与工单开工",
+                        AuthContext.defaultPermissionsForRole(AuthContext.ROLE_PLANNER),
+                        false
+                ),
+                new RoleCatalogItem(
+                        AuthContext.ROLE_OPERATOR,
+                        "裁床操作员",
+                        "执行单开工、车间裁切报工与完工反馈",
+                        AuthContext.defaultPermissionsForRole(AuthContext.ROLE_OPERATOR),
+                        false
+                ),
+                new RoleCatalogItem(
+                        AuthContext.ROLE_INSPECTOR,
+                        "质检员",
+                        "来料验布打标、放行/拒收、成品复检判废与瑕疵批量导入",
+                        AuthContext.defaultPermissionsForRole(AuthContext.ROLE_INSPECTOR),
+                        false
+                ),
+                new RoleCatalogItem(
+                        AuthContext.ROLE_WAREHOUSE,
+                        "仓储管理员",
+                        "采购入库、领退料、移库、盘点、卷料/料头批量导入与报废核销",
+                        AuthContext.defaultPermissionsForRole(AuthContext.ROLE_WAREHOUSE),
+                        false
+                ),
+                new RoleCatalogItem(
+                        AuthContext.ROLE_DEMO,
+                        "演示专员",
+                        "精简展示岗位，仅可浏览品牌概览宣传页与示例沙盒纯计算试算",
+                        AuthContext.defaultPermissionsForRole(AuthContext.ROLE_DEMO),
+                        false
+                )
+        );
+        List<PermissionCatalogItem> permissions = List.of(
+                new PermissionCatalogItem(
+                        AuthContext.PERM_READ_ONLY,
+                        "全站只读浏览与导出",
+                        "查看需求池、工作台、方案工单、库存台账、质检报告与批量导出 ZIP",
+                        "GET/HEAD /api/v2/*、POST /api/v2/exports/batch-zip",
+                        List.of(AuthContext.ROLE_ADMIN, AuthContext.ROLE_PLANNER, AuthContext.ROLE_OPERATOR,
+                                AuthContext.ROLE_INSPECTOR, AuthContext.ROLE_WAREHOUSE, AuthContext.ROLE_DEMO)
+                ),
+                new PermissionCatalogItem(
+                        AuthContext.PERM_PLAN_WRITE,
+                        "需求排产与方案落库",
+                        "新建/编辑待排订单、维护纸样模板、确认方案落库、作废草案与报工冲销",
+                        "/api/v2/demand-pool、/demand-templates、/workbench、/schemes/*、/reverse",
+                        List.of(AuthContext.ROLE_ADMIN, AuthContext.ROLE_PLANNER)
+                ),
+                new PermissionCatalogItem(
+                        AuthContext.PERM_EXECUTION_WRITE,
+                        "裁床开工与完工报工",
+                        "执行单开工、车间报工确认、方案完工提交与 MES 派工执行反馈",
+                        "/api/v2/execution-orders、/cutting/report-confirm、/mes/schemes/*/dispatch",
+                        List.of(AuthContext.ROLE_ADMIN, AuthContext.ROLE_PLANNER, AuthContext.ROLE_OPERATOR)
+                ),
+                new PermissionCatalogItem(
+                        AuthContext.PERM_QUALITY_WRITE,
+                        "质检验布与复检处置",
+                        "来料验布打标、放行/拒收、疵点作废、批量导入瑕疵与成品复检判废/撤销",
+                        "/api/v2/quality/*、/inspection/*、/inventory/import/defects、/quality-dispositions",
+                        List.of(AuthContext.ROLE_ADMIN, AuthContext.ROLE_INSPECTOR)
+                ),
+                new PermissionCatalogItem(
+                        AuthContext.PERM_WAREHOUSE_WRITE,
+                        "仓储出入库与卷料核销",
+                        "采购入库单、领退料单、移库单、盘点单、卷料/料头批量导入及报废登记",
+                        "/api/v2/inventory-receipts、/material-issues、/inventory-transfers、/inventory-counts、/scrap",
+                        List.of(AuthContext.ROLE_ADMIN, AuthContext.ROLE_WAREHOUSE)
+                ),
+                new PermissionCatalogItem(
+                        AuthContext.PERM_ADMIN_SECURITY,
+                        "系统治理·用户·Agent·审计",
+                        "管理操作员账号与多角色授权、重置口令、强制下线、全站 Agent 凭证及审计日志",
+                        "/api/v2/users/**、/api/v2/permissions/**、/api/v2/agents/**、/api/v2/audit-logs/**、/actuator/**",
+                        List.of(AuthContext.ROLE_ADMIN)
+                )
+        );
+        return new PermissionCatalogResponse(AuthService.SUPER_ADMIN_USERNAME, roles, permissions);
     }
 
     public List<AgentCredentialView> listAgents() {
@@ -212,6 +467,17 @@ public class SecurityAdminService {
                 .toList();
     }
 
+    private static List<String> validateAndNormalizeRoles(String primaryRole, List<String> extraRoles) {
+        if (extraRoles != null) {
+            for (String r : extraRoles) {
+                if (r != null && !r.isBlank() && !AuthContext.ALL_ROLES.contains(r.trim().toUpperCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("不支持的用户角色：" + r);
+                }
+            }
+        }
+        return AuthContext.normalizeRoles(primaryRole, extraRoles);
+    }
+
     private static String requireValidUsername(String username) {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("用户名不能为空");
@@ -234,6 +500,10 @@ public class SecurityAdminService {
         return upper;
     }
 
+    private static String blankToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
     private static UserAccountView toUserView(SecurityCredentialStore.UserRecord r) {
         return new UserAccountView(
                 r.username(),
@@ -244,7 +514,14 @@ public class SecurityAdminService {
                 r.createdAt(),
                 r.updatedAt(),
                 r.lastLoginAt(),
-                r.passwordUpdatedAt()
+                r.passwordUpdatedAt(),
+                r.superAdmin(),
+                r.roles(),
+                r.customPermissions(),
+                r.effectivePermissions(),
+                r.department(),
+                r.phone(),
+                r.mustChangePassword()
         );
     }
 

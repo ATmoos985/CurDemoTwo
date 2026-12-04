@@ -244,17 +244,16 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         if (principal.isAgent()) {
             return isAgentAuthorized(principal.scopes(), method, path);
         }
-        String role = principal.role();
-        if (AuthContext.ROLE_ADMIN.equals(role)) {
+        if (principal.superAdmin() || AuthContext.ROLE_ADMIN.equals(principal.role())) {
             return true;
         }
         if (path.toLowerCase(Locale.ROOT).startsWith("/actuator/")) {
-            return false;
+            return principal.hasPermission(AuthContext.PERM_ADMIN_SECURITY);
         }
         if (isAdminOnlySecurityPath(path)) {
-            return false;
+            return principal.hasPermission(AuthContext.PERM_ADMIN_SECURITY);
         }
-        if (AuthContext.ROLE_DEMO.equals(role)) {
+        if (principal.isPureDemo()) {
             if (isMyAgentsPath(path) || isMcpLocalPath(path)) {
                 return false;
             }
@@ -276,22 +275,24 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         }
         if (isMyAgentsPath(path) || isMcpLocalPath(path)) {
             boolean allowedMethod = "GET".equals(method) || "HEAD".equals(method) || "POST".equals(method);
-            return allowedMethod && (AuthContext.ROLE_ADMIN.equals(role) || AuthContext.ROLE_PLANNER.equals(role));
+            return allowedMethod && (principal.hasPermission(AuthContext.PERM_ADMIN_SECURITY)
+                    || principal.hasPermission(AuthContext.PERM_PLAN_WRITE));
         }
         if (("/api/v2/auth/logout".equals(path) && "POST".equals(method))
                 || ("/api/v2/auth/password".equals(path) && "PUT".equals(method))) {
-            return AuthContext.ALL_ROLES.contains(role);
+            return principal.roles().stream().anyMatch(AuthContext.ALL_ROLES::contains)
+                    || AuthContext.ALL_ROLES.contains(principal.role());
         }
         if ("GET".equals(method) || "HEAD".equals(method)) {
-            return true;
+            return principal.hasPermission(AuthContext.PERM_READ_ONLY);
         }
 
         if (path.startsWith("/api/v2/demo/") || path.matches("^/api/v2/rolls/[^/]+/reset$")) {
-            return false;
+            return principal.hasPermission(AuthContext.PERM_ADMIN_SECURITY);
         }
 
         if ("POST".equals(method) && "/api/v2/exports/batch-zip".equals(path)) {
-            return AuthContext.ALL_ROLES.contains(role);
+            return principal.hasPermission(AuthContext.PERM_READ_ONLY);
         }
 
         if (path.startsWith("/api/v2/quality/")
@@ -302,7 +303,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 || path.matches("^/api/v2/rolls/[^/]+/inspection-defects$")
                 || path.matches("^/api/v2/cutting/reports/[^/]+/quality-dispositions$")
                 || path.matches("^/api/v2/cutting/reports/[^/]+/dispositions/[^/]+/revoke$")) {
-            return AuthContext.ROLE_INSPECTOR.equals(role);
+            return principal.hasPermission(AuthContext.PERM_QUALITY_WRITE);
         }
 
         if (path.equals("/api/v2/inventory-receipts") || path.startsWith("/api/v2/inventory-receipts/")
@@ -315,7 +316,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 || path.equals("/api/v2/rolls")
                 || path.equals("/api/v2/remnants/register")
                 || path.matches("^/api/v2/remnants/[^/]+/scrap$")) {
-            return AuthContext.ROLE_WAREHOUSE.equals(role);
+            return principal.hasPermission(AuthContext.PERM_WAREHOUSE_WRITE);
         }
 
         if (path.equals("/api/v2/execution-orders") || path.startsWith("/api/v2/execution-orders/")
@@ -323,7 +324,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 || path.equals("/api/v2/cutting/report-confirm")
                 || path.matches("^/api/v2/mes/schemes/[^/]+/dispatch$")
                 || path.equals("/api/v2/mes/execution-feedback")) {
-            return AuthContext.ROLE_OPERATOR.equals(role) || AuthContext.ROLE_PLANNER.equals(role);
+            return principal.hasPermission(AuthContext.PERM_EXECUTION_WRITE);
         }
 
         if (path.equals("/api/v2/demand-templates") || path.startsWith("/api/v2/demand-templates/")
@@ -339,7 +340,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 || path.matches("^/api/v2/cutting/reports/[^/]+/reverse$")
                 || path.equals("/api/v2/cutting/remnant-recommendations")
                 || path.equals("/api/v2/mes/orders")) {
-            return AuthContext.ROLE_PLANNER.equals(role);
+            return principal.hasPermission(AuthContext.PERM_PLAN_WRITE);
         }
 
         return false;
@@ -348,6 +349,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
     private static boolean isAdminOnlySecurityPath(String path) {
         String lower = path.toLowerCase(Locale.ROOT);
         return lower.equals("/api/v2/users") || lower.startsWith("/api/v2/users/")
+                || lower.equals("/api/v2/permissions") || lower.startsWith("/api/v2/permissions/")
                 || lower.equals("/api/v2/agents") || lower.startsWith("/api/v2/agents/")
                 || lower.equals("/api/v2/audit-logs") || lower.startsWith("/api/v2/audit-logs/");
     }

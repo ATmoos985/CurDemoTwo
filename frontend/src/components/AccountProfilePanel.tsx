@@ -270,6 +270,7 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
             <div>
               <div className="mp-profile-hero-name">
                 <strong id="profile-info-title">{displayName}</strong>
+                {auth.superAdmin && <span className="tag pri">超级管理员</span>}
                 <span className="tag ok">{roleText}</span>
               </div>
               <div className="mp-profile-hero-sub num">

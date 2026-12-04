@@ -5,7 +5,11 @@ import {
   buildAuditLogsUrl,
   canAccessAdminSecurity,
   changeOwnPassword,
+  deleteUser,
+  fetchPermissionCatalog,
+  forceLogoutUser,
   issueAgent,
+  listUsers,
   queryAuditLogs,
   revokeAgent
 } from '../securityApi';
@@ -196,5 +200,41 @@ describe('securityApi 安全接口客户端与管理员权限守卫', () => {
           status: 200
         })) as any)
     ).resolves.toMatchObject({ agentId: 'AGT-1', enabled: false });
+  });
+
+  it('治理扩展接口（权限目录/条件查人/强制下线/删除账号）正确发送请求', async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    const mockFetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(url);
+      const m = String(init?.method || 'GET');
+      calls.push({ url: u, method: m });
+      if (u === '/api/v2/permissions/catalog') {
+        return new Response(JSON.stringify({ superAdminUsername: 'admin', roles: [], permissions: [] }), { status: 200 });
+      }
+      if (u.startsWith('/api/v2/users?')) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      if (u.endsWith('/force-logout')) {
+        return new Response(JSON.stringify({ username: 'op1', tokenVersion: 4 }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ deleted: true, username: 'op1' }), { status: 200 });
+    }) as any;
+
+    const catalog = await fetchPermissionCatalog(mockFetch);
+    expect(catalog.superAdminUsername).toBe('admin');
+
+    await listUsers({ q: '张', role: 'PLANNER', enabled: true }, mockFetch);
+    const forced = await forceLogoutUser('op1', mockFetch);
+    expect(forced.tokenVersion).toBe(4);
+
+    const deleted = await deleteUser('op1', mockFetch);
+    expect(deleted.deleted).toBe(true);
+
+    expect(calls).toEqual([
+      { url: '/api/v2/permissions/catalog', method: 'GET' },
+      { url: '/api/v2/users?q=%E5%BC%A0&role=PLANNER&enabled=true', method: 'GET' },
+      { url: '/api/v2/users/op1/force-logout', method: 'POST' },
+      { url: '/api/v2/users/op1', method: 'DELETE' }
+    ]);
   });
 });

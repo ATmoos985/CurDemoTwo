@@ -91,19 +91,19 @@ export const TAB_PAGE_META: Record<string, WorkspaceTabMeta> = {
   },
   users: {
     id: 'users',
-    label: '用户与 Agent',
+    label: '用户权限管理',
     defaultHref: '#/users',
     adminOnly: true
   },
   'audit-logs': {
     id: 'audit-logs',
-    label: '操作审计',
+    label: '操作审计流水',
     defaultHref: '#/audit-logs',
     adminOnly: true
   }
 };
 
-const NON_TAB_PAGES = new Set(['login', 'settings', 'profile', 'users', 'audit-logs']);
+const NON_TAB_PAGES = new Set(['login', 'settings', 'profile']);
 
 export function normalizeTabPageId(page: string): string {
   if (page === 'slitting') return 'workbench';

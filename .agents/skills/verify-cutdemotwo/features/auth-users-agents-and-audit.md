@@ -14,14 +14,14 @@ routes:
 
 - `SEC-01`：独立路由级登录页（`#/login`）。开启企业认证且未登录时，访问任意受保护页面自动重定向至 `#/login?redirect=...` 且不挂载侧栏与业务面板（避免并发 401 请求风暴）；输入合法凭据登录 `POST /api/v2/auth/login` 后持久化 Bearer 令牌并安全回跳原路由（屏蔽开放重定向与 `#/login` 死循环）。本地免登模式（`cutdemo.auth.enabled=false`）下访问 `#/login` 显示免登状态并提供一键进入工作台。
 - `SEC-02`：个人中心（`#/profile`）。展示当前账号、角色、主体类型（`USER` / `AGENT`）、Agent ID、到期时间及有效 `scopes`；支持当前用户校验并修改登录密码（`PUT /api/v2/auth/password`，使用 `PBKDF2WithHmacSHA256` 盐值哈希落库并递增 `token_version`，改密成功后立即吊销并清理旧令牌、引导重登）；支持主动点击登出（`POST /api/v2/auth/logout` 写入 `sys_token_revocation` 吊销当前 `jti`）使旧令牌再请求返回 `401`。
-- `SEC-03`：管理员用户管理（`#/users`「操作员账户」Tab）。仅 `ADMIN` 角色可访问（非管理员直访 URL 由前端守卫与后端 `AuthSecurityFilter` 双重返回 `403` 拦截）；支持基于原生 `<dialog>` 创建用户（`POST /api/v2/users`）、修改显示名与角色（`PUT /api/v2/users/{username}`）、启停账号（`POST /api/v2/users/{username}/status`，禁用时立即吊销存量令牌）及管理员重置密码（`POST /api/v2/users/{username}/reset-password`）。
+- `SEC-03`：超级管理员权限治理（`#/users`「用户与授权」与「角色权限矩阵」Tab）。仅具备 `ADMIN_SECURITY` / `ADMIN` 角色（其中 `admin` 为不可禁用/不可降级/不可删除的超级管理员）可访问；支持搜索/筛选台账、基于原生 `<dialog>` 创建用户（含多角色兼岗、部门、联系方式与首次改密标记）、多角色与 6 维能力域细粒度开关配置、强制踢下线（`POST /api/v2/users/{username}/force-logout`）、启停与删除账号（`DELETE /api/v2/users/{username}`）及密码重置。
 - `SEC-04`：AI Agent 受限凭证与越权隔离（`#/users`「AI Agent 凭证」Tab + MCP/REST 全链路）。管理员选择细粒度作用域（`DEMAND_READ` / `DEMAND_WRITE` / `INVENTORY_READ` / `PLAN_COMPUTE` / `DRAFT_WRITE`）与有效期签发凭证（`POST /api/v2/agents`），创建后**仅一次性展示并支持复制明文 Bearer Token**；Agent 越权执行确认落库（`POST /api/v2/schemes/confirm` / `POST /api/v2/workbench/drafts/{id}/confirm`）、出入库、质检或用户管理接口时服务端硬拦截返回 `403` 并记录 `ACCESS_DENIED` 审计；支持一键吊销（`POST /api/v2/agents/{agentId}/revoke`），吊销后请求返回 `401`。
 - `SEC-05`：全站持久化操作审计检索（`#/audit-logs`）。覆盖认证（`AUTH_LOGIN`/`AUTH_LOGOUT`/`AUTH_PASSWORD_CHANGE`）、用户与 Agent 管理、越权拦截（`ACCESS_DENIED`）、需求/草案/方案、车间报工/冲销、质检放行与库存单据写入；仅 `ADMIN` 可检索 `GET /api/v2/audit-logs`，支持按 `targetId`/`targetType` 单据、按 `actor`/`actorType` 操作人、`action`、`outcome` 与时间范围（`from`/`to`）筛选、分页及原生 `<dialog>` 查看脱敏详情。
 
 ## How to get to it (user POV)
 
 - 未登录跳转：以 `--auth` 启动隔离实例后打开 `http://127.0.0.1:<PORT>/app/#/workbench`，系统自动重定向至 `#/login?redirect=%23%2Fworkbench`。
-- 登录后导航：顶栏右侧账号菜单 `[data-testid="account-menu-trigger"]` 点击可打开 `#/profile`、管理菜单（`ADMIN` 可见 `#/users` 与 `#/audit-logs`）或点击「退出登录」吊销会话；左侧业务导航统一保持精简 3 组 11 项（安全管理收拢至顶栏与设置弹窗）。
+- 登录后导航：左侧栏针对管理员额外展开第 4 组「系统治理」（`用户权限管理 #/users`、`操作审计流水 #/audit-logs`），普通业务角色仍保持精简 3 组 11 项；顶栏右侧账号菜单 `[data-testid="account-menu-trigger"]` 同样提供 `#/profile`、`#/users` 与 `#/audit-logs` 快捷入口。
 
 ## Driving it with HTTP / `verify-ctl.mjs`
 

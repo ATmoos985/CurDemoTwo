@@ -1,22 +1,35 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ModalDialog } from '../../components/ModalDialog';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
-import { toast } from '../../lib/core/util.js';
-import { roleDisplayName } from '../../utils/authClient';
+import { AuthSession, roleDisplayName } from '../../utils/authClient';
+import { CAPABILITY_DEFINITIONS } from '../../utils/rbacPermissions';
 import {
   ROLE_OPTIONS,
   UserAccountView,
-  createUser,
-  listUsers,
-  resetUserPassword,
-  updateUser,
-  updateUserStatus
+  listUsers
 } from '../../utils/securityApi';
+import {
+  ConfirmGovernanceAction,
+  ConfirmGovernanceModal,
+  CreateUserModal,
+  EditUserModal,
+  ResetPasswordModal
+} from './UserAccountFormModals';
+import { UserPermissionModal } from './UserPermissionModal';
 
 export interface UserAccountsPanelProps {
+  auth?: AuthSession;
   onCountChange?: (count: number) => void;
   onDataChange?: (users: UserAccountView[]) => void;
 }
+
+const SHORT_PERM_LABEL: Record<string, string> = {
+  READ_ONLY: '只读',
+  PLAN_WRITE: '排产',
+  EXECUTION_WRITE: '报工',
+  QUALITY_WRITE: '质检',
+  WAREHOUSE_WRITE: '仓储',
+  ADMIN_SECURITY: '治理'
+};
 
 function formatTs(ts: number | null | undefined): string {
   if (!ts) return '—';
@@ -24,6 +37,7 @@ function formatTs(ts: number | null | undefined): string {
 }
 
 export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
+  auth,
   onCountChange,
   onDataChange
 }) => {
@@ -31,20 +45,18 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const [query, setQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ENABLED' | 'DISABLED'>('ALL');
+
   const [createOpen, setCreateOpen] = useState(false);
-  const [newUsername, setNewUsername] = useState('');
-  const [newDisplayName, setNewDisplayName] = useState('');
-  const [newRole, setNewRole] = useState('PLANNER');
-  const [newPassword, setNewPassword] = useState('');
-
   const [editTarget, setEditTarget] = useState<UserAccountView | null>(null);
-  const [editDisplayName, setEditDisplayName] = useState('');
-  const [editRole, setEditRole] = useState('PLANNER');
-
+  const [permTarget, setPermTarget] = useState<UserAccountView | null>(null);
   const [resetTarget, setResetTarget] = useState<UserAccountView | null>(null);
-  const [resetPwd, setResetPwd] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [modalErr, setModalErr] = useState('');
+  const [confirmAction, setConfirmAction] = useState<ConfirmGovernanceAction | null>(null);
+
+  const callerIsSuperAdmin = !auth?.enabled || Boolean(auth?.superAdmin);
+  const currentUsername = auth?.username || '';
 
   const onCountChangeRef = useRef(onCountChange);
   onCountChangeRef.current = onCountChange;
@@ -70,90 +82,33 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
     void reload();
   }, [reload]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitting) return;
-    setModalErr('');
-    setSubmitting(true);
-    try {
-      await createUser({
-        username: newUsername.trim(),
-        displayName: newDisplayName.trim() || newUsername.trim(),
-        role: newRole,
-        password: newPassword
-      });
-      toast(`已创建操作员账号 ${newUsername.trim()}`);
-      setCreateOpen(false);
-      setNewUsername('');
-      setNewDisplayName('');
-      setNewPassword('');
-      await reload();
-    } catch (err: any) {
-      setModalErr(err?.message || '创建用户失败');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editTarget || submitting) return;
-    setModalErr('');
-    setSubmitting(true);
-    try {
-      await updateUser(editTarget.username, {
-        displayName: editDisplayName.trim() || editTarget.username,
-        role: editRole
-      });
-      toast(`已更新 ${editTarget.username} 的角色与显示名称`);
-      setEditTarget(null);
-      await reload();
-    } catch (err: any) {
-      setModalErr(err?.message || '更新用户失败');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetTarget || submitting) return;
-    setModalErr('');
-    setSubmitting(true);
-    try {
-      const res = await resetUserPassword(resetTarget.username, resetPwd);
-      toast(`已重置 ${resetTarget.username} 密码（令牌版本升至 v${res.tokenVersion}）`);
-      setResetTarget(null);
-      setResetPwd('');
-      await reload();
-    } catch (err: any) {
-      setModalErr(err?.message || '重置密码失败');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleToggleStatus = async (user: UserAccountView) => {
-    try {
-      const updated = await updateUserStatus(user.username, !user.enabled);
-      toast(
-        updated.enabled
-          ? `已启用账号 ${updated.username}`
-          : `已禁用账号 ${updated.username}，其存量令牌已立即吊销`
-      );
-      await reload();
-    } catch (err: any) {
-      setErrorMsg(err?.message || '切换账号状态失败');
-    }
-  };
+  const filteredUsers = useMemo(() => {
+    const cleanQ = query.trim().toLowerCase();
+    return users.filter((u) => {
+      if (statusFilter === 'ENABLED' && !u.enabled) return false;
+      if (statusFilter === 'DISABLED' && u.enabled) return false;
+      if (roleFilter !== 'ALL') {
+        const hasRole =
+          u.role === roleFilter || (Array.isArray(u.roles) && u.roles.includes(roleFilter));
+        if (!hasRole) return false;
+      }
+      if (cleanQ) {
+        const hay = [u.username, u.displayName, u.department || '', u.phone || '']
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(cleanQ)) return false;
+      }
+      return true;
+    });
+  }, [users, query, roleFilter, statusFilter]);
 
   return (
     <div className="box sec-card">
       <div className="sec-card-head">
         <div>
-          <h2>操作员账户台账</h2>
+          <h2>操作员账户与全站权限治理台账</h2>
           <span className="muted" style={{ fontSize: 12 }}>
-            禁用账号或重置密码将立即递增令牌版本并使历史 Bearer 令牌失效
+            支持多角色兼岗、用户级 6 维能力域覆写、强制踢下线与账号启停；改权/禁用/重置密码均即时吊销存量令牌
           </span>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -163,14 +118,64 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
           <button
             type="button"
             className="btn pri sm"
-            onClick={() => {
-              setModalErr('');
-              setCreateOpen(true);
-            }}
+            onClick={() => setCreateOpen(true)}
           >
             + 新建操作员
           </button>
         </div>
+      </div>
+
+      <div className="sec-filter-bar" role="search" aria-label="用户权限筛选">
+        <input
+          type="search"
+          className="field"
+          style={{ width: 220 }}
+          placeholder="搜索账号 / 姓名 / 部门 / 电话…"
+          aria-label="搜索操作员账号"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select
+          className="field"
+          style={{ width: 170 }}
+          aria-label="按岗位角色筛选"
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+        >
+          <option value="ALL">全部岗位角色</option>
+          {ROLE_OPTIONS.map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+        <select
+          className="field"
+          style={{ width: 130 }}
+          aria-label="按启用状态筛选"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ENABLED' | 'DISABLED')}
+        >
+          <option value="ALL">全部状态</option>
+          <option value="ENABLED">仅启用中</option>
+          <option value="DISABLED">仅已禁用</option>
+        </select>
+        {(query || roleFilter !== 'ALL' || statusFilter !== 'ALL') && (
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => {
+              setQuery('');
+              setRoleFilter('ALL');
+              setStatusFilter('ALL');
+            }}
+          >
+            重置筛选
+          </button>
+        )}
+        <span className="muted num" style={{ marginLeft: 'auto', fontSize: 11.5 }}>
+          显示 {filteredUsers.length} / {users.length} 人
+        </span>
       </div>
 
       {errorMsg && (
@@ -181,251 +186,208 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
 
       {loading ? (
         <div className="loading">正在读取用户台账…</div>
-      ) : users.length === 0 ? (
-        <div className="empty">暂无账户记录</div>
+      ) : filteredUsers.length === 0 ? (
+        <div className="empty">暂无匹配的账户记录</div>
       ) : (
         <div className="sec-table-wrap">
           <table className="t">
             <thead>
               <tr>
-                <th>账号</th>
-                <th>显示名称</th>
-                <th>角色</th>
+                <th>账号与身份</th>
+                <th>显示名称 / 部门</th>
+                <th>岗位角色组合</th>
+                <th>生效能力域</th>
                 <th>状态</th>
-                <th>令牌版本</th>
-                <th>最近登录</th>
-                <th>改密时间</th>
-                <th>操作</th>
+                <th>版本 / 最近登录</th>
+                <th>治理操作</th>
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => (
-                <tr key={u.username}>
-                  <td>
-                    <CodeBadge>{u.username}</CodeBadge>
-                  </td>
-                  <td>{u.displayName}</td>
-                  <td>
-                    <span className="tag kind">
-                      {roleDisplayName(u.role)} ({u.role})
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`tag ${u.enabled ? 'ok' : 'err'}`}>
-                      {u.enabled ? '启用中' : '已禁用'}
-                    </span>
-                  </td>
-                  <td className="num">v{u.tokenVersion}</td>
-                  <td className="num">{formatTs(u.lastLoginAt)}</td>
-                  <td className="num">{formatTs(u.passwordUpdatedAt)}</td>
-                  <td>
-                    <div className="sec-table-actions">
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => {
-                          setModalErr('');
-                          setEditTarget(u);
-                          setEditDisplayName(u.displayName);
-                          setEditRole(u.role);
-                        }}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => {
-                          setModalErr('');
-                          setResetPwd('');
-                          setResetTarget(u);
-                        }}
-                      >
-                        重置密码
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => void handleToggleStatus(u)}
-                      >
-                        {u.enabled ? '禁用' : '启用'}
-                      </button>
-                      <a
-                        className="btn sm"
-                        href={`#/audit-logs?actor=${encodeURIComponent(u.username)}`}
-                        title={`查看 ${u.username} 的操作审计流水`}
-                      >
-                        审计流水
-                      </a>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {filteredUsers.map((u) => {
+                const roles =
+                  Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role];
+                const effectivePerms = Array.isArray(u.effectivePermissions)
+                  ? u.effectivePermissions
+                  : [];
+                const isCustom = Array.isArray(u.customPermissions);
+                const superProtected = Boolean(u.superAdmin);
+                const isSelf = Boolean(currentUsername && currentUsername === u.username);
+                const blockedForNonSuper = superProtected && !callerIsSuperAdmin;
+
+                return (
+                  <tr key={u.username}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <CodeBadge>{u.username}</CodeBadge>
+                        {superProtected && <span className="sec-super-badge">超级管理员</span>}
+                        {u.mustChangePassword && <span className="tag warn">待改密</span>}
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{u.displayName}</div>
+                      {(u.department || u.phone) && (
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          {[u.department, u.phone].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div className="sec-role-pills">
+                        {roles.map((r) => (
+                          <span key={r} className="tag kind">
+                            {roleDisplayName(r)} ({r})
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="sec-perm-pills">
+                        {CAPABILITY_DEFINITIONS.map((def) => {
+                          const granted = superProtected || effectivePerms.includes(def.domain);
+                          const cls = granted
+                            ? def.domain === 'ADMIN_SECURITY'
+                              ? 'sec-perm-pill is-admin'
+                              : 'sec-perm-pill is-granted'
+                            : 'sec-perm-pill';
+                          return (
+                            <span
+                              key={def.domain}
+                              className={cls}
+                              title={`${def.label}：${granted ? '已授权' : '无权'}`}
+                            >
+                              {SHORT_PERM_LABEL[def.domain] || def.domain}
+                            </span>
+                          );
+                        })}
+                        {isCustom && !superProtected && (
+                          <span className="tag warn" title="已启用用户级自定义权限覆写">
+                            特批
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`tag ${u.enabled ? 'ok' : 'err'}`}>
+                        {u.enabled ? '启用中' : '已禁用'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="num" style={{ fontSize: 12 }}>v{u.tokenVersion}</div>
+                      <div className="muted num" style={{ fontSize: 11 }}>
+                        {formatTs(u.lastLoginAt)}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="sec-table-actions">
+                        <button
+                          type="button"
+                          className="btn sm"
+                          disabled={blockedForNonSuper}
+                          title={blockedForNonSuper ? '仅超级管理员可配置超管权限' : '配置多角色与细粒度权限'}
+                          onClick={() => setPermTarget(u)}
+                        >
+                          权限配置
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          disabled={blockedForNonSuper}
+                          onClick={() => setEditTarget(u)}
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          disabled={blockedForNonSuper}
+                          onClick={() => setResetTarget(u)}
+                        >
+                          重置密码
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          disabled={blockedForNonSuper}
+                          title="递增令牌版本，立即使该账号所有在线会话失效"
+                          onClick={() => setConfirmAction({ kind: 'force-logout', user: u })}
+                        >
+                          强制下线
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          disabled={superProtected}
+                          title={superProtected ? '超级管理员账号受系统保护，不可禁用' : u.enabled ? '禁用账号' : '启用账号'}
+                          onClick={() =>
+                            setConfirmAction({
+                              kind: 'toggle-status',
+                              user: u,
+                              nextEnabled: !u.enabled
+                            })
+                          }
+                        >
+                          {u.enabled ? '禁用' : '启用'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm mp-btn-danger"
+                          disabled={superProtected || isSelf}
+                          title={
+                            superProtected
+                              ? '超级管理员不可删除'
+                              : isSelf
+                              ? '不能删除当前正在登录的本人账号'
+                              : '永久删除该操作员账号'
+                          }
+                          onClick={() => setConfirmAction({ kind: 'delete', user: u })}
+                        >
+                          删除
+                        </button>
+                        <a
+                          className="btn sm"
+                          href={`#/audit-logs?actor=${encodeURIComponent(u.username)}`}
+                          title={`查看 ${u.username} 的操作审计流水`}
+                        >
+                          审计流水
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      <ModalDialog
+      <CreateUserModal
         open={createOpen}
-        title="新建操作员账户"
-        maxWidth={460}
+        callerIsSuperAdmin={callerIsSuperAdmin}
         onClose={() => setCreateOpen(false)}
-      >
-        <form className="sec-dialog-form" onSubmit={handleCreate}>
-          {modalErr && (
-            <div className="sec-feedback is-err" role="alert">
-              <span>{modalErr}</span>
-            </div>
-          )}
-          <div className="sec-field-group">
-            <label htmlFor="create-user-name">用户名（2-64 位字母数字及 . _ -）</label>
-            <input
-              id="create-user-name"
-              type="text"
-              className="field num"
-              required
-              pattern="^[A-Za-z0-9._-]{2,64}$"
-              placeholder="如 operator_02"
-              value={newUsername}
-              onChange={(e) => setNewUsername(e.target.value)}
-            />
-          </div>
-          <div className="sec-field-group">
-            <label htmlFor="create-user-display">显示名称</label>
-            <input
-              id="create-user-display"
-              type="text"
-              className="field"
-              placeholder="如 裁床二班张工"
-              value={newDisplayName}
-              onChange={(e) => setNewDisplayName(e.target.value)}
-            />
-          </div>
-          <div className="sec-field-group">
-            <label htmlFor="create-user-role">角色权限</label>
-            <select
-              id="create-user-role"
-              className="field"
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value)}
-            >
-              {ROLE_OPTIONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="sec-field-group">
-            <label htmlFor="create-user-pwd">初始密码（至少 6 位）</label>
-            <input
-              id="create-user-pwd"
-              type="password"
-              className="field"
-              required
-              minLength={6}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-            />
-          </div>
-          <div className="sec-dialog-foot">
-            <button type="button" className="btn sm" onClick={() => setCreateOpen(false)}>
-              取消
-            </button>
-            <button type="submit" className="btn pri sm" disabled={submitting}>
-              {submitting ? '正在创建…' : '创建用户'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      <ModalDialog
-        open={Boolean(editTarget)}
-        title={`编辑账户：${editTarget?.username || ''}`}
-        maxWidth={440}
+        onSuccess={reload}
+      />
+      <EditUserModal
+        target={editTarget}
+        callerIsSuperAdmin={callerIsSuperAdmin}
         onClose={() => setEditTarget(null)}
-      >
-        <form className="sec-dialog-form" onSubmit={handleEdit}>
-          {modalErr && (
-            <div className="sec-feedback is-err" role="alert">
-              <span>{modalErr}</span>
-            </div>
-          )}
-          <div className="sec-field-group">
-            <label htmlFor="edit-user-display">显示名称</label>
-            <input
-              id="edit-user-display"
-              type="text"
-              className="field"
-              required
-              value={editDisplayName}
-              onChange={(e) => setEditDisplayName(e.target.value)}
-            />
-          </div>
-          <div className="sec-field-group">
-            <label htmlFor="edit-user-role">角色权限</label>
-            <select
-              id="edit-user-role"
-              className="field"
-              value={editRole}
-              onChange={(e) => setEditRole(e.target.value)}
-            >
-              {ROLE_OPTIONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="sec-dialog-foot">
-            <button type="button" className="btn sm" onClick={() => setEditTarget(null)}>
-              取消
-            </button>
-            <button type="submit" className="btn pri sm" disabled={submitting}>
-              {submitting ? '正在保存…' : '保存变更'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      <ModalDialog
-        open={Boolean(resetTarget)}
-        title={`重置密码：${resetTarget?.username || ''}`}
-        maxWidth={420}
+        onSuccess={reload}
+      />
+      <UserPermissionModal
+        target={permTarget}
+        callerIsSuperAdmin={callerIsSuperAdmin}
+        onClose={() => setPermTarget(null)}
+        onSaved={reload}
+      />
+      <ResetPasswordModal
+        target={resetTarget}
         onClose={() => setResetTarget(null)}
-      >
-        <form className="sec-dialog-form" onSubmit={handleResetPassword}>
-          {modalErr && (
-            <div className="sec-feedback is-err" role="alert">
-              <span>{modalErr}</span>
-            </div>
-          )}
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-            重置密码会立即使该账号所有既有的登录令牌失效。
-          </p>
-          <div className="sec-field-group">
-            <label htmlFor="reset-user-pwd">新密码（至少 6 位）</label>
-            <input
-              id="reset-user-pwd"
-              type="password"
-              className="field"
-              required
-              minLength={6}
-              value={resetPwd}
-              onChange={(e) => setResetPwd(e.target.value)}
-            />
-          </div>
-          <div className="sec-dialog-foot">
-            <button type="button" className="btn sm" onClick={() => setResetTarget(null)}>
-              取消
-            </button>
-            <button type="submit" className="btn pri sm" disabled={submitting}>
-              {submitting ? '正在提交…' : '确认重置密码'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        onSuccess={reload}
+      />
+      <ConfirmGovernanceModal
+        action={confirmAction}
+        onClose={() => setConfirmAction(null)}
+        onSuccess={reload}
+      />
     </div>
   );
 };

@@ -80,11 +80,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         username: res.username,
         displayName: res.displayName,
         role: res.role,
-        roles: [res.role],
+        roles: res.roles && res.roles.length ? res.roles : [res.role],
         actorType: 'USER',
         agentId: null,
         scopes: [],
-        expiresAt: res.expiresAt
+        expiresAt: res.expiresAt,
+        superAdmin: Boolean(res.superAdmin),
+        permissions: res.permissions,
+        department: res.department ?? null,
+        mustChangePassword: Boolean(res.mustChangePassword)
       });
       window.location.replace(isDemoUser ? '#/overview' : targetHash);
     } catch (err: any) {
@@ -187,7 +191,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     <strong className="num">
                       {item.value}
                       <span className="muted" style={{ display: 'block', fontSize: 10.5, fontWeight: 400 }}>
-                        @{demoName}
+                        @{demoName}{item.value === 'ADMIN' ? ' · 超管' : ''}
                       </span>
                     </strong>
                     <span>{roleCode ? ROLE_RESPONSIBILITIES[roleCode] : item.summary}</span>

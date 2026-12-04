@@ -507,8 +507,8 @@ try {
     await adminPage.locator('[data-testid="account-menu-trigger"]').waitFor({ state: 'visible', timeout: 10000 });
     const navGroups = await adminPage.locator('nav .nav-group').count();
     const navItems = await adminPage.locator('nav .nav-main a[href^="#/"]').count();
-    assert.equal(navGroups, 3, `ADMIN 侧栏应有 3 组业务导航，实际: ${navGroups}`);
-    assert.equal(navItems, 11, `ADMIN 侧栏应有 11 项业务导航，实际: ${navItems}`);
+    assert.equal(navGroups, 4, `ADMIN 侧栏应有 4 组业务与治理导航，实际: ${navGroups}`);
+    assert.equal(navItems, 13, `ADMIN 侧栏应有 13 项导航，实际: ${navItems}`);
     return { redirectHash, navGroups, navItems };
   });
 
@@ -536,7 +536,7 @@ try {
     await adminPage.locator('[data-testid="account-menu-trigger"]').click();
     await adminPage.locator('.mp-account-popover a[href="#/users"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/users', null, { timeout: 10000 });
-    await adminPage.getByRole('heading', { name: '用户与 AI Agent 管理', exact: true, level: 1 }).waitFor({
+    await adminPage.getByRole('heading', { name: '用户权限管理', exact: true, level: 1 }).waitFor({
       state: 'visible',
       timeout: 10000
     });
@@ -2170,8 +2170,8 @@ try {
 
     const adminNavCount = await plannerPage.locator('nav .nav-main a[href^="#/"]').count();
     const adminGroupCount = await plannerPage.locator('nav .nav-group').count();
-    assert.equal(adminGroupCount, 3, `ADMIN 分组应为 3，实际 ${adminGroupCount}`);
-    assert.equal(adminNavCount, 11, `ADMIN 导航数应为 11，实际 ${adminNavCount}`);
+    assert.equal(adminGroupCount, 4, `ADMIN 分组应为 4，实际 ${adminGroupCount}`);
+    assert.equal(adminNavCount, 13, `ADMIN 导航数应为 13，实际 ${adminNavCount}`);
     return { plannerGroupCount, plannerNavCount, adminNavCount, adminGroupCount };
   });
 } catch (err) {

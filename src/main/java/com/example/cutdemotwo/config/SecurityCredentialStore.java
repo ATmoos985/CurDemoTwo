@@ -18,8 +18,73 @@ public interface SecurityCredentialStore {
             long createdAt,
             long updatedAt,
             Long lastLoginAt,
-            Long passwordUpdatedAt
-    ) {}
+            Long passwordUpdatedAt,
+            boolean superAdmin,
+            List<String> roles,
+            List<String> customPermissions,
+            String department,
+            String phone,
+            boolean mustChangePassword
+    ) {
+        public UserRecord(
+                String username,
+                String displayName,
+                String role,
+                String passwordHash,
+                boolean enabled,
+                long tokenVersion,
+                long createdAt,
+                long updatedAt,
+                Long lastLoginAt,
+                Long passwordUpdatedAt
+        ) {
+            this(
+                    username,
+                    displayName,
+                    role,
+                    passwordHash,
+                    enabled,
+                    tokenVersion,
+                    createdAt,
+                    updatedAt,
+                    lastLoginAt,
+                    passwordUpdatedAt,
+                    "admin".equals(username),
+                    AuthContext.normalizeRoles(role, null),
+                    null,
+                    null,
+                    null,
+                    false
+            );
+        }
+
+        public UserRecord {
+            roles = AuthContext.normalizeRoles(role, roles);
+            if (customPermissions != null) {
+                customPermissions = List.copyOf(customPermissions);
+            }
+            if (department != null && department.isBlank()) {
+                department = null;
+            }
+            if (phone != null && phone.isBlank()) {
+                phone = null;
+            }
+        }
+
+        public boolean hasAdminPrivilege() {
+            if (superAdmin) {
+                return true;
+            }
+            if (AuthContext.ROLE_ADMIN.equals(role) || roles.contains(AuthContext.ROLE_ADMIN)) {
+                return true;
+            }
+            return customPermissions != null && customPermissions.contains(AuthContext.PERM_ADMIN_SECURITY);
+        }
+
+        public List<String> effectivePermissions() {
+            return AuthContext.resolveEffectivePermissions(superAdmin, roles, customPermissions);
+        }
+    }
 
     record TokenRevocationRecord(
             String jti,
@@ -59,11 +124,47 @@ public interface SecurityCredentialStore {
 
     UserRecord createUser(UserRecord user);
 
-    UserRecord updateUserProfile(String username, String displayName, String role, long updatedAt);
+    default UserRecord updateUserProfile(String username, String displayName, String role, long updatedAt) {
+        UserRecord existing = findUser(username).orElse(null);
+        List<String> custom = existing == null ? null : existing.customPermissions();
+        String dept = existing == null ? null : existing.department();
+        String phone = existing == null ? null : existing.phone();
+        return updateUserGovernance(
+                username,
+                displayName,
+                role,
+                AuthContext.normalizeRoles(role, null),
+                custom,
+                dept,
+                phone,
+                updatedAt
+        );
+    }
+
+    UserRecord updateUserGovernance(
+            String username,
+            String displayName,
+            String role,
+            List<String> roles,
+            List<String> customPermissions,
+            String department,
+            String phone,
+            long updatedAt
+    );
 
     UserRecord updateUserStatus(String username, boolean enabled, long updatedAt);
 
-    UserRecord updatePassword(String username, String newPasswordHash, long updatedAt);
+    default UserRecord updatePassword(String username, String newPasswordHash, long updatedAt) {
+        return updatePassword(username, newPasswordHash, false, updatedAt);
+    }
+
+    UserRecord updatePassword(String username, String newPasswordHash, boolean mustChangePassword, long updatedAt);
+
+    UserRecord bumpTokenVersion(String username, long updatedAt);
+
+    void deleteUser(String username);
+
+    void ensureSuperAdminFlag(String username, long updatedAt);
 
     void touchUserLastLogin(String username, long loginAt);
 

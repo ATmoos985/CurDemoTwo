@@ -15,6 +15,10 @@ export interface AuthSession {
   scopes?: string[];
   expiresAt?: string;
   isGuest?: boolean;
+  superAdmin?: boolean;
+  permissions?: string[];
+  department?: string | null;
+  mustChangePassword?: boolean;
 }
 
 export interface LoginResult {
@@ -23,6 +27,11 @@ export interface LoginResult {
   displayName: string;
   role: string;
   expiresAt?: string;
+  roles?: string[];
+  permissions?: string[];
+  superAdmin?: boolean;
+  department?: string | null;
+  mustChangePassword?: boolean;
 }
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -34,6 +43,15 @@ export const ROLE_LABELS: Record<string, string> = {
   DEMO: '演示专员'
 };
 
+export const ALL_CAPABILITY_DOMAINS: readonly string[] = [
+  'READ_ONLY',
+  'PLAN_WRITE',
+  'EXECUTION_WRITE',
+  'QUALITY_WRITE',
+  'WAREHOUSE_WRITE',
+  'ADMIN_SECURITY'
+];
+
 export const LOCAL_FALLBACK_SESSION: AuthSession = {
   enabled: false,
   authenticated: false,
@@ -43,8 +61,27 @@ export const LOCAL_FALLBACK_SESSION: AuthSession = {
   roles: ['ADMIN'],
   actorType: 'USER',
   agentId: null,
-  scopes: []
+  scopes: [],
+  superAdmin: true,
+  permissions: [...ALL_CAPABILITY_DOMAINS],
+  department: null,
+  mustChangePassword: false
 };
+
+let activeAuthUsername: string | null = null;
+
+export function setActiveAuthUsername(username?: string | null): void {
+  const clean = String(username || '').trim();
+  if (!clean || clean === 'LOCAL') {
+    activeAuthUsername = null;
+    return;
+  }
+  activeAuthUsername = clean;
+}
+
+export function getActiveAuthUsername(): string | null {
+  return activeAuthUsername;
+}
 
 export function roleDisplayName(role?: string): string {
   if (!role) return '操作员';
@@ -246,11 +283,13 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
       return { ...LOCAL_FALLBACK_SESSION };
     }
     if (!res.ok) {
+      setActiveAuthUsername(null);
       return { ...LOCAL_FALLBACK_SESSION };
     }
     const data = await res.json();
     const enabled = Boolean(data?.enabled);
     if (!enabled && isLocalGuestMode()) {
+      setActiveAuthUsername('guest');
       return {
         enabled: false,
         authenticated: true,
@@ -261,7 +300,9 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
         actorType: 'USER',
         agentId: null,
         scopes: [],
-        isGuest: true
+        isGuest: true,
+        superAdmin: false,
+        permissions: ['READ_ONLY']
       };
     }
     const role = String(data?.role || 'ADMIN');
@@ -269,6 +310,12 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
     const username = String(data?.username || (enabled ? '' : 'LOCAL'));
     const authenticated = Boolean(data?.authenticated);
     const isGuest = enabled && authenticated && username.toLowerCase() === 'guest';
+    setActiveAuthUsername(enabled && authenticated ? username : null);
+    const permissions = Array.isArray(data?.permissions)
+      ? data.permissions.map(String)
+      : !enabled
+      ? [...ALL_CAPABILITY_DOMAINS]
+      : undefined;
     return {
       enabled,
       authenticated,
@@ -280,6 +327,10 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
       agentId: data?.agentId ? String(data.agentId) : null,
       scopes: Array.isArray(data?.scopes) ? data.scopes.map(String) : [],
       expiresAt: data?.expiresAt ? String(data.expiresAt) : undefined,
+      superAdmin: Boolean(data?.superAdmin ?? !enabled),
+      ...(permissions ? { permissions } : {}),
+      department: data?.department ? String(data.department) : null,
+      mustChangePassword: Boolean(data?.mustChangePassword),
       ...(isGuest ? { isGuest: true } : {})
     };
   } catch {
@@ -331,12 +382,20 @@ export async function loginWithCredentials(
   }
   setLocalGuestMode(false);
   setAuthToken(token);
+  const resolvedUser = String(payload.username || trimmedUser);
+  const resolvedRole = String(payload.role || 'OPERATOR');
+  setActiveAuthUsername(resolvedUser);
   return {
     token,
-    username: String(payload.username || trimmedUser),
+    username: resolvedUser,
     displayName: String(payload.displayName || payload.username || trimmedUser),
-    role: String(payload.role || 'OPERATOR'),
-    expiresAt: payload.expiresAt ? String(payload.expiresAt) : undefined
+    role: resolvedRole,
+    expiresAt: payload.expiresAt ? String(payload.expiresAt) : undefined,
+    roles: Array.isArray(payload.roles) && payload.roles.length ? payload.roles.map(String) : [resolvedRole],
+    permissions: Array.isArray(payload.permissions) ? payload.permissions.map(String) : undefined,
+    superAdmin: Boolean(payload.superAdmin),
+    department: payload.department ? String(payload.department) : null,
+    mustChangePassword: Boolean(payload.mustChangePassword)
   };
 }
 
@@ -371,6 +430,7 @@ export async function loginAsGuest(fetchImpl: FetchFn = globalThis.fetch): Promi
 }
 
 export function logoutAuth(): void {
+  setActiveAuthUsername(null);
   setLocalGuestMode(false);
   clearAuthToken();
 }
@@ -391,6 +451,7 @@ export async function logoutServer(fetchImpl: FetchFn = globalThis.fetch): Promi
   } catch {
     // 忽略登出网络异常，确保本地会话必然退出
   } finally {
+    setActiveAuthUsername(null);
     setLocalGuestMode(false);
     clearAuthToken();
   }

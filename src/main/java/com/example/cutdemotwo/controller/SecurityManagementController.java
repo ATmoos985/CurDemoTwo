@@ -6,12 +6,14 @@ import com.example.cutdemotwo.config.SecurityAdminService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -21,8 +23,8 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 管理员安全管理控制器：提供用户账户（/api/v2/users/**）、AI Agent 凭证（/api/v2/agents/**）
- * 以及个人 AI Agent 自助管理（/api/v2/auth/my-agents/**）全生命周期管理。
+ * 管理员安全管理控制器：提供用户账户与细粒度权限治理（/api/v2/users/**、/api/v2/permissions/catalog）、
+ * 全站 AI Agent 凭证（/api/v2/agents/**）以及个人 AI Agent 自助管理（/api/v2/auth/my-agents/**）。
  */
 @RestController
 @RequestMapping("/api/v2")
@@ -30,13 +32,43 @@ public class SecurityManagementController {
     private final SecurityAdminService adminService;
     private final OperationAuditService auditService;
 
-    public record CreateUserRequest(String username, String displayName, String role, String password) {}
+    public record CreateUserRequest(
+            String username,
+            String displayName,
+            String role,
+            String password,
+            List<String> roles,
+            List<String> customPermissions,
+            String department,
+            String phone,
+            Boolean mustChangePassword
+    ) {
+        public CreateUserRequest(String username, String displayName, String role, String password) {
+            this(username, displayName, role, password, null, null, null, null, Boolean.FALSE);
+        }
+    }
 
-    public record UpdateUserRequest(String displayName, String role) {}
+    public record UpdateUserRequest(
+            String displayName,
+            String role,
+            List<String> roles,
+            List<String> customPermissions,
+            Boolean resetPermissionsToDefault,
+            String department,
+            String phone
+    ) {
+        public UpdateUserRequest(String displayName, String role) {
+            this(displayName, role, null, null, Boolean.FALSE, null, null);
+        }
+    }
 
     public record UserStatusRequest(Boolean enabled) {}
 
-    public record ResetPasswordRequest(String newPassword) {}
+    public record ResetPasswordRequest(String newPassword, Boolean mustChangePassword) {
+        public ResetPasswordRequest(String newPassword) {
+            this(newPassword, Boolean.FALSE);
+        }
+    }
 
     public record CreateAgentRequest(String name, List<String> scopes, String description, Long ttlHours) {}
 
@@ -48,8 +80,17 @@ public class SecurityManagementController {
     }
 
     @GetMapping("/users")
-    public Map<String, Object> listUsers() {
-        return Map.of("items", adminService.listUsers());
+    public Map<String, Object> listUsers(
+            @RequestParam(value = "q", required = false) String query,
+            @RequestParam(value = "role", required = false) String role,
+            @RequestParam(value = "enabled", required = false) Boolean enabled
+    ) {
+        return Map.of("items", adminService.listUsers(query, role, enabled));
+    }
+
+    @GetMapping("/permissions/catalog")
+    public SecurityAdminService.PermissionCatalogResponse permissionCatalog() {
+        return adminService.getPermissionCatalog();
     }
 
     @PostMapping("/users")
@@ -60,9 +101,26 @@ public class SecurityManagementController {
         if (request == null) {
             throw new IllegalArgumentException("请求正文不能为空");
         }
+        boolean grantsAdmin = grantsAdminPrivilege(request.role(), request.roles(), request.customPermissions());
+        if (grantsAdmin && !isCallerSuperAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可创建具备管理员权限的账号");
+        }
         SecurityAdminService.UserAccountView created = adminService.createUser(
-                request.username(), request.displayName(), request.role(), request.password()
+                request.username(),
+                request.displayName(),
+                request.role(),
+                request.roles(),
+                request.customPermissions(),
+                request.password(),
+                request.department(),
+                request.phone(),
+                Boolean.TRUE.equals(request.mustChangePassword())
         );
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("username", created.username());
+        detail.put("role", created.role());
+        detail.put("roles", created.roles());
+        detail.put("effectivePermissions", created.effectivePermissions());
         auditService.record(
                 AuthContext.current(),
                 "USER_CREATE",
@@ -73,7 +131,7 @@ public class SecurityManagementController {
                 "SUCCESS",
                 201,
                 httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                Map.of("username", created.username(), "role", created.role())
+                detail
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
@@ -87,9 +145,33 @@ public class SecurityManagementController {
         if (request == null) {
             throw new IllegalArgumentException("请求正文不能为空");
         }
-        SecurityAdminService.UserAccountView updated = adminService.updateUser(
-                username, request.displayName(), request.role()
+        SecurityAdminService.UserAccountView target = adminService.findUser(username).orElse(null);
+        if (target != null && target.superAdmin() && !isCallerSuperAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可变更超级管理员账户配置");
+        }
+        boolean touchesAdmin = (target != null && (AuthContext.ROLE_ADMIN.equals(target.role())
+                || target.roles().contains(AuthContext.ROLE_ADMIN)
+                || target.effectivePermissions().contains(AuthContext.PERM_ADMIN_SECURITY)))
+                || grantsAdminPrivilege(request.role(), request.roles(), request.customPermissions());
+        if (touchesAdmin && !isCallerSuperAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可授予或调整管理员权限");
+        }
+
+        SecurityAdminService.UserAccountView updated = adminService.updateUserGovernance(
+                username,
+                request.displayName(),
+                request.role(),
+                request.roles(),
+                request.customPermissions(),
+                Boolean.TRUE.equals(request.resetPermissionsToDefault()),
+                request.department(),
+                request.phone()
         );
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("role", updated.role());
+        detail.put("roles", updated.roles());
+        detail.put("displayName", updated.displayName());
+        detail.put("effectivePermissions", updated.effectivePermissions());
         auditService.record(
                 AuthContext.current(),
                 "USER_UPDATE",
@@ -100,7 +182,7 @@ public class SecurityManagementController {
                 "SUCCESS",
                 200,
                 httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                Map.of("role", updated.role(), "displayName", updated.displayName())
+                detail
         );
         return updated;
     }
@@ -139,7 +221,11 @@ public class SecurityManagementController {
         if (request == null) {
             throw new IllegalArgumentException("请求正文不能为空");
         }
-        long tokenVersion = adminService.resetUserPassword(username, request.newPassword());
+        if (adminService.isSuperAdmin(username) && !isCallerSuperAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可重置超级管理员密码");
+        }
+        boolean mustChange = Boolean.TRUE.equals(request.mustChangePassword());
+        long tokenVersion = adminService.resetUserPassword(username, request.newPassword(), mustChange);
         auditService.record(
                 AuthContext.current(),
                 "USER_PASSWORD_RESET",
@@ -150,9 +236,57 @@ public class SecurityManagementController {
                 "SUCCESS",
                 200,
                 httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                Map.of("tokenVersion", tokenVersion)
+                Map.of("tokenVersion", tokenVersion, "mustChangePassword", mustChange)
         );
-        return Map.of("updated", true, "tokenVersion", tokenVersion);
+        return Map.of("updated", true, "tokenVersion", tokenVersion, "mustChangePassword", mustChange);
+    }
+
+    @PostMapping("/users/{username}/force-logout")
+    public SecurityAdminService.UserAccountView forceLogout(
+            @PathVariable("username") String username,
+            HttpServletRequest httpRequest
+    ) {
+        if (adminService.isSuperAdmin(username) && !isCallerSuperAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可对超级管理员执行强制下线");
+        }
+        SecurityAdminService.UserAccountView updated = adminService.forceLogoutUser(username);
+        auditService.record(
+                AuthContext.current(),
+                "USER_FORCE_LOGOUT",
+                "USER",
+                updated.username(),
+                "POST",
+                "/api/v2/users/" + updated.username() + "/force-logout",
+                "SUCCESS",
+                200,
+                httpRequest == null ? null : httpRequest.getRemoteAddr(),
+                Map.of("tokenVersion", updated.tokenVersion())
+        );
+        return updated;
+    }
+
+    @DeleteMapping("/users/{username}")
+    public Map<String, Object> deleteUser(
+            @PathVariable("username") String username,
+            HttpServletRequest httpRequest
+    ) {
+        if (adminService.isSuperAdmin(username) && !isCallerSuperAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可操作超级管理员账户");
+        }
+        adminService.deleteUser(username, AuthContext.username());
+        auditService.record(
+                AuthContext.current(),
+                "USER_DELETE",
+                "USER",
+                username,
+                "DELETE",
+                "/api/v2/users/" + username,
+                "SUCCESS",
+                200,
+                httpRequest == null ? null : httpRequest.getRemoteAddr(),
+                Map.of("deleted", true)
+        );
+        return Map.of("deleted", true, "username", username);
     }
 
     @GetMapping("/agents")
@@ -340,13 +474,29 @@ public class SecurityManagementController {
         return revoked;
     }
 
+    private static boolean isCallerSuperAdmin() {
+        AuthContext.Principal principal = AuthContext.current();
+        return principal == null || !principal.authenticated() || principal.superAdmin();
+    }
+
+    private static boolean grantsAdminPrivilege(String role, List<String> roles, List<String> customPermissions) {
+        if (role != null && AuthContext.ROLE_ADMIN.equalsIgnoreCase(role.trim())) {
+            return true;
+        }
+        if (roles != null && roles.stream().anyMatch(r -> r != null && AuthContext.ROLE_ADMIN.equalsIgnoreCase(r.trim()))) {
+            return true;
+        }
+        return customPermissions != null
+                && customPermissions.stream().anyMatch(p -> p != null && AuthContext.PERM_ADMIN_SECURITY.equalsIgnoreCase(p.trim()));
+    }
+
     private static AuthContext.Principal requireMyAgentPrincipal() {
         AuthContext.Principal principal = AuthContext.current();
-        if (principal == null || principal.isAgent()) {
+        if (principal == null || principal.isAgent() || principal.isPureDemo()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅允许人工 ADMIN 或 PLANNER 管理个人 AI Agent 凭证");
         }
-        String role = principal.role();
-        if (!AuthContext.ROLE_ADMIN.equals(role) && !AuthContext.ROLE_PLANNER.equals(role)) {
+        if (!principal.hasPermission(AuthContext.PERM_ADMIN_SECURITY)
+                && !principal.hasPermission(AuthContext.PERM_PLAN_WRITE)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅允许 ADMIN 或 PLANNER 管理个人 AI Agent 凭证");
         }
         if (principal.username() == null || principal.username().isBlank()) {

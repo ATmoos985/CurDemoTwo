@@ -155,7 +155,7 @@ export const TABS: TabMeta[] = [
   },
   {
     id: 'users',
-    label: '用户与 Agent',
+    label: '用户权限管理',
     group: 'security',
     adminOnly: true,
     realtime: true,
@@ -366,7 +366,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { tabId: 'ai-mcp', tabLabel: 'AI 与 MCP 连接', rowId: 'cfg-row-ai-mcp-clients', title: '本机 AI 客户端一键连接（Codex / Claude / WorkBuddy / Cursor）', keywords: 'codex claude workbuddy cursor 一键连接 断开 同步' },
   { tabId: 'ai-mcp', tabLabel: 'AI 与 MCP 连接', rowId: 'cfg-row-ai-mcp-cloud', title: '云端 Streamable HTTP MCP 接入配置', keywords: '云端 服务器 http bearer mcp_api_token 远程' },
 
-  { tabId: 'users', tabLabel: '用户与 Agent', rowId: 'settings-tab-users', title: '用户账户与 AI Agent 凭证管理', keywords: '用户 账号 agent 角色 密码 权限', adminOnly: true },
+  { tabId: 'users', tabLabel: '用户权限管理', rowId: 'settings-tab-users', title: '用户权限、多角色授权与 AI Agent 凭证管理', keywords: '用户 账号 agent 角色 密码 权限 超管', adminOnly: true },
   { tabId: 'audit', tabLabel: '操作审计', rowId: 'settings-tab-audit', title: '全站操作审计流水检索', keywords: '审计 日志 记录 操作人', adminOnly: true }
 ];
 

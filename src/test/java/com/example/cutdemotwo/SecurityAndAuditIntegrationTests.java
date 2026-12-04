@@ -650,4 +650,79 @@ class SecurityAndAuditIntegrationTests {
         assertEquals(200, pkgRes.statusCode(), pkgRes.body());
         assertEquals("MES-PLANNER-OK-1", json.readTree(pkgRes.body()).get("mesWorkOrderNo").asString());
     }
+
+    @Test
+    void superAdminGovernanceMultiRoleCustomPermissionsForceLogoutAndDeleteWorkEndToEnd() throws Exception {
+        String adminToken = loginToken("admin", "admin123");
+        String plannerToken = loginToken("planner", "planner123");
+
+        // 1. admin 具有 superAdmin=true，权限目录仅管理员可访问
+        var adminMe = json.readTree(send("GET", "/api/v2/auth/me", null, adminToken).body());
+        assertTrue(adminMe.get("superAdmin").asBoolean());
+        assertEquals(6, adminMe.get("permissions").size());
+
+        assertEquals(403, send("GET", "/api/v2/permissions/catalog", null, plannerToken).statusCode());
+        var catalogRes = send("GET", "/api/v2/permissions/catalog", null, adminToken);
+        assertEquals(200, catalogRes.statusCode(), catalogRes.body());
+        assertEquals("admin", json.readTree(catalogRes.body()).get("superAdminUsername").asString());
+
+        // 2. 多角色兼岗 + 自定义权限覆写 + 强制下线 + 删除用户完整闭环
+        String targetUser = "gov_combo_user";
+        if (credentialStore.findUser(targetUser).isPresent()) {
+            send("DELETE", "/api/v2/users/" + targetUser, null, adminToken);
+        }
+        var createRes = send("POST", "/api/v2/users", Map.of(
+                "username", targetUser,
+                "displayName", "车间综合班长",
+                "role", "OPERATOR",
+                "roles", List.of("OPERATOR", "WAREHOUSE"),
+                "department", "二号裁床班组",
+                "phone", "13900001234",
+                "password", "GovPass123",
+                "mustChangePassword", true
+        ), adminToken);
+        assertEquals(201, createRes.statusCode(), createRes.body());
+        JsonNode createdJson = json.readTree(createRes.body());
+        assertEquals("二号裁床班组", createdJson.get("department").asString());
+        assertTrue(createdJson.get("mustChangePassword").asBoolean());
+
+        String comboToken1 = loginToken(targetUser, "GovPass123");
+        // 兼具 OPERATOR 与 WAREHOUSE，可报工且可录卷，但不可建需求
+        assertEquals(200, send("POST", "/api/v2/rolls", Map.of(
+                "rollId", "ROLL-GOV-TEST-1",
+                "rollModel", "M-GOV",
+                "width", 1400.0,
+                "totalLength", 20000.0,
+                "usedLength", 0.0,
+                "currentRemainingLength", 20000.0,
+                "inspectionStatus", "PASSED"
+        ), comboToken1).statusCode());
+        assertEquals(403, send("POST", "/api/v2/demand-pool", Map.of("name", "未授排产"), comboToken1).statusCode());
+
+        // 强制下线立即失效旧令牌
+        var forceLogoutRes = send("POST", "/api/v2/users/" + targetUser + "/force-logout", Map.of(), adminToken);
+        assertEquals(200, forceLogoutRes.statusCode(), forceLogoutRes.body());
+        assertEquals(401, send("GET", "/api/v2/rolls", null, comboToken1).statusCode());
+
+        // 授予非超管 ADMIN 账号 admin_sub，验证非超管无法修改/重置/删除 admin 超管（403）
+        if (credentialStore.findUser("admin_sub").isEmpty()) {
+            assertEquals(201, send("POST", "/api/v2/users", Map.of(
+                    "username", "admin_sub",
+                    "displayName", "子管理员",
+                    "role", "ADMIN",
+                    "password", "SubAdmin123"
+            ), adminToken).statusCode());
+        } else {
+            send("POST", "/api/v2/users/admin_sub/status", Map.of("enabled", true), adminToken);
+        }
+        String subAdminToken = loginToken("admin_sub", "SubAdmin123");
+        assertEquals(403, send("PUT", "/api/v2/users/admin", Map.of("displayName", "篡改", "role", "PLANNER"), subAdminToken).statusCode());
+        assertEquals(403, send("POST", "/api/v2/users/admin/reset-password", Map.of("newPassword", "hack1234"), subAdminToken).statusCode());
+        assertEquals(403, send("DELETE", "/api/v2/users/admin", null, subAdminToken).statusCode());
+
+        // 超管可正常删除普通用户与子管理员，但禁止删除自己
+        assertEquals(409, send("DELETE", "/api/v2/users/admin", null, adminToken).statusCode());
+        assertEquals(200, send("DELETE", "/api/v2/users/" + targetUser, null, adminToken).statusCode());
+        assertEquals(200, send("DELETE", "/api/v2/users/admin_sub", null, adminToken).statusCode());
+    }
 }

@@ -518,10 +518,10 @@ test('CLI 参数校验、JSON/MD 输出写文件与真实仓库全量闭环门�
     const parsed = JSON.parse(fs.readFileSync(jsonOut, 'utf8'));
     assert.equal(parsed.summary.passed, true, JSON.stringify(parsed.violations));
     assert.equal(parsed.dimensions.testCoverage.taggedTestClassCount, 22);
-    assert.equal(parsed.dimensions.apiContract.v2EndpointCount, 126);
+    assert.equal(parsed.dimensions.apiContract.v2EndpointCount, 129);
     assert.equal(parsed.dimensions.apiContract.infraEndpointCount, 1);
     assert.equal(parsed.dimensions.apiContract.legacyEndpointCount, 0);
-    assert.equal(parsed.dimensions.apiContract.openapiOperationCount, 127);
+    assert.equal(parsed.dimensions.apiContract.openapiOperationCount, 130);
     assert.equal(parsed.dimensions.archAndLargeFiles.totalCycles, 0);
     assert.equal(parsed.dimensions.archAndLargeFiles.currentLargeFileCount, 0);
     assert.equal(parsed.dimensions.archAndLargeFiles.largeFileBaselineCount, 0);

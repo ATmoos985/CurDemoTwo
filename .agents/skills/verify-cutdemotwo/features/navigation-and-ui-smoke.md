@@ -28,7 +28,7 @@ routes:
 
 ## Sub-features
 
-- `NAV-01`：3 组 11 项主导航分组结构（`生产主流程`、`库存与车间（可选）`、`核算与试验（可选）`）与当前激活态高亮（`[aria-current="page"]` 在全站 19 个带壳路由中严格唯一：`#/overview` 高亮 `.mp-nav-brand`；`订单与需求` 同时覆盖 `#/demand-library`、`#/demands`、`#/clusters`；`搭切工作台` 同时覆盖 `#/workbench`、`#/slitting`；`#/settings`/`#/users`/`#/audit-logs` 高亮底部设置入口；`#/profile` 保持背后的内容路由高亮）。
+- `NAV-01`：普通角色保持 3 组 11 项主导航（`生产主流程`、`库存与车间（可选）`、`核算与试验（可选）`），管理员与免登模式额外展示第 4 组 `系统治理`（`用户权限管理 #/users`、`操作审计流水 #/audit-logs`），且 `[aria-current="page"]` 在全站 19 个带壳路由中严格唯一。
 - `NAV-02`：20 个现代 Hash 路由（19 个带侧栏路由含 `#/overview`、`#/ai-hub`、`#/settings`、`#/profile`、`#/users`、`#/audit-logs`、`#/slitting` + `#/login` 无侧栏独立登录页）正常渲染一级标题且零 `pageerror`。
 - `NAV-03`：6 类已下线旧路由（`#/tasks`、`#/task/new`、`#/planning`、`#/execution`、`#/quality`、`#/analysis`，以及带上下文参数的 `#/task/<id>` → `#/demands?append=<id>`、`#/execution/<id>/<planId>` → `#/results?taskId=<id>`、`#/execution/...?intent=quality` → `#/reconciliation`）自动重定向至对应现代路由。
 - `NAV-04`：待排订单（`#/demand-library`）搜索框、空态文案、页头直达 `纸样模板`/`新建需求` 与状态下拉筛选可用（页面另含优先级筛选与排序控件）。
@@ -43,7 +43,8 @@ routes:
   - **生产主流程**（默认展开）：`订单与需求`（`#/demand-library`，页内直达 `新建需求 #/demands` 与 `纸样模板 #/clusters`）、`搭切工作台`（`#/workbench`，另有 1D 深链 `#/slitting` 与外部试排深链 `#/workbench?taskId=&resultId=&draftId=`）、`方案与交付`（`#/results`）、`AI 协作中心`（`#/ai-hub`）
   - **库存与车间（可选）**（默认折叠，可在设置「画布与常规」开启默认展开）：`卷料台账`（`#/inventory`）、`验布打标`（`#/inspection`）、`出入库单`（`#/documents`）
   - **核算与试验（可选）**（默认折叠）：`复检与对账`（`#/reconciliation`）、`成本与备料`（`#/cost-analytics`）、`服装唛架`（`#/garment`）、`示例沙盒`（`#/showcase`）
-- **左侧导航栏底部** `nav-foot` 包含引擎状态胶囊 `#engine-status` 与设置入口（`#/settings` 及 `#/settings/<tab>`）；**顶栏右侧**账号菜单抽屉提供 `个人中心`（`#/profile`）、`用户与 Agent`（`#/users`）、`操作审计`（`#/audit-logs`）及登出/切换账号。
+- **系统治理（仅管理员/免登可见，默认展开）**：`用户权限管理`（`#/users`）、`操作审计流水`（`#/audit-logs`）
+- **左侧导航栏底部** `nav-foot` 包含引擎状态胶囊 `#engine-status` 与设置入口（`#/settings` 及 `#/settings/<tab>`）；**顶栏右侧**账号菜单抽屉提供 `个人中心`（`#/profile`）、`用户权限管理`（`#/users`）、`全站操作审计`（`#/audit-logs`）及登出/切换账号。
 
 ## Driving it with Playwright (`verify-ctl.mjs`)
 

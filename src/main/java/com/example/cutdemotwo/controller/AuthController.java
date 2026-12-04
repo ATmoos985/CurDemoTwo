@@ -23,7 +23,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 企业认证接口控制器：提供登录态探测（/me）、口令签发令牌（/login）、主动登出吊销（/logout）与自助改密（/password）。
+ * 企业认证接口控制器：提供登录态探测（/me）、口令签发令牌（/login）、游客模式（/guest）、主动登出吊销（/logout）与自助改密（/password）。
  */
 @RestController
 @RequestMapping("/api/v2/auth")
@@ -61,8 +61,38 @@ public class AuthController {
             return unauthorized("请输入用户名与密码");
         }
         String attemptedUser = request.username().trim();
+        Optional<Long> lockedSeconds = authService.checkLoginLockout(attemptedUser, ip);
+        if (lockedSeconds.isPresent()) {
+            if (auditService != null) {
+                auditService.recordRaw(
+                        attemptedUser.isEmpty() ? "ANONYMOUS" : attemptedUser,
+                        AuthContext.ACTOR_USER,
+                        null,
+                        null,
+                        "AUTH_LOGIN",
+                        "USER",
+                        attemptedUser,
+                        "POST",
+                        "/api/v2/auth/login",
+                        "DENIED",
+                        429,
+                        ip,
+                        Map.of("reason", "LOGIN_LOCKED", "retryAfterSeconds", lockedSeconds.get())
+                );
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("code", "LOGIN_LOCKED");
+            body.put("message", "连续登录失败次数过多，请 " + Math.max(1L, lockedSeconds.get()) + " 秒后重试");
+            body.put("traceId", currentTraceId());
+            body.put("retryable", true);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", String.valueOf(Math.max(1L, lockedSeconds.get())))
+                    .body(body);
+        }
+
         Optional<AuthService.LoginResult> result = authService.authenticate(attemptedUser, request.password());
         if (result.isEmpty()) {
+            authService.recordLoginFailure(attemptedUser, ip);
             if (auditService != null) {
                 auditService.recordRaw(
                         attemptedUser.isEmpty() ? "ANONYMOUS" : attemptedUser,
@@ -82,6 +112,7 @@ public class AuthController {
             }
             return unauthorized("用户名、密码错误或账号已禁用");
         }
+        authService.clearLoginFailures(attemptedUser, ip);
         AuthService.LoginResult login = result.get();
         if (auditService != null) {
             auditService.recordRaw(
@@ -97,7 +128,7 @@ public class AuthController {
                     "SUCCESS",
                     200,
                     ip,
-                    Map.of("role", login.role())
+                    Map.of("role", login.role(), "superAdmin", login.superAdmin())
             );
         }
         return ResponseEntity.ok(login);

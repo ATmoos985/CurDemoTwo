@@ -10,6 +10,41 @@ export interface UserAccountView {
   updatedAt: number;
   lastLoginAt: number | null;
   passwordUpdatedAt: number | null;
+  superAdmin?: boolean;
+  roles?: string[];
+  customPermissions?: string[] | null;
+  effectivePermissions?: string[];
+  department?: string | null;
+  phone?: string | null;
+  mustChangePassword?: boolean;
+}
+
+export interface RoleCatalogItem {
+  role: string;
+  label: string;
+  summary: string;
+  defaultPermissions: string[];
+  protectedSuperRole: boolean;
+}
+
+export interface PermissionCatalogItem {
+  permission: string;
+  label: string;
+  summary: string;
+  endpointsHint: string;
+  defaultRoles: string[];
+}
+
+export interface PermissionCatalog {
+  superAdminUsername: string;
+  roles: RoleCatalogItem[];
+  permissions: PermissionCatalogItem[];
+}
+
+export interface UserQueryFilters {
+  q?: string;
+  role?: string;
+  enabled?: boolean;
 }
 
 export interface AgentCredentialView {
@@ -108,7 +143,13 @@ export class SecurityApiError extends Error {
 
 export function canAccessAdminSecurity(auth: AuthSession): boolean {
   if (!auth.enabled) return true;
-  return auth.authenticated && String(auth.role || '').toUpperCase() === 'ADMIN';
+  if (!auth.authenticated || String(auth.actorType || 'USER').toUpperCase() === 'AGENT') return false;
+  if (auth.superAdmin) return true;
+  if (Array.isArray(auth.permissions) && auth.permissions.length > 0) {
+    return auth.permissions.some((p) => String(p).toUpperCase() === 'ADMIN_SECURITY');
+  }
+  if (String(auth.role || '').toUpperCase() === 'ADMIN') return true;
+  return Array.isArray(auth.roles) && auth.roles.some((r) => String(r).toUpperCase() === 'ADMIN');
 }
 
 type FetchFn = typeof fetch;
@@ -166,13 +207,45 @@ export async function changeOwnPassword(
   );
 }
 
-export async function listUsers(fetchImpl: FetchFn = globalThis.fetch): Promise<UserAccountView[]> {
-  const data = await requestSecurityJson<{ items?: UserAccountView[] }>('/api/v2/users', {}, fetchImpl);
+export async function listUsers(
+  filtersOrFetch?: UserQueryFilters | FetchFn,
+  fetchImplArg: FetchFn = globalThis.fetch
+): Promise<UserAccountView[]> {
+  const isFetchFn = typeof filtersOrFetch === 'function';
+  const filters: UserQueryFilters = isFetchFn || !filtersOrFetch ? {} : filtersOrFetch;
+  const fetchImpl = isFetchFn ? filtersOrFetch : fetchImplArg;
+  const sp = new URLSearchParams();
+  if (filters.q?.trim()) sp.set('q', filters.q.trim());
+  if (filters.role?.trim() && filters.role.trim().toUpperCase() !== 'ALL') {
+    sp.set('role', filters.role.trim());
+  }
+  if (typeof filters.enabled === 'boolean') {
+    sp.set('enabled', String(filters.enabled));
+  }
+  const qs = sp.toString();
+  const url = qs ? `/api/v2/users?${qs}` : '/api/v2/users';
+  const data = await requestSecurityJson<{ items?: UserAccountView[] }>(url, {}, fetchImpl);
   return Array.isArray(data?.items) ? data.items : [];
 }
 
+export async function fetchPermissionCatalog(
+  fetchImpl: FetchFn = globalThis.fetch
+): Promise<PermissionCatalog> {
+  return requestSecurityJson<PermissionCatalog>('/api/v2/permissions/catalog', {}, fetchImpl);
+}
+
 export async function createUser(
-  input: { username: string; displayName: string; role: string; password: string },
+  input: {
+    username: string;
+    displayName: string;
+    role: string;
+    password: string;
+    roles?: string[];
+    customPermissions?: string[] | null;
+    department?: string;
+    phone?: string;
+    mustChangePassword?: boolean;
+  },
   fetchImpl: FetchFn = globalThis.fetch
 ): Promise<UserAccountView> {
   return requestSecurityJson<UserAccountView>(
@@ -187,7 +260,15 @@ export async function createUser(
 
 export async function updateUser(
   username: string,
-  input: { displayName: string; role: string },
+  input: {
+    displayName: string;
+    role: string;
+    roles?: string[];
+    customPermissions?: string[] | null;
+    resetPermissionsToDefault?: boolean;
+    department?: string;
+    phone?: string;
+  },
   fetchImpl: FetchFn = globalThis.fetch
 ): Promise<UserAccountView> {
   return requestSecurityJson<UserAccountView>(
@@ -218,13 +299,44 @@ export async function updateUserStatus(
 export async function resetUserPassword(
   username: string,
   newPassword: string,
-  fetchImpl: FetchFn = globalThis.fetch
-): Promise<{ updated: boolean; tokenVersion: number }> {
-  return requestSecurityJson<{ updated: boolean; tokenVersion: number }>(
+  mustChangePasswordOrFetch?: boolean | FetchFn,
+  fetchImplArg: FetchFn = globalThis.fetch
+): Promise<{ updated: boolean; tokenVersion: number; mustChangePassword?: boolean }> {
+  const isFetchFn = typeof mustChangePasswordOrFetch === 'function';
+  const mustChangePassword = isFetchFn ? false : Boolean(mustChangePasswordOrFetch);
+  const fetchImpl = isFetchFn ? mustChangePasswordOrFetch : fetchImplArg;
+  return requestSecurityJson<{ updated: boolean; tokenVersion: number; mustChangePassword?: boolean }>(
     `/api/v2/users/${encodeURIComponent(username)}/reset-password`,
     {
       method: 'POST',
-      body: JSON.stringify({ newPassword })
+      body: JSON.stringify(mustChangePassword ? { newPassword, mustChangePassword } : { newPassword })
+    },
+    fetchImpl
+  );
+}
+
+export async function forceLogoutUser(
+  username: string,
+  fetchImpl: FetchFn = globalThis.fetch
+): Promise<UserAccountView> {
+  return requestSecurityJson<UserAccountView>(
+    `/api/v2/users/${encodeURIComponent(username)}/force-logout`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    },
+    fetchImpl
+  );
+}
+
+export async function deleteUser(
+  username: string,
+  fetchImpl: FetchFn = globalThis.fetch
+): Promise<{ deleted: boolean; username: string }> {
+  return requestSecurityJson<{ deleted: boolean; username: string }>(
+    `/api/v2/users/${encodeURIComponent(username)}`,
+    {
+      method: 'DELETE'
     },
     fetchImpl
   );

@@ -14,18 +14,21 @@ import {
   canPerformAction,
   describeCapabilityGuard,
   getRoleCapabilityMatrix,
-  isDemoShowcaseSession
+  isDemoShowcaseSession,
+  resolveDefaultPermissionsForRoles
 } from '../rbacPermissions';
 import { issueMyAgent, listMyAgents, revokeMyAgent } from '../securityApi';
 
 function makeSession(overrides: Partial<AuthSession> = {}): AuthSession {
+  const role = overrides.role !== undefined ? overrides.role : 'PLANNER';
+  const roles = overrides.roles !== undefined ? overrides.roles : (role ? [role] : []);
   return {
     enabled: true,
     authenticated: true,
     username: 'user',
     displayName: '测试用户',
-    role: 'PLANNER',
-    roles: ['PLANNER'],
+    role,
+    roles,
     actorType: 'USER',
     agentId: null,
     scopes: [],
@@ -280,5 +283,44 @@ describe('rbacPermissions 权限单一事实源（对齐 AuthSecurityFilter.java
       'POST /api/v2/auth/my-agents',
       'POST /api/v2/auth/my-agents/AGT-MY-2/revoke'
     ]);
+  });
+
+  it('支持超级管理员直通、多角色兼岗并集及细粒度自定义权限覆写', () => {
+    const superAdmin = makeSession({
+      username: 'admin',
+      role: 'ADMIN',
+      roles: ['ADMIN'],
+      superAdmin: true,
+      permissions: ['READ_ONLY']
+    });
+    for (const domain of ALL_DOMAINS) {
+      expect(canPerformAction(superAdmin, domain)).toBe(true);
+    }
+
+    const combo = makeSession({
+      username: 'combo_user',
+      role: 'PLANNER',
+      roles: ['PLANNER', 'WAREHOUSE']
+    });
+    expect(canPerformAction(combo, 'PLAN_WRITE')).toBe(true);
+    expect(canPerformAction(combo, 'EXECUTION_WRITE')).toBe(true);
+    expect(canPerformAction(combo, 'WAREHOUSE_WRITE')).toBe(true);
+    expect(canPerformAction(combo, 'QUALITY_WRITE')).toBe(false);
+    expect(canPerformAction(combo, 'ADMIN_SECURITY')).toBe(false);
+    expect(resolveDefaultPermissionsForRoles(['PLANNER', 'WAREHOUSE'])).toEqual([
+      'READ_ONLY',
+      'PLAN_WRITE',
+      'EXECUTION_WRITE',
+      'WAREHOUSE_WRITE'
+    ]);
+
+    const customOverride = makeSession({
+      username: 'custom_op',
+      role: 'OPERATOR',
+      roles: ['OPERATOR'],
+      permissions: ['READ_ONLY', 'EXECUTION_WRITE', 'QUALITY_WRITE']
+    });
+    expect(canPerformAction(customOverride, 'QUALITY_WRITE')).toBe(true);
+    expect(canPerformAction(customOverride, 'PLAN_WRITE')).toBe(false);
   });
 });
