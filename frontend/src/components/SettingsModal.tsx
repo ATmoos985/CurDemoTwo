@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
+import '../styles/theme-magpie-settings.css';
 import { requestJSON, toast } from '../lib/core/util.js';
 import { fetchAndSyncConstraintPacks } from '../store/constraintPackSettings';
 import {

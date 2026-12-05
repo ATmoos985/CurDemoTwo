@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/theme-magpie-inventory.css';
 import { requestJSON, fmtM, fmtN, toast, createUuid } from '../lib/core/util.js';
 import { validateDefect, advance, round } from '../lib/domain/inspection-model.js';
 import { WorkbenchBoardHandle, BoardDefect, BoardZone } from '../components/WorkbenchBoardCanvas';

@@ -176,6 +176,65 @@ class ModuleBoundaryTests {
                         + String.join("\n", errors));
     }
 
+    private static final Pattern TENANT_ID_SQL_REF = Pattern.compile("\\btenant_id\\b");
+    private static final Pattern TENANT_CONTEXT_IMPORT = Pattern.compile(
+            "(?m)^\\s*import\\s+(?:static\\s+)?com\\.example\\.cutdemotwo\\.contracts\\.tenant\\.(?:TenantContext(?:\\.[A-Za-z0-9_*]+)?|\\*)\\s*;");
+    private static final Pattern TENANT_CONTEXT_REF = Pattern.compile("\\bTenantContext\\b");
+
+    @Test void jdbcMultiTenantStoresEnforceTenantScoping() throws IOException {
+        assertFalse(TENANT_ID_SQL_REF.matcher(stripCommentsPreservingStrings("// tenant_id\n/* tenant_id */")).find(),
+                "注释中的 tenant_id 不得骗过多租户 SQL 守卫");
+        assertTrue(TENANT_ID_SQL_REF.matcher(stripCommentsPreservingStrings("String sql = \"SELECT * FROM t WHERE tenant_id = ?\";")).find(),
+                "SQL 字符串字面量中的 tenant_id 必须被守卫识别");
+
+        List<String> persistenceStores = List.of(
+                "persistence/JdbcInventoryStore.java",
+                "persistence/JdbcColdArchiveQueries.java",
+                "persistence/JdbcSchemeIndexSupport.java",
+                "persistence/JdbcConstraintPackStore.java",
+                "persistence/JdbcWorkbenchDraftStore.java",
+                "persistence/JdbcOptimizationJobStore.java",
+                "persistence/JdbcIntegrationDeliveryStore.java"
+        );
+        List<String> configStores = List.of(
+                "config/JdbcOperationAuditStore.java",
+                "config/JdbcSecurityCredentialStore.java"
+        );
+
+        var errors = new ArrayList<String>();
+        for (String rel : persistenceStores) {
+            Path file = ROOT.resolve(rel);
+            assertTrue(Files.isRegularFile(file), "多租户 JDBC 持久化门禁目标文件缺失：" + rel);
+            String source = Files.readString(file);
+            String nonComment = stripCommentsPreservingStrings(source);
+            String codeOnly = stripCommentsAndStrings(source);
+            if (!TENANT_ID_SQL_REF.matcher(nonComment).find()) {
+                errors.add(rel + " 缺少非注释代码中的 tenant_id SQL 隔离引用");
+            }
+            if (!TENANT_CONTEXT_IMPORT.matcher(codeOnly).find()) {
+                errors.add(rel + " 使用 tenant_id 隔离但未显式导入 TenantContext");
+            }
+        }
+        for (String rel : configStores) {
+            Path file = ROOT.resolve(rel);
+            assertTrue(Files.isRegularFile(file), "多租户 JDBC 安全配置门禁目标文件缺失：" + rel);
+            String source = Files.readString(file);
+            String nonComment = stripCommentsPreservingStrings(source);
+            String codeOnly = stripCommentsAndStrings(source);
+            if (!TENANT_ID_SQL_REF.matcher(nonComment).find()) {
+                errors.add(rel + " 缺少非注释代码中的 tenant_id SQL 隔离引用");
+            }
+            if (TENANT_CONTEXT_REF.matcher(codeOnly).find()) {
+                errors.add(rel + " 禁止在 config 层引入 TenantContext（须使用 config.AuthContext）");
+            }
+            for (String violation : violations(source, Set.of("config"))) {
+                errors.add(rel + " 越层引用非 config 包 -> " + violation);
+            }
+        }
+        assertTrue(errors.isEmpty(),
+                "多租户 JDBC 存储 tenant_id SQL 隔离边界门禁失败：\n" + String.join("\n", errors));
+    }
+
     private static final Pattern PERSISTENCE_MEMBER_REF = Pattern.compile(
             "\\bcom\\.example\\.cutdemotwo\\.persistence\\.([A-Za-z0-9_*]+)");
     private static final Pattern BUSINESS_SUB_REF = Pattern.compile(
@@ -534,6 +593,15 @@ class ModuleBoundaryTests {
 
     /** 剥离注释与字符串/文本块字面量，防止注释示例或日志文本触发源码依赖误报。 */
     private static String stripCommentsAndStrings(String source) {
+        return stripJavaSource(source, true);
+    }
+
+    /** 仅剥离行注释与块注释，完整保留字符串与文本块字面量（用于校验 SQL 字面量中的 tenant_id 隔离）。 */
+    private static String stripCommentsPreservingStrings(String source) {
+        return stripJavaSource(source, false);
+    }
+
+    private static String stripJavaSource(String source, boolean stripStrings) {
         StringBuilder out = new StringBuilder(source.length());
         int n = source.length();
         int i = 0;
@@ -555,43 +623,52 @@ class ModuleBoundaryTests {
                 continue;
             }
             if (c == '"' && i + 2 < n && source.charAt(i + 1) == '"' && source.charAt(i + 2) == '"') {
+                if (!stripStrings) out.append("\"\"\"");
                 i += 3;
                 while (i + 2 < n && !(source.charAt(i) == '"' && source.charAt(i + 1) == '"' && source.charAt(i + 2) == '"')) {
                     if (source.charAt(i) == '\\' && i + 1 < n) {
+                        if (!stripStrings) out.append(source.charAt(i)).append(source.charAt(i + 1));
                         i += 2;
                         continue;
                     }
-                    if (source.charAt(i) == '\n') out.append('\n');
+                    if (!stripStrings) out.append(source.charAt(i));
+                    else if (source.charAt(i) == '\n') out.append('\n');
                     i++;
                 }
                 i = Math.min(n, i + 3);
-                out.append("\"\"");
+                out.append(stripStrings ? "\"\"" : "\"\"\"");
                 continue;
             }
             if (c == '"') {
+                if (!stripStrings) out.append('"');
                 i++;
                 while (i < n && source.charAt(i) != '"') {
                     if (source.charAt(i) == '\\' && i + 1 < n) {
+                        if (!stripStrings) out.append(source.charAt(i)).append(source.charAt(i + 1));
                         i += 2;
                         continue;
                     }
+                    if (!stripStrings) out.append(source.charAt(i));
                     i++;
                 }
                 i = Math.min(n, i + 1);
-                out.append("\"\"");
+                out.append(stripStrings ? "\"\"" : "\"");
                 continue;
             }
             if (c == '\'') {
+                if (!stripStrings) out.append('\'');
                 i++;
                 while (i < n && source.charAt(i) != '\'') {
                     if (source.charAt(i) == '\\' && i + 1 < n) {
+                        if (!stripStrings) out.append(source.charAt(i)).append(source.charAt(i + 1));
                         i += 2;
                         continue;
                     }
+                    if (!stripStrings) out.append(source.charAt(i));
                     i++;
                 }
                 i = Math.min(n, i + 1);
-                out.append("''");
+                out.append(stripStrings ? "''" : "'");
                 continue;
             }
             out.append(c);

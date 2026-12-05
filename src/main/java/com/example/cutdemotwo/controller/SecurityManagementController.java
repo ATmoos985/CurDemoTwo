@@ -146,7 +146,7 @@ public class SecurityManagementController {
             throw new IllegalArgumentException("请求正文不能为空");
         }
         SecurityAdminService.UserAccountView target = adminService.findUser(username).orElse(null);
-        if (target != null && target.superAdmin() && !isCallerSuperAdmin()) {
+        if ((adminService.isSuperAdmin(username) || (target != null && target.superAdmin())) && !isCallerSuperAdmin()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可变更超级管理员账户配置");
         }
         boolean touchesAdmin = (target != null && (AuthContext.ROLE_ADMIN.equals(target.role())
@@ -476,7 +476,8 @@ public class SecurityManagementController {
 
     private static boolean isCallerSuperAdmin() {
         AuthContext.Principal principal = AuthContext.current();
-        return principal == null || !principal.authenticated() || principal.superAdmin();
+        return principal == null || !principal.authenticated()
+                || (principal.superAdmin() && AuthContext.DEFAULT_TENANT_ID.equals(principal.tenantId()));
     }
 
     private static boolean grantsAdminPrivilege(String role, List<String> roles, List<String> customPermissions) {

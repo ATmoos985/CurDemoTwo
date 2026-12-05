@@ -1,11 +1,11 @@
 import { Dispatch, SetStateAction, useRef, useState } from 'react';
-import {
-  useStudioStore,
+import { patchScheme2DById, upsertActiveScheme2D } from '../../store/selectors';
+import type {
   CanvasMode2D,
   DemandItem,
   SavedScheme2D,
   Scenario2DType
-} from '../../store/useStudioStore';
+} from '../../store/studioTypes';
 import { StudioSettings } from '../../store/studioSettings';
 import { BoardDefect } from '../../components/WorkbenchBoardCanvas';
 import { buildSafeNestingRequest2D } from '../../lib/domain/nesting-request-adapter.js';
@@ -336,18 +336,7 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
     snap: BoardEditSnapshot
   ): SavedScheme2D => {
     const { nextScheme, isManualNew } = buildUpdatedScheme(existingEditable, snap);
-    useStudioStore.setState((st) => {
-      if (isManualNew) {
-        return {
-          schemes2D: [nextScheme, ...st.schemes2D],
-          activeSchemeId2D: nextScheme.id
-        };
-      }
-      return {
-        schemes2D: st.schemes2D.map((s) => (s.id === nextScheme.id ? nextScheme : s)),
-        activeSchemeId2D: nextScheme.id
-      };
-    });
+    upsertActiveScheme2D(nextScheme, isManualNew);
     setLastConfirmSummary(null);
     return nextScheme;
   };
@@ -693,11 +682,7 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
         payload
       );
       const targetId = activeScheme2D.id;
-      useStudioStore.setState((st) => ({
-        schemes2D: st.schemes2D.map((s) =>
-          s.id === targetId ? applyLayoutValidationResult(s, res) : s
-        )
-      }));
+      patchScheme2DById(targetId, (s) => applyLayoutValidationResult(s, res));
       if (res?.feasible) {
         const cutCount = Array.isArray(res.cuts) ? res.cuts.length : 0;
         const remCount = Array.isArray(res.leftovers) ? res.leftovers.length : 0;
@@ -709,12 +694,10 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
     } catch (err: any) {
       const msg = err?.message || '刀路校验与重建请求失败';
       const targetId = activeScheme2D.id;
-      useStudioStore.setState((st) => ({
-        schemes2D: st.schemes2D.map((s) =>
-          s.id === targetId
-            ? { ...s, layoutDirty: true, layoutValidationErrors: [msg] }
-            : s
-        )
+      patchScheme2DById(targetId, (s) => ({
+        ...s,
+        layoutDirty: true,
+        layoutValidationErrors: [msg]
       }));
       toast('校验重建失败：' + msg, true);
     } finally {

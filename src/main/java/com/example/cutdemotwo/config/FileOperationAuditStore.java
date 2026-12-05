@@ -39,7 +39,26 @@ public final class FileOperationAuditStore implements OperationAuditStore {
     @Override
     public void append(AuditRecord record) {
         if (record == null) return;
-        String line = JSON.writeValueAsString(record) + "\n";
+        AuditRecord normalized = new AuditRecord(
+                record.id(),
+                record.occurredAt(),
+                record.actor(),
+                record.actorType(),
+                record.actorRole(),
+                record.agentId(),
+                record.action(),
+                record.targetType(),
+                record.targetId(),
+                record.httpMethod(),
+                record.requestPath(),
+                record.outcome(),
+                record.httpStatus(),
+                record.traceId(),
+                record.clientIp(),
+                record.detailJson(),
+                AuthContext.normalizeTenantId(record.tenantId())
+        );
+        String line = JSON.writeValueAsString(normalized) + "\n";
         lock.writeLock().lock();
         try {
             Files.createDirectories(directory);

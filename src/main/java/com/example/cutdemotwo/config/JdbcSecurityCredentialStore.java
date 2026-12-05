@@ -23,6 +23,9 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
             "username, display_name, role, password_hash, enabled, token_version, created_at, updated_at, "
                     + "last_login_at, password_updated_at, is_super_admin, roles_json, permissions_json, "
                     + "department, phone, must_change_password";
+    private static final String AGENT_COLUMNS =
+            "agent_id, name, owner_username, scopes_json, enabled, token_version, description, created_at, "
+                    + "updated_at, expires_at, revoked_at, last_used_at, tenant_id";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
@@ -289,7 +292,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
     public Optional<AgentRecord> findAgent(String agentId) {
         if (agentId == null) return Optional.empty();
         List<AgentRecord> rows = jdbc.query(
-                "SELECT agent_id, name, owner_username, scopes_json, enabled, token_version, description, created_at, updated_at, expires_at, revoked_at, last_used_at FROM sys_agent_credential WHERE agent_id = ?",
+                "SELECT " + AGENT_COLUMNS + " FROM sys_agent_credential WHERE agent_id = ?",
                 (rs, idx) -> mapAgent(rs),
                 agentId
         );
@@ -299,8 +302,19 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
     @Override
     public List<AgentRecord> listAgents() {
         return jdbc.query(
-                "SELECT agent_id, name, owner_username, scopes_json, enabled, token_version, description, created_at, updated_at, expires_at, revoked_at, last_used_at FROM sys_agent_credential ORDER BY created_at DESC, agent_id ASC",
+                "SELECT " + AGENT_COLUMNS + " FROM sys_agent_credential ORDER BY created_at DESC, agent_id ASC",
                 (rs, idx) -> mapAgent(rs)
+        );
+    }
+
+    @Override
+    public List<AgentRecord> listAgentsByTenant(String tenantId) {
+        if (tenantId == null || tenantId.isBlank()) return List.of();
+        String cleanTenant = AuthContext.normalizeTenantId(tenantId);
+        return jdbc.query(
+                "SELECT " + AGENT_COLUMNS + " FROM sys_agent_credential WHERE tenant_id = ? ORDER BY created_at DESC, agent_id ASC",
+                (rs, idx) -> mapAgent(rs),
+                cleanTenant
         );
     }
 
@@ -311,7 +325,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
                 throw new IllegalStateException("Agent ID 已存在：" + agent.agentId());
             }
             jdbc.update(
-                    "INSERT INTO sys_agent_credential(agent_id, name, owner_username, scopes_json, enabled, token_version, description, created_at, updated_at, expires_at, revoked_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO sys_agent_credential(" + AGENT_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     agent.agentId(),
                     agent.name(),
                     agent.ownerUsername(),
@@ -323,7 +337,8 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
                     agent.updatedAt(),
                     agent.expiresAt(),
                     agent.revokedAt(),
-                    agent.lastUsedAt()
+                    agent.lastUsedAt(),
+                    AuthContext.normalizeTenantId(agent.tenantId())
             );
             return agent;
         });
@@ -333,7 +348,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
     public AgentRecord revokeAgent(String agentId, long revokedAt) {
         return transaction.execute(status -> {
             List<AgentRecord> rows = jdbc.query(
-                    "SELECT agent_id, name, owner_username, scopes_json, enabled, token_version, description, created_at, updated_at, expires_at, revoked_at, last_used_at FROM sys_agent_credential WHERE agent_id = ? FOR UPDATE",
+                    "SELECT " + AGENT_COLUMNS + " FROM sys_agent_credential WHERE agent_id = ? FOR UPDATE",
                     (rs, idx) -> mapAgent(rs),
                     agentId
             );
@@ -564,7 +579,8 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
                 rs.getLong("updated_at"),
                 rs.getObject("expires_at") == null ? null : rs.getLong("expires_at"),
                 rs.getObject("revoked_at") == null ? null : rs.getLong("revoked_at"),
-                rs.getObject("last_used_at") == null ? null : rs.getLong("last_used_at")
+                rs.getObject("last_used_at") == null ? null : rs.getLong("last_used_at"),
+                rs.getString("tenant_id")
         );
     }
 }

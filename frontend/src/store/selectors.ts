@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/react/shallow';
 import type { StudioSettings } from './studioSettings';
+import type { DemandItem, SavedScheme2D } from './studioTypes';
 import { expandClusterToDemands } from './slices/templateHelpers';
 import { useStudioStore } from './useStudioStore';
 
@@ -10,6 +11,11 @@ export function useStudioSettings(): StudioSettings {
   return useStudioStore((s) => s.settings);
 }
 
+/** 仅订阅当前 2D 需求明细列表（避免工作台子组件直接导入 useStudioStore） */
+export function useActiveDemands2D(): DemandItem[] {
+  return useStudioStore((s) => s.activeDemands2D);
+}
+
 /** 同步读取当前全局设置快照（用于非渲染回调如弹窗取消回滚主题） */
 export function getStudioSettingsSnapshot(): StudioSettings {
   return useStudioStore.getState().settings;
@@ -18,6 +24,31 @@ export function getStudioSettingsSnapshot(): StudioSettings {
 /** 同步读取工作台 Store 最新状态快照（用于非渲染回调，避免页面层直接依赖 useStudioStore） */
 export function getStudioStoreState() {
   return useStudioStore.getState();
+}
+
+/** 新增或更新单个 2D 候选方案并设为当前激活方案（专供画布手调历史快照写回） */
+export function upsertActiveScheme2D(nextScheme: SavedScheme2D, isNew: boolean): void {
+  useStudioStore.setState((st) =>
+    isNew
+      ? {
+          schemes2D: [nextScheme, ...st.schemes2D],
+          activeSchemeId2D: nextScheme.id
+        }
+      : {
+          schemes2D: st.schemes2D.map((s) => (s.id === nextScheme.id ? nextScheme : s)),
+          activeSchemeId2D: nextScheme.id
+        }
+  );
+}
+
+/** 按 schemeId 原子更新单个 2D 方案（专供刀路校验与重建异步写回） */
+export function patchScheme2DById(
+  schemeId: string,
+  updater: (scheme: SavedScheme2D) => SavedScheme2D
+): void {
+  useStudioStore.setState((st) => ({
+    schemes2D: st.schemes2D.map((s) => (s.id === schemeId ? updater(s) : s))
+  }));
 }
 
 /** 系统设置域 Hook：仅暴露 settings 与 updateStudioSettings */

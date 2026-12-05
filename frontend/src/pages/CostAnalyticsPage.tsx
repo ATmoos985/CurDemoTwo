@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import '../styles/theme-magpie-results.css';
 import { requestJSON, fmtN, toast } from '../lib/core/util.js';
 import { csvCell } from '../lib/domain/report-model.js';
 import { SegmentedControl, CodeBadge, SegmentedOption } from '../components/ui/MagpiePrimitives';

@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -59,6 +60,14 @@ public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
         }
     }
 
+    private Path resolveDirectory() {
+        String tenantId = TenantContext.currentTenantId();
+        if (TenantContext.DEFAULT_TENANT_ID.equals(tenantId)) {
+            return directory;
+        }
+        return directory.resolve("tenants").resolve(tenantId);
+    }
+
     @Override
     public WorkbenchSchemeDraft save(WorkbenchSchemeDraft draft) {
         validateDraft(draft);
@@ -93,10 +102,12 @@ public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
     }
 
     private void writeDraftLocked(WorkbenchSchemeDraft draft) {
-        Path target = directory.resolve(draft.draftId() + ".json");
+        Path activeDir = resolveDirectory();
+        Path target = activeDir.resolve(draft.draftId() + ".json");
         Path temporary = null;
         try {
-            temporary = Files.createTempFile(directory, "draft-", ".tmp");
+            Files.createDirectories(activeDir);
+            temporary = Files.createTempFile(activeDir, "draft-", ".tmp");
             Files.write(temporary, json.writeValueAsBytes(draft));
             try (FileChannel out = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
                 out.force(true);
@@ -128,7 +139,7 @@ public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
     }
 
     private WorkbenchSchemeDraft readDraftFile(String draftId) {
-        Path file = directory.resolve(draftId + ".json");
+        Path file = resolveDirectory().resolve(draftId + ".json");
         if (!Files.exists(file)) {
             return null;
         }
@@ -247,32 +258,40 @@ public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
 
     @Override
     public int expireAndPurge(long nowMs, long purgeBeforeMs) {
+        Path activeDir = resolveDirectory();
         rwLock.writeLock().lock();
-        try (var stream = Files.list(directory)) {
-            int affected = 0;
-            List<Path> jsonFiles = stream.filter(p -> p.getFileName().toString().endsWith(".json")).toList();
-            for (Path path : jsonFiles) {
-                WorkbenchSchemeDraft draft = json.readValue(path.toFile(), WorkbenchSchemeDraft.class);
-                if (draft == null) continue;
-                WorkbenchSchemeDraft current = draft;
-                if (WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION.equals(draft.status())) {
-                    long expiresMs = parseEpochMillis(draft.expiresAt(), Long.MAX_VALUE);
-                    if (expiresMs < nowMs) {
-                        current = draft.withEvaluatedState(
-                                WorkbenchSchemeDraft.STATUS_EXPIRED, draft.stale(), draft.staleReasons()
-                        );
-                        writeDraftLocked(current);
-                        affected++;
-                    }
-                }
-                if (!WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION.equals(current.status())) {
-                    long terminalTs = resolveTerminalTimestamp(current);
-                    if (terminalTs < purgeBeforeMs && Files.deleteIfExists(path)) {
-                        affected++;
-                    }
-                }
+        try {
+            if (!Files.isDirectory(activeDir)) {
+                return 0;
             }
-            return affected;
+            try (var stream = Files.list(activeDir)) {
+                int affected = 0;
+                List<Path> jsonFiles = stream
+                        .filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".json"))
+                        .toList();
+                for (Path path : jsonFiles) {
+                    WorkbenchSchemeDraft draft = json.readValue(path.toFile(), WorkbenchSchemeDraft.class);
+                    if (draft == null) continue;
+                    WorkbenchSchemeDraft current = draft;
+                    if (WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION.equals(draft.status())) {
+                        long expiresMs = parseEpochMillis(draft.expiresAt(), Long.MAX_VALUE);
+                        if (expiresMs < nowMs) {
+                            current = draft.withEvaluatedState(
+                                    WorkbenchSchemeDraft.STATUS_EXPIRED, draft.stale(), draft.staleReasons()
+                            );
+                            writeDraftLocked(current);
+                            affected++;
+                        }
+                    }
+                    if (!WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION.equals(current.status())) {
+                        long terminalTs = resolveTerminalTimestamp(current);
+                        if (terminalTs < purgeBeforeMs && Files.deleteIfExists(path)) {
+                            affected++;
+                        }
+                    }
+                }
+                return affected;
+            }
         } catch (IOException | RuntimeException error) {
             throw new IllegalStateException("清理过期工作台草案失败", error);
         } finally {
@@ -329,7 +348,7 @@ public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
             }
             if (!WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION.equals(current.status())) {
                 long terminalTs = resolveTerminalTimestamp(current);
-                Path path = directory.resolve(draftId + ".json");
+                Path path = resolveDirectory().resolve(draftId + ".json");
                 if (terminalTs < purgeBeforeMs && Files.deleteIfExists(path)) {
                     affected++;
                 }
@@ -343,9 +362,15 @@ public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
     }
 
     private List<WorkbenchSchemeDraft> readAllDraftsLocked() {
-        try (var stream = Files.list(directory)) {
+        Path activeDir = resolveDirectory();
+        if (!Files.isDirectory(activeDir)) {
+            return List.of();
+        }
+        try (var stream = Files.list(activeDir)) {
             List<WorkbenchSchemeDraft> all = new ArrayList<>();
-            for (Path path : stream.filter(p -> p.getFileName().toString().endsWith(".json")).toList()) {
+            for (Path path : stream
+                    .filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".json"))
+                    .toList()) {
                 WorkbenchSchemeDraft draft = json.readValue(path.toFile(), WorkbenchSchemeDraft.class);
                 if (draft != null) {
                     all.add(draft);

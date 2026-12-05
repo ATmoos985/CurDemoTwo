@@ -14,6 +14,7 @@ import { canWriteDemandPlan } from './demand/demandCreateTypes';
 import { DemandPermissionBanner } from './demand/DemandPermissionBanner';
 import { ClusterCreateModal } from './demand/ClusterCreateModal';
 import '../styles/theme-demand-create.css';
+import '../styles/theme-magpie-results.css';
 
 const CATEGORY_LABELS: Record<DemandCluster['category'], { label: string; tagClass: string }> = {
   DXF_GARMENT: { label: '服装/异形纸样', tagClass: 'run' },

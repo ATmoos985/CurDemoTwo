@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/security-views.css';
 import { toast } from '../lib/core/util.js';
 import {
   AuthSession,

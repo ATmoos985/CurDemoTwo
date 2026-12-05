@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Function;
 
 /**
  * 内存安全凭据存储（用于纯单元测试与未装配外部持久化时的默认兜底）。
@@ -416,6 +417,21 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
     }
 
     @Override
+    public List<AgentRecord> listAgentsByTenant(String tenantId) {
+        if (tenantId == null || tenantId.isBlank()) return List.of();
+        String cleanTenant = AuthContext.normalizeTenantId(tenantId);
+        lock.readLock().lock();
+        try {
+            return agents.values().stream()
+                    .filter(a -> cleanTenant.equals(AuthContext.normalizeTenantId(a.tenantId())))
+                    .sorted(Comparator.comparing(AgentRecord::createdAt).reversed().thenComparing(AgentRecord::agentId))
+                    .toList();
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    @Override
     public AgentRecord createAgent(AgentRecord agent) {
         lock.writeLock().lock();
         try {
@@ -449,7 +465,8 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
                     revokedAt,
                     existing.expiresAt(),
                     existing.revokedAt() != null ? existing.revokedAt() : revokedAt,
-                    existing.lastUsedAt()
+                    existing.lastUsedAt(),
+                    existing.tenantId()
             );
             agents.put(agentId, updated);
             return updated;
@@ -476,7 +493,8 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
                         existing.updatedAt(),
                         existing.expiresAt(),
                         existing.revokedAt(),
-                        usedAt
+                        usedAt,
+                        existing.tenantId()
                 ));
             }
         } finally {
@@ -811,6 +829,63 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
 
     private static String membershipKey(String tenantId, String username) {
         return tenantId + "|" + username;
+    }
+
+    record StoreSnapshot(
+            List<UserRecord> users,
+            List<TokenRevocationRecord> revocations,
+            List<AgentRecord> agents,
+            List<TenantRecord> tenants,
+            List<TenantMembershipRecord> memberships,
+            List<TenantInviteRecord> invites,
+            List<RefreshTokenRecord> refreshTokens
+    ) {}
+
+    void loadSnapshot(StoreSnapshot snapshot) {
+        if (snapshot == null) return;
+        lock.writeLock().lock();
+        try {
+            putAll(users, snapshot.users(), UserRecord::username);
+            putAll(revocations, snapshot.revocations(), TokenRevocationRecord::jti);
+            putAll(agents, snapshot.agents(), AgentRecord::agentId);
+            putAll(tenants, snapshot.tenants(), TenantRecord::id);
+            tenants.putIfAbsent(AuthContext.DEFAULT_TENANT_ID, new TenantRecord(
+                    AuthContext.DEFAULT_TENANT_ID, "默认工作区", null, "ENTERPRISE", "ACTIVE", 0L, 0L
+            ));
+            putAll(memberships, snapshot.memberships(), m -> m.username() == null ? null : membershipKey(m.tenantId(), m.username()));
+            putAll(invites, snapshot.invites(), TenantInviteRecord::inviteCode);
+            putAll(refreshTokens, snapshot.refreshTokens(), RefreshTokenRecord::tokenHash);
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    private static <T> void putAll(Map<String, T> target, List<T> items, Function<T, String> keyFn) {
+        target.clear();
+        if (items == null) return;
+        for (T item : items) {
+            if (item != null) {
+                String key = keyFn.apply(item);
+                if (key != null) target.put(key, item);
+            }
+        }
+    }
+
+    List<UserRecord> snapshotUsers() { return snapshotValues(users); }
+    List<TokenRevocationRecord> snapshotRevocations() { return snapshotValues(revocations); }
+    List<AgentRecord> snapshotAgents() { return snapshotValues(agents); }
+    List<TenantRecord> snapshotTenants() { return snapshotValues(tenants); }
+    List<TenantMembershipRecord> snapshotMemberships() { return snapshotValues(memberships); }
+    List<TenantInviteRecord> snapshotInvites() { return snapshotValues(invites); }
+    List<RefreshTokenRecord> snapshotRefreshTokens() { return snapshotValues(refreshTokens); }
+
+    private <T> List<T> snapshotValues(Map<String, T> source) {
+        lock.readLock().lock();
+        try {
+            return new ArrayList<>(source.values());
+        } finally {
+            lock.readLock().unlock();
+        }
     }
 
     private long countActiveAdminsLocked() {

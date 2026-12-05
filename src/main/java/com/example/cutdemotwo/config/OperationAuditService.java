@@ -65,7 +65,8 @@ public class OperationAuditService {
                 outcome,
                 httpStatus,
                 clientIp,
-                detail
+                detail,
+                effective.tenantId()
         );
     }
 
@@ -84,11 +85,46 @@ public class OperationAuditService {
             String clientIp,
             Map<String, Object> detail
     ) {
+        recordRaw(
+                actor,
+                actorType,
+                actorRole,
+                agentId,
+                action,
+                targetType,
+                targetId,
+                httpMethod,
+                requestPath,
+                outcome,
+                httpStatus,
+                clientIp,
+                detail,
+                AuthContext.tenantId()
+        );
+    }
+
+    public void recordRaw(
+            String actor,
+            String actorType,
+            String actorRole,
+            String agentId,
+            String action,
+            String targetType,
+            String targetId,
+            String httpMethod,
+            String requestPath,
+            String outcome,
+            Integer httpStatus,
+            String clientIp,
+            Map<String, Object> detail,
+            String tenantId
+    ) {
         try {
             String safeActor = hasText(actor) ? actor.trim() : "ANONYMOUS";
             String safeActorType = hasText(actorType) ? actorType.trim().toUpperCase(Locale.ROOT) : AuthContext.ACTOR_USER;
             String safeAction = hasText(action) ? action.trim().toUpperCase(Locale.ROOT) : "UNKNOWN";
             String safeOutcome = hasText(outcome) ? outcome.trim().toUpperCase(Locale.ROOT) : "SUCCESS";
+            String safeTenantId = AuthContext.normalizeTenantId(tenantId);
             String traceId = MDC.get(TraceIdFilter.MDC_KEY);
             String detailJson = serializeSanitizedDetail(detail);
 
@@ -108,7 +144,8 @@ public class OperationAuditService {
                     httpStatus,
                     truncate(traceId, 64),
                     truncate(clientIp, 64),
-                    detailJson
+                    detailJson,
+                    safeTenantId
             ));
         } catch (RuntimeException error) {
             log.warn("全站操作审计落库失败（不影响业务主链路）: action={}, targetType={}, targetId={}",
@@ -117,7 +154,20 @@ public class OperationAuditService {
     }
 
     public OperationAuditStore.AuditPage query(OperationAuditStore.AuditQuery query) {
-        return store.query(query);
+        OperationAuditStore.AuditQuery effective = query == null
+                ? new OperationAuditStore.AuditQuery(null, null, null, null, null, null, null, null, 0, 20, null)
+                : query;
+        AuthContext.Principal principal = AuthContext.current();
+        if (principal != null && principal.authenticated() && !isPlatformSuperAdmin(principal)) {
+            effective = effective.withTenantId(principal.tenantId());
+        }
+        return store.query(effective);
+    }
+
+    private static boolean isPlatformSuperAdmin(AuthContext.Principal principal) {
+        return principal != null
+                && principal.superAdmin()
+                && AuthContext.DEFAULT_TENANT_ID.equals(principal.tenantId());
     }
 
     private static String serializeSanitizedDetail(Map<String, Object> detail) {

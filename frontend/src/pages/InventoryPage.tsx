@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/theme-magpie-inventory.css';
 import {
   requestJSON,
   toast,

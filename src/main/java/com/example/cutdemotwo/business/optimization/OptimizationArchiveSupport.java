@@ -8,6 +8,7 @@ import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchJobSource;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,6 +29,18 @@ final class OptimizationArchiveSupport {
             NestingResult layout,
             WorkbenchJobSource workbenchSource,
             long nowMillis
+    ) {
+        return buildArchived2DDocument(
+                idempotencyKey, input, layout, workbenchSource, nowMillis, TenantContext.currentTenantId());
+    }
+
+    static StoredOptimizationJob buildArchived2DDocument(
+            String idempotencyKey,
+            OptimizationRequest input,
+            NestingResult layout,
+            WorkbenchJobSource workbenchSource,
+            long nowMillis,
+            String tenantId
     ) {
         if (layout == null || !layout.feasible() || layout.placements() == null || layout.placements().isEmpty()) {
             throw new OptimizationFailure("INVALID_INPUT", "同步归档必须提供可行的非空 2D 排料布局", 400, false);
@@ -142,6 +155,7 @@ final class OptimizationArchiveSupport {
                 "多料联排同步归档完成"
         );
 
-        return new StoredOptimizationJob(idempotencyKey, input, job, result, workbenchSource);
+        return new StoredOptimizationJob(
+                idempotencyKey, input, job, result, workbenchSource, TenantContext.normalizeTenantId(tenantId));
     }
 }

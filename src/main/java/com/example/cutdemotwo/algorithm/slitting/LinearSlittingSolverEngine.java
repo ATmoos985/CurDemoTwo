@@ -2,7 +2,6 @@ package com.example.cutdemotwo.algorithm.slitting;
 
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
-import com.example.cutdemotwo.algorithm.api.ComputationTimeout;
 import com.example.cutdemotwo.algorithm.runtime.IsolatedProcessRunner;
 
 import com.google.ortools.Loader;
@@ -11,43 +10,28 @@ import changyang.cut.apsmodule.service.*;
 import changyang.cut.apsmodule.solver.kernel.*;
 import changyang.cut.apsmodule.solver.kernel.execution.SolverExecutionContext;
 import com.example.cutdemotwo.contracts.slitting.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import java.io.*;
-import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Pure legacy-kernel adapter (zero Spring/Jackson dependencies). Reuses warm isolated JVMs while enforcing hard kill on timeout/cancel. */
 public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCloseable {
-    private static final Logger log = LoggerFactory.getLogger(LinearSlittingSolverEngine.class);
     static final String DEFAULT_CHILD_XMX = "768m";
     static final int MAX_CHILD_THREADS = 8;
     static final int DEFAULT_MAX_IDLE_WORKERS = 2;
     static final long DEFAULT_IDLE_TTL_SECONDS = 120L;
     static final int DEFAULT_MAX_ACTIVE_WORKERS = 2;
-    static final int STDERR_RING_CAPACITY_BYTES = 4096;
+    static final int STDERR_RING_CAPACITY_BYTES = SlittingWorkerProcessPool.STDERR_RING_CAPACITY_BYTES;
     private static final int MAX_WORKERS_LIMIT = 16;
     private static final String WORKER_FLAG = "--worker";
     private static final String WARM_WORKER_PROP = "cutdemo.slitting.warmWorker";
-    private static final long WORKER_READY_TIMEOUT_MS = 15_000L;
 
     private final String childXmx;
     private final int childThreads;
-    private final int maxIdleWorkers;
-    private final long idleTtlSeconds;
-    private final long idleTtlNanos;
-    private final int maxActiveWorkers;
-    private final Semaphore activeWorkerPermits;
-    private final ScheduledExecutorService idleReaper;
-    private final ConcurrentLinkedDeque<WarmWorker> idleWorkers = new ConcurrentLinkedDeque<>();
-    private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
-    private final AtomicBoolean closed = new AtomicBoolean(false);
-    private volatile Thread prewarmThread;
+    private final SlittingWorkerProcessPool workerPool;
 
     public LinearSlittingSolverEngine() { this(DEFAULT_CHILD_XMX, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS); }
     public LinearSlittingSolverEngine(String childXmx) { this(childXmx, defaultChildThreads(), DEFAULT_MAX_IDLE_WORKERS, DEFAULT_IDLE_TTL_SECONDS, DEFAULT_MAX_ACTIVE_WORKERS); }
@@ -56,29 +40,19 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     public LinearSlittingSolverEngine(String childXmx, int childThreads, int maxIdleWorkers, long idleTtlSeconds, int maxActiveWorkers) {
         this.childXmx = normalizeChildXmx(childXmx);
         this.childThreads = normalizeChildThreads(childThreads);
-        this.maxIdleWorkers = normalizeMaxIdleWorkers(maxIdleWorkers);
-        this.idleTtlSeconds = normalizeIdleTtlSeconds(idleTtlSeconds);
-        this.idleTtlNanos = TimeUnit.SECONDS.toNanos(this.idleTtlSeconds);
-        this.maxActiveWorkers = normalizeMaxActiveWorkers(maxActiveWorkers);
-        this.activeWorkerPermits = new Semaphore(this.maxActiveWorkers, true);
-        this.idleReaper = createIdleReaper(this.maxIdleWorkers, this.idleTtlSeconds);
-        registerShutdownCleanup(this);
+        int normalizedMaxIdle = normalizeMaxIdleWorkers(maxIdleWorkers);
+        long normalizedIdleTtl = normalizeIdleTtlSeconds(idleTtlSeconds);
+        int normalizedMaxActive = normalizeMaxActiveWorkers(maxActiveWorkers);
+        this.workerPool = new SlittingWorkerProcessPool(
+                normalizedMaxIdle,
+                normalizedIdleTtl,
+                normalizedMaxActive,
+                parentPid -> workerCommand(parentPid, this.childXmx, this.childThreads),
+                this::isAvailable);
     }
 
     public LinearSlittingSolverEngine(String childXmx, String childThreads, int maxIdleWorkers, long idleTtlSeconds, int maxActiveWorkers) {
         this(childXmx, normalizeChildThreads(childThreads), maxIdleWorkers, idleTtlSeconds, maxActiveWorkers);
-    }
-
-    private ScheduledExecutorService createIdleReaper(int maxIdle, long ttlSeconds) {
-        if (maxIdle <= 0) return null;
-        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "slitting-idle-reaper");
-            t.setDaemon(true);
-            return t;
-        });
-        long periodMs = Math.max(250L, Math.min(10_000L, TimeUnit.SECONDS.toMillis(ttlSeconds) / 2));
-        scheduler.scheduleWithFixedDelay(this::evictExpiredIdleWorkers, periodMs, periodMs, TimeUnit.MILLISECONDS);
-        return scheduler;
     }
 
     static int normalizeMaxIdleWorkers(int raw) {
@@ -96,9 +70,9 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         return raw;
     }
 
-    int maxIdleWorkers() { return maxIdleWorkers; }
-    long idleTtlSeconds() { return idleTtlSeconds; }
-    int maxActiveWorkers() { return maxActiveWorkers; }
+    int maxIdleWorkers() { return workerPool.maxIdleWorkers(); }
+    long idleTtlSeconds() { return workerPool.idleTtlSeconds(); }
+    int maxActiveWorkers() { return workerPool.maxActiveWorkers(); }
     static int defaultChildThreads() { return defaultChildThreads(Runtime.getRuntime().availableProcessors()); }
     static int defaultChildThreads(int availableProcessors) { return Math.max(1, Math.min(3, Math.max(1, availableProcessors) / 2)); }
 
@@ -128,57 +102,23 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
 
     int childThreads() { return childThreads; }
 
-    private static void registerShutdownCleanup(LinearSlittingSolverEngine engine) {
-        WeakReference<LinearSlittingSolverEngine> ref = new WeakReference<>(engine);
-        try {
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                LinearSlittingSolverEngine target = ref.get();
-                if (target != null) target.close();
-            }, "slitting-worker-pool-shutdown"));
-        } catch (IllegalStateException ignored) {}
-    }
-
     static String normalizeChildXmx(String raw) {
         String value = raw == null ? "" : raw.trim();
         if (!value.matches("([1-9][0-9]{1,4}[mM]|[1-9][0-9]{0,1}[gG])")) throw new IllegalArgumentException("无效的一维子进程堆上限配置 cutdemo.slitting.child-xmx: " + raw);
         return value;
     }
 
-    @Override public String getEngineType(){return "ortools-1d";}
-    @Override public boolean isAvailable(){return Files.isExecutable(javaExecutable());}
+    @Override public String getEngineType() { return "ortools-1d"; }
+    @Override public boolean isAvailable() { return Files.isExecutable(javaExecutable()); }
     private static Path javaExecutable() {
         String launcher = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
         return Path.of(System.getProperty("java.home"), "bin", launcher);
     }
 
-    @Override public void warmUpAsync() {
-        int target = Math.min(maxIdleWorkers, maxActiveWorkers);
-        if (closed.get() || target <= 0 || !isAvailable()) return;
-        Thread t = new Thread(() -> {
-            for (int i = 0; i < target && !closed.get() && idleWorkers.size() < target; i++) {
-                try { returnToPool(startWarmWorker(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WORKER_READY_TIMEOUT_MS))); }
-                catch (RuntimeException | IOException ignored) { break; }
-            }
-        }, "slitting-worker-prewarm");
-        t.setDaemon(true); prewarmThread = t; t.start();
-    }
-    @Override public void close() {
-        if (!closed.compareAndSet(false, true)) return;
-        Thread pw = prewarmThread; if (pw != null) pw.interrupt();
-        if (idleReaper != null) idleReaper.shutdownNow();
-        WarmWorker idle; while ((idle = idleWorkers.poll()) != null) idle.shutdownQuietly();
-        for (WarmWorker active : List.copyOf(activeWorkers)) active.destroyAndWait();
-        activeWorkers.clear();
-    }
-    int idleWorkerCount() { return idleWorkers.size(); }
-    int evictExpiredIdleWorkers() {
-        if (closed.get() || idleWorkers.isEmpty()) return 0;
-        long now = System.nanoTime(); int evicted = 0;
-        for (WarmWorker w : idleWorkers) {
-            if ((!w.isAlive() || now - w.lastReturnedNanos() >= idleTtlNanos) && idleWorkers.remove(w)) { w.shutdownQuietly(); evicted++; }
-        }
-        return evicted;
-    }
+    @Override public void warmUpAsync() { workerPool.warmUpAsync(); }
+    @Override public void close() { workerPool.close(); }
+    int idleWorkerCount() { return workerPool.idleWorkerCount(); }
+    int evictExpiredIdleWorkers() { return workerPool.evictExpiredIdleWorkers(); }
 
     @Override public SlittingResult solve(SlittingProblem problem) {
         return solveWithDiagnostics(problem).result();
@@ -186,7 +126,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
 
     public OrToolsSlittingDiagnostics.DetailedResult solveWithDiagnostics(SlittingProblem problem) {
         SlittingValidation.validateProblem(problem);
-        if (closed.get()) {
+        if (workerPool.isClosed()) {
             throw new IllegalStateException("一维计算引擎已关闭");
         }
         long startedAt = System.currentTimeMillis();
@@ -200,7 +140,7 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
 
             long totalTimeoutNanos = TimeUnit.SECONDS.toNanos(Math.max(1, problem.timeLimitSeconds()));
             long deadlineNanos = System.nanoTime() + totalTimeoutNanos;
-            String response = executeOnWarmWorker(input, output, deadlineNanos);
+            String response = workerPool.executeOnWarmWorker(input, output, deadlineNanos);
 
             if ("INVALID".equals(response)) {
                 throw new SlittingValidation.ValidationException("INVALID_RESULT", "内核候选结果未通过独立验收，未发布结果");
@@ -218,159 +158,6 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
             throw new IllegalStateException("一维计算进程启动或结果读取失败", error);
         } finally {
             IsolatedProcessRunner.deleteTempDirectory(directory);
-        }
-    }
-
-    private String executeOnWarmWorker(Path input, Path output, long deadlineNanos) throws IOException {
-        acquireActivePermit(deadlineNanos);
-        try {
-            for (int attempt = 0; attempt < 2; attempt++) {
-                boolean reused = false;
-                WarmWorker worker = pollAliveIdleWorker();
-                if (worker != null) {
-                    reused = true;
-                } else {
-                    worker = startWarmWorker(deadlineNanos);
-                }
-                activeWorkers.add(worker);
-                boolean keepWarm = false;
-                boolean abnormalExit = false;
-                String response = null;
-                try {
-                    response = worker.solve(input, output, deadlineNanos);
-                    keepWarm = ("OK".equals(response) || "INVALID".equals(response)) && worker.isAlive() && !closed.get();
-                    if (!keepWarm && !"OK".equals(response) && !"INVALID".equals(response)) {
-                        abnormalExit = true;
-                    }
-                    return response;
-                } catch (IOException ioError) {
-                    abnormalExit = true;
-                    if (reused && attempt == 0) {
-                        // 空闲复用的子进程若在等待期间意外退出，立即销毁并冷启动一个新实例重试一次。
-                        continue;
-                    }
-                    throw ioError;
-                } catch (ComputationTimeout timeout) {
-                    abnormalExit = true;
-                    throw timeout;
-                } catch (RuntimeException runtimeError) {
-                    if (!(runtimeError instanceof CancellationException)) {
-                        abnormalExit = true;
-                    }
-                    throw runtimeError;
-                } finally {
-                    activeWorkers.remove(worker);
-                    if (keepWarm) {
-                        returnToPool(worker);
-                    } else {
-                        // 超时、取消或异常退出时立即阻塞强杀子进程树，确保 native 求解线程彻底释放。
-                        worker.destroyAndWait();
-                        if (abnormalExit) {
-                            logWorkerDiagnostic("一维求解子进程异常结束", worker, response);
-                        }
-                    }
-                }
-            }
-            throw new IllegalStateException("一维温热子进程重试失败");
-        } finally {
-            activeWorkerPermits.release();
-        }
-    }
-
-    private void acquireActivePermit(long deadlineNanos) {
-        while (true) {
-            ComputationCancellation.check();
-            if (closed.get()) {
-                throw new IllegalStateException("一维计算引擎已关闭");
-            }
-            long remainingNanos = deadlineNanos - System.nanoTime();
-            if (remainingNanos <= 0L) {
-                throw new ComputationTimeout();
-            }
-            long waitMs = Math.min(
-                    IsolatedProcessRunner.DEFAULT_POLL_MILLIS,
-                    Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
-            try {
-                if (activeWorkerPermits.tryAcquire(waitMs, TimeUnit.MILLISECONDS)) {
-                    if (closed.get()) {
-                        activeWorkerPermits.release();
-                        throw new IllegalStateException("一维计算引擎已关闭");
-                    }
-                    return;
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new CancellationException("计算收到停止请求");
-            }
-        }
-    }
-
-    private WarmWorker pollAliveIdleWorker() {
-        long now = System.nanoTime();
-        WarmWorker worker;
-        while ((worker = idleWorkers.pollFirst()) != null) {
-            if (worker.isAlive() && (now - worker.lastReturnedNanos() < idleTtlNanos)) {
-                return worker;
-            }
-            worker.shutdownQuietly();
-        }
-        return null;
-    }
-
-    private void returnToPool(WarmWorker worker) {
-        if (closed.get() || maxIdleWorkers <= 0 || !worker.isAlive() || idleWorkers.size() >= maxIdleWorkers) {
-            worker.shutdownQuietly();
-            return;
-        }
-        worker.markReturned();
-        idleWorkers.offerFirst(worker);
-        while (idleWorkers.size() > maxIdleWorkers) {
-            WarmWorker extra = idleWorkers.pollLast();
-            if (extra != null) {
-                extra.shutdownQuietly();
-            }
-        }
-        if (closed.get()) {
-            WarmWorker drained;
-            while ((drained = idleWorkers.poll()) != null) {
-                drained.shutdownQuietly();
-            }
-        }
-    }
-
-    private WarmWorker startWarmWorker(long requestDeadlineNanos) throws IOException {
-        ComputationCancellation.check();
-        var cmd = workerCommand(ProcessHandle.current().pid(), childXmx, childThreads);
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        Process process = pb.start();
-        WarmWorker worker = new WarmWorker(process);
-        long readyDeadlineNanos = Math.min(
-                requestDeadlineNanos,
-                System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WORKER_READY_TIMEOUT_MS));
-        try {
-            String ready = worker.awaitLine(readyDeadlineNanos);
-            if (!"READY".equals(ready)) {
-                throw new IOException("一维常驻子进程握手失败: " + ready);
-            }
-            return worker;
-        } catch (RuntimeException | IOException error) {
-            worker.destroyAndWait();
-            if (!(error instanceof CancellationException)) {
-                logWorkerDiagnostic("一维常驻子进程启动/握手失败", worker, null);
-            }
-            throw error;
-        }
-    }
-
-    private static void logWorkerDiagnostic(String reason, WarmWorker worker, String response) {
-        String stderrTail = worker.stderrTail();
-        int exitCode = worker.exitCodeOrMinusOne();
-        if (!stderrTail.isEmpty()) {
-            log.warn("{} (pid={}, exitCode={}, response={})，stderr 尾部 4KB：\n{}",
-                    reason, worker.pid(), exitCode, response, stderrTail);
-        } else {
-            log.warn("{} (pid={}, exitCode={}, response={})，子进程无 stderr 输出",
-                    reason, worker.pid(), exitCode, response);
         }
     }
 
@@ -528,229 +315,19 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         System.exit(0);
     }
 
-    static final class BoundedStderrBuffer {
-        private final byte[] ring;
-        private int writePos;
-        private int count;
-
-        BoundedStderrBuffer(int capacity) {
-            this.ring = new byte[Math.max(64, capacity)];
-        }
-
-        synchronized void append(byte[] data, int offset, int length) {
-            if (length <= 0) return;
-            if (length >= ring.length) {
-                System.arraycopy(data, offset + length - ring.length, ring, 0, ring.length);
-                writePos = 0;
-                count = ring.length;
-                return;
-            }
-            int firstPart = Math.min(length, ring.length - writePos);
-            System.arraycopy(data, offset, ring, writePos, firstPart);
-            int remaining = length - firstPart;
-            if (remaining > 0) {
-                System.arraycopy(data, offset + firstPart, ring, 0, remaining);
-            }
-            writePos = (writePos + length) % ring.length;
-            count = Math.min(ring.length, count + length);
-        }
-
-        synchronized void reset() {
-            writePos = 0;
-            count = 0;
-        }
-
-        synchronized String snapshotUtf8() {
-            if (count == 0) return "";
-            byte[] ordered = new byte[count];
-            int start = (writePos - count + ring.length) % ring.length;
-            int firstPart = Math.min(count, ring.length - start);
-            System.arraycopy(ring, start, ordered, 0, firstPart);
-            int remaining = count - firstPart;
-            if (remaining > 0) {
-                System.arraycopy(ring, 0, ordered, firstPart, remaining);
-            }
-            return new String(ordered, StandardCharsets.UTF_8).trim();
-        }
-    }
-
-    static final class WarmWorker {
-        private final Process process;
-        private final BufferedWriter stdin;
-        private final BufferedReader stdout;
-        private final InputStream stderr;
-        private final ExecutorService readerExecutor;
-        private final BoundedStderrBuffer stderrBuffer;
-        private final Thread stderrDrainThread;
-        private volatile long lastReturnedNanos = System.nanoTime();
-
-        WarmWorker(Process process) {
-            this.process = process;
-            this.stdin = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
-            this.stdout = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-            this.stderr = process.getErrorStream();
-            this.stderrBuffer = new BoundedStderrBuffer(STDERR_RING_CAPACITY_BYTES);
-            this.readerExecutor = Executors.newSingleThreadExecutor(runnable -> {
-                Thread t = new Thread(runnable, "slitting-worker-io-" + process.pid());
-                t.setDaemon(true);
-                return t;
-            });
-            this.stderrDrainThread = new Thread(this::drainStderr, "slitting-worker-err-" + process.pid());
-            this.stderrDrainThread.setDaemon(true);
-            this.stderrDrainThread.start();
-        }
-
-        private void drainStderr() {
-            byte[] chunk = new byte[1024];
-            try {
-                int n;
-                while ((n = stderr.read(chunk)) != -1) {
-                    stderrBuffer.append(chunk, 0, n);
-                }
-            } catch (IOException ignored) {
-                // 子进程退出关闭管道时自然结束读取。
-            }
-        }
-
-        long pid() {
-            return process.pid();
-        }
-
-        int exitCodeOrMinusOne() {
-            return process.isAlive() ? -1 : process.exitValue();
-        }
-
-        String stderrTail() {
-            return stderrBuffer.snapshotUtf8();
-        }
-
-        void markReturned() {
-            this.lastReturnedNanos = System.nanoTime();
-        }
-
-        long lastReturnedNanos() {
-            return lastReturnedNanos;
-        }
-
-        boolean isAlive() {
-            return process.isAlive();
-        }
-
-        String solve(Path input, Path output, long deadlineNanos) throws IOException {
-            stderrBuffer.reset();
-            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
-            if (remainingMs <= 0L) {
-                throw new ComputationTimeout();
-            }
-            long ioAndValidationMarginMs = computeIoAndValidationMarginMs(remainingMs);
-            long workerBudgetMs = Math.max(250L, remainingMs - ioAndValidationMarginMs);
-            var encoder = Base64.getEncoder();
-            String commandLine = "SOLVE "
-                    + encoder.encodeToString(input.toString().getBytes(StandardCharsets.UTF_8))
-                    + " "
-                    + encoder.encodeToString(output.toString().getBytes(StandardCharsets.UTF_8))
-                    + " "
-                    + workerBudgetMs + "ms";
-            stdin.write(commandLine);
-            stdin.newLine();
-            stdin.flush();
-            return awaitLine(deadlineNanos);
-        }
-
-        String awaitLine(long deadlineNanos) throws IOException {
-            Future<String> future = readerExecutor.submit(stdout::readLine);
-            try {
-                while (true) {
-                    ComputationCancellation.check();
-                    long remainingNanos = deadlineNanos - System.nanoTime();
-                    if (remainingNanos <= 0L) {
-                        throw new ComputationTimeout();
-                    }
-                    long waitMs = Math.min(
-                            IsolatedProcessRunner.DEFAULT_POLL_MILLIS,
-                            Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
-                    try {
-                        String line = future.get(waitMs, TimeUnit.MILLISECONDS);
-                        if (line == null) {
-                            int exit = process.isAlive() ? -1 : process.exitValue();
-                            if (exit == 124) {
-                                throw new ComputationTimeout();
-                            }
-                            throw new IOException("一维常驻子进程提前关闭，exit=" + exit);
-                        }
-                        return line;
-                    } catch (TimeoutException ignored) {
-                        if (!process.isAlive()) {
-                            int exit = process.exitValue();
-                            if (exit == 124) {
-                                throw new ComputationTimeout();
-                            }
-                            throw new IOException("一维常驻子进程意外退出，exit=" + exit);
-                        }
-                    }
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new CancellationException("计算收到停止请求");
-            } catch (ExecutionException execError) {
-                if (execError.getCause() instanceof IOException io) {
-                    throw io;
-                }
-                throw new IOException("读取一维常驻子进程响应失败", execError.getCause());
-            } finally {
-                future.cancel(true);
-            }
-        }
-
-        void shutdownQuietly() {
-            try {
-                if (process.isAlive()) {
-                    stdin.write("QUIT");
-                    stdin.newLine();
-                    stdin.flush();
-                    process.waitFor(500, TimeUnit.MILLISECONDS);
-                }
-            } catch (Exception ignored) {
-            } finally {
-                destroyAndWait();
-            }
-        }
-
-        void destroyAndWait() {
-            boolean interrupted = Thread.interrupted();
-            try {
-                // 先销毁子进程树切断 stdout/stderr 管道，使阻塞在 BufferedReader.readLine() 的读取线程立刻收到 EOF 释放内部锁，避免 close() 死锁。
-                IsolatedProcessRunner.destroyProcessTree(process, -1L);
-                readerExecutor.shutdownNow();
-                try {
-                    readerExecutor.awaitTermination(1, TimeUnit.SECONDS);
-                } catch (InterruptedException again) {
-                    interrupted = true;
-                }
-                try {
-                    stderrDrainThread.join(500L);
-                } catch (InterruptedException again) {
-                    interrupted = true;
-                }
-                try { stdin.close(); } catch (Exception ignored) {}
-                try { stdout.close(); } catch (Exception ignored) {}
-                try { stderr.close(); } catch (Exception ignored) {}
-            } finally {
-                if (interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-        }
-    }
-    private static long computeIoAndValidationMarginMs(long remainingMs) {
-        return remainingMs <= 600L ? Math.max(80L, remainingMs / 4) : Math.min(1_200L, Math.max(400L, remainingMs / 15));
-    }
-
     private static long parseWorkerBudgetMs(String rawBudget) {
         String trimmed = rawBudget == null ? "" : rawBudget.trim();
         return trimmed.endsWith("ms")
                 ? Math.max(150L, Long.parseLong(trimmed.substring(0, trimmed.length() - 2)))
                 : Math.max(1L, Long.parseLong(trimmed)) * 1000L;
+    }
+
+    static final class BoundedStderrBuffer extends SlittingWorkerProcessPool.BoundedStderrBuffer {
+        BoundedStderrBuffer(int capacity) { super(capacity); }
+    }
+
+    static final class WarmWorker extends SlittingWorkerProcessPool.WarmWorker {
+        WarmWorker(Process process) { super(process); }
     }
 
     static SlittingResult solveKernel(SlittingProblem p) { return solveKernelWithDiagnostics(p, -1L).result(); }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/theme-magpie-showcase.css';
 import { toast, createUuid } from '../lib/core/util.js';
 import { fourPieceReference } from '../lib/nesting/dxf-reference.js';
 import { fourPieceOptimized } from '../lib/nesting/four-piece-seed.js';

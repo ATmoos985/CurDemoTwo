@@ -517,7 +517,7 @@ test('CLI 参数校验、JSON/MD 输出写文件与真实仓库全量闭环门�
     assert.equal(res.status, 0, res.stdout + res.stderr);
     const parsed = JSON.parse(fs.readFileSync(jsonOut, 'utf8'));
     assert.equal(parsed.summary.passed, true, JSON.stringify(parsed.violations));
-    assert.equal(parsed.dimensions.testCoverage.taggedTestClassCount, 25);
+    assert.equal(parsed.dimensions.testCoverage.taggedTestClassCount, 26);
     assert.equal(parsed.dimensions.apiContract.v2EndpointCount, 142);
     assert.equal(parsed.dimensions.apiContract.infraEndpointCount, 1);
     assert.equal(parsed.dimensions.apiContract.legacyEndpointCount, 0);

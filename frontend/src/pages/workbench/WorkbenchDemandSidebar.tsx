@@ -5,7 +5,7 @@ import type {
   DemandItem,
   ShapeGeometry
 } from '../../store/studioTypes';
-import { useStudioStore } from '../../store/useStudioStore';
+import { useActiveDemands2D } from '../../store/selectors';
 import { formatPartRuleTags } from '../../lib/domain/nesting-request-adapter.js';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { CollapseLeftIcon } from '../../components/ui/LayoutIcons';
@@ -140,7 +140,7 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
   onAddBlankDemand,
   activeDemands2D
 }) => {
-  const storeDemands2D = useStudioStore((s) => s.activeDemands2D);
+  const storeDemands2D = useActiveDemands2D();
   const resolvedDemands2D = activeDemands2D ?? storeDemands2D;
   const demandById = new Map<number, DemandItem>(resolvedDemands2D.map((d) => [d.id, d]));
   const demandListRef = useRef<HTMLDivElement | null>(null);

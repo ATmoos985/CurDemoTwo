@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/theme-magpie-showcase.css';
+import '../styles/theme-showcase-benchmark.css';
+import '../styles/theme-magpie-inventory.css';
 import { fmtN } from '../lib/core/util.js';
 import { OptimizationSession } from '../lib/domain/job-client.js';
 import {

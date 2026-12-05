@@ -1,9 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import '../styles/security-views.css';
 import { toast } from '../lib/core/util.js';
 import type { SettingsTabId } from '../store/studioSettings';
 import { AuthSession, roleDisplayName } from '../utils/authClient';
 import { canAccessAdminSecurity } from '../utils/securityApi';
-import { AccountProfilePanel } from './AccountProfilePanel';
+
+const AccountProfilePanel = lazy(() =>
+  import('./AccountProfilePanel').then((m) => ({ default: m.AccountProfilePanel }))
+);
 
 export interface AccountMenuDrawerProps {
   auth: AuthSession;
@@ -288,7 +292,15 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
           aria-expanded={menuOpen}
           aria-label={demoOnly ? '用户账号菜单' : '个人中心与账号菜单'}
           title={demoOnly ? `${displayName} (${roleText})` : `${displayName} (${roleText}) · 点击打开个人中心菜单`}
-          onClick={() => setMenuOpen((v) => !v)}
+          onClick={() => {
+            setMenuOpen((v) => {
+              const next = !v;
+              if (next && !demoOnly) {
+                void import('./AccountProfilePanel');
+              }
+              return next;
+            });
+          }}
         >
           <span className={`mp-account-avatar tone-${roleTone}`} aria-hidden="true">
             <span className="num">{avatarChar}</span>
@@ -567,14 +579,16 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
 
           <div className="mp-account-scroll">
             {drawerOpen && (
-              <AccountProfilePanel
-                auth={auth}
-                onLogout={onLogout}
-                onRefreshAuth={onRefreshAuth}
-                onOpenSettingsTab={(tab) => {
-                  onOpenSettings(tab || 'general');
-                }}
-              />
+              <Suspense fallback={<div className="loading">正在加载个人中心…</div>}>
+                <AccountProfilePanel
+                  auth={auth}
+                  onLogout={onLogout}
+                  onRefreshAuth={onRefreshAuth}
+                  onOpenSettingsTab={(tab) => {
+                    onOpenSettings(tab || 'general');
+                  }}
+                />
+              </Suspense>
             )}
           </div>
         </div>

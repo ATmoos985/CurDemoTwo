@@ -3,10 +3,14 @@ package com.example.cutdemotwo.config;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -76,8 +80,34 @@ public class SecurityAdminService {
             long updatedAt,
             Long expiresAt,
             Long revokedAt,
-            Long lastUsedAt
-    ) {}
+            Long lastUsedAt,
+            String tenantId
+    ) {
+        public AgentCredentialView(
+                String agentId,
+                String name,
+                String ownerUsername,
+                List<String> scopes,
+                boolean enabled,
+                long tokenVersion,
+                String description,
+                long createdAt,
+                long updatedAt,
+                Long expiresAt,
+                Long revokedAt,
+                Long lastUsedAt
+        ) {
+            this(
+                    agentId, name, ownerUsername, scopes, enabled, tokenVersion, description,
+                    createdAt, updatedAt, expiresAt, revokedAt, lastUsedAt, AuthContext.DEFAULT_TENANT_ID
+            );
+        }
+
+        public AgentCredentialView {
+            scopes = scopes == null ? List.of() : List.copyOf(scopes);
+            tenantId = AuthContext.normalizeTenantId(tenantId);
+        }
+    }
 
     public record IssueAgentResult(AgentCredentialView agent, String token) {}
 
@@ -103,29 +133,24 @@ public class SecurityAdminService {
     public List<UserAccountView> listUsers(String query, String roleFilter, Boolean enabledFilter) {
         String cleanQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String cleanRole = roleFilter == null ? "" : roleFilter.trim().toUpperCase(Locale.ROOT);
-        return store.listUsers().stream()
-                .filter(u -> {
-                    if (enabledFilter != null && u.enabled() != enabledFilter) {
-                        return false;
-                    }
-                    if (!cleanRole.isEmpty() && !"ALL".equals(cleanRole)) {
-                        boolean hasRole = cleanRole.equalsIgnoreCase(u.role())
-                                || u.roles().stream().anyMatch(r -> cleanRole.equalsIgnoreCase(r));
-                        if (!hasRole) return false;
-                    }
-                    if (!cleanQuery.isEmpty()) {
-                        String uName = u.username().toLowerCase(Locale.ROOT);
-                        String dName = (u.displayName() == null ? "" : u.displayName()).toLowerCase(Locale.ROOT);
-                        String dept = (u.department() == null ? "" : u.department()).toLowerCase(Locale.ROOT);
-                        String phone = (u.phone() == null ? "" : u.phone()).toLowerCase(Locale.ROOT);
-                        if (!uName.contains(cleanQuery) && !dName.contains(cleanQuery)
-                                && !dept.contains(cleanQuery) && !phone.contains(cleanQuery)) {
-                            return false;
-                        }
-                    }
-                    return true;
-                })
-                .map(SecurityAdminService::toUserView)
+        if (isPlatformSuperAdmin()) {
+            return store.listUsers().stream()
+                    .map(SecurityAdminService::toUserView)
+                    .filter(u -> matchesUserFilter(u, cleanQuery, cleanRole, enabledFilter))
+                    .toList();
+        }
+        String tenantId = AuthContext.tenantId();
+        List<UserAccountView> scoped = new ArrayList<>();
+        for (SecurityCredentialStore.TenantMembershipRecord membership : store.listTenantMemberships(tenantId)) {
+            store.findUser(membership.username())
+                    .map(user -> toTenantUserView(user, membership))
+                    .ifPresent(scoped::add);
+        }
+        return scoped.stream()
+                .filter(u -> matchesUserFilter(u, cleanQuery, cleanRole, enabledFilter))
+                .sorted(Comparator.comparing(UserAccountView::superAdmin).reversed()
+                        .thenComparing(UserAccountView::createdAt)
+                        .thenComparing(UserAccountView::username))
                 .toList();
     }
 
@@ -133,7 +158,13 @@ public class SecurityAdminService {
         if (username == null || username.isBlank()) {
             return Optional.empty();
         }
-        return store.findUser(username.trim()).map(SecurityAdminService::toUserView);
+        String clean = username.trim();
+        if (isPlatformSuperAdmin()) {
+            return store.findUser(clean).map(SecurityAdminService::toUserView);
+        }
+        String tenantId = AuthContext.tenantId();
+        return store.findTenantMembership(tenantId, clean)
+                .flatMap(membership -> store.findUser(clean).map(user -> toTenantUserView(user, membership)));
     }
 
     public boolean isSuperAdmin(String username) {
@@ -199,18 +230,16 @@ public class SecurityAdminService {
         String cleanUsername = requireValidUsername(username);
         String cleanRole = requireValidRole(role);
         String cleanDisplay = (displayName == null || displayName.isBlank()) ? cleanUsername : displayName.trim();
-        SecurityCredentialStore.UserRecord existing = store.findUser(cleanUsername)
-                .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + cleanUsername));
-        return toUserView(store.updateUserGovernance(
+        return updateUserGovernance(
                 cleanUsername,
                 cleanDisplay,
                 cleanRole,
                 AuthContext.normalizeRoles(cleanRole, null),
-                existing.customPermissions(),
-                existing.department(),
-                existing.phone(),
-                clock.millis()
-        ));
+                null,
+                false,
+                null,
+                null
+        );
     }
 
     public UserAccountView updateUserGovernance(
@@ -224,21 +253,55 @@ public class SecurityAdminService {
             String phone
     ) {
         String cleanUsername = requireValidUsername(username);
+        String callerTenantId = AuthContext.tenantId();
+        boolean platformSuperAdmin = isPlatformSuperAdmin();
+        SecurityCredentialStore.TenantMembershipRecord callerMembership = null;
+        if (!platformSuperAdmin) {
+            callerMembership = requireTargetInCallerTenant(cleanUsername, callerTenantId);
+        }
         SecurityCredentialStore.UserRecord existing = store.findUser(cleanUsername)
                 .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + cleanUsername));
-        String cleanRole = (role == null || role.isBlank()) ? existing.role() : requireValidRole(role);
+        if (!platformSuperAdmin && existing.superAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可变更超级管理员账户配置");
+        }
+
+        String baseRole = callerMembership != null ? callerMembership.role() : existing.role();
+        List<String> baseRoles = callerMembership != null ? callerMembership.roles() : existing.roles();
+        List<String> baseCustomPerms = callerMembership != null ? callerMembership.customPermissions() : existing.customPermissions();
+        String cleanRole = (role == null || role.isBlank()) ? baseRole : requireValidRole(role);
         List<String> cleanRoles = roles == null
-                ? AuthContext.normalizeRoles(cleanRole, existing.roles().contains(cleanRole) ? existing.roles() : List.of(cleanRole))
+                ? AuthContext.normalizeRoles(cleanRole, baseRoles.contains(cleanRole) ? baseRoles : List.of(cleanRole))
                 : validateAndNormalizeRoles(cleanRole, roles);
-        String cleanDisplay = (displayName == null || displayName.isBlank()) ? existing.displayName() : displayName.trim();
         List<String> nextCustomPerms;
         if (resetPermissionsToDefault) {
             nextCustomPerms = null;
         } else if (customPermissions != null) {
             nextCustomPerms = AuthContext.sanitizeCustomPermissions(customPermissions);
         } else {
-            nextCustomPerms = existing.customPermissions();
+            nextCustomPerms = baseCustomPerms;
         }
+
+        if (!platformSuperAdmin && hasOtherTenantMembership(cleanUsername, callerTenantId)) {
+            SecurityCredentialStore.TenantMembershipRecord updatedMembership = store.upsertTenantMembership(
+                    new SecurityCredentialStore.TenantMembershipRecord(
+                            callerTenantId,
+                            cleanUsername,
+                            cleanRole,
+                            cleanRoles,
+                            nextCustomPerms,
+                            callerMembership.joinedAt()
+                    )
+            );
+            boolean authorityChanged = !callerMembership.role().equals(cleanRole)
+                    || !callerMembership.roles().equals(cleanRoles)
+                    || !Objects.equals(callerMembership.customPermissions(), nextCustomPerms);
+            SecurityCredentialStore.UserRecord latestUser = authorityChanged
+                    ? store.bumpTokenVersion(cleanUsername, clock.millis())
+                    : existing;
+            return toTenantUserView(latestUser, updatedMembership);
+        }
+
+        String cleanDisplay = (displayName == null || displayName.isBlank()) ? existing.displayName() : displayName.trim();
         String nextDept = department != null ? blankToNull(department) : existing.department();
         String nextPhone = phone != null ? blankToNull(phone) : existing.phone();
         SecurityCredentialStore.UserRecord updated = store.updateUserGovernance(
@@ -251,26 +314,37 @@ public class SecurityAdminService {
                 nextPhone,
                 clock.millis()
         );
-        if (store.findTenantMembership(AuthContext.DEFAULT_TENANT_ID, cleanUsername).isPresent()) {
-            store.upsertTenantMembership(new SecurityCredentialStore.TenantMembershipRecord(
-                    AuthContext.DEFAULT_TENANT_ID,
-                    updated.username(),
-                    updated.role(),
-                    updated.roles(),
-                    updated.customPermissions(),
-                    updated.createdAt()
-            ));
+        Optional<SecurityCredentialStore.TenantMembershipRecord> existingMembership =
+                callerMembership != null ? Optional.of(callerMembership) : store.findTenantMembership(callerTenantId, cleanUsername);
+        if (existingMembership.isPresent()) {
+            SecurityCredentialStore.TenantMembershipRecord synced = store.upsertTenantMembership(
+                    new SecurityCredentialStore.TenantMembershipRecord(
+                            callerTenantId,
+                            updated.username(),
+                            updated.role(),
+                            updated.roles(),
+                            updated.customPermissions(),
+                            existingMembership.get().joinedAt()
+                    )
+            );
+            return platformSuperAdmin ? toUserView(updated) : toTenantUserView(updated, synced);
         }
         return toUserView(updated);
     }
 
     public UserAccountView updateUserStatus(String username, boolean enabled) {
         String cleanUsername = requireValidUsername(username);
+        String callerTenantId = AuthContext.tenantId();
+        SecurityCredentialStore.TenantMembershipRecord callerMembership = null;
+        if (!isPlatformSuperAdmin()) {
+            callerMembership = requireTargetInCallerTenant(cleanUsername, callerTenantId);
+            requireSingleTenantForGlobalMutation(cleanUsername, callerTenantId, "修改账号启停状态");
+        }
         SecurityCredentialStore.UserRecord updated = store.updateUserStatus(cleanUsername, enabled, clock.millis());
         if (!enabled) {
             store.revokeAllRefreshTokensForUser(cleanUsername, clock.millis());
         }
-        return toUserView(updated);
+        return callerMembership != null ? toTenantUserView(updated, callerMembership) : toUserView(updated);
     }
 
     public long resetUserPassword(String username, String newPassword) {
@@ -279,6 +353,12 @@ public class SecurityAdminService {
 
     public long resetUserPassword(String username, String newPassword, boolean mustChangePassword) {
         String cleanUsername = requireValidUsername(username);
+        if (!isPlatformSuperAdmin()) {
+            String callerTenantId = AuthContext.tenantId();
+            requireTargetInCallerTenant(cleanUsername, callerTenantId);
+            requireNotSuperAdminTarget(cleanUsername, "重置超级管理员密码");
+            requireSingleTenantForGlobalMutation(cleanUsername, callerTenantId, "重置登录密码");
+        }
         if (newPassword == null || newPassword.length() < 6) {
             throw new IllegalArgumentException("重置密码长度不能少于 6 位");
         }
@@ -291,15 +371,28 @@ public class SecurityAdminService {
 
     public UserAccountView forceLogoutUser(String username) {
         String cleanUsername = requireValidUsername(username);
+        SecurityCredentialStore.TenantMembershipRecord callerMembership = null;
+        if (!isPlatformSuperAdmin()) {
+            String callerTenantId = AuthContext.tenantId();
+            callerMembership = requireTargetInCallerTenant(cleanUsername, callerTenantId);
+            requireNotSuperAdminTarget(cleanUsername, "对超级管理员执行强制下线");
+            requireSingleTenantForGlobalMutation(cleanUsername, callerTenantId, "执行强制下线");
+        }
         SecurityCredentialStore.UserRecord updated = store.bumpTokenVersion(cleanUsername, clock.millis());
         store.revokeAllRefreshTokensForUser(cleanUsername, clock.millis());
-        return toUserView(updated);
+        return callerMembership != null ? toTenantUserView(updated, callerMembership) : toUserView(updated);
     }
 
     public void deleteUser(String username, String actorUsername) {
         String cleanUsername = requireValidUsername(username);
         if (actorUsername != null && Objects.equals(cleanUsername, actorUsername.trim())) {
             throw new IllegalStateException("不能删除当前正在登录的本人账号");
+        }
+        if (!isPlatformSuperAdmin()) {
+            String callerTenantId = AuthContext.tenantId();
+            requireTargetInCallerTenant(cleanUsername, callerTenantId);
+            requireNotSuperAdminTarget(cleanUsername, "操作超级管理员账户");
+            requireSingleTenantForGlobalMutation(cleanUsername, callerTenantId, "删除全局用户账号");
         }
         store.deleteUser(cleanUsername);
     }
@@ -398,7 +491,10 @@ public class SecurityAdminService {
     }
 
     public List<AgentCredentialView> listAgents() {
-        return store.listAgents().stream().map(SecurityAdminService::toAgentView).toList();
+        List<SecurityCredentialStore.AgentRecord> agents = isPlatformSuperAdmin()
+                ? store.listAgents()
+                : store.listAgentsByTenant(AuthContext.tenantId());
+        return agents.stream().map(SecurityAdminService::toAgentView).toList();
     }
 
     public List<AgentCredentialView> listAgentsByOwner(String ownerUsername) {
@@ -406,7 +502,13 @@ public class SecurityAdminService {
             return List.of();
         }
         String owner = ownerUsername.trim();
-        return store.listAgents().stream()
+        AuthContext.Principal principal = AuthContext.current();
+        boolean tenantScoped = authService != null && authService.isEnabled()
+                && principal != null && principal.authenticated();
+        List<SecurityCredentialStore.AgentRecord> agents = tenantScoped
+                ? store.listAgentsByTenant(AuthContext.tenantId())
+                : store.listAgents();
+        return agents.stream()
                 .filter(a -> owner.equals(a.ownerUsername()))
                 .map(SecurityAdminService::toAgentView)
                 .toList();
@@ -416,7 +518,12 @@ public class SecurityAdminService {
         if (agentId == null || agentId.isBlank()) {
             return Optional.empty();
         }
-        return store.findAgent(agentId.trim()).map(SecurityAdminService::toAgentView);
+        Optional<SecurityCredentialStore.AgentRecord> found = store.findAgent(agentId.trim());
+        if (!isPlatformSuperAdmin()) {
+            String tenantId = AuthContext.tenantId();
+            found = found.filter(a -> tenantId.equals(AuthContext.normalizeTenantId(a.tenantId())));
+        }
+        return found.map(SecurityAdminService::toAgentView);
     }
 
     public IssueAgentResult issueAgent(
@@ -438,6 +545,7 @@ public class SecurityAdminService {
         Long expiresAt = nowMs + effectiveHours * 3600_000L;
         String cleanOwner = (ownerUsername == null || ownerUsername.isBlank()) ? "ADMIN" : ownerUsername.trim();
         String agentId = "AGT-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
+        String tenantId = AuthContext.tenantId();
         SecurityCredentialStore.AgentRecord record = new SecurityCredentialStore.AgentRecord(
                 agentId,
                 name.trim(),
@@ -450,7 +558,8 @@ public class SecurityAdminService {
                 nowMs,
                 expiresAt,
                 null,
-                null
+                null,
+                tenantId
         );
         SecurityCredentialStore.AgentRecord saved = store.createAgent(record);
         String token = authService.issueAgentToken(saved, effectiveHours * 3600L);
@@ -461,7 +570,14 @@ public class SecurityAdminService {
         if (agentId == null || agentId.isBlank()) {
             throw new IllegalArgumentException("agentId 不能为空");
         }
-        SecurityCredentialStore.AgentRecord updated = store.revokeAgent(agentId.trim(), clock.millis());
+        String cleanId = agentId.trim();
+        SecurityCredentialStore.AgentRecord existing = store.findAgent(cleanId)
+                .orElseThrow(() -> new IllegalArgumentException("Agent 不存在：" + cleanId));
+        if (!isPlatformSuperAdmin()
+                && !AuthContext.tenantId().equals(AuthContext.normalizeTenantId(existing.tenantId()))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权吊销其他工作区的 AI Agent 凭证");
+        }
+        SecurityCredentialStore.AgentRecord updated = store.revokeAgent(cleanId, clock.millis());
         return toAgentView(updated);
     }
 
@@ -533,6 +649,67 @@ public class SecurityAdminService {
         return (value == null || value.isBlank()) ? null : value.trim();
     }
 
+    private boolean isPlatformSuperAdmin() {
+        if (authService == null || !authService.isEnabled()) {
+            return true;
+        }
+        AuthContext.Principal principal = AuthContext.current();
+        if (principal == null || !principal.authenticated()) {
+            return true;
+        }
+        return principal.superAdmin() && AuthContext.DEFAULT_TENANT_ID.equals(principal.tenantId());
+    }
+
+    private SecurityCredentialStore.TenantMembershipRecord requireTargetInCallerTenant(String username, String tenantId) {
+        return store.findTenantMembership(tenantId, username)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "目标用户不属于当前工作区，无权执行该操作"));
+    }
+
+    private void requireNotSuperAdminTarget(String username, String actionDesc) {
+        if (isSuperAdmin(username)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可" + actionDesc);
+        }
+    }
+
+    private boolean hasOtherTenantMembership(String username, String callerTenantId) {
+        return store.listUserMemberships(username).stream()
+                .anyMatch(m -> !callerTenantId.equals(m.tenantId()));
+    }
+
+    private void requireSingleTenantForGlobalMutation(String username, String callerTenantId, String actionDesc) {
+        if (hasOtherTenantMembership(username, callerTenantId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "该用户同时归属其他工作区，当前工作区管理员无权" + actionDesc
+            );
+        }
+    }
+
+    private static boolean matchesUserFilter(
+            UserAccountView u,
+            String cleanQuery,
+            String cleanRole,
+            Boolean enabledFilter
+    ) {
+        if (enabledFilter != null && u.enabled() != enabledFilter) {
+            return false;
+        }
+        if (!cleanRole.isEmpty() && !"ALL".equals(cleanRole)) {
+            boolean hasRole = cleanRole.equalsIgnoreCase(u.role())
+                    || u.roles().stream().anyMatch(r -> cleanRole.equalsIgnoreCase(r));
+            if (!hasRole) return false;
+        }
+        if (!cleanQuery.isEmpty()) {
+            String uName = u.username().toLowerCase(Locale.ROOT);
+            String dName = (u.displayName() == null ? "" : u.displayName()).toLowerCase(Locale.ROOT);
+            String dept = (u.department() == null ? "" : u.department()).toLowerCase(Locale.ROOT);
+            String phone = (u.phone() == null ? "" : u.phone()).toLowerCase(Locale.ROOT);
+            return uName.contains(cleanQuery) || dName.contains(cleanQuery)
+                    || dept.contains(cleanQuery) || phone.contains(cleanQuery);
+        }
+        return true;
+    }
+
     private static UserAccountView toUserView(SecurityCredentialStore.UserRecord r) {
         return new UserAccountView(
                 r.username(),
@@ -554,6 +731,37 @@ public class SecurityAdminService {
         );
     }
 
+    private static UserAccountView toTenantUserView(
+            SecurityCredentialStore.UserRecord r,
+            SecurityCredentialStore.TenantMembershipRecord m
+    ) {
+        boolean effectiveSuperAdmin = r.superAdmin() && AuthContext.DEFAULT_TENANT_ID.equals(m.tenantId());
+        String effectiveRole = effectiveSuperAdmin ? AuthContext.ROLE_ADMIN : m.role();
+        List<String> effectiveRoles = effectiveSuperAdmin ? List.of(AuthContext.ROLE_ADMIN) : m.roles();
+        List<String> effectiveCustomPerms = effectiveSuperAdmin ? null : m.customPermissions();
+        List<String> effectivePerms = effectiveSuperAdmin
+                ? AuthContext.ALL_PERMISSIONS
+                : m.effectivePermissions(false);
+        return new UserAccountView(
+                r.username(),
+                r.displayName(),
+                effectiveRole,
+                r.enabled(),
+                r.tokenVersion(),
+                r.createdAt(),
+                r.updatedAt(),
+                r.lastLoginAt(),
+                r.passwordUpdatedAt(),
+                effectiveSuperAdmin,
+                effectiveRoles,
+                effectiveCustomPerms,
+                effectivePerms,
+                r.department(),
+                r.phone(),
+                r.mustChangePassword()
+        );
+    }
+
     private static AgentCredentialView toAgentView(SecurityCredentialStore.AgentRecord r) {
         return new AgentCredentialView(
                 r.agentId(),
@@ -567,7 +775,8 @@ public class SecurityAdminService {
                 r.updatedAt(),
                 r.expiresAt(),
                 r.revokedAt(),
-                r.lastUsedAt()
+                r.lastUsedAt(),
+                r.tenantId()
         );
     }
 }

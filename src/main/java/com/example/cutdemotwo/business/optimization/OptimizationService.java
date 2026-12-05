@@ -5,6 +5,7 @@ import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.algorithm.api.SolverTelemetryRecorder;
 import com.example.cutdemotwo.contracts.jobs.*;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import com.example.cutdemotwo.persistence.*;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.*;
@@ -151,9 +152,10 @@ public class OptimizationService implements AutoCloseable {
                 shared.configure(workers, queueCapacity, maxStored);
                 executionPool.scheduleSharedDispatch(200);
             } else {
-                for (var document : store.load()) {
+                for (var document : store.loadAllTenants()) {
                     var job = document.job();
-                    if (keys.putIfAbsent(document.idempotencyKey(), job.id()) != null
+                    String scopedKey = scopedIdempotencyKey(document.effectiveTenantId(), document.idempotencyKey());
+                    if (keys.putIfAbsent(scopedKey, job.id()) != null
                             || documents.putIfAbsent(job.id(), document) != null) {
                         throw new IllegalStateException("作业存储中存在重复身份或幂等键");
                     }
@@ -244,9 +246,10 @@ public class OptimizationService implements AutoCloseable {
      */
     public SseEmitter subscribeEvents(String jobId) {
         var initial = required(jobId);
+        String tenantId = TenantContext.currentTenantId();
         return sseHub.subscribe(
                 initial,
-                () -> shared == null ? documents.get(jobId) : shared.find(jobId),
+                () -> TenantContext.withTenant(tenantId, () -> findForCurrentTenant(jobId)),
                 () -> executionPool.resolveAttempt(jobId)
         );
     }
@@ -272,9 +275,10 @@ public class OptimizationService implements AutoCloseable {
             throw new Failure("INVALID_INPUT", "请求不能为空", 400, false);
 
         String inputHash = hash(input);
+        String tenantId = TenantContext.currentTenantId();
 
         if (shared != null) {
-            // 共享模式全程零应用层大锁：DB 事务保证全局幂等与配额，几何校验在锁外完成。
+            // 共享模式全程零应用层大锁：DB 事务保证租户内幂等与全局配额，几何校验在锁外完成。
             var existing = shared.findByKey(key);
             if (existing != null) {
                 assertIdempotencyMatch(existing, inputHash, workbenchSource);
@@ -286,7 +290,7 @@ public class OptimizationService implements AutoCloseable {
             var job = new OptimizationJob(id, "2.0", input.clientRequestId(), inputHash, "QUEUED", "QUEUED",
                     Instant.now().toString(), null, null, input.problem().timeLimitSeconds(), null, null, "已持久化，等待计算");
             try {
-                var stored = shared.submitOrGet(new StoredOptimizationJob(key, input, job, null, workbenchSource));
+                var stored = shared.submitOrGet(new StoredOptimizationJob(key, input, job, null, workbenchSource, tenantId));
                 assertIdempotencyMatch(stored, inputHash, workbenchSource);
                 sseHub.publishJobEvent(stored, 1);
                 return stored.job();
@@ -295,8 +299,9 @@ public class OptimizationService implements AutoCloseable {
             }
         }
 
-        // 文件模式快速无锁幂等热路径
-        String existingId = keys.get(key);
+        // 文件模式快速无锁幂等热路径（按租户隔离幂等键命名空间）
+        String scopedKey = scopedIdempotencyKey(tenantId, key);
+        String existingId = keys.get(scopedKey);
         if (existingId != null) {
             var old = documents.get(existingId);
             if (old != null) {
@@ -314,7 +319,7 @@ public class OptimizationService implements AutoCloseable {
         StoredOptimizationJob accepted;
         OptimizationExecutionPool.PendingEntry pendingEntry;
         synchronized (fileAdmissionLock) {
-            String doubleCheckId = keys.get(key);
+            String doubleCheckId = keys.get(scopedKey);
             if (doubleCheckId != null) {
                 var old = documents.get(doubleCheckId);
                 if (old != null) {
@@ -335,11 +340,11 @@ public class OptimizationService implements AutoCloseable {
             String id = UUID.randomUUID().toString();
             var job = new OptimizationJob(id, "2.0", input.clientRequestId(), inputHash, "QUEUED", "QUEUED",
                     Instant.now().toString(), null, null, input.problem().timeLimitSeconds(), null, null, "已持久化，等待计算");
-            accepted = new StoredOptimizationJob(key, input, job, null, workbenchSource);
+            accepted = new StoredOptimizationJob(key, input, job, null, workbenchSource, tenantId);
             synchronized (lockFor(id)) {
                 persist(accepted);
             }
-            keys.put(key, id);
+            keys.put(scopedKey, id);
             pendingEntry = executionPool.registerPending(id, input.problemType(), () -> execute(id));
         }
 
@@ -374,6 +379,7 @@ public class OptimizationService implements AutoCloseable {
             throw new Failure("INVALID_INPUT", "同步归档仅支持 NESTING_2D 计算请求", 400, false);
 
         String inputHash = hash(input);
+        String tenantId = TenantContext.currentTenantId();
         if (shared != null) {
             var existing = shared.findByKey(key);
             if (existing != null) {
@@ -383,7 +389,7 @@ public class OptimizationService implements AutoCloseable {
             if (closing) throw new Failure("SERVICE_UNAVAILABLE", "作业服务正在关闭", 503, true);
             validate(input);
             StoredOptimizationJob doc = OptimizationArchiveSupport.buildArchived2DDocument(
-                    key, input, layout, workbenchSource, System.currentTimeMillis());
+                    key, input, layout, workbenchSource, System.currentTimeMillis(), tenantId);
             try {
                 var stored = shared.archiveCompletedOrGet(doc);
                 assertIdempotencyMatch(stored, inputHash, workbenchSource);
@@ -393,7 +399,8 @@ public class OptimizationService implements AutoCloseable {
             }
         }
 
-        String existingId = keys.get(key);
+        String scopedKey = scopedIdempotencyKey(tenantId, key);
+        String existingId = keys.get(scopedKey);
         if (existingId != null) {
             var old = documents.get(existingId);
             if (old != null) {
@@ -405,9 +412,9 @@ public class OptimizationService implements AutoCloseable {
             throw new Failure("SERVICE_UNAVAILABLE", "作业服务暂不可受理，请检查服务与持久化状态", 503, true);
         validate(input);
         StoredOptimizationJob doc = OptimizationArchiveSupport.buildArchived2DDocument(
-                key, input, layout, workbenchSource, System.currentTimeMillis());
+                key, input, layout, workbenchSource, System.currentTimeMillis(), tenantId);
         synchronized (fileAdmissionLock) {
-            String doubleCheckId = keys.get(key);
+            String doubleCheckId = keys.get(scopedKey);
             if (doubleCheckId != null) {
                 var old = documents.get(doubleCheckId);
                 if (old != null) {
@@ -425,17 +432,31 @@ public class OptimizationService implements AutoCloseable {
             synchronized (lockFor(doc.job().id())) {
                 persist(doc);
             }
-            keys.put(key, doc.job().id());
+            keys.put(scopedKey, doc.job().id());
             return doc;
         }
     }
 
-    /** 只读查询作业完整文档（含工作台来源元数据），不存在返回 null。调用方禁止对外暴露 idempotencyKey。 */
+    /** 只读查询作业完整文档（含工作台来源元数据），不存在或非当前租户返回 null。调用方禁止对外暴露 idempotencyKey。 */
     public StoredOptimizationJob findJobWithSource(String resultId) {
-        if (resultId == null || resultId.isBlank()) {
-            return null;
+        return findForCurrentTenant(resultId);
+    }
+
+    /** 列出当前租户可见的计算作业（按创建时间升序）。 */
+    public List<OptimizationJob> list() {
+        String tenantId = TenantContext.currentTenantId();
+        if (shared != null) {
+            return shared.load().stream()
+                    .filter(doc -> tenantId.equals(doc.effectiveTenantId()))
+                    .map(StoredOptimizationJob::job)
+                    .toList();
         }
-        return shared == null ? documents.get(resultId) : shared.find(resultId);
+        return documents.values().stream()
+                .filter(doc -> tenantId.equals(doc.effectiveTenantId()))
+                .map(StoredOptimizationJob::job)
+                .sorted(Comparator.comparing(OptimizationJob::createdAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(OptimizationJob::id, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
     }
 
     public OptimizationJob get(String id) { return required(id).job(); }
@@ -464,6 +485,9 @@ public class OptimizationService implements AutoCloseable {
             }
             sseHub.publishJobEvent(document, executionPool.resolveAttempt(id));
             return document.job();
+        }
+        if (findForCurrentTenant(id) == null) {
+            throw new Failure("NOT_FOUND", "计算作业或结果不存在", 404, false);
         }
         StoredOptimizationJob updated;
         synchronized (lockFor(id)) {
@@ -499,10 +523,26 @@ public class OptimizationService implements AutoCloseable {
         }
     }
 
+    private StoredOptimizationJob findForCurrentTenant(String id) {
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        String tenantId = TenantContext.currentTenantId();
+        StoredOptimizationJob document = shared == null ? documents.get(id) : shared.find(id);
+        if (document == null || !tenantId.equals(document.effectiveTenantId())) {
+            return null;
+        }
+        return document;
+    }
+
     private StoredOptimizationJob required(String id) {
-        var document = shared == null ? documents.get(id) : shared.find(id);
+        var document = findForCurrentTenant(id);
         if (document == null) throw new Failure("NOT_FOUND", "计算作业或结果不存在", 404, false);
         return document;
+    }
+
+    private static String scopedIdempotencyKey(String tenantId, String key) {
+        return TenantContext.normalizeTenantId(tenantId) + ":" + key;
     }
 
     private static void assertIdempotencyMatch(
@@ -569,7 +609,8 @@ public class OptimizationService implements AutoCloseable {
                 var slittingResult = engine.solve(document.input().slittingProblem());
                 StoredOptimizationJob finalDoc;
                 synchronized (lockFor(id)) {
-                    document = required(id);
+                    document = documents.get(id);
+                    if (document == null) return;
                     boolean stop = "CANCEL_REQUESTED".equals(document.job().state());
                     boolean timed = "TIMED_OUT".equals(document.job().code())
                             || (!stop && System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(document.input().problem().timeLimitSeconds()));
@@ -598,7 +639,8 @@ public class OptimizationService implements AutoCloseable {
 
             StoredOptimizationJob finalDoc;
             synchronized (lockFor(id)) {
-                document = required(id);
+                document = documents.get(id);
+                if (document == null) return;
                 boolean stop = "CANCEL_REQUESTED".equals(document.job().state());
                 boolean timed = "TIMED_OUT".equals(document.job().code())
                         || (!stop && System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(document.input().problem().timeLimitSeconds()));
@@ -683,9 +725,9 @@ public class OptimizationService implements AutoCloseable {
                 if (executionPool.isPendingOrRunning(id)) continue;
                 var latest = documents.get(id);
                 if (!OptimizationResultSupport.isEvictableTerminal(latest)) continue;
-                store.delete(id);
+                TenantContext.runWithTenant(latest.effectiveTenantId(), () -> store.delete(id));
                 documents.remove(id);
-                keys.remove(latest.idempotencyKey(), id);
+                keys.remove(scopedIdempotencyKey(latest.effectiveTenantId(), latest.idempotencyKey()), id);
                 jobLocks.remove(id);
                 removed++;
             }
@@ -719,7 +761,10 @@ public class OptimizationService implements AutoCloseable {
         } else {
             for (String id : executionPool.pendingJobIdsSnapshot()) {
                 try {
-                    cancel(id);
+                    var doc = documents.get(id);
+                    if (doc != null) {
+                        TenantContext.runWithTenant(doc.effectiveTenantId(), () -> cancel(id));
+                    }
                 } catch (RuntimeException error) {
                     log.error("Cannot persist shutdown cancellation", error);
                 }

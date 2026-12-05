@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import '../styles/theme-magpie-settings.css';
 import { toast } from '../lib/core/util.js';
 import { useStudioSettingsStore } from '../store/selectors';
 import {

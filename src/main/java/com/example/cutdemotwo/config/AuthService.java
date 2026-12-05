@@ -783,7 +783,8 @@ public class AuthService {
                 jti.isBlank() ? null : jti,
                 ver,
                 false,
-                List.of()
+                List.of(),
+                agent.tenantId()
         );
         return Optional.of(new VerifiedClaims(principal, exp));
     }
@@ -821,7 +822,7 @@ public class AuthService {
         claims.put("role", AuthContext.ROLE_AGENT);
         claims.put("agentId", agent.agentId());
         claims.put("scopes", agent.scopes());
-        claims.put("tid", AuthContext.DEFAULT_TENANT_ID);
+        claims.put("tid", AuthContext.normalizeTenantId(agent.tenantId()));
         claims.put("ver", agent.tokenVersion());
         claims.put("iat", issuedAtEpochSec);
         claims.put("exp", expiresAtEpochSec);

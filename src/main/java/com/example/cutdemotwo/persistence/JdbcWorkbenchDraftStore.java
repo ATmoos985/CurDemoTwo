@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -62,6 +63,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
     }
 
     private WorkbenchSchemeDraft upsertLocked(WorkbenchSchemeDraft draft) {
+        String tenantId = TenantContext.currentTenantId();
         String payload = json.writeValueAsString(draft);
         long issuedMs = parseEpochMillis(draft.issuedAt(), System.currentTimeMillis());
         long expiresMs = parseEpochMillis(draft.expiresAt(), issuedMs + Math.max(0L, draft.ttlSeconds()) * 1000L);
@@ -77,19 +79,19 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                 "UPDATE workbench_scheme_draft SET result_id=?, task_id=?, material_type=?, material_id=?, "
                         + "status=?, issued_at=?, expires_at=?, batch_group_id=?, sequence_index=?, "
                         + "confirmed_scheme_id=?, confirmed_by=?, confirmed_at=?, discarded_by=?, discarded_at=?, "
-                        + "discard_reason=?, updated_at=?, data_json=? WHERE id=?",
+                        + "discard_reason=?, updated_at=?, data_json=? WHERE tenant_id=? AND id=?",
                 resultId, taskId, materialType, materialId,
                 draft.status(), issuedMs, expiresMs, draft.batchGroupId(), draft.batchIndex(),
                 draft.confirmedSchemeId(), draft.confirmedBy(), confirmedAtMs, draft.discardedBy(), discardedAtMs,
-                draft.discardReason(), updatedMs, payload, draft.draftId()
+                draft.discardReason(), updatedMs, payload, tenantId, draft.draftId()
         );
         if (updated == 0) {
             jdbc.update(
-                    "INSERT INTO workbench_scheme_draft(id, result_id, task_id, material_type, material_id, "
+                    "INSERT INTO workbench_scheme_draft(tenant_id, id, result_id, task_id, material_type, material_id, "
                             + "status, issued_at, expires_at, batch_group_id, sequence_index, "
                             + "confirmed_scheme_id, confirmed_by, confirmed_at, discarded_by, discarded_at, "
-                            + "discard_reason, updated_at, data_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    draft.draftId(), resultId, taskId, materialType, materialId,
+                            + "discard_reason, updated_at, data_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    tenantId, draft.draftId(), resultId, taskId, materialType, materialId,
                     draft.status(), issuedMs, expiresMs, draft.batchGroupId(), draft.batchIndex(),
                     draft.confirmedSchemeId(), draft.confirmedBy(), confirmedAtMs, draft.discardedBy(), discardedAtMs,
                     draft.discardReason(), updatedMs, payload
@@ -103,9 +105,11 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
         if (draftId == null || !draftId.matches(VALID_ID_PATTERN)) {
             return Optional.empty();
         }
+        String tenantId = TenantContext.currentTenantId();
         List<WorkbenchSchemeDraft> rows = jdbc.query(
-                "SELECT data_json FROM workbench_scheme_draft WHERE id=?",
+                "SELECT data_json FROM workbench_scheme_draft WHERE tenant_id=? AND id=?",
                 (rs, idx) -> json.readValue(rs.getString(1), WorkbenchSchemeDraft.class),
+                tenantId,
                 draftId
         );
         return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.get(0));
@@ -116,20 +120,24 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
         if (taskId == null || taskId.isBlank()) {
             return List.of();
         }
+        String tenantId = TenantContext.currentTenantId();
         return List.copyOf(jdbc.query(
-                "SELECT data_json FROM workbench_scheme_draft WHERE task_id=? ORDER BY issued_at DESC, id DESC",
+                "SELECT data_json FROM workbench_scheme_draft WHERE tenant_id=? AND task_id=? ORDER BY issued_at DESC, id DESC",
                 (rs, idx) -> json.readValue(rs.getString(1), WorkbenchSchemeDraft.class),
+                tenantId,
                 taskId
         ));
     }
 
     @Override
     public DraftPage query(DraftQuery query, long nowMs) {
+        String tenantId = TenantContext.currentTenantId();
         int safePage = query == null ? 0 : Math.max(0, query.page());
         int safeSize = query == null ? 20 : Math.max(1, Math.min(100, query.size()));
 
-        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        StringBuilder where = new StringBuilder(" WHERE tenant_id=?");
         List<Object> params = new ArrayList<>();
+        params.add(tenantId);
 
         if (query != null) {
             if (query.taskId() != null && !query.taskId().isBlank()) {
@@ -166,8 +174,9 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
         long total = totalBox == null ? 0L : totalBox;
 
         Long pendingBox = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM workbench_scheme_draft WHERE status=? AND expires_at >= ?",
+                "SELECT COUNT(*) FROM workbench_scheme_draft WHERE tenant_id=? AND status=? AND expires_at >= ?",
                 Long.class,
+                tenantId,
                 WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION,
                 nowMs
         );
@@ -204,15 +213,17 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
             return new TransitionResult(TransitionOutcome.NOT_FOUND, null);
         }
         Objects.requireNonNull(updater, "updater");
+        String tenantId = TenantContext.currentTenantId();
         return transaction.execute(status -> {
             record RowSnapshot(String dbStatus, long expiresAt, WorkbenchSchemeDraft draft) {}
             List<RowSnapshot> rows = jdbc.query(
-                    "SELECT status, expires_at, data_json FROM workbench_scheme_draft WHERE id=?",
+                    "SELECT status, expires_at, data_json FROM workbench_scheme_draft WHERE tenant_id=? AND id=?",
                     (rs, idx) -> new RowSnapshot(
                             rs.getString(1),
                             rs.getLong(2),
                             json.readValue(rs.getString(3), WorkbenchSchemeDraft.class)
                     ),
+                    tenantId,
                     draftId
             );
             if (rows.isEmpty()) {
@@ -239,7 +250,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
             int updated = jdbc.update(
                     "UPDATE workbench_scheme_draft SET status=?, confirmed_scheme_id=?, confirmed_by=?, "
                             + "confirmed_at=?, discarded_by=?, discarded_at=?, discard_reason=?, updated_at=?, "
-                            + "data_json=? WHERE id=? AND status=?",
+                            + "data_json=? WHERE tenant_id=? AND id=? AND status=?",
                     next.status(),
                     next.confirmedSchemeId(),
                     next.confirmedBy(),
@@ -249,6 +260,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                     next.discardReason(),
                     nowMs,
                     payload,
+                    tenantId,
                     draftId,
                     WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION
             );
@@ -262,15 +274,17 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
 
     @Override
     public int expireAndPurge(long nowMs, long purgeBeforeMs) {
+        String tenantId = TenantContext.currentTenantId();
         return transaction.execute(status -> {
             record PendingExpiredRow(String id, long expiresAt, WorkbenchSchemeDraft draft) {}
             List<PendingExpiredRow> expiredRows = jdbc.query(
-                    "SELECT id, expires_at, data_json FROM workbench_scheme_draft WHERE status=? AND expires_at < ?",
+                    "SELECT id, expires_at, data_json FROM workbench_scheme_draft WHERE tenant_id=? AND status=? AND expires_at < ?",
                     (rs, idx) -> new PendingExpiredRow(
                             rs.getString(1),
                             rs.getLong(2),
                             json.readValue(rs.getString(3), WorkbenchSchemeDraft.class)
                     ),
+                    tenantId,
                     WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION,
                     nowMs
             );
@@ -283,21 +297,23 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                 );
                 String payload = json.writeValueAsString(expiredDraft);
                 affected += jdbc.update(
-                        "UPDATE workbench_scheme_draft SET status=?, updated_at=?, data_json=? WHERE id=? AND status=?",
+                        "UPDATE workbench_scheme_draft SET status=?, updated_at=?, data_json=? WHERE tenant_id=? AND id=? AND status=?",
                         WorkbenchSchemeDraft.STATUS_EXPIRED,
                         row.expiresAt(),
                         payload,
+                        tenantId,
                         row.id(),
                         WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION
                 );
             }
             affected += jdbc.update(
-                    "DELETE FROM workbench_scheme_draft WHERE status IN (?,?,?) "
+                    "DELETE FROM workbench_scheme_draft WHERE tenant_id=? AND status IN (?,?,?) "
                             + "AND (CASE "
                             + "WHEN status = ? THEN COALESCE(expires_at, updated_at, issued_at) "
                             + "WHEN status = ? THEN COALESCE(confirmed_at, updated_at, expires_at, issued_at) "
                             + "WHEN status = ? THEN COALESCE(discarded_at, updated_at, expires_at, issued_at) "
                             + "ELSE COALESCE(updated_at, expires_at, issued_at) END) < ?",
+                    tenantId,
                     WorkbenchSchemeDraft.STATUS_EXPIRED,
                     WorkbenchSchemeDraft.STATUS_CONFIRMED,
                     WorkbenchSchemeDraft.STATUS_DISCARDED,
@@ -312,16 +328,18 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
 
     @Override
     public List<String> listCleanupCandidateIds(long nowMs, long purgeBeforeMs) {
+        String tenantId = TenantContext.currentTenantId();
         return List.copyOf(jdbc.queryForList(
                 "SELECT id FROM workbench_scheme_draft "
-                        + "WHERE (status=? AND expires_at < ?) "
+                        + "WHERE tenant_id=? AND ((status=? AND expires_at < ?) "
                         + "OR (status IN (?,?,?) AND (CASE "
                         + "WHEN status = ? THEN COALESCE(expires_at, updated_at, issued_at) "
                         + "WHEN status = ? THEN COALESCE(confirmed_at, updated_at, expires_at, issued_at) "
                         + "WHEN status = ? THEN COALESCE(discarded_at, updated_at, expires_at, issued_at) "
-                        + "ELSE COALESCE(updated_at, expires_at, issued_at) END) < ?) "
+                        + "ELSE COALESCE(updated_at, expires_at, issued_at) END) < ?)) "
                         + "ORDER BY issued_at ASC, id ASC",
                 String.class,
+                tenantId,
                 WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION,
                 nowMs,
                 WorkbenchSchemeDraft.STATUS_EXPIRED,
@@ -339,6 +357,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
         if (draftId == null || !draftId.matches(VALID_ID_PATTERN)) {
             return 0;
         }
+        String tenantId = TenantContext.currentTenantId();
         return transaction.execute(status -> {
             record CleanupRow(
                     String status,
@@ -351,7 +370,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
             ) {}
             List<CleanupRow> rows = jdbc.query(
                     "SELECT status, expires_at, updated_at, issued_at, confirmed_at, discarded_at, data_json "
-                            + "FROM workbench_scheme_draft WHERE id=?",
+                            + "FROM workbench_scheme_draft WHERE tenant_id=? AND id=?",
                     (rs, idx) -> new CleanupRow(
                             rs.getString(1),
                             rs.getObject(2) == null ? null : ((Number) rs.getObject(2)).longValue(),
@@ -361,6 +380,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                             rs.getObject(6) == null ? null : ((Number) rs.getObject(6)).longValue(),
                             json.readValue(rs.getString(7), WorkbenchSchemeDraft.class)
                     ),
+                    tenantId,
                     draftId
             );
             if (rows.isEmpty()) {
@@ -379,10 +399,11 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                 );
                 String payload = json.writeValueAsString(expiredDraft);
                 int updated = jdbc.update(
-                        "UPDATE workbench_scheme_draft SET status=?, updated_at=?, data_json=? WHERE id=? AND status=?",
+                        "UPDATE workbench_scheme_draft SET status=?, updated_at=?, data_json=? WHERE tenant_id=? AND id=? AND status=?",
                         WorkbenchSchemeDraft.STATUS_EXPIRED,
                         row.expiresAt(),
                         payload,
+                        tenantId,
                         draftId,
                         WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION
                 );
@@ -405,7 +426,8 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                 };
                 if (terminalTs != null && terminalTs < purgeBeforeMs) {
                     affected += jdbc.update(
-                            "DELETE FROM workbench_scheme_draft WHERE id=? AND status=?",
+                            "DELETE FROM workbench_scheme_draft WHERE tenant_id=? AND id=? AND status=?",
+                            tenantId,
                             draftId,
                             effectiveStatus
                     );

@@ -207,7 +207,8 @@ final class OptimizationResultSupport {
         var j = document.job();
         var job = new OptimizationJob(j.id(), j.schemaVersion(), j.clientRequestId(), j.inputHash(), j.state(), j.phase(), j.createdAt(),
                 j.startedAt(), j.finishedAt(), j.timeLimitSeconds(), j.resultRef(), j.code(), message);
-        return new StoredOptimizationJob(document.idempotencyKey(), document.input(), job, document.result(), document.workbenchSource());
+        return new StoredOptimizationJob(
+                document.idempotencyKey(), document.input(), job, document.result(), document.workbenchSource(), document.tenantId());
     }
 
     static OptimizationResult buildNestingResult(

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import '../styles/security-views.css';
 import { ModalDialog } from '../components/ModalDialog';
 import { CodeBadge } from '../components/ui/MagpiePrimitives';
 import { AuthSession, roleDisplayName } from '../utils/authClient';

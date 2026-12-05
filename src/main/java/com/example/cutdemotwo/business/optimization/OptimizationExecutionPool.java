@@ -323,7 +323,7 @@ final class OptimizationExecutionPool {
             if (sseHub.hasSubscribers()) {
                 for (String subscribedId : sseHub.subscribedJobIdsSnapshot()) {
                     if (leases.containsKey(subscribedId)) continue;
-                    var latest = shared.find(subscribedId);
+                    var latest = shared.findForDispatch(subscribedId);
                     if (latest != null) {
                         sseHub.publishJobEvent(latest, 1);
                     }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/theme-magpie-results.css';
 import { SegmentedControl, SegmentedOption } from '../components/ui/MagpiePrimitives';
 import { gcodeText, dxfText } from '../lib/domain/cam-format.js';
 import { requestJSON, idempotentPost, toast, fmtN, loadSheetLib } from '../lib/core/util.js';

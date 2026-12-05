@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import '../styles/theme-ai-hub.css';
+import '../styles/security-views.css';
 import type { AuthSession } from '../utils/authClient';
 import { MCP_HOST_PRESETS, McpHostFlags } from '../utils/mcpCatalog';
 import { canIssueAllAgents, canManageMyAgents } from '../utils/rbacPermissions';

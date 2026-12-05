@@ -48,6 +48,11 @@ public final class InMemoryOperationAuditStore implements OperationAuditStore {
     }
 
     static boolean matches(AuditRecord r, AuditQuery q) {
+        if (hasText(q.tenantId())) {
+            String expectedTenant = AuthContext.normalizeTenantId(q.tenantId());
+            String actualTenant = AuthContext.normalizeTenantId(r.tenantId());
+            if (!expectedTenant.equals(actualTenant)) return false;
+        }
         if (hasText(q.actor()) && !q.actor().trim().equals(r.actor())) return false;
         if (hasText(q.actorType()) && !q.actorType().trim().equalsIgnoreCase(r.actorType())) return false;
         if (hasText(q.action()) && !q.action().trim().equalsIgnoreCase(r.action())) return false;

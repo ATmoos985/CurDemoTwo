@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import '../styles/security-views.css';
 import { SegmentedControl } from '../components/ui/MagpiePrimitives';
 import { AuthSession, roleDisplayName } from '../utils/authClient';
 import {

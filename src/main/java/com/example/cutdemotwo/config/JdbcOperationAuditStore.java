@@ -25,7 +25,7 @@ public final class JdbcOperationAuditStore implements OperationAuditStore {
     public void append(AuditRecord record) {
         if (record == null) return;
         jdbc.update(
-                "INSERT INTO operation_audit_log(id, occurred_at, actor, actor_type, actor_role, agent_id, action, target_type, target_id, http_method, request_path, outcome, http_status, trace_id, client_ip, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO operation_audit_log(id, occurred_at, actor, actor_type, actor_role, agent_id, action, target_type, target_id, http_method, request_path, outcome, http_status, trace_id, client_ip, detail_json, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 record.id(),
                 record.occurredAt(),
                 record.actor(),
@@ -41,7 +41,8 @@ public final class JdbcOperationAuditStore implements OperationAuditStore {
                 record.httpStatus(),
                 record.traceId(),
                 record.clientIp(),
-                record.detailJson()
+                record.detailJson(),
+                AuthContext.normalizeTenantId(record.tenantId())
         );
     }
 
@@ -52,6 +53,10 @@ public final class JdbcOperationAuditStore implements OperationAuditStore {
 
         StringBuilder where = new StringBuilder(" WHERE 1=1");
         List<Object> args = new ArrayList<>();
+        if (hasText(query.tenantId())) {
+            where.append(" AND tenant_id = ?");
+            args.add(AuthContext.normalizeTenantId(query.tenantId()));
+        }
         if (hasText(query.actor())) {
             where.append(" AND actor = ?");
             args.add(query.actor().trim());
@@ -93,7 +98,7 @@ public final class JdbcOperationAuditStore implements OperationAuditStore {
         pageArgs.add((long) page * size);
 
         List<AuditRecord> items = jdbc.query(
-                "SELECT id, occurred_at, actor, actor_type, actor_role, agent_id, action, target_type, target_id, http_method, request_path, outcome, http_status, trace_id, client_ip, detail_json FROM operation_audit_log"
+                "SELECT id, occurred_at, actor, actor_type, actor_role, agent_id, action, target_type, target_id, http_method, request_path, outcome, http_status, trace_id, client_ip, detail_json, tenant_id FROM operation_audit_log"
                         + where + " ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?",
                 (rs, idx) -> mapRecord(rs),
                 pageArgs.toArray()
@@ -118,7 +123,8 @@ public final class JdbcOperationAuditStore implements OperationAuditStore {
                 rs.getObject("http_status") == null ? null : rs.getInt("http_status"),
                 rs.getString("trace_id"),
                 rs.getString("client_ip"),
-                rs.getString("detail_json")
+                rs.getString("detail_json"),
+                rs.getString("tenant_id")
         );
     }
 

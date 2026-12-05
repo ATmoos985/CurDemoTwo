@@ -108,10 +108,32 @@ public interface SecurityCredentialStore {
             long updatedAt,
             Long expiresAt,
             Long revokedAt,
-            Long lastUsedAt
+            Long lastUsedAt,
+            String tenantId
     ) {
+        public AgentRecord(
+                String agentId,
+                String name,
+                String ownerUsername,
+                List<String> scopes,
+                boolean enabled,
+                long tokenVersion,
+                String description,
+                long createdAt,
+                long updatedAt,
+                Long expiresAt,
+                Long revokedAt,
+                Long lastUsedAt
+        ) {
+            this(
+                    agentId, name, ownerUsername, scopes, enabled, tokenVersion, description,
+                    createdAt, updatedAt, expiresAt, revokedAt, lastUsedAt, AuthContext.DEFAULT_TENANT_ID
+            );
+        }
+
         public AgentRecord {
             scopes = scopes == null ? List.of() : List.copyOf(scopes);
+            tenantId = AuthContext.normalizeTenantId(tenantId);
         }
     }
 
@@ -280,6 +302,16 @@ public interface SecurityCredentialStore {
     Optional<AgentRecord> findAgent(String agentId);
 
     List<AgentRecord> listAgents();
+
+    default List<AgentRecord> listAgentsByTenant(String tenantId) {
+        if (tenantId == null || tenantId.isBlank()) {
+            return List.of();
+        }
+        String cleanTenant = AuthContext.normalizeTenantId(tenantId);
+        return listAgents().stream()
+                .filter(a -> cleanTenant.equals(AuthContext.normalizeTenantId(a.tenantId())))
+                .toList();
+    }
 
     AgentRecord createAgent(AgentRecord agent);
 

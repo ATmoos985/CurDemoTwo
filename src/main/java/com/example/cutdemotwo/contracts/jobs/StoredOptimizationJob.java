@@ -1,5 +1,7 @@
 package com.example.cutdemotwo.contracts.jobs;
 
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -14,14 +16,33 @@ public record StoredOptimizationJob(
         OptimizationRequest input,
         OptimizationJob job,
         OptimizationResult result,
-        @JsonInclude(JsonInclude.Include.NON_NULL) WorkbenchJobSource workbenchSource
+        @JsonInclude(JsonInclude.Include.NON_NULL) WorkbenchJobSource workbenchSource,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String tenantId
 ) {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    /** 兼容旧 4 参构造器及不含 workbenchSource 的历史持久化快照。 */
+    public StoredOptimizationJob {
+        if (tenantId != null) {
+            tenantId = TenantContext.normalizeTenantId(tenantId);
+        }
+    }
+
+    /** 兼容旧 4 参构造器及不含 workbenchSource / tenantId 的历史持久化快照。 */
     public StoredOptimizationJob(String idempotencyKey, OptimizationRequest input,
                                  OptimizationJob job, OptimizationResult result) {
-        this(idempotencyKey, input, job, result, null);
+        this(idempotencyKey, input, job, result, null, null);
+    }
+
+    /** 兼容旧 5 参构造器及不含 tenantId 的历史持久化快照。 */
+    public StoredOptimizationJob(String idempotencyKey, OptimizationRequest input,
+                                 OptimizationJob job, OptimizationResult result,
+                                 WorkbenchJobSource workbenchSource) {
+        this(idempotencyKey, input, job, result, workbenchSource, null);
+    }
+
+    @JsonIgnore
+    public String effectiveTenantId() {
+        return TenantContext.normalizeTenantId(tenantId);
     }
 
     public static String inputHash(OptimizationRequest input) {
@@ -39,6 +60,6 @@ public record StoredOptimizationJob(
         var next = new OptimizationJob(job.id(), job.schemaVersion(), job.clientRequestId(), job.inputHash(), state, phase,
                 job.createdAt(), "RUNNING".equals(state) && job.startedAt() == null ? now : job.startedAt(),
                 terminal ? now : null, job.timeLimitSeconds(), result == null ? null : "/api/v2/optimization-results/" + job.id(), code, message);
-        return new StoredOptimizationJob(idempotencyKey, input, next, result, workbenchSource);
+        return new StoredOptimizationJob(idempotencyKey, input, next, result, workbenchSource, tenantId);
     }
 }
