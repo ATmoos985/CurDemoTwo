@@ -93,6 +93,11 @@ export const LOCAL_FALLBACK_SESSION: AuthSession = {
 
 let activeAuthUsername: string | null = null;
 let activeTenantId: string = DEFAULT_TENANT_ID;
+let authContextEpoch: number = 0;
+
+export function getAuthContextEpoch(): number {
+  return authContextEpoch;
+}
 
 export function normalizeTenantId(raw?: string | null): string {
   const clean = String(raw || '').trim().toLowerCase();
@@ -104,6 +109,7 @@ export function normalizeTenantId(raw?: string | null): string {
 
 export function setActiveTenantId(tenantId?: string | null): void {
   const normalized = normalizeTenantId(tenantId);
+  authContextEpoch += 1;
   activeTenantId = normalized;
   try {
     if (typeof localStorage !== 'undefined') {
@@ -350,6 +356,7 @@ export function applyLoginResult(payload: any, fallbackUsername?: string): Login
     : undefined;
 
   setLocalGuestMode(false);
+  authContextEpoch += 1;
   setAuthToken(token);
   if (refreshToken) {
     setRefreshToken(refreshToken);
@@ -425,6 +432,7 @@ export async function refreshAuthSession(fetchImpl?: FetchFn): Promise<LoginResu
   if (typeof baseFetch !== 'function') {
     return null;
   }
+  const startEpoch = authContextEpoch;
 
   const run = (async (): Promise<LoginResult | null> => {
     const refreshToken = getRefreshToken();
@@ -435,6 +443,9 @@ export async function refreshAuthSession(fetchImpl?: FetchFn): Promise<LoginResu
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(refreshToken ? { refreshToken } : {})
       });
+      if (authContextEpoch !== startEpoch) {
+        return null;
+      }
       if (!res.ok) {
         clearRefreshToken();
         return null;
@@ -444,6 +455,9 @@ export async function refreshAuthSession(fetchImpl?: FetchFn): Promise<LoginResu
         payload = await res.json();
       } catch {
         payload = null;
+      }
+      if (authContextEpoch !== startEpoch) {
+        return null;
       }
       if (!payload || typeof payload.token !== 'string' || !payload.token.trim()) {
         return null;
@@ -568,6 +582,7 @@ export function installAuthFetchInterceptor(options?: {
       }
 
       // 若其他并发请求刚刚完成了静默刷新，直接复用新令牌重试一次
+      const epochAt401 = authContextEpoch;
       const latestToken = readToken();
       let retryToken: string | null = null;
       if (token && latestToken && latestToken !== token) {
@@ -580,6 +595,7 @@ export function installAuthFetchInterceptor(options?: {
       }
 
       if (retryToken) {
+        const epochBeforeRetry = authContextEpoch;
         const retryBaseInput = retryRequestClone ?? input;
         const retryHeaders = new Headers(
           init?.headers ?? (retryBaseInput instanceof Request ? retryBaseInput.headers : undefined)
@@ -596,11 +612,15 @@ export function installAuthFetchInterceptor(options?: {
         if (retryRes.status !== 401) {
           return retryRes;
         }
-        notifyUnauthorized();
+        if (authContextEpoch === epochBeforeRetry) {
+          notifyUnauthorized();
+        }
         return retryRes;
       }
 
-      notifyUnauthorized();
+      if (authContextEpoch === epochAt401) {
+        notifyUnauthorized();
+      }
       return res;
     }) as FetchFn;
   }
@@ -623,8 +643,24 @@ export function installAuthFetchInterceptor(options?: {
   };
 }
 
+export interface FetchAuthMeOptions {
+  fetchImpl?: FetchFn;
+  syncGlobals?: boolean;
+}
+
 /** 查询当前认证配置与登录态；当后端未开启或尚无此接口(404)时平滑降级为本机免登 */
-export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promise<AuthSession> {
+export async function fetchAuthMe(
+  fetchImplOrOptions: FetchFn | FetchAuthMeOptions = globalThis.fetch,
+  maybeOptions?: FetchAuthMeOptions
+): Promise<AuthSession> {
+  const fetchImpl: FetchFn =
+    typeof fetchImplOrOptions === 'function'
+      ? fetchImplOrOptions
+      : fetchImplOrOptions?.fetchImpl ?? globalThis.fetch;
+  const syncGlobals: boolean =
+    typeof fetchImplOrOptions === 'function'
+      ? maybeOptions?.syncGlobals ?? true
+      : fetchImplOrOptions?.syncGlobals ?? true;
   try {
     const token = getAuthToken();
     const headers = buildAuthHeaders(undefined, token);
@@ -633,7 +669,9 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
       headers
     });
     if (res.status === 404 || res.status === 405) {
-      setActiveTenantId(DEFAULT_TENANT_ID);
+      if (syncGlobals) {
+        setActiveTenantId(DEFAULT_TENANT_ID);
+      }
       if (isLocalGuestMode()) {
         return {
           enabled: false,
@@ -652,15 +690,19 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
       return { ...LOCAL_FALLBACK_SESSION };
     }
     if (!res.ok) {
-      setActiveAuthUsername(null);
-      setActiveTenantId(DEFAULT_TENANT_ID);
+      if (syncGlobals) {
+        setActiveAuthUsername(null);
+        setActiveTenantId(DEFAULT_TENANT_ID);
+      }
       return { ...LOCAL_FALLBACK_SESSION };
     }
     const data = await res.json();
     const enabled = Boolean(data?.enabled);
     if (!enabled && isLocalGuestMode()) {
-      setActiveAuthUsername('guest');
-      setActiveTenantId(DEFAULT_TENANT_ID);
+      if (syncGlobals) {
+        setActiveAuthUsername('guest');
+        setActiveTenantId(DEFAULT_TENANT_ID);
+      }
       return {
         enabled: false,
         authenticated: true,
@@ -691,8 +733,10 @@ export async function fetchAuthMe(fetchImpl: FetchFn = globalThis.fetch): Promis
     const tenantName = data?.tenantName
       ? String(data.tenantName)
       : matchedTenant?.name || (tenantId === DEFAULT_TENANT_ID ? '默认工作区' : tenantId);
-    setActiveAuthUsername(enabled && authenticated ? username : null);
-    setActiveTenantId(enabled && authenticated && !isGuest ? tenantId : DEFAULT_TENANT_ID);
+    if (syncGlobals) {
+      setActiveAuthUsername(enabled && authenticated ? username : null);
+      setActiveTenantId(enabled && authenticated && !isGuest ? tenantId : DEFAULT_TENANT_ID);
+    }
     const permissions = Array.isArray(data?.permissions)
       ? data.permissions.map(String)
       : !enabled
@@ -785,6 +829,7 @@ export async function loginAsGuest(fetchImpl: FetchFn = globalThis.fetch): Promi
     throw new Error('游客登录响应缺少有效访问令牌');
   }
   setLocalGuestMode(false);
+  authContextEpoch += 1;
   setAuthToken(token);
   clearRefreshToken();
   setActiveTenantId(DEFAULT_TENANT_ID);
@@ -799,6 +844,7 @@ export async function loginAsGuest(fetchImpl: FetchFn = globalThis.fetch): Promi
 }
 
 export function logoutAuth(): void {
+  authContextEpoch += 1;
   inflightRefreshPromise = null;
   setActiveAuthUsername(null);
   setActiveTenantId(DEFAULT_TENANT_ID);
@@ -824,6 +870,7 @@ export async function logoutServer(fetchImpl: FetchFn = globalThis.fetch): Promi
   } catch {
     // 忽略登出网络异常，确保本地会话必然退出
   } finally {
+    authContextEpoch += 1;
     inflightRefreshPromise = null;
     setActiveAuthUsername(null);
     setActiveTenantId(DEFAULT_TENANT_ID);

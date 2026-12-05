@@ -22,8 +22,10 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -208,25 +210,47 @@ final class JdbcColdArchiveQueries {
 
     private Map<String, Map<String, Integer>> loadCompletedForTasks(List<String> taskIds, String tenantId) {
         if (taskIds.isEmpty()) return Map.of();
-        String placeholders = String.join(",", Collections.nCopies(taskIds.size(), "?"));
-        List<Object> args = new ArrayList<>(taskIds.size() * 2 + 2);
-        args.add(tenantId);
-        args.addAll(taskIds);
-        args.add(tenantId);
-        args.addAll(taskIds);
+        Set<String> taskIdSet = new LinkedHashSet<>(taskIds);
+        List<String> distinctIds = new ArrayList<>(taskIdSet);
         Map<String, Map<String, Integer>> completedByTask = new HashMap<>();
-        jdbc.query(
-                "SELECT data_json FROM cut_report WHERE tenant_id = ? AND status <> 'REVERSED' AND (task_id IN (" + placeholders
-                        + ") OR id IN (SELECT report_id FROM cut_report_task_link WHERE tenant_id = ? AND task_id IN (" + placeholders + ")))",
-                rs -> {
-                    Map<String, Object> receipt = json.readValue(rs.getString(1), MAP_TYPE);
-                    for (String tid : taskIds) {
-                        accumulateReceiptCompletion(receipt, tid, completedByTask.computeIfAbsent(tid, k -> new HashMap<>()));
-                    }
-                },
-                args.toArray()
-        );
+        for (int i = 0; i < distinctIds.size(); i += 200) {
+            List<String> chunk = distinctIds.subList(i, Math.min(distinctIds.size(), i + 200));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            List<Object> args = new ArrayList<>(chunk.size() * 2 + 2);
+            args.add(tenantId);
+            args.addAll(chunk);
+            args.add(tenantId);
+            args.addAll(chunk);
+            jdbc.query(
+                    "SELECT data_json FROM cut_report WHERE tenant_id = ? AND status <> 'REVERSED' AND (task_id IN (" + placeholders
+                            + ") OR id IN (SELECT report_id FROM cut_report_task_link WHERE tenant_id = ? AND task_id IN (" + placeholders + ")))",
+                    rs -> {
+                        Map<String, Object> receipt = json.readValue(rs.getString(1), MAP_TYPE);
+                        for (String tid : extractReceiptTaskIds(receipt)) {
+                            if (taskIdSet.contains(tid)) {
+                                accumulateReceiptCompletion(receipt, tid, completedByTask.computeIfAbsent(tid, k -> new HashMap<>()));
+                            }
+                        }
+                    },
+                    args.toArray()
+            );
+        }
         return completedByTask;
+    }
+
+    private static Set<String> extractReceiptTaskIds(Map<String, Object> receipt) {
+        if (receipt == null) return Set.of();
+        if (receipt.get("taskDemandQuantities") instanceof Map<?, ?> multi) {
+            Set<String> ids = new LinkedHashSet<>();
+            for (Object k : multi.keySet()) {
+                if (k != null && !k.toString().isBlank()) ids.add(k.toString());
+            }
+            return ids;
+        }
+        if (receipt.get("taskId") instanceof String tid && !tid.isBlank()) {
+            return Set.of(tid);
+        }
+        return Set.of();
     }
 
     private void accumulateReceiptCompletion(Map<String, Object> receipt, String taskId, Map<String, Integer> target) {
@@ -429,6 +453,29 @@ final class JdbcColdArchiveQueries {
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
+    Map<Long, InventoryEvent> outboxBySequences(Collection<Long> sequences) {
+        if (sequences == null || sequences.isEmpty()) return Map.of();
+        List<Long> distinct = new ArrayList<>(new LinkedHashSet<>(sequences.stream()
+                .filter(s -> s != null && s >= 1).toList()));
+        if (distinct.isEmpty()) return Map.of();
+        String tenantId = TenantContext.currentTenantId();
+        Map<Long, InventoryEvent> result = new LinkedHashMap<>();
+        for (int i = 0; i < distinct.size(); i += 500) {
+            List<Long> chunk = distinct.subList(i, Math.min(distinct.size(), i + 500));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            List<Object> args = new ArrayList<>(chunk.size() + 1);
+            args.add(tenantId);
+            args.addAll(chunk);
+            jdbc.query(
+                    "SELECT event_sequence, data_json FROM inventory_outbox WHERE tenant_id = ? AND event_sequence IN ("
+                            + placeholders + ")",
+                    rs -> { result.put(rs.getLong(1), json.readValue(rs.getString(2), InventoryEvent.class)); },
+                    args.toArray()
+            );
+        }
+        return result;
+    }
+
     List<InventoryEvent> queryOutboxPage(long after, int limit) {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query(
@@ -546,6 +593,77 @@ final class JdbcColdArchiveQueries {
                 (rs, i) -> json.readValue(rs.getString(1), MAP_TYPE), tenantId, taskId, tenantId, taskId);
     }
 
+    Map<String, List<Map<String, Object>>> findCutReportsByTaskIds(Collection<String> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        String tenantId = TenantContext.currentTenantId();
+        Map<String, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
+        List<String> distinct = new ArrayList<>();
+        for (String tid : taskIds) {
+            if (tid != null && !tid.isBlank() && !grouped.containsKey(tid)) {
+                grouped.put(tid, new ArrayList<>());
+                distinct.add(tid);
+            }
+        }
+        if (distinct.isEmpty()) return Map.of();
+        Set<String> seenPlanIds = new HashSet<>();
+        List<Map<String, Object>> orderedReceipts = new ArrayList<>();
+        for (int i = 0; i < distinct.size(); i += 200) {
+            List<String> chunk = distinct.subList(i, Math.min(distinct.size(), i + 200));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            List<Object> args = new ArrayList<>(chunk.size() * 2 + 2);
+            args.add(tenantId);
+            args.addAll(chunk);
+            args.add(tenantId);
+            args.addAll(chunk);
+            jdbc.query(
+                    "SELECT id, data_json FROM cut_report WHERE tenant_id = ? AND (task_id IN (" + placeholders
+                            + ") OR id IN (SELECT report_id FROM cut_report_task_link WHERE tenant_id = ? AND task_id IN ("
+                            + placeholders + "))) ORDER BY sort_order ASC",
+                    rs -> {
+                        if (seenPlanIds.add(rs.getString(1))) {
+                            orderedReceipts.add(json.readValue(rs.getString(2), MAP_TYPE));
+                        }
+                    },
+                    args.toArray()
+            );
+        }
+        for (Map<String, Object> receipt : orderedReceipts) {
+            Set<String> rTasks = new LinkedHashSet<>();
+            if (receipt.get("taskId") instanceof String s && !s.isBlank()) rTasks.add(s);
+            if (receipt.get("taskDemandQuantities") instanceof Map<?, ?> multi) {
+                for (Object k : multi.keySet()) {
+                    if (k != null && !k.toString().isBlank()) rTasks.add(k.toString());
+                }
+            }
+            for (String tid : rTasks) {
+                List<Map<String, Object>> list = grouped.get(tid);
+                if (list != null) list.add(receipt);
+            }
+        }
+        return grouped;
+    }
+
+    Map<String, Map<String, Object>> findCutReportsByPlanIds(Collection<String> planIds) {
+        if (planIds == null || planIds.isEmpty()) return Map.of();
+        List<String> distinct = planIds.stream().filter(id -> id != null && !id.isBlank()).distinct().toList();
+        if (distinct.isEmpty()) return Map.of();
+        String tenantId = TenantContext.currentTenantId();
+        Map<String, Map<String, Object>> result = new LinkedHashMap<>();
+        for (int i = 0; i < distinct.size(); i += 200) {
+            List<String> chunk = distinct.subList(i, Math.min(distinct.size(), i + 200));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            List<Object> args = new ArrayList<>(chunk.size() + 1);
+            args.add(tenantId);
+            args.addAll(chunk);
+            jdbc.query(
+                    "SELECT id, data_json FROM cut_report WHERE tenant_id = ? AND id IN (" + placeholders + ")",
+                    rs -> { result.put(rs.getString(1), json.readValue(rs.getString(2), MAP_TYPE)); },
+                    args.toArray()
+            );
+        }
+        return result;
+    }
+
     HotColdModels.PagedSlice<Map<String, Object>> queryCutReportsPage(int limit, int offset, String statusFilter, String taskIdFilter) {
         String tenantId = TenantContext.currentTenantId();
         return readOnlyTransaction.execute(status -> {
@@ -643,6 +761,37 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query("SELECT data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " = ? ORDER BY sort_order ASC",
                 (rs, i) -> json.readValue(rs.getString(1), type), tenantId, value);
+    }
+
+    <T> Map<String, List<T>> findByColumnIn(String table, String column, Collection<String> keys, Class<T> type) {
+        if (keys == null || keys.isEmpty()) return Map.of();
+        String tenantId = TenantContext.currentTenantId();
+        Map<String, List<T>> grouped = new LinkedHashMap<>();
+        List<String> distinct = new ArrayList<>();
+        for (String key : keys) {
+            if (key != null && !key.isBlank() && !grouped.containsKey(key)) {
+                grouped.put(key, new ArrayList<>());
+                distinct.add(key);
+            }
+        }
+        if (distinct.isEmpty()) return Map.of();
+        for (int i = 0; i < distinct.size(); i += 200) {
+            List<String> chunk = distinct.subList(i, Math.min(distinct.size(), i + 200));
+            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
+            List<Object> args = new ArrayList<>(chunk.size() + 1);
+            args.add(tenantId);
+            args.addAll(chunk);
+            jdbc.query(
+                    "SELECT " + column + ", data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " IN ("
+                            + placeholders + ") ORDER BY sort_order ASC",
+                    rs -> {
+                        List<T> list = grouped.get(rs.getString(1));
+                        if (list != null) list.add(json.readValue(rs.getString(2), type));
+                    },
+                    args.toArray()
+            );
+        }
+        return grouped;
     }
 
     <T> Optional<HotColdModels.OrderedEntry<T>> findFirstByIndexedColumnOrFallback(

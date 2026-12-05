@@ -47,7 +47,8 @@ public:
         if (stagnationMs_ > 0 && hasFeasible_.load(std::memory_order_acquire)) {
             int64_t lastNs = lastImproveNs_.load(std::memory_order_relaxed);
             int64_t nowNs = toEpochNs(now);
-            if (nowNs - lastNs >= stagnationMs_ * 1000000LL) {
+            auto elapsed = std::chrono::nanoseconds(std::max<int64_t>(0, nowNs - lastNs));
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(elapsed) >= std::chrono::milliseconds(stagnationMs_)) {
                 stopped_.store(true, std::memory_order_relaxed);
                 return true;
             }
@@ -63,36 +64,42 @@ public:
     void reportIncumbent(int placedCount, double usedLengthMm, double utilizationPct) {
         if (placedCount <= 0) return;
         auto now = std::chrono::steady_clock::now();
-        std::lock_guard<std::mutex> lk(mtx_);
-        if (!hasAnchor_) {
-            hasAnchor_ = true;
-            anchorUtilPct_ = utilizationPct;
-            anchorUsedLenMm_ = usedLengthMm;
-            lastImproveTime_ = now;
-            lastImproveNs_.store(toEpochNs(now), std::memory_order_relaxed);
-            hasFeasible_.store(true, std::memory_order_release);
-        } else {
-            bool sigUtil = (utilizationPct - anchorUtilPct_) >= 0.05;
-            bool sigLen = (anchorUsedLenMm_ - usedLengthMm) >= 0.5;
-            if (sigUtil || sigLen) {
-                anchorUtilPct_ = std::max(anchorUtilPct_, utilizationPct);
-                anchorUsedLenMm_ = std::min(anchorUsedLenMm_, usedLengthMm);
+        bool shouldEmit = false;
+        IncumbentEvent ev;
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            if (!hasAnchor_) {
+                hasAnchor_ = true;
+                anchorUtilPct_ = utilizationPct;
+                anchorUsedLenMm_ = usedLengthMm;
                 lastImproveTime_ = now;
                 lastImproveNs_.store(toEpochNs(now), std::memory_order_relaxed);
+                hasFeasible_.store(true, std::memory_order_release);
+            } else {
+                bool sigUtil = (utilizationPct - anchorUtilPct_) >= 0.05;
+                bool sigLen = (anchorUsedLenMm_ - usedLengthMm) >= 0.5;
+                if (sigUtil || sigLen) {
+                    anchorUtilPct_ = std::max(anchorUtilPct_, utilizationPct);
+                    anchorUsedLenMm_ = std::min(anchorUsedLenMm_, usedLengthMm);
+                    lastImproveTime_ = now;
+                    lastImproveNs_.store(toEpochNs(now), std::memory_order_relaxed);
+                }
+            }
+
+            if (streamIncumbents_ && onIncumbent_) {
+                if (!hasPushed_ || (now - lastPushTime_) >= std::chrono::milliseconds(180)) {
+                    hasPushed_ = true;
+                    lastPushTime_ = now;
+                    ev.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime_).count();
+                    ev.placedCount = placedCount;
+                    ev.usedLengthMm = usedLengthMm;
+                    ev.utilizationPct = utilizationPct;
+                    shouldEmit = true;
+                }
             }
         }
-
-        if (streamIncumbents_ && onIncumbent_) {
-            if (!hasPushed_ || (now - lastPushTime_) >= std::chrono::milliseconds(180)) {
-                hasPushed_ = true;
-                lastPushTime_ = now;
-                IncumbentEvent ev;
-                ev.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime_).count();
-                ev.placedCount = placedCount;
-                ev.usedLengthMm = usedLengthMm;
-                ev.utilizationPct = utilizationPct;
-                onIncumbent_(ev);
-            }
+        if (shouldEmit) {
+            onIncumbent_(ev);
         }
     }
 

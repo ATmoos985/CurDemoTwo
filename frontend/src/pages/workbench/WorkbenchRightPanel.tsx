@@ -139,7 +139,7 @@ export interface WorkbenchRightPanelProps {
   activeTaskId?: string | null;
 }
 
-export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
+export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = React.memo(({
   auth, rightPaneRef, collapsed = false, onCollapse, is2D, schemes2D, activeScheme2D, activeScheme1D,
   setActiveScheme2D, strategyRuns2D, runningSolve, solveElapsedMs, confirmingScheme, validatingLayout,
   lastConfirmSummary, onContinueAfterConfirm, onValidateAndRebuildLayout, onConfirmSelectedScheme2D,
@@ -820,4 +820,4 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = ({
       </div>
     </section>
   );
-};
+});

@@ -12,6 +12,7 @@ import com.example.cutdemotwo.contracts.jobs.OptimizationResult;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchJobSource;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import com.example.cutdemotwo.persistence.WorkbenchDraftStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -476,7 +477,8 @@ public class WorkbenchDraftService {
     }
 
     private <T> T withDraftLock(String draftId, Supplier<T> action) {
-        DraftLockEntry entry = draftLocks.compute(draftId, (k, existing) -> {
+        String lockKey = scopedDraftLockKey(TenantContext.currentTenantId(), draftId);
+        DraftLockEntry entry = draftLocks.compute(lockKey, (k, existing) -> {
             DraftLockEntry target = existing == null ? new DraftLockEntry() : existing;
             target.refs++;
             return target;
@@ -486,7 +488,7 @@ public class WorkbenchDraftService {
             return action.get();
         } finally {
             entry.lock.unlock();
-            draftLocks.computeIfPresent(draftId, (k, existing) -> {
+            draftLocks.computeIfPresent(lockKey, (k, existing) -> {
                 if (existing == entry) {
                     existing.refs--;
                     if (existing.refs <= 0) {
@@ -499,7 +501,8 @@ public class WorkbenchDraftService {
     }
 
     private int tryWithDraftLock(String draftId, java.util.function.IntSupplier action) {
-        DraftLockEntry entry = draftLocks.compute(draftId, (k, existing) -> {
+        String lockKey = scopedDraftLockKey(TenantContext.currentTenantId(), draftId);
+        DraftLockEntry entry = draftLocks.compute(lockKey, (k, existing) -> {
             DraftLockEntry target = existing == null ? new DraftLockEntry() : existing;
             target.refs++;
             return target;
@@ -516,7 +519,7 @@ public class WorkbenchDraftService {
             if (acquired) {
                 entry.lock.unlock();
             }
-            draftLocks.computeIfPresent(draftId, (k, existing) -> {
+            draftLocks.computeIfPresent(lockKey, (k, existing) -> {
                 if (existing == entry) {
                     existing.refs--;
                     if (existing.refs <= 0) {
@@ -528,7 +531,11 @@ public class WorkbenchDraftService {
         }
     }
 
-    /** Spring 定时滚动清理：按 draftId 粒度加锁将过期草案标态为 EXPIRED，并清除超过保留期的终态/过期条目。 */
+    private static String scopedDraftLockKey(String tenantId, String draftId) {
+        return TenantContext.normalizeTenantId(tenantId) + ":" + draftId;
+    }
+
+    /** Spring 定时滚动清理：遍历全租户并按 tenantId:draftId 粒度加锁将过期草案标态为 EXPIRED，清除超过保留期的终态/过期条目。 */
     @Scheduled(fixedDelayString = "${cutdemo.workbench.drafts.cleanup-interval-ms:300000}")
     public void scheduledCleanupExpiredDrafts() {
         try {
@@ -546,13 +553,22 @@ public class WorkbenchDraftService {
         long safeHours = Math.max(0L, customRetentionHours);
         long nowMs = clock.millis();
         long purgeBeforeMs = nowMs - safeHours * 3_600_000L;
-        List<String> candidateIds = draftStore.listCleanupCandidateIds(nowMs, purgeBeforeMs);
-        int affected = 0;
-        for (String candidateId : candidateIds) {
-            affected += tryWithDraftLock(candidateId,
-                    () -> draftStore.expireOrPurgeSingle(candidateId, nowMs, purgeBeforeMs));
+        List<String> tenants = draftStore.cleanupCandidateTenants();
+        if (tenants == null || tenants.isEmpty()) {
+            return 0;
         }
-        return affected;
+        int[] affected = {0};
+        for (String tenantId : tenants) {
+            String normalizedTenant = TenantContext.normalizeTenantId(tenantId);
+            TenantContext.runWithTenant(normalizedTenant, () -> {
+                List<String> candidateIds = draftStore.listCleanupCandidateIds(nowMs, purgeBeforeMs);
+                for (String candidateId : candidateIds) {
+                    affected[0] += tryWithDraftLock(candidateId,
+                            () -> draftStore.expireOrPurgeSingle(candidateId, nowMs, purgeBeforeMs));
+                }
+            });
+        }
+        return affected[0];
     }
 
     private boolean isIdempotentConfirmedReplay(WorkbenchSchemeDraft stored, String idemKey) {

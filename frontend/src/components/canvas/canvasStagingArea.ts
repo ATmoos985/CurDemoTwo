@@ -1,6 +1,12 @@
 import type { MutableRefObject } from 'react';
 import Konva from '../../vendor/konva';
-import { computeStagingLayout, round1, styleForDemand } from './canvasGeometry';
+import {
+  computeStagingLayout,
+  rollLocalToStagingWorldPos,
+  round1,
+  stagingWorldToRollLocalPos,
+  styleForDemand
+} from './canvasGeometry';
 import {
   computeSnappedRollPosition,
   createLabelUpdater,
@@ -211,17 +217,14 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
         e.cancelBubble = true;
         const p = propsRef.current;
         const ro = refs.rollOffsetRef.current;
-        let rawLocalX: number;
-        let rawLocalY: number;
-        if (p.vertical) {
-          rawLocalX = pieceGroup.x() - ro.x;
-          rawLocalY = pieceGroup.y() - ro.y;
-        } else {
-          const worldCx = pieceGroup.x() + item.width / 2;
-          const worldCy = pieceGroup.y() + item.height / 2;
-          rawLocalX = ro.y - worldCy - item.width / 2;
-          rawLocalY = worldCx - ro.x - item.height / 2;
-        }
+        const { x: rawLocalX, y: rawLocalY } = stagingWorldToRollLocalPos(
+          pieceGroup.x(),
+          pieceGroup.y(),
+          item.width,
+          item.height,
+          ro,
+          p.vertical
+        );
         const cx = rawLocalX + item.width / 2;
         const cy = rawLocalY + item.height / 2;
         const overRoll =
@@ -242,9 +245,9 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
             trimEdgesMm: p.trimEdgesMm,
             placedPieces: p.placedPieces
           });
-          if (p.vertical) {
-            pieceGroup.position({ x: snapped.x + ro.x, y: snapped.y + ro.y });
-          }
+          pieceGroup.position(
+            rollLocalToStagingWorldPos(snapped.x, snapped.y, item.width, item.height, ro, p.vertical)
+          );
           const check = validateRollPlacement(
             item.shape,
             item.width,
@@ -281,17 +284,14 @@ export function renderStagingArea(params: RenderStagingAreaParams): void {
 
         const p = propsRef.current;
         const ro = refs.rollOffsetRef.current;
-        let localX: number;
-        let localY: number;
-        if (p.vertical) {
-          localX = pieceGroup.x() - ro.x;
-          localY = pieceGroup.y() - ro.y;
-        } else {
-          const worldCx = pieceGroup.x() + item.width / 2;
-          const worldCy = pieceGroup.y() + item.height / 2;
-          localX = ro.y - worldCy - item.width / 2;
-          localY = worldCx - ro.x - item.height / 2;
-        }
+        const { x: localX, y: localY } = stagingWorldToRollLocalPos(
+          pieceGroup.x(),
+          pieceGroup.y(),
+          item.width,
+          item.height,
+          ro,
+          p.vertical
+        );
         const cx = localX + item.width / 2;
         const cy = localY + item.height / 2;
 

@@ -1103,7 +1103,14 @@ async function main() {
     return evaluation.passed ? 0 : 1;
 }
 
-const isEntrypoint = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1].replace(/\\/g, '/')}`).href;
+export function isMainEntrypoint(argv1 = process.argv[1], metaUrl = import.meta.url, platform = process.platform) {
+    if (!argv1) return false;
+    const lhs = path.resolve(argv1);
+    const rhs = path.resolve(fileURLToPath(metaUrl));
+    return platform === 'win32' ? lhs.toLowerCase() === rhs.toLowerCase() : lhs === rhs;
+}
+
+const isEntrypoint = isMainEntrypoint();
 if (isEntrypoint) {
     try {
         process.exitCode = await main();

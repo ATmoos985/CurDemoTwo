@@ -4,10 +4,12 @@
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -16,14 +18,22 @@ using cutkernel::jsonOpt;
 
 namespace {
 
+double jsonOptFinite(const json& j, const char* key, double def) {
+    double val = jsonOpt<double>(j, key, def);
+    if (!std::isfinite(val)) {
+        throw std::invalid_argument(std::string("Non-finite numeric value for ") + key);
+    }
+    return val;
+}
+
 std::vector<cutkernel::irregular::Point2D> parsePoints(const json& arr) {
     std::vector<cutkernel::irregular::Point2D> pts;
     if (!arr.is_array()) return pts;
     pts.reserve(arr.size());
     for (const auto& jp : arr) {
         cutkernel::irregular::Point2D p;
-        p.x = jsonOpt<double>(jp, "x", 0.0);
-        p.y = jsonOpt<double>(jp, "y", 0.0);
+        p.x = jsonOptFinite(jp, "x", 0.0);
+        p.y = jsonOptFinite(jp, "y", 0.0);
         pts.push_back(p);
     }
     return pts;
@@ -61,9 +71,9 @@ cutkernel::irregular::IrregularItemType parseItemType(const json& ji, double def
     cutkernel::irregular::IrregularItemType it;
     it.typeId = jsonOpt<int>(ji, "typeId", 0);
     it.qty = jsonOpt<int>(ji, "qty", 0);
-    it.netArea = jsonOpt<double>(ji, "netArea", 0.0);
-    it.minX = jsonOpt<double>(ji, "minX", 0.0);
-    it.maxX = jsonOpt<double>(ji, "maxX", defaultMaxX);
+    it.netArea = jsonOptFinite(ji, "netArea", 0.0);
+    it.minX = jsonOptFinite(ji, "minX", 0.0);
+    it.maxX = jsonOptFinite(ji, "maxX", defaultMaxX);
     it.useExplicitHardDefects = jsonOpt<bool>(ji, "useExplicitHardDefects", false);
     if (ji.contains("hardDefectIds") && ji["hardDefectIds"].is_array()) {
         for (const auto& hid : ji["hardDefectIds"]) {
@@ -72,11 +82,11 @@ cutkernel::irregular::IrregularItemType parseItemType(const json& ji, double def
     }
     it.patternMatchX = jsonOpt<bool>(ji, "patternMatchX", false);
     it.patternMatchY = jsonOpt<bool>(ji, "patternMatchY", false);
-    it.patternPeriodX = jsonOpt<double>(ji, "patternPeriodX", 0.0);
-    it.patternPeriodY = jsonOpt<double>(ji, "patternPeriodY", 0.0);
-    it.patternPhaseX = jsonOpt<double>(ji, "patternPhaseX", 0.0);
-    it.patternPhaseY = jsonOpt<double>(ji, "patternPhaseY", 0.0);
-    it.patternTolerance = jsonOpt<double>(ji, "patternTolerance", 1.0);
+    it.patternPeriodX = jsonOptFinite(ji, "patternPeriodX", 0.0);
+    it.patternPeriodY = jsonOptFinite(ji, "patternPeriodY", 0.0);
+    it.patternPhaseX = jsonOptFinite(ji, "patternPhaseX", 0.0);
+    it.patternPhaseY = jsonOptFinite(ji, "patternPhaseY", 0.0);
+    it.patternTolerance = jsonOptFinite(ji, "patternTolerance", 1.0);
     it.orientationGroupId = jsonOpt<std::string>(ji, "orientationGroupId", "");
     it.kitGroupId = jsonOpt<std::string>(ji, "kitGroupId", "");
     it.kitRatio = std::max(1, jsonOpt<int>(ji, "kitRatio", 1));
@@ -85,16 +95,16 @@ cutkernel::irregular::IrregularItemType parseItemType(const json& ji, double def
         for (const auto& jo : ji["orientations"]) {
             cutkernel::irregular::OrientationSpec ori;
             ori.angleDeg = jsonOpt<int>(jo, "angleDeg", 0);
-            ori.width = jsonOpt<double>(jo, "width", 0.0);
-            ori.height = jsonOpt<double>(jo, "height", 0.0);
+            ori.width = jsonOptFinite(jo, "width", 0.0);
+            ori.height = jsonOptFinite(jo, "height", 0.0);
             if (jo.contains("outer") && !jo["outer"].is_null()) {
                 ori.outer = parsePoints(jo["outer"]);
             }
             if (jo.contains("holes") && !jo["holes"].is_null()) {
                 ori.holes = parseRings(jo["holes"]);
             }
-            ori.anchorX = jsonOpt<double>(jo, "anchorX", 0.0);
-            ori.anchorY = jsonOpt<double>(jo, "anchorY", 0.0);
+            ori.anchorX = jsonOptFinite(jo, "anchorX", 0.0);
+            ori.anchorY = jsonOptFinite(jo, "anchorY", 0.0);
             it.orientations.push_back(std::move(ori));
         }
     }
@@ -120,8 +130,8 @@ cutkernel::irregular::IrregularRequest parseRequest(const json& j) {
     req.streamIncumbents = jsonOpt<bool>(j, "streamIncumbents", false);
     req.stagnationMs = jsonOpt<int64_t>(j, "stagnationMs", int64_t{0});
 
-    req.materialWidth = jsonOpt<double>(j, "materialWidth", 0.0);
-    req.materialHeight = jsonOpt<double>(j, "materialHeight", 0.0);
+    req.materialWidth = jsonOptFinite(j, "materialWidth", 0.0);
+    req.materialHeight = jsonOptFinite(j, "materialHeight", 0.0);
     if (j.contains("materialOuter") && !j["materialOuter"].is_null()) {
         req.materialOuter = parsePoints(j["materialOuter"]);
     }
@@ -129,19 +139,19 @@ cutkernel::irregular::IrregularRequest parseRequest(const json& j) {
         req.materialHoles = parseRings(j["materialHoles"]);
     }
 
-    req.trimLeft = jsonOpt<double>(j, "trimLeft", 0.0);
-    req.trimRight = jsonOpt<double>(j, "trimRight", 0.0);
-    req.trimTop = jsonOpt<double>(j, "trimTop", 0.0);
-    req.trimBottom = jsonOpt<double>(j, "trimBottom", 0.0);
-    req.pieceGap = jsonOpt<double>(j, "pieceGap", 0.0);
-    req.kerf = jsonOpt<double>(j, "kerf", 0.0);
-    req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
+    req.trimLeft = jsonOptFinite(j, "trimLeft", 0.0);
+    req.trimRight = jsonOptFinite(j, "trimRight", 0.0);
+    req.trimTop = jsonOptFinite(j, "trimTop", 0.0);
+    req.trimBottom = jsonOptFinite(j, "trimBottom", 0.0);
+    req.pieceGap = jsonOptFinite(j, "pieceGap", 0.0);
+    req.kerf = jsonOptFinite(j, "kerf", 0.0);
+    req.commonEdgeBonus = jsonOptFinite(j, "commonEdgeBonus", 0.0);
     req.preferRight = jsonOpt<bool>(j, "preferRight", false);
     req.preferBottom = jsonOpt<bool>(j, "preferBottom", false);
-    req.leadInMm = jsonOpt<double>(j, "leadInMm", 0.0);
-    req.thermalSpreadRadiusMm = jsonOpt<double>(j, "thermalSpreadRadiusMm", 0.0);
-    req.thermalPenaltyWeight = jsonOpt<double>(j, "thermalPenaltyWeight", 0.0);
-    req.microJointMinEdgeMm = jsonOpt<double>(j, "microJointMinEdgeMm", 0.0);
+    req.leadInMm = jsonOptFinite(j, "leadInMm", 0.0);
+    req.thermalSpreadRadiusMm = jsonOptFinite(j, "thermalSpreadRadiusMm", 0.0);
+    req.thermalPenaltyWeight = jsonOptFinite(j, "thermalPenaltyWeight", 0.0);
+    req.microJointMinEdgeMm = jsonOptFinite(j, "microJointMinEdgeMm", 0.0);
 
     req.exclusions = parseExclusions(j);
     req.itemTypes = parseItemTypes(j, req.materialWidth);
@@ -155,22 +165,22 @@ cutkernel::irregular::IrregularMultiBinRequest parseMultiBinRequest(const json& 
     req.timeLimitMs = jsonOpt<int64_t>(j, "timeLimitMs", int64_t{3000});
     req.threads = jsonOpt<int>(j, "threads", 0);
     req.strategy = jsonOpt<std::string>(j, "strategy", "REMNANT_FIRST");
-    req.pieceGap = jsonOpt<double>(j, "pieceGap", 0.0);
-    req.kerf = jsonOpt<double>(j, "kerf", 0.0);
-    req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
-    req.leadInMm = jsonOpt<double>(j, "leadInMm", 0.0);
-    req.thermalSpreadRadiusMm = jsonOpt<double>(j, "thermalSpreadRadiusMm", 0.0);
-    req.thermalPenaltyWeight = jsonOpt<double>(j, "thermalPenaltyWeight", 0.0);
-    req.microJointMinEdgeMm = jsonOpt<double>(j, "microJointMinEdgeMm", 0.0);
+    req.pieceGap = jsonOptFinite(j, "pieceGap", 0.0);
+    req.kerf = jsonOptFinite(j, "kerf", 0.0);
+    req.commonEdgeBonus = jsonOptFinite(j, "commonEdgeBonus", 0.0);
+    req.leadInMm = jsonOptFinite(j, "leadInMm", 0.0);
+    req.thermalSpreadRadiusMm = jsonOptFinite(j, "thermalSpreadRadiusMm", 0.0);
+    req.thermalPenaltyWeight = jsonOptFinite(j, "thermalPenaltyWeight", 0.0);
+    req.microJointMinEdgeMm = jsonOptFinite(j, "microJointMinEdgeMm", 0.0);
 
     if (j.contains("bins") && j["bins"].is_array()) {
         for (const auto& jb : j["bins"]) {
             cutkernel::irregular::IrregularBinSpec b;
             b.binId = jsonOpt<std::string>(jb, "binId", "");
-            b.width = jsonOpt<double>(jb, "width", 0.0);
-            b.height = jsonOpt<double>(jb, "height", 0.0);
+            b.width = jsonOptFinite(jb, "width", 0.0);
+            b.height = jsonOptFinite(jb, "height", 0.0);
             b.maxCopies = jsonOpt<int>(jb, "maxCopies", 1);
-            b.unitCost = jsonOpt<double>(jb, "unitCost", 0.0);
+            b.unitCost = jsonOptFinite(jb, "unitCost", 0.0);
             b.isRemnant = jsonOpt<bool>(jb, "isRemnant", false);
             b.priority = jsonOpt<int>(jb, "priority", 0);
             if (jb.contains("materialOuter") && !jb["materialOuter"].is_null()) {
@@ -179,10 +189,10 @@ cutkernel::irregular::IrregularMultiBinRequest parseMultiBinRequest(const json& 
             if (jb.contains("materialHoles") && !jb["materialHoles"].is_null()) {
                 b.materialHoles = parseRings(jb["materialHoles"]);
             }
-            b.trimLeft = jsonOpt<double>(jb, "trimLeft", 0.0);
-            b.trimRight = jsonOpt<double>(jb, "trimRight", 0.0);
-            b.trimTop = jsonOpt<double>(jb, "trimTop", 0.0);
-            b.trimBottom = jsonOpt<double>(jb, "trimBottom", 0.0);
+            b.trimLeft = jsonOptFinite(jb, "trimLeft", 0.0);
+            b.trimRight = jsonOptFinite(jb, "trimRight", 0.0);
+            b.trimTop = jsonOptFinite(jb, "trimTop", 0.0);
+            b.trimBottom = jsonOptFinite(jb, "trimBottom", 0.0);
             b.exclusions = parseExclusions(jb);
             req.bins.push_back(std::move(b));
         }
@@ -193,6 +203,7 @@ cutkernel::irregular::IrregularMultiBinRequest parseMultiBinRequest(const json& 
 
 json serializePlacements(const std::vector<cutkernel::irregular::PlacementOut>& placements) {
     json jp = json::array();
+    jp.get_ref<json::array_t&>().reserve(placements.size());
     for (const auto& p : placements) {
         jp.push_back({{"typeId", p.typeId}, {"x", p.x}, {"y", p.y}, {"angleDeg", p.angleDeg}});
     }
@@ -233,6 +244,7 @@ json serializeMultiBinResponse(const cutkernel::irregular::IrregularMultiBinResp
     }
 
     json ja = json::array();
+    ja.get_ref<json::array_t&>().reserve(res.allocations.size());
     for (const auto& a : res.allocations) {
         ja.push_back({
             {"binId", a.binId},

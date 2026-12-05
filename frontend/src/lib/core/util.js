@@ -79,28 +79,57 @@ export function toast(message, error = false) {
     }, error ? 6000 : 3000);
 }
 
+const ACTIVE_TENANT_STORAGE_KEY = 'cutplan.auth.tenantId';
+const TENANT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+function resolvePendingTenantId() {
+    if (typeof localStorage === 'undefined') return 'default';
+    try {
+        const raw = String(localStorage.getItem(ACTIVE_TENANT_STORAGE_KEY) || '').trim().toLowerCase();
+        if (!raw || raw === 'default') return 'default';
+        return TENANT_ID_PATTERN.test(raw) ? raw : 'default';
+    } catch {
+        return 'default';
+    }
+}
+
+function pendingStorageKey(slot) {
+    const baseKey = 'cutplan.app.pending.' + slot;
+    const tenantId = resolvePendingTenantId();
+    return tenantId === 'default' ? baseKey : `${tenantId}:${baseKey}`;
+}
+
 /**
  * 幂等写入：先落盘（含 Idempotency-Key）再发送；成功或确定被拒（400/401/403/409/422）后清除，
  * 网络中断等结果未知时保留，页面可用 pendingWrite + retryWrite 原样重发，避免重复记账。
  */
 export async function idempotentPost(slot, url, body) {
-    const key = 'cutplan.app.pending.' + slot;
-    const old = JSON.parse(localStorage.getItem(key) || 'null');
+    const key = pendingStorageKey(slot);
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    const old = storage ? JSON.parse(storage.getItem(key) || 'null') : null;
     if (old && JSON.stringify(old.body) !== JSON.stringify(body)) throw new Error('上次提交结果尚未确认，请先重试原操作或放弃后再提交新内容');
     const intent = old || {url, body, idempotencyKey: createUuid()};
-    localStorage.setItem(key, JSON.stringify(intent));
+    if (storage) storage.setItem(key, JSON.stringify(intent));
     return sendIntent(key, intent);
 }
-export const pendingWrite = slot => JSON.parse(localStorage.getItem('cutplan.app.pending.' + slot) || 'null');
-export function retryWrite(slot) { const key = 'cutplan.app.pending.' + slot, intent = JSON.parse(localStorage.getItem(key) || 'null'); return intent ? sendIntent(key, intent) : Promise.resolve(null); }
-export function dropWrite(slot) { localStorage.removeItem('cutplan.app.pending.' + slot); }
+export const pendingWrite = slot => (typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(pendingStorageKey(slot)) || 'null') : null);
+export function retryWrite(slot) {
+    if (typeof localStorage === 'undefined') return Promise.resolve(null);
+    const key = pendingStorageKey(slot), intent = JSON.parse(localStorage.getItem(key) || 'null');
+    return intent ? sendIntent(key, intent) : Promise.resolve(null);
+}
+export function dropWrite(slot) {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(pendingStorageKey(slot));
+}
 async function sendIntent(key, intent) {
     const {requestJSON: send} = await import('./api-request.js');
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
     try {
         const result = await send(intent.url, intent.body, {'Idempotency-Key': intent.idempotencyKey});
-        localStorage.removeItem(key); return result;
+        if (storage) storage.removeItem(key);
+        return result;
     } catch (e) {
-        if ([400, 401, 403, 409, 422].includes(e.httpStatus)) localStorage.removeItem(key);
+        if (storage && [400, 401, 403, 409, 422].includes(e.httpStatus)) storage.removeItem(key);
         throw e;
     }
 }

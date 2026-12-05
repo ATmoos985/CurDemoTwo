@@ -208,8 +208,12 @@ export function mountWorkbenchStage(
     }
 
     const hitShape = stage.getIntersection(stagePt);
+    const hitRollSheet = Boolean(
+      hitShape && refs.rollSheetRef?.current && hitShape === refs.rollSheetRef.current
+    );
     const batchMode = shouldUseFastBatch(propsRef.current.placedPieces);
-    const localDown = !hitShape && batchMode ? cam.stageToRollLocal(stagePt) : null;
+    const localDown =
+      (!hitShape || hitRollSheet) && batchMode ? cam.stageToRollLocal(stagePt) : null;
     const hitBatch = localDown
       ? hitTestBatchPieces(propsRef.current.placedPieces, localDown.x, localDown.y)
       : null;
@@ -222,7 +226,12 @@ export function mountWorkbenchStage(
         stagePt
       };
     }
-    if (isEmptyStage || hitBatch || isMiddle || (isLeft && curTool === 'move' && isEmptyStage)) {
+    if (
+      isEmptyStage ||
+      (hitBatch && !hitRollSheet) ||
+      isMiddle ||
+      (isLeft && curTool === 'move' && isEmptyStage)
+    ) {
       if (isEmptyStage && evt.button === 0) {
         propsRef.current.onSelectPiece?.(null);
         propsRef.current.onSelectLeftover?.(null);
@@ -356,13 +365,17 @@ export function mountWorkbenchStage(
   window.addEventListener('pointerup', onWindowPointerUp);
   window.addEventListener('pointercancel', onWindowPointerUp);
 
+  const isRollSheetOrEmpty = (hitShape: any) =>
+    !hitShape ||
+    (refs.rollSheetRef?.current != null && hitShape === refs.rollSheetRef.current);
+
   stage.on('click tap', () => {
     const p = propsRef.current;
     if (p.tool === 'measure' || p.tool === 'defect') return;
     if (!shouldUseFastBatch(p.placedPieces)) return;
     if (performance.now() - lastPointerSelectHandledAt < 120) return;
     const pt = stage.getPointerPosition();
-    if (!pt || stage.getIntersection(pt)) return;
+    if (!pt || !isRollSheetOrEmpty(stage.getIntersection(pt))) return;
     const local = cam.stageToRollLocal(pt);
     dispatchBatchPiecePointerAction('select', local, p);
   });
@@ -373,7 +386,8 @@ export function mountWorkbenchStage(
     e.evt.preventDefault();
     const pt = stage.getPointerPosition();
     const local = pt ? cam.stageToRollLocal(pt) : null;
-    if (pt && local && !stage.getIntersection(pt) && shouldUseFastBatch(p.placedPieces)) {
+    const hitShape = pt ? stage.getIntersection(pt) : null;
+    if (pt && local && isRollSheetOrEmpty(hitShape) && shouldUseFastBatch(p.placedPieces)) {
       const hit = dispatchBatchPiecePointerAction('contextmenu', local, p, {
         clientX: e.evt.clientX,
         clientY: e.evt.clientY
@@ -505,6 +519,7 @@ export function mountWorkbenchStage(
     refs.rollGroupsRef.current = [];
     refs.stagingGroupRef.current = null;
     refs.baseRollGroupRef.current = null;
+    if (refs.rollSheetRef) refs.rollSheetRef.current = null;
     refs.piecesRollGroupRef.current = null;
     refs.toolpathRollGroupRef.current = null;
     refs.dynamicRollGroupRef.current = null;

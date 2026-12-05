@@ -11,6 +11,8 @@ import {
 } from './lib.mjs';
 import { buildAuthHeaders, parseRunArgs } from './run.mjs';
 import { assertSafePort, parseGateArgs, buildJavaArgs, detectNativeSolvers, captureDataFingerprint, directoryFingerprint, sha256File, verifyDataFingerprint } from './gate.mjs';
+import { isMainEntrypoint as isCompareEntrypoint } from './cutkernel-compare.mjs';
+import { isMainEntrypoint as isIrregularCompareEntrypoint } from './cutkernel-irregular-compare.mjs';
 
 // Hashes of the exact request bodies sent in the earlier ad-hoc runs (02 and 05 notes), so results stay comparable.
 test('synthetic problems reproduce the request bodies of the earlier COPIES and -e runs', () => {
@@ -736,4 +738,51 @@ test('measure 结合服务可用引擎列表解析异形与带孔题目的预期
         metrics: { processingAreaMm2: 2.56e6, pieceAreaMm2: 0 }
     }, 150, { expectedEngine: 'cutkernel-irregular' });
     assert.equal(explicitOk.ok, true);
+});
+
+test('NK-B10: compare 脚本兼容相对路径与大小写差异的入口判断，且 measure 兜底缺失 shape.height', async () => {
+    const compareUrl = new URL('./cutkernel-compare.mjs', import.meta.url).href;
+    const irregularCompareUrl = new URL('./cutkernel-irregular-compare.mjs', import.meta.url).href;
+
+    assert.equal(isCompareEntrypoint('benchmark/cutkernel-compare.mjs', compareUrl), true);
+    assert.equal(isIrregularCompareEntrypoint('benchmark/cutkernel-irregular-compare.mjs', irregularCompareUrl), true);
+    assert.equal(isCompareEntrypoint('benchmark/other.mjs', compareUrl), false);
+    if (process.platform === 'win32') {
+        const abs = path.resolve('benchmark/cutkernel-compare.mjs');
+        const swappedCase = abs[0] === abs[0].toUpperCase() ? abs[0].toLowerCase() + abs.slice(1) : abs[0].toUpperCase() + abs.slice(1);
+        assert.equal(isCompareEntrypoint(swappedCase, compareUrl, 'win32'), true);
+    }
+
+    const helpCheck = await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, ['benchmark/cutkernel-compare.mjs', '--help'], { stdio: ['ignore', 'pipe', 'pipe'] });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', d => { stdout += d.toString(); });
+        child.stderr.on('data', d => { stderr += d.toString(); });
+        child.once('error', reject);
+        child.once('exit', code => resolve({ code, stdout, stderr }));
+    });
+    assert.equal(helpCheck.code, 0);
+    assert.match(helpCheck.stdout, /cutkernel-compare\.mjs/);
+
+    const contProblem = {
+        body: {
+            timeLimitSeconds: 5,
+            process: { feedMode: 'CONTINUOUS' },
+            parts: [{ id: 1, quantity: 2, shape: { kind: 'RECTANGLE', width: 100, height: 50 } }]
+        }
+    };
+    const measured = measure(contProblem, 200, {
+        status: 'FEASIBLE',
+        engine: 'cutkernel-guillotine',
+        elapsedMs: 10,
+        placements: [
+            { id: 1, x: 0, y: 120 },
+            { id: 2, x: 100, y: 80, shape: {} }
+        ],
+        cuts: [],
+        metrics: { processingAreaMm2: 10000, pieceAreaMm2: 10000 }
+    }, 15, { expectedEngine: 'cutkernel-guillotine' });
+    assert.equal(measured.ok, true);
+    assert.equal(measured.usedLengthMm, 120);
 });

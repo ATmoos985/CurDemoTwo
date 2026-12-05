@@ -79,3 +79,29 @@ export const useStudioStore = create<StudioState>()((...args) => ({
   ...createWorkbench1DSlice(initialContext)(...args),
   ...createDemandPoolSlice()(...args)
 }));
+
+/**
+ * 重置排料工作台全部运行时业务状态并按当前活动租户重载设置与自定义模板。
+ * 保留既有 action 方法引用不变，仅重置数据字段，供 selectors.ts 在切租户/登出时调用。
+ */
+export function resetStudioStoreState(): void {
+  const freshCtx = buildInitialContext();
+  useStudioStore.setState((prev) => {
+    const noopSet = (() => {}) as any;
+    const getPrev = () => prev;
+    const noopApi = {} as any;
+    const freshCombined = {
+      ...createWorkspaceSlice(freshCtx)(noopSet, getPrev, noopApi),
+      ...createTemplateSlice(freshCtx)(noopSet, getPrev, noopApi),
+      ...createWorkbench2DSlice(freshCtx)(noopSet, getPrev, noopApi),
+      ...createWorkbench1DSlice(freshCtx)(noopSet, getPrev, noopApi)
+    };
+    const dataPatch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(freshCombined)) {
+      if (typeof value !== 'function') {
+        dataPatch[key] = value;
+      }
+    }
+    return dataPatch as Partial<StudioState>;
+  });
+}

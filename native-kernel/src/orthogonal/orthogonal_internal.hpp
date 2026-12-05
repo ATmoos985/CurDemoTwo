@@ -63,6 +63,19 @@ struct Solution {
     double softPen = 0.0;
 };
 
+struct FreeRectScratch {
+    std::vector<Rect> next;
+    std::vector<uint8_t> dead;
+};
+
+inline void reportOrthoProgress(const OrthoContext& ctx, const Solution& sol) {
+    if (!ctx.progress || sol.pieces.empty()) return;
+    double usedMm = static_cast<double>(sol.usedH) / static_cast<double>(UNITS_PER_MM);
+    double totalArea = static_cast<double>(ctx.req.rollW) * static_cast<double>(ctx.req.rollH);
+    double utilPct = (totalArea > 0.0) ? (static_cast<double>(sol.area) * 100.0 / totalArea) : 0.0;
+    ctx.progress->reportIncumbent(static_cast<int>(sol.pieces.size()), usedMm, utilPct);
+}
+
 int64_t computeUsedH(const std::vector<PlacedItem>& pieces);
 
 bool isPlacementFeasible(const OrthoContext& ctx, int typeIdx, int64_t x, int64_t y,

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getStudioStoreState, useCuttingWorkbenchStore } from '../store/selectors';
 import type { StudioSettings } from '../store/studioSettings';
 import { resolveEffectiveConstraintPack } from '../store/constraintPackSettings';
@@ -103,7 +103,6 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
 
   const [showPath, setShowPath] = useState<boolean>(s.settings.showPath);
   const [showDimensions, setShowDimensions] = useState<boolean>(s.settings.showDimensions);
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const [selectedPieceIndex, setSelectedPieceIndex] = useState<number | null>(null);
   const [selectedLeftoverId, setSelectedLeftoverId] = useState<string | null>(null);
 
@@ -304,6 +303,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
   );
 
   const solver = useWorkbenchSolver({
+    activeDimension: s.activeDimension,
     activeDemands2D: s.activeDemands2D, activeAlgos, canvasMode: s.canvasMode, scenario2D: s.scenario2D,
     multiWidthsText2D: s.multiWidthsText2D, canvasWidthMm: s.canvasWidthMm, canvasLengthMm: s.canvasLengthMm,
     windowStartY2D: effectiveWindowStartY, pieceGapMm: s.pieceGapMm, trimStartMm: s.trimStartMm,
@@ -484,6 +484,59 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     materialControlRef
   });
 
+  const handleExpandLeftPane = useCallback(() => setLeftCollapsed(false), []);
+  const handleCollapseLeftPane = useCallback(() => setLeftCollapsed(true), []);
+  const handleExpandRightPane = useCallback(() => setRightCollapsed(false), []);
+  const handleCollapseRightPane = useCallback(() => setRightCollapsed(true), []);
+  const handleToggleVertical = useCallback(
+    () => s.updateStudioSettings({ ...s.settings, vertical: !s.settings.vertical }),
+    [s.updateStudioSettings, s.settings]
+  );
+  const handleToggleFilterLinkedOrdersOnly = useCallback(
+    () => setFilterLinkedOrdersOnly((v) => !v),
+    []
+  );
+  const handleToggleFilterMatchedOnly1D = useCallback(
+    () => setFilterMatchedOnly1D((v) => !v),
+    []
+  );
+  const handleClearConfirmSummary = useCallback(
+    () => solver.setLastConfirmSummary(null),
+    [solver.setLastConfirmSummary]
+  );
+  const handleOpenOverview = useCallback((tab: 'progress' | 'edit') => {
+    setOverviewTab(tab);
+    setOverviewModalOpen(true);
+  }, []);
+  const handleAddBlankDemand = useCallback(() => {
+    if (is2D) s.addBlankDemand2D();
+    else s.addSlitOrder();
+    setOverviewTab('edit');
+    setOverviewModalOpen(true);
+  }, [is2D, s.addBlankDemand2D, s.addSlitOrder]);
+  const handleQuickExportExcel1D = useCallback(
+    () => exportExcel1D(activeScheme1D),
+    [activeScheme1D]
+  );
+  const handleQuickExportCam = useCallback(
+    (kind: 'dxf' | 'nc') => exportCam2D(activeScheme2D, s.settings, kind, windowDefects2D),
+    [activeScheme2D, s.settings, windowDefects2D]
+  );
+  const handleExportMultiMaterialCsv = useCallback(
+    () => exportMultiMaterialCsv(s.multiMaterialSummary?.rawResponse),
+    [s.multiMaterialSummary]
+  );
+  const handleContinueAfterConfirm = useCallback(() => {
+    solver.setLastConfirmSummary(null);
+    if (is2D) s.clearSchemes2D();
+    else s.setSlitSchemes([]);
+    toast('已切回待排状态，可核对参数后继续排剩余需求');
+  }, [solver.setLastConfirmSummary, is2D, s.clearSchemes2D, s.setSlitSchemes]);
+  const handleFocusMaterialStep = useCallback(() => handleSelectWorkflowStep(2), [handleSelectWorkflowStep]);
+  const handleFocusDemandStep = useCallback(() => handleSelectWorkflowStep(1), [handleSelectWorkflowStep]);
+  const handleClearPendingConfirm = useCallback(() => guards.setPendingConfirm(null), [guards.setPendingConfirm]);
+  const handleCloseOverview = useCallback(() => setOverviewModalOpen(false), []);
+
   return (
     <WorkbenchWorkspaceView
       auth={auth}
@@ -510,7 +563,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
       onRestoreLocalDraft={handleRestoreLocalDraft}
       onIgnoreLocalDraft={handleIgnoreLocalDraft}
       pendingConfirm={guards.pendingConfirm}
-      onClearPendingConfirm={() => guards.setPendingConfirm(null)}
+      onClearPendingConfirm={handleClearPendingConfirm}
       topBarProps={{
         is2D, setActiveDimension: s.setActiveDimension, showWorkflowGuide, currentStage, stageHintText,
         onSelectWorkflowStep: handleSelectWorkflowStep, leftPaneRef, rightPaneRef, stripRef, materialControlRef,
@@ -534,12 +587,12 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         currentRoll1D, setSlitSpec: s.setSlitSpec, onRequestChangeMaterial1D: guards.handleRequestChangeMaterial1D
       }}
       sidebarProps={{
-        leftPaneRef, collapsed: leftCollapsed, onCollapse: () => setLeftCollapsed(true), is2D,
+        leftPaneRef, collapsed: leftCollapsed, onCollapse: handleCollapseLeftPane, is2D,
         demandSourceTab, setDemandSourceTab, filteredPoolFamilies, filteredClusters,
         loadedTaskId: s.loadedTaskId, loadedTaskName: s.loadedTaskName,
         slitLoadedTaskId: s.slitLoadedTaskId, slitLoadedTaskName: s.slitLoadedTaskName,
         loadDemandFamilyIntoWorkbench: guards.handleGuardedLoadFamily,
-        onClearConfirmSummary: () => solver.setLastConfirmSummary(null),
+        onClearConfirmSummary: handleClearConfirmSummary,
         quickCluster, quickCounts, setActiveClusterQuickId, setClusterCount: s.setClusterCount,
         loadClusterInto2D: guards.handleGuardedLoadCluster2D,
         loadClusterInto1D: guards.handleGuardedLoadCluster1D, overviewStats, demandRowsView,
@@ -553,33 +606,25 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         onTogglePinDemand: handleTogglePinDemand,
         onClearPinnedHighlight: clearPinnedHighlight,
         filterLinkedOrdersOnly,
-        onToggleFilterLinkedOrdersOnly: () => setFilterLinkedOrdersOnly((v) => !v),
-        onOpenOverview: (tab) => {
-          setOverviewTab(tab);
-          setOverviewModalOpen(true);
-        },
-        onAddBlankDemand: () => {
-          if (is2D) s.addBlankDemand2D();
-          else s.addSlitOrder();
-          setOverviewTab('edit');
-          setOverviewModalOpen(true);
-        }
+        onToggleFilterLinkedOrdersOnly: handleToggleFilterLinkedOrdersOnly,
+        onOpenOverview: handleOpenOverview,
+        onAddBlankDemand: handleAddBlankDemand
       }}
       centerProps={{
         auth, is2D, stripRef, boardRef, leftCollapsed, rightCollapsed,
-        onExpandLeftPane: () => setLeftCollapsed(false), onExpandRightPane: () => setRightCollapsed(false),
+        onExpandLeftPane: handleExpandLeftPane, onExpandRightPane: handleExpandRightPane,
         runningSolve: solver.runningSolve, hasExternalPlan: Boolean(externalPlanLoading || externalPlanBanner),
         hasConfirmedScheme, canvasMode: s.canvasMode, loadedTaskId: s.loadedTaskId,
         loadedTaskName: s.loadedTaskName, demandItemCount: s.activeDemands2D.length,
         demandPieceCount: overviewStats.uncut > 0 ? overviewStats.uncut : overviewStats.ordered,
         onRunSolve2D: solver.handleRunSolve2D, onSwitchRealOrder: handleSwitchRealOrder,
-        onFocusMaterialStep: () => handleSelectWorkflowStep(2),
-        onFocusDemandStep: () => handleSelectWorkflowStep(1),
+        onFocusMaterialStep: handleFocusMaterialStep,
+        onFocusDemandStep: handleFocusDemandStep,
         vertical: s.settings.vertical,
-        onToggleVertical: () => s.updateStudioSettings({ ...s.settings, vertical: !s.settings.vertical }),
+        onToggleVertical: handleToggleVertical,
         startCorner: s.settings.startCorner, showDimensions, setShowDimensions, showPath, setShowPath,
         selectedPieceIndex, setSelectedPieceIndex, selectedLeftoverId, setSelectedLeftoverId,
-        cursor, setCursor, activeScheme2D, schemes2D: s.schemes2D, bestUtil2D,
+        activeScheme2D, schemes2D: s.schemes2D, bestUtil2D,
         setActiveScheme2D: s.setActiveScheme2D, removeScheme2D: s.removeScheme2D,
         clearSchemes2D: s.clearSchemes2D, effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm,
         trimStartMm: effectiveTrimStartMm, trimEdgesMm: activeTrimEdgesMm2D, pieceGapMm: s.pieceGapMm, windowDefects2D,
@@ -591,7 +636,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         onTogglePinStrip1D: handleTogglePinStrip1D,
         onClearPinnedHighlight: clearPinnedHighlight,
         filterMatchedOnly1D,
-        onToggleFilterMatchedOnly1D: () => setFilterMatchedOnly1D((v) => !v),
+        onToggleFilterMatchedOnly1D: handleToggleFilterMatchedOnly1D,
         canUndo: boardEdit.canUndo, canRedo: boardEdit.canRedo,
         canRestoreOriginal: boardEdit.canRestoreOriginal, onUndo: boardEdit.handleUndoBoardEdit,
         onRedo: boardEdit.handleRedoBoardEdit, onRestoreOriginalPreview: boardEdit.handleRestoreOriginalPreview,
@@ -604,26 +649,21 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         solveElapsedMs: solver.solveElapsedMs, slitMaterialMode: s.slitMaterialMode,
         slitMotherWidthMm: s.slitMotherWidthMm, slitFixedLengthMm: s.slitFixedLengthMm,
         currentRoll1D, slitOrders: s.slitOrders, totalRolls1D, defectSchedules1D,
-        onRunSolve1D: solver.handleRunSolve1D, onQuickExportExcel1D: () => exportExcel1D(activeScheme1D)
+        onRunSolve1D: solver.handleRunSolve1D, onQuickExportExcel1D: handleQuickExportExcel1D
       }}
       rightProps={{
         getProbeRequest: solver.getProbeRequest,
-        auth, rightPaneRef, collapsed: rightCollapsed, onCollapse: () => setRightCollapsed(true), is2D,
+        auth, rightPaneRef, collapsed: rightCollapsed, onCollapse: handleCollapseRightPane, is2D,
         schemes2D: s.schemes2D, activeScheme2D, activeScheme1D, setActiveScheme2D: s.setActiveScheme2D,
         strategyRuns2D: s.strategyRuns2D, runningSolve: solver.runningSolve,
         solveElapsedMs: solver.solveElapsedMs, confirmingScheme: solver.confirmingScheme,
         validatingLayout: boardEdit.validatingLayout, lastConfirmSummary: solver.lastConfirmSummary,
-        onContinueAfterConfirm: () => {
-          solver.setLastConfirmSummary(null);
-          if (is2D) s.clearSchemes2D();
-          else s.setSlitSchemes([]);
-          toast('已切回待排状态，可核对参数后继续排剩余需求');
-        },
+        onContinueAfterConfirm: handleContinueAfterConfirm,
         onValidateAndRebuildLayout: boardEdit.handleValidateAndRebuildLayout,
         onConfirmSelectedScheme2D: solver.handleConfirmSelectedScheme2D,
         onConfirmSelectedScheme1D: solver.handleConfirmSelectedScheme1D,
-        onQuickExportCam: (kind) => exportCam2D(activeScheme2D, s.settings, kind, windowDefects2D),
-        onExportMultiMaterialCsv: () => exportMultiMaterialCsv(s.multiMaterialSummary?.rawResponse),
+        onQuickExportCam: handleQuickExportCam,
+        onExportMultiMaterialCsv: handleExportMultiMaterialCsv,
         onGenerateMultiMaterialDrafts: guards.handleGenerateMultiMaterialDrafts,
         generatingMultiMaterialDrafts: draftInbox.generatingBatch, activeDraftBlockedReason,
         onStopSolve: solver.handleStopSolve, onRunSolve2D: solver.handleRunSolve2D,
@@ -649,7 +689,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         activeSchemeExecutionSummary: activeSchemeExecution, activeTaskId
       }}
       overviewModalProps={{
-        open: overviewModalOpen, onClose: () => setOverviewModalOpen(false), overviewTab, setOverviewTab,
+        open: overviewModalOpen, onClose: handleCloseOverview, overviewTab, setOverviewTab,
         is2D, loadedTaskName: s.loadedTaskName, slitLoadedTaskName: s.slitLoadedTaskName,
         materialModel2D: s.materialModel2D, slitMaterialModel: s.slitMaterialModel,
         overviewStats, demandRowsView, taskSchemes, activeDemands2D: s.activeDemands2D,

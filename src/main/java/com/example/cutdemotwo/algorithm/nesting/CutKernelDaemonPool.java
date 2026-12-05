@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -225,6 +226,8 @@ public class CutKernelDaemonPool implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final CopyOnWriteArrayList<Thread> prewarmThreads = new CopyOnWriteArrayList<>();
     private final SolverTelemetryRecorder telemetry;
+    private final long readyHandshakeWaitMs;
+    private final boolean delegatesThreeArgToTwoArgOverride;
 
     public CutKernelDaemonPool() {
         this(SolverTelemetryRecorder.NOOP);
@@ -236,12 +239,32 @@ public class CutKernelDaemonPool implements AutoCloseable {
     }
 
     public CutKernelDaemonPool(SolverTelemetryRecorder telemetry) {
+        this(telemetry, READY_HANDSHAKE_WAIT_MS);
+    }
+
+    CutKernelDaemonPool(SolverTelemetryRecorder telemetry, long readyHandshakeWaitMs) {
         this.telemetry = telemetry == null ? SolverTelemetryRecorder.NOOP : telemetry;
+        this.readyHandshakeWaitMs = Math.max(100L, readyHandshakeWaitMs);
+        this.delegatesThreeArgToTwoArgOverride = computeDelegatesThreeArgToTwoArgOverride(getClass());
         LIVE_POOLS.add(new WeakReference<>(this));
         this.telemetry.registerDaemonPoolGauges("guillotine",
                 () -> liveSlotCount(KernelKind.GUILLOTINE), () -> idleSlotCount(KernelKind.GUILLOTINE));
         this.telemetry.registerDaemonPoolGauges("irregular",
                 () -> liveSlotCount(KernelKind.IRREGULAR), () -> idleSlotCount(KernelKind.IRREGULAR));
+    }
+
+    private static boolean computeDelegatesThreeArgToTwoArgOverride(Class<?> clazz) {
+        if (clazz == CutKernelDaemonPool.class) {
+            return false;
+        }
+        try {
+            Method twoArg = clazz.getMethod("execute", DaemonRequest.class, IncumbentStreamContext.IncumbentListener.class);
+            Method threeArg = clazz.getMethod("execute", DaemonRequest.class, LongFunction.class, IncumbentStreamContext.IncumbentListener.class);
+            return twoArg.getDeclaringClass() != CutKernelDaemonPool.class
+                    && threeArg.getDeclaringClass() == CutKernelDaemonPool.class;
+        } catch (NoSuchMethodException unexpected) {
+            return false;
+        }
     }
 
     /**
@@ -252,7 +275,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
             IncumbentStreamContext.IncumbentListener listener
     ) throws DaemonFallbackException, DaemonTimeoutException, IOException {
         Objects.requireNonNull(request, "request");
-        return execute(request, ignored -> request.requestJson(), listener);
+        return executeCore(request, ignored -> request.requestJson(), listener);
     }
 
     /**
@@ -266,6 +289,35 @@ public class CutKernelDaemonPool implements AutoCloseable {
     ) throws DaemonFallbackException, DaemonTimeoutException, IOException {
         Objects.requireNonNull(request, "request");
         Objects.requireNonNull(requestJsonForBudgetMs, "requestJsonForBudgetMs");
+        if (delegatesThreeArgToTwoArgOverride) {
+            ComputationCancellation.check();
+            CutKernelGuillotineEngine.incrementActiveProcesses();
+            try {
+                String effectiveJson = requestJsonForBudgetMs.apply(request.timeLimitMs());
+                DaemonRequest effectiveRequest = new DaemonRequest(
+                        request.kind(),
+                        request.executablePath(),
+                        request.memoryLimitMb(),
+                        request.maxPoolSize(),
+                        request.acquireWaitMs(),
+                        effectiveJson,
+                        request.timeLimitMs(),
+                        request.timeoutMarginMs(),
+                        request.streamIncumbents()
+                );
+                return this.execute(effectiveRequest, listener);
+            } finally {
+                CutKernelGuillotineEngine.decrementActiveProcesses();
+            }
+        }
+        return executeCore(request, requestJsonForBudgetMs, listener);
+    }
+
+    private String executeCore(
+            DaemonRequest request,
+            LongFunction<String> requestJsonForBudgetMs,
+            IncumbentStreamContext.IncumbentListener listener
+    ) throws DaemonFallbackException, DaemonTimeoutException, IOException {
         ComputationCancellation.check();
         String kindTag = request.kind().name().toLowerCase(Locale.ROOT);
         if (closed.get()) {
@@ -286,6 +338,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
         Semaphore semaphore = resolvePermitSemaphore(pool, poolLimit);
         acquirePermit(semaphore, request.acquireWaitMs());
 
+        CutKernelGuillotineEngine.incrementActiveProcesses();
         DaemonSlot slot = null;
         boolean returnToPool = false;
         try {
@@ -335,6 +388,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
                     destroySlot(pool, slot);
                 }
             }
+            CutKernelGuillotineEngine.decrementActiveProcesses();
             semaphore.release();
         }
     }
@@ -511,12 +565,21 @@ public class CutKernelDaemonPool implements AutoCloseable {
                         "--daemon 进程启动即退出 (exitCode=" + code + ")" + (err.isEmpty() ? "" : ": " + err));
             }
             if (!isScriptExecutable(executablePath)) {
-                awaitReadyBanner(pool, slot, READY_HANDSHAKE_WAIT_MS);
+                awaitReadyBanner(pool, slot, readyHandshakeWaitMs);
             }
             return slot;
         } catch (IOException startError) {
             throw new DaemonFallbackException("启动 --daemon 常驻进程失败，回退一次性进程模式", startError);
         }
+    }
+
+    void awaitReadyBannerForTest(KernelKind kind, Process process, long maxWaitMs) throws DaemonFallbackException {
+        KindPool pool = poolFor(kind);
+        DaemonSlot slot = new DaemonSlot(kind, "test-daemon", 256, process, slotSeq.getAndIncrement());
+        pool.liveSlots.add(slot);
+        pool.createdCount.incrementAndGet();
+        pool.lastPid.set(process.pid());
+        awaitReadyBanner(pool, slot, maxWaitMs);
     }
 
     private static boolean isScriptExecutable(String executablePath) {
@@ -532,13 +595,18 @@ public class CutKernelDaemonPool implements AutoCloseable {
             DaemonSlot slot,
             long maxWaitMs
     ) throws DaemonFallbackException {
-        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(100L, maxWaitMs));
+        long effectiveWaitMs = Math.max(100L, maxWaitMs);
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(effectiveWaitMs);
         try {
             while (true) {
                 ComputationCancellation.check();
                 long remainingNanos = deadlineNanos - System.nanoTime();
                 if (remainingNanos <= 0L) {
-                    return;
+                    String err = slot.stderrSummary();
+                    destroySlot(pool, slot);
+                    throw new DaemonFallbackException(
+                            "--daemon 就绪握手超时 (" + effectiveWaitMs + " ms)"
+                                    + (err.isEmpty() ? "" : "，stderr=" + err));
                 }
                 long pollMs = Math.min(IsolatedProcessRunner.DEFAULT_POLL_MILLIS,
                         Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
@@ -564,14 +632,25 @@ public class CutKernelDaemonPool implements AutoCloseable {
                 if (line.isEmpty()) {
                     continue;
                 }
+                String err = slot.stderrSummary();
                 try {
                     JsonNode node = JSON.readTree(line);
                     if (node != null && node.isObject() && "ready".equals(node.path("event").asText(""))) {
                         return;
                     }
-                } catch (Exception ignored) {
+                    destroySlot(pool, slot);
+                    throw new DaemonFallbackException(
+                            "--daemon 就绪握手返回非 ready 协议行: " + abbreviate(line)
+                                    + (err.isEmpty() ? "" : "，stderr=" + err));
+                } catch (DaemonFallbackException fallback) {
+                    throw fallback;
+                } catch (Exception parseEx) {
+                    destroySlot(pool, slot);
+                    throw new DaemonFallbackException(
+                            "--daemon 就绪握手输出非 JSON 协议行: " + abbreviate(line)
+                                    + (err.isEmpty() ? "" : "，stderr=" + err),
+                            parseEx);
                 }
-                return;
             }
         } catch (CancellationException cancelled) {
             destroySlot(pool, slot);

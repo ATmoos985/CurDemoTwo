@@ -59,6 +59,15 @@ inline int runDaemonLoop(ParseFn&& parseReq,
         try {
             auto j = nlohmann::json::parse(trimmed);
             if (j.is_object()) {
+                auto mbIt = j.find("multiBin");
+                bool isMulti = (mbIt != j.end() && mbIt->is_boolean() && mbIt->get<bool>())
+                            || (j.contains("bins") && j["bins"].is_array());
+                if (!isMulti) {
+                    auto siIt = j.find("streamIncumbents");
+                    if (siIt != j.end() && siIt->is_boolean()) {
+                        streamIncumbents = siIt->get<bool>();
+                    }
+                }
                 auto cmdIt = j.find("cmd");
                 if (cmdIt != j.end() && cmdIt->is_string()) {
                     const std::string cmd = cmdIt->get<std::string>();

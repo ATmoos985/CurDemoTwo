@@ -85,6 +85,48 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
   const [siblingDrafts, setSiblingDrafts] = useState<WorkbenchDraftDto[]>([]);
   const [draftClockTick, setDraftClockTick] = useState<number>(0);
   const deeplinkLoadedKeyRef = useRef<string>('');
+  const mountedRef = useRef<boolean>(true);
+  const catalogSeqRef = useRef<number>(0);
+  const catalogAbortRef = useRef<AbortController | null>(null);
+  const inFlightCatalogRef = useRef<{ seq: number; promise: Promise<DemandFamilySummary[]> } | null>(
+    null
+  );
+  const lastCatalogFetchedAtRef = useRef<number>(0);
+  const poolFamiliesRef = useRef<DemandFamilySummary[]>([]);
+  const taskExecSeqRef = useRef<number>(0);
+  const taskExecAbortRef = useRef<AbortController | null>(null);
+  const inFlightTaskExecRef = useRef<{
+    taskId: string;
+    seq: number;
+    promise: Promise<void>;
+  } | null>(null);
+  const lastTaskExecFetchedRef = useRef<{ taskId: string; at: number } | null>(null);
+
+  const activeDimensionRef = useRef(activeDimension);
+  const loadedTaskIdRef = useRef(loadedTaskId);
+  const slitLoadedTaskIdRef = useRef(slitLoadedTaskId);
+  const syncDemandFamilyProgressRef = useRef(syncDemandFamilyProgress);
+  const onDemandPoolLoadedRef = useRef(onDemandPoolLoaded);
+  activeDimensionRef.current = activeDimension;
+  loadedTaskIdRef.current = loadedTaskId;
+  slitLoadedTaskIdRef.current = slitLoadedTaskId;
+  syncDemandFamilyProgressRef.current = syncDemandFamilyProgress;
+  onDemandPoolLoadedRef.current = onDemandPoolLoaded;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      catalogSeqRef.current += 1;
+      taskExecSeqRef.current += 1;
+      catalogAbortRef.current?.abort();
+      catalogAbortRef.current = null;
+      taskExecAbortRef.current?.abort();
+      taskExecAbortRef.current = null;
+      inFlightCatalogRef.current = null;
+      inFlightTaskExecRef.current = null;
+    };
+  }, []);
 
   const syncExternalPlanBannerWithDraft = useCallback((updated: WorkbenchDraftDto) => {
     const updatedId = updated.draftId || updated.id;
@@ -169,7 +211,11 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
       return;
     }
     let cancelled = false;
-    fetchWorkbenchDrafts({ status: 'ALL', batchGroupId: groupId, page: 0, size: 50 })
+    const controller = new AbortController();
+    fetchWorkbenchDrafts(
+      { status: 'ALL', batchGroupId: groupId, page: 0, size: 50 },
+      { signal: controller.signal }
+    )
       .then((res) => {
         if (!cancelled) {
           setSiblingDrafts(res.items || []);
@@ -180,56 +226,182 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [externalPlanBanner?.batchGroupId, externalPlanBanner?.status, deeplinkNonce]);
 
-  const reloadReferenceData = async (explicitTaskId?: string | null) => {
-    const curTaskId =
-      explicitTaskId !== undefined
-        ? explicitTaskId
-        : activeDimension === '2D'
-        ? loadedTaskId
-        : slitLoadedTaskId;
-    const [rList, remList, famList, schList, repPage] = await Promise.all([
-      requestJSON('/api/v2/rolls').catch(() => []),
-      requestJSON('/api/v2/remnants').catch(() => []),
-      requestJSON('/api/v2/demand-pool').catch(() => []),
-      curTaskId
-        ? requestJSON(`/api/v2/schemes?taskId=${encodeURIComponent(curTaskId)}`).catch(() => [])
-        : Promise.resolve([]),
-      curTaskId
-        ? requestJSON(
-            `/api/v2/reconciliation/reports?limit=200&offset=0&taskId=${encodeURIComponent(
-              curTaskId
-            )}`
-          ).catch(() => ({ items: [] }))
-        : Promise.resolve({ items: [] })
-    ]);
-    setRolls(Array.isArray(rList) ? rList : []);
-    setRemnants(Array.isArray(remList) ? remList : []);
-    const fams: DemandFamilySummary[] = Array.isArray(famList) ? famList : [];
-    setPoolFamilies(fams);
-    setTaskSchemes(Array.isArray(schList) ? schList : []);
-    const repItems = Array.isArray(repPage?.items)
-      ? repPage.items
-      : Array.isArray(repPage)
-      ? repPage
-      : [];
-    setTaskReports(repItems);
-    if (curTaskId) {
-      const matched = fams.find((f) => f.id === curTaskId);
-      if (matched) {
-        syncDemandFamilyProgress(matched);
+  const loadBaseCatalogs = useCallback(
+    async (options?: { force?: boolean }): Promise<DemandFamilySummary[]> => {
+      if (!options?.force) {
+        if (inFlightCatalogRef.current) {
+          return inFlightCatalogRef.current.promise;
+        }
+        if (
+          lastCatalogFetchedAtRef.current > 0 &&
+          Date.now() - lastCatalogFetchedAtRef.current < 1500
+        ) {
+          return poolFamiliesRef.current;
+        }
       }
-      onDemandPoolLoaded();
-    }
-    return fams;
-  };
+
+      const seq = ++catalogSeqRef.current;
+      catalogAbortRef.current?.abort();
+      const controller = new AbortController();
+      catalogAbortRef.current = controller;
+
+      const task = (async () => {
+        try {
+          const [rList, remList, famList] = await Promise.all([
+            requestJSON('/api/v2/rolls', undefined, {}, { signal: controller.signal }).catch(
+              () => []
+            ),
+            requestJSON('/api/v2/remnants', undefined, {}, { signal: controller.signal }).catch(
+              () => []
+            ),
+            requestJSON('/api/v2/demand-pool', undefined, {}, { signal: controller.signal }).catch(
+              () => []
+            )
+          ]);
+          if (
+            !mountedRef.current ||
+            seq !== catalogSeqRef.current ||
+            controller.signal.aborted
+          ) {
+            return poolFamiliesRef.current;
+          }
+          setRolls(Array.isArray(rList) ? rList : []);
+          setRemnants(Array.isArray(remList) ? remList : []);
+          const fams: DemandFamilySummary[] = Array.isArray(famList) ? famList : [];
+          poolFamiliesRef.current = fams;
+          setPoolFamilies(fams);
+          lastCatalogFetchedAtRef.current = Date.now();
+          return fams;
+        } finally {
+          if (inFlightCatalogRef.current?.seq === seq) {
+            inFlightCatalogRef.current = null;
+          }
+          if (catalogAbortRef.current === controller) {
+            catalogAbortRef.current = null;
+          }
+        }
+      })();
+
+      inFlightCatalogRef.current = { seq, promise: task };
+      return task;
+    },
+    []
+  );
+
+  const loadTaskSchemesAndReports = useCallback(
+    async (curTaskId: string | null | undefined, options?: { force?: boolean }): Promise<void> => {
+      const cleanId = (curTaskId || '').trim();
+      if (!cleanId) {
+        taskExecSeqRef.current += 1;
+        taskExecAbortRef.current?.abort();
+        taskExecAbortRef.current = null;
+        inFlightTaskExecRef.current = null;
+        lastTaskExecFetchedRef.current = null;
+        setTaskSchemes([]);
+        setTaskReports([]);
+        return;
+      }
+
+      if (!options?.force) {
+        if (inFlightTaskExecRef.current && inFlightTaskExecRef.current.taskId === cleanId) {
+          return inFlightTaskExecRef.current.promise;
+        }
+        if (
+          lastTaskExecFetchedRef.current &&
+          lastTaskExecFetchedRef.current.taskId === cleanId &&
+          Date.now() - lastTaskExecFetchedRef.current.at < 1500
+        ) {
+          return;
+        }
+      }
+
+      const seq = ++taskExecSeqRef.current;
+      taskExecAbortRef.current?.abort();
+      const controller = new AbortController();
+      taskExecAbortRef.current = controller;
+
+      const task = (async () => {
+        try {
+          const [schList, repPage] = await Promise.all([
+            requestJSON(
+              `/api/v2/schemes?taskId=${encodeURIComponent(cleanId)}`,
+              undefined,
+              {},
+              { signal: controller.signal }
+            ).catch(() => []),
+            requestJSON(
+              `/api/v2/reconciliation/reports?limit=200&offset=0&taskId=${encodeURIComponent(
+                cleanId
+              )}`,
+              undefined,
+              {},
+              { signal: controller.signal }
+            ).catch(() => ({ items: [] }))
+          ]);
+          if (
+            !mountedRef.current ||
+            seq !== taskExecSeqRef.current ||
+            controller.signal.aborted
+          ) {
+            return;
+          }
+          setTaskSchemes(Array.isArray(schList) ? schList : []);
+          const repItems = Array.isArray(repPage?.items)
+            ? repPage.items
+            : Array.isArray(repPage)
+            ? repPage
+            : [];
+          setTaskReports(repItems);
+          lastTaskExecFetchedRef.current = { taskId: cleanId, at: Date.now() };
+        } finally {
+          if (inFlightTaskExecRef.current?.seq === seq) {
+            inFlightTaskExecRef.current = null;
+          }
+          if (taskExecAbortRef.current === controller) {
+            taskExecAbortRef.current = null;
+          }
+        }
+      })();
+
+      inFlightTaskExecRef.current = { taskId: cleanId, seq, promise: task };
+      return task;
+    },
+    []
+  );
+
+  const reloadReferenceData = useCallback(
+    async (explicitTaskId?: string | null) => {
+      const curTaskId =
+        explicitTaskId !== undefined
+          ? explicitTaskId
+          : activeDimensionRef.current === '2D'
+          ? loadedTaskIdRef.current
+          : slitLoadedTaskIdRef.current;
+      const [fams] = await Promise.all([
+        loadBaseCatalogs({ force: true }),
+        loadTaskSchemesAndReports(curTaskId, { force: true })
+      ]);
+      if (!mountedRef.current) return fams;
+      if (curTaskId) {
+        const matched = fams.find((f) => f.id === curTaskId);
+        if (matched) {
+          syncDemandFamilyProgressRef.current(matched);
+        }
+        onDemandPoolLoadedRef.current();
+      }
+      return fams;
+    },
+    [loadBaseCatalogs, loadTaskSchemesAndReports]
+  );
 
   useEffect(() => {
     syncTemplatesFromServer();
-    reloadReferenceData();
-  }, []);
+    loadBaseCatalogs({ force: false }).catch(() => {});
+  }, [loadBaseCatalogs]);
 
   // URL 深链统一载入：支持 #/workbench/:taskId、#/workbench?taskId=...&resultId=... 与 #/workbench?taskId=...&draftId=...
   useEffect(() => {
@@ -250,6 +422,7 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
     const hasExternalPlan = Boolean(cleanResultId || cleanDraftId);
     let cancelled = false;
     let finished = false;
+    const controller = new AbortController();
 
     const hydrateFromDeeplink = async () => {
       let draft: WorkbenchSchemeDraftDto | null = null;
@@ -265,7 +438,10 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
       try {
         if (cleanDraftId) {
           draft = await requestJSON(
-            '/api/v2/workbench/drafts/' + encodeURIComponent(cleanDraftId)
+            '/api/v2/workbench/drafts/' + encodeURIComponent(cleanDraftId),
+            undefined,
+            {},
+            { signal: controller.signal }
           );
           if (cancelled) return;
         }
@@ -276,7 +452,10 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
         if (effectiveTaskId) {
           try {
             const fam: DemandFamilySummary = await requestJSON(
-              '/api/v2/demand-pool/' + encodeURIComponent(effectiveTaskId)
+              '/api/v2/demand-pool/' + encodeURIComponent(effectiveTaskId),
+              undefined,
+              {},
+              { signal: controller.signal }
             );
             if (cancelled) return;
             if (fam?.id) {
@@ -285,7 +464,7 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
               onDemandPoolLoaded();
             }
           } catch (famErr: any) {
-            if (cancelled) return;
+            if (cancelled || famErr?.name === 'AbortError') return;
             if (!effectiveResultId && !cleanDraftId) {
               toast('加载需求族失败：' + (famErr?.message || '请求异常'), true);
               return;
@@ -307,7 +486,10 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
         }
 
         const context: WorkbenchResultContextDto = await requestJSON(
-          '/api/v2/workbench/results/' + encodeURIComponent(effectiveResultId) + '/context'
+          '/api/v2/workbench/results/' + encodeURIComponent(effectiveResultId) + '/context',
+          undefined,
+          {},
+          { signal: controller.signal }
         );
         if (cancelled) return;
 
@@ -322,7 +504,10 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
         if (!loadedFamily && inferredTaskId) {
           try {
             const fam: DemandFamilySummary = await requestJSON(
-              '/api/v2/demand-pool/' + encodeURIComponent(inferredTaskId)
+              '/api/v2/demand-pool/' + encodeURIComponent(inferredTaskId),
+              undefined,
+              {},
+              { signal: controller.signal }
             );
             if (cancelled) return;
             if (fam?.id) {
@@ -384,8 +569,13 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
           setExternalPlanError(null);
         }
 
-        reloadReferenceData(mapped.taskId || inferredTaskId || null).catch(() => {});
+        const resolvedTaskId = mapped.taskId || inferredTaskId || null;
+        Promise.all([
+          loadBaseCatalogs({ force: false }),
+          loadTaskSchemesAndReports(resolvedTaskId, { force: false })
+        ]).catch(() => {});
       } catch (err: any) {
+        if (cancelled || err?.name === 'AbortError') return;
         if (cancelled) return;
         const msg = '加载外部试排方案失败：' + (err?.message || '请确认链接有效或服务已就绪');
         if (draft) {
@@ -405,6 +595,7 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
 
     return () => {
       cancelled = true;
+      controller.abort();
       if (!finished && deeplinkLoadedKeyRef.current === deeplinkKey) {
         deeplinkLoadedKeyRef.current = '';
       }
@@ -413,31 +604,8 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
 
   useEffect(() => {
     const curTaskId = activeDimension === '2D' ? loadedTaskId : slitLoadedTaskId;
-    if (!curTaskId) {
-      setTaskSchemes([]);
-      setTaskReports([]);
-      return;
-    }
-    let cancelled = false;
-    Promise.all([
-      requestJSON(`/api/v2/schemes?taskId=${encodeURIComponent(curTaskId)}`).catch(() => []),
-      requestJSON(
-        `/api/v2/reconciliation/reports?limit=200&offset=0&taskId=${encodeURIComponent(curTaskId)}`
-      ).catch(() => ({ items: [] }))
-    ]).then(([schList, repPage]) => {
-      if (cancelled) return;
-      setTaskSchemes(Array.isArray(schList) ? schList : []);
-      const repItems = Array.isArray(repPage?.items)
-        ? repPage.items
-        : Array.isArray(repPage)
-        ? repPage
-        : [];
-      setTaskReports(repItems);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeDimension, loadedTaskId, slitLoadedTaskId]);
+    loadTaskSchemesAndReports(curTaskId, { force: false }).catch(() => {});
+  }, [activeDimension, loadedTaskId, slitLoadedTaskId, loadTaskSchemesAndReports]);
 
   const is2D = activeDimension === '2D';
   const activeSchemeDraftId = is2D ? activeScheme2D?.draftId : activeScheme1D?.draftId;
@@ -449,7 +617,8 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
     if (!activeSchemeDraftId || activeSchemeConfirmedId || externalPlanLoading) return;
     if (externalPlanBanner && externalPlanBanner.draftId === activeSchemeDraftId) return;
     let cancelled = false;
-    fetchWorkbenchDraft(activeSchemeDraftId)
+    const controller = new AbortController();
+    fetchWorkbenchDraft(activeSchemeDraftId, { signal: controller.signal })
       .then((latest) => {
         if (cancelled) return;
         const mapped = mapResultContextToWorkbenchPlan(null, latest as WorkbenchSchemeDraftDto, null);
@@ -458,6 +627,7 @@ export function useWorkbenchDataAndDeeplink(params: UseWorkbenchDataAndDeeplinkP
       .catch(() => {});
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [activeSchemeDraftId, activeSchemeConfirmedId, externalPlanLoading, externalPlanBanner?.draftId]);
 

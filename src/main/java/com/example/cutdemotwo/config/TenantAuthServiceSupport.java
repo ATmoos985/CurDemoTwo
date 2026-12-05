@@ -6,9 +6,11 @@ import com.example.cutdemotwo.config.AuthService.UserAccount;
 import com.example.cutdemotwo.config.SecurityCredentialStore.RefreshRotationOutcome;
 import com.example.cutdemotwo.config.SecurityCredentialStore.RefreshRotationStatus;
 import com.example.cutdemotwo.config.SecurityCredentialStore.RefreshTokenRecord;
+import com.example.cutdemotwo.config.SecurityCredentialStore.TenantInviteAcceptanceResult;
 import com.example.cutdemotwo.config.SecurityCredentialStore.TenantInviteRecord;
 import com.example.cutdemotwo.config.SecurityCredentialStore.TenantMembershipRecord;
 import com.example.cutdemotwo.config.SecurityCredentialStore.TenantRecord;
+import com.example.cutdemotwo.config.SecurityCredentialStore.TenantRegistrationResult;
 import com.example.cutdemotwo.config.SecurityCredentialStore.UserRecord;
 import com.example.cutdemotwo.config.TenantAuthModels.CreateTenantResult;
 import com.example.cutdemotwo.config.TenantAuthModels.IssuedRefreshToken;
@@ -92,7 +94,14 @@ final class TenantAuthServiceSupport {
                         PasswordHasher.hash("demo123"), true, 1L, nowMs, nowMs, null, nowMs
                 );
                 store.createUserIfAbsent(demo);
-                ensureUserDefaultMembershipIfNone(demo);
+                store.ensureTenantMembership(new TenantMembershipRecord(
+                        AuthContext.DEFAULT_TENANT_ID,
+                        demo.username(),
+                        demo.role(),
+                        demo.roles(),
+                        demo.customPermissions(),
+                        demo.createdAt()
+                ));
             }
             store.ensureSuperAdminFlag(AuthService.SUPER_ADMIN_USERNAME, nowMs);
             return;
@@ -149,23 +158,20 @@ final class TenantAuthServiceSupport {
         ));
     }
 
-    void ensureUserDefaultMembershipIfNone(UserRecord user) {
-        ensureDefaultTenantExists();
-        if (store.listUserMemberships(user.username()).isEmpty()) {
+    Optional<ResolvedTenantAuthority> resolvePrimaryAuthority(UserRecord user) {
+        List<TenantMembershipRecord> memberships = store.listUserMemberships(user.username());
+        if (memberships.isEmpty() && user.superAdmin()) {
+            ensureDefaultTenantExists();
             store.ensureTenantMembership(new TenantMembershipRecord(
                     AuthContext.DEFAULT_TENANT_ID,
                     user.username(),
-                    user.role(),
-                    user.roles(),
-                    user.customPermissions(),
+                    AuthContext.ROLE_ADMIN,
+                    List.of(AuthContext.ROLE_ADMIN),
+                    null,
                     user.createdAt()
             ));
+            memberships = store.listUserMemberships(user.username());
         }
-    }
-
-    Optional<ResolvedTenantAuthority> resolvePrimaryAuthority(UserRecord user) {
-        ensureUserDefaultMembershipIfNone(user);
-        List<TenantMembershipRecord> memberships = store.listUserMemberships(user.username());
         for (TenantMembershipRecord m : memberships) {
             if (AuthContext.DEFAULT_TENANT_ID.equals(m.tenantId())) {
                 Optional<ResolvedTenantAuthority> auth = resolveAuthorityForTenant(user, m.tenantId(), false);
@@ -201,11 +207,22 @@ final class TenantAuthServiceSupport {
             }
             Optional<TenantMembershipRecord> membership = store.findTenantMembership(tenantId, user.username());
             if (membership.isEmpty()) {
-                if (!allowLegacyDefaultFallback || !store.listUserMemberships(user.username()).isEmpty()) {
+                if (!allowLegacyDefaultFallback || !user.superAdmin() || !store.listUserMemberships(user.username()).isEmpty()) {
                     return Optional.empty();
                 }
             }
             String tenantName = tenantOpt.map(TenantRecord::name).orElse(DEFAULT_TENANT_NAME);
+            if (!user.superAdmin() && membership.isPresent()) {
+                TenantMembershipRecord m = membership.get();
+                return Optional.of(new ResolvedTenantAuthority(
+                        tenantId,
+                        tenantName,
+                        m.role(),
+                        m.roles(),
+                        m.effectivePermissions(false),
+                        false
+                ));
+            }
             return Optional.of(new ResolvedTenantAuthority(
                     tenantId,
                     tenantName,
@@ -252,41 +269,45 @@ final class TenantAuthServiceSupport {
         long nowMs = clock.millis();
         String tenantId = generateUniqueTenantSlug(cleanTenantName);
 
-        UserRecord user = store.createUser(new UserRecord(
-                cleanUsername,
-                cleanDisplay,
-                AuthContext.ROLE_ADMIN,
-                PasswordHasher.hash(password),
-                true,
-                1L,
-                nowMs,
-                nowMs,
-                nowMs,
-                nowMs,
-                false,
-                List.of(AuthContext.ROLE_ADMIN),
-                null,
-                null,
-                null,
-                false
-        ));
-        TenantRecord tenant = store.createTenant(new TenantRecord(
-                tenantId,
-                cleanTenantName,
-                cleanIndustryPack,
-                "FREE",
-                "ACTIVE",
-                nowMs,
-                nowMs
-        ));
-        store.upsertTenantMembership(new TenantMembershipRecord(
-                tenant.id(),
-                user.username(),
-                AuthContext.ROLE_ADMIN,
-                List.of(AuthContext.ROLE_ADMIN),
-                null,
-                nowMs
-        ));
+        TenantRegistrationResult registered = store.registerTenantAndOwner(
+                new UserRecord(
+                        cleanUsername,
+                        cleanDisplay,
+                        AuthContext.ROLE_ADMIN,
+                        PasswordHasher.hash(password),
+                        true,
+                        1L,
+                        nowMs,
+                        nowMs,
+                        nowMs,
+                        nowMs,
+                        false,
+                        List.of(AuthContext.ROLE_ADMIN),
+                        null,
+                        null,
+                        null,
+                        false
+                ),
+                new TenantRecord(
+                        tenantId,
+                        cleanTenantName,
+                        cleanIndustryPack,
+                        "FREE",
+                        "ACTIVE",
+                        nowMs,
+                        nowMs
+                ),
+                new TenantMembershipRecord(
+                        tenantId,
+                        cleanUsername,
+                        AuthContext.ROLE_ADMIN,
+                        List.of(AuthContext.ROLE_ADMIN),
+                        null,
+                        nowMs
+                )
+        );
+        UserRecord user = registered.user();
+        TenantRecord tenant = registered.tenant();
         ResolvedTenantAuthority authority = new ResolvedTenantAuthority(
                 tenant.id(),
                 tenant.name(),
@@ -398,7 +419,7 @@ final class TenantAuthServiceSupport {
         if (!user.enabled()) {
             throw new SecurityException("账号已被禁用");
         }
-        ResolvedTenantAuthority authority = resolveAuthorityForTenant(user, normalizedTenant, true)
+        ResolvedTenantAuthority authority = resolveAuthorityForTenant(user, normalizedTenant, false)
                 .orElseThrow(() -> new SecurityException("您不是目标工作区 " + normalizedTenant + " 的成员，无权切换"));
         return issueLoginWithNewRefresh(user, authority);
     }
@@ -488,19 +509,6 @@ final class TenantAuthServiceSupport {
         }
         String cleanCode = inviteCode.trim();
         long nowMs = clock.millis();
-        TenantInviteRecord preview = store.findTenantInvite(cleanCode)
-                .orElseThrow(() -> new IllegalArgumentException("邀请链接不存在或无效"));
-        TenantRecord tenant = store.findTenant(preview.tenantId())
-                .orElseThrow(() -> new IllegalStateException("目标工作区不存在"));
-        if (!"ACTIVE".equalsIgnoreCase(tenant.status())) {
-            throw new IllegalStateException("目标工作区未启用");
-        }
-        if (preview.usedBy() != null || preview.usedAt() != null) {
-            throw new IllegalStateException("该邀请链接已被使用");
-        }
-        if (preview.expiresAt() <= nowMs) {
-            throw new IllegalStateException("该邀请链接已过期");
-        }
 
         boolean existingUserFlow = authenticatedUsername != null
                 && !authenticatedUsername.isBlank()
@@ -509,64 +517,23 @@ final class TenantAuthServiceSupport {
 
         if (existingUserFlow) {
             String cleanAuthUser = authenticatedUsername.trim();
-            UserRecord existingUser = store.findUser(cleanAuthUser)
-                    .orElseThrow(() -> new IllegalArgumentException("当前登录账号不存在"));
-            if (!existingUser.enabled()) {
-                throw new IllegalStateException("当前账号已被禁用");
-            }
-            if (store.findTenantMembership(preview.tenantId(), existingUser.username()).isPresent()) {
-                throw new IllegalStateException("您已是该工作区成员，无需重复加入");
-            }
-            TenantInviteRecord consumed = store.consumeTenantInvite(cleanCode, existingUser.username(), nowMs);
-            store.upsertTenantMembership(new TenantMembershipRecord(
-                    consumed.tenantId(),
-                    existingUser.username(),
-                    consumed.role(),
-                    List.of(consumed.role()),
-                    null,
-                    nowMs
-            ));
-            ResolvedTenantAuthority authority = resolveAuthorityForTenant(existingUser, consumed.tenantId(), false)
-                    .orElseThrow(() -> new IllegalStateException("工作区成员权限初始化失败"));
-            return issueLoginWithNewRefresh(existingUser, authority);
+            TenantInviteAcceptanceResult accepted = store.acceptTenantInviteForExistingUser(cleanCode, cleanAuthUser, nowMs);
+            ResolvedTenantAuthority authority = resolveAuthorityForTenant(
+                    accepted.user(), accepted.invite().tenantId(), false
+            ).orElseThrow(() -> new IllegalStateException("工作区成员权限初始化失败"));
+            return issueLoginWithNewRefresh(accepted.user(), authority);
         }
 
         String cleanUsername = requireValidUsername(newUsername);
         String cleanDisplay = (displayName == null || displayName.isBlank()) ? cleanUsername : displayName.trim();
         requireValidPassword(password);
-        if (store.findUser(cleanUsername).isPresent()) {
-            throw new IllegalStateException("用户名已存在，请先登录后再接受邀请：" + cleanUsername);
-        }
-        TenantInviteRecord consumed = store.consumeTenantInvite(cleanCode, cleanUsername, nowMs);
-        UserRecord createdUser = store.createUser(new UserRecord(
-                cleanUsername,
-                cleanDisplay,
-                consumed.role(),
-                PasswordHasher.hash(password),
-                true,
-                1L,
-                nowMs,
-                nowMs,
-                nowMs,
-                nowMs,
-                false,
-                List.of(consumed.role()),
-                null,
-                null,
-                null,
-                false
-        ));
-        store.upsertTenantMembership(new TenantMembershipRecord(
-                consumed.tenantId(),
-                createdUser.username(),
-                consumed.role(),
-                List.of(consumed.role()),
-                null,
-                nowMs
-        ));
-        ResolvedTenantAuthority authority = resolveAuthorityForTenant(createdUser, consumed.tenantId(), false)
-                .orElseThrow(() -> new IllegalStateException("工作区成员权限初始化失败"));
-        return issueLoginWithNewRefresh(createdUser, authority);
+        TenantInviteAcceptanceResult accepted = store.acceptTenantInviteForNewUser(
+                cleanCode, cleanUsername, cleanDisplay, PasswordHasher.hash(password), nowMs
+        );
+        ResolvedTenantAuthority authority = resolveAuthorityForTenant(
+                accepted.user(), accepted.invite().tenantId(), false
+        ).orElseThrow(() -> new IllegalStateException("工作区成员权限初始化失败"));
+        return issueLoginWithNewRefresh(accepted.user(), authority);
     }
 
     CreateTenantResult createAdditionalTenant(String username, String tenantName, String industryPackId) {
@@ -584,23 +551,25 @@ final class TenantAuthServiceSupport {
         }
         long nowMs = clock.millis();
         String tenantId = generateUniqueTenantSlug(cleanTenantName);
-        TenantRecord created = store.createTenant(new TenantRecord(
-                tenantId,
-                cleanTenantName,
-                cleanIndustryPack,
-                "FREE",
-                "ACTIVE",
-                nowMs,
-                nowMs
-        ));
-        store.upsertTenantMembership(new TenantMembershipRecord(
-                created.id(),
-                user.username(),
-                AuthContext.ROLE_ADMIN,
-                List.of(AuthContext.ROLE_ADMIN),
-                null,
-                nowMs
-        ));
+        TenantRecord created = store.createTenantWithMembership(
+                new TenantRecord(
+                        tenantId,
+                        cleanTenantName,
+                        cleanIndustryPack,
+                        "FREE",
+                        "ACTIVE",
+                        nowMs,
+                        nowMs
+                ),
+                new TenantMembershipRecord(
+                        tenantId,
+                        user.username(),
+                        AuthContext.ROLE_ADMIN,
+                        List.of(AuthContext.ROLE_ADMIN),
+                        null,
+                        nowMs
+                )
+        );
         ResolvedTenantAuthority authority = new ResolvedTenantAuthority(
                 created.id(),
                 created.name(),
@@ -630,7 +599,7 @@ final class TenantAuthServiceSupport {
         UserRecord user = userOpt.get();
         List<TenantMembershipRecord> memberships = store.listUserMemberships(user.username());
         if (memberships.isEmpty()) {
-            return List.of(defaultTenantSummary(user.role()));
+            return user.superAdmin() ? List.of(defaultTenantSummary(user.role())) : List.of();
         }
         List<TenantSummary> result = new ArrayList<>();
         for (TenantMembershipRecord m : memberships) {
@@ -640,10 +609,12 @@ final class TenantAuthServiceSupport {
                 if (!"ACTIVE".equalsIgnoreCase(t.status())) {
                     continue;
                 }
-                String effectiveRole = AuthContext.DEFAULT_TENANT_ID.equals(t.id()) ? user.role() : m.role();
+                String effectiveRole = (AuthContext.DEFAULT_TENANT_ID.equals(t.id()) && user.superAdmin())
+                        ? AuthContext.ROLE_ADMIN : m.role();
                 result.add(new TenantSummary(t.id(), t.name(), effectiveRole, t.industryPackId(), t.planTier()));
             } else if (AuthContext.DEFAULT_TENANT_ID.equals(m.tenantId())) {
-                result.add(defaultTenantSummary(user.role()));
+                String effectiveRole = user.superAdmin() ? AuthContext.ROLE_ADMIN : m.role();
+                result.add(defaultTenantSummary(effectiveRole));
             }
         }
         return List.copyOf(result);
@@ -680,8 +651,9 @@ final class TenantAuthServiceSupport {
                 continue;
             }
             UserRecord u = userOpt.get();
-            String effectiveRole = AuthContext.DEFAULT_TENANT_ID.equals(normalized) ? u.role() : m.role();
-            List<String> effectiveRoles = AuthContext.DEFAULT_TENANT_ID.equals(normalized) ? u.roles() : m.roles();
+            boolean isDefaultSuperAdmin = AuthContext.DEFAULT_TENANT_ID.equals(normalized) && u.superAdmin();
+            String effectiveRole = isDefaultSuperAdmin ? AuthContext.ROLE_ADMIN : m.role();
+            List<String> effectiveRoles = isDefaultSuperAdmin ? List.of(AuthContext.ROLE_ADMIN) : m.roles();
             views.add(new TenantMemberView(
                     normalized,
                     u.username(),

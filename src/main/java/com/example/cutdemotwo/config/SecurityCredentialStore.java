@@ -239,6 +239,19 @@ public interface SecurityCredentialStore {
             RefreshTokenRecord replacementToken
     ) {}
 
+    record TenantRegistrationResult(
+            UserRecord user,
+            TenantRecord tenant,
+            TenantMembershipRecord membership
+    ) {}
+
+    record TenantInviteAcceptanceResult(
+            TenantInviteRecord invite,
+            TenantRecord tenant,
+            UserRecord user,
+            TenantMembershipRecord membership
+    ) {}
+
     long countUsers();
 
     Optional<UserRecord> findUser(String username);
@@ -344,6 +357,30 @@ public interface SecurityCredentialStore {
     List<TenantInviteRecord> listTenantInvites(String tenantId);
 
     TenantInviteRecord consumeTenantInvite(String inviteCode, String usedBy, long nowEpochMs);
+
+    TenantRegistrationResult registerTenantAndOwner(
+            UserRecord user,
+            TenantRecord tenant,
+            TenantMembershipRecord membership
+    );
+
+    TenantInviteAcceptanceResult acceptTenantInviteForExistingUser(
+            String inviteCode,
+            String username,
+            long nowEpochMs
+    );
+
+    TenantInviteAcceptanceResult acceptTenantInviteForNewUser(
+            String inviteCode,
+            String username,
+            String displayName,
+            String passwordHash,
+            long nowEpochMs
+    );
+
+    TenantRecord createTenantWithMembership(TenantRecord tenant, TenantMembershipRecord membership);
+
+    UserRecord createUserWithMembership(UserRecord user, TenantMembershipRecord membership);
 
     RefreshTokenRecord createRefreshToken(RefreshTokenRecord token);
 

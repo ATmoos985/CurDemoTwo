@@ -9,6 +9,7 @@ import com.example.cutdemotwo.business.exports.ExportNotFoundException;
 import com.example.cutdemotwo.business.exports.ProductionReportService;
 import com.example.cutdemotwo.business.exports.SlittingExportService;
 import com.example.cutdemotwo.config.TraceIdFilter;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import com.example.cutdemotwo.controller.GlobalApiExceptionHandler.ApiError;
 import org.slf4j.MDC;
 import org.springframework.http.ContentDisposition;
@@ -102,8 +103,24 @@ public class ExportController {
 
     @PostMapping("/batch-zip")
     public ResponseEntity<StreamingResponseBody> exportBatchZip(@RequestBody BatchExportRequest request) {
+        String tenantId = TenantContext.currentTenantId();
         PreparedBatch prepared = batchExportService.prepareBatch(request);
-        StreamingResponseBody body = outputStream -> batchExportService.streamZip(prepared, outputStream);
+        StreamingResponseBody body = outputStream -> {
+            String previousTenant = TenantContext.currentTenantId();
+            String previousMdc = MDC.get(TenantContextBridgeFilter.MDC_TENANT_KEY);
+            TenantContext.setCurrentTenantId(tenantId);
+            MDC.put(TenantContextBridgeFilter.MDC_TENANT_KEY, tenantId);
+            try {
+                batchExportService.streamZip(prepared, outputStream);
+            } finally {
+                TenantContext.setCurrentTenantId(previousTenant);
+                if (previousMdc == null) {
+                    MDC.remove(TenantContextBridgeFilter.MDC_TENANT_KEY);
+                } else {
+                    MDC.put(TenantContextBridgeFilter.MDC_TENANT_KEY, previousMdc);
+                }
+            }
+        };
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("application/zip"));
         headers.setContentDisposition(ContentDisposition.attachment()

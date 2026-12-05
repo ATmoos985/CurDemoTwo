@@ -31,6 +31,32 @@ IrregularResponse solvePrepared(PreparedContext& ctx, NfpCache& nfp, cutkernel::
     res.sanitizedPartsCount = ctx.sanitizedCount;
     ctx.progress = std::make_shared<SolveProgressMonitor>(
         ctx.startTime, ctx.deadline, ctx.req.stagnationMs, ctx.req.streamIncumbents, std::move(onIncumbent));
+    const bool validUsableArea =
+        !ctx.matOuter.empty() &&
+        ctx.matW64 > 0 && ctx.matH64 > 0 &&
+        ctx.matAreaMm2 > 1e-6 &&
+        ctx.trimRightX64 > ctx.trimLeft64 &&
+        ctx.maxY64 > ctx.minY64;
+    bool hasPositiveTrimmedPoly = false;
+    if (validUsableArea) {
+        if (ctx.isRectMaterial) {
+            hasPositiveTrimmedPoly = true;
+        } else {
+            auto trimmed = Clipper2Lib::Intersect(
+                {ctx.matOuter},
+                {rectPath64(ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ctx.maxY64)},
+                Clipper2Lib::FillRule::NonZero);
+            double area = 0.0;
+            for (const auto& p : trimmed) area += std::abs(Clipper2Lib::Area(p));
+            hasPositiveTrimmedPoly = (area > 1e-3);
+        }
+    }
+    if (!validUsableArea || !hasPositiveTrimmedPoly) {
+        res.status = "NO_SOLUTION";
+        res.message = "Invalid or zero usable plate area";
+        res.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - ctx.startTime).count();
+        return res;
+    }
     if (ctx.itemTypes.empty() || ctx.totalRequested <= 0) {
         res.status = "FEASIBLE";
         res.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - ctx.startTime).count();
@@ -312,6 +338,8 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
     double ceScale = useCommonEdge ? (1.0 + std::min(5.0, ctx.req.commonEdgeBonus) * 0.2) : 1.0;
     int maxCandCheck = (ctx.totalRequested >= 80) ? 24 : ((ctx.totalRequested >= 16) ? 32 : 48);
     std::mt19937_64 graspRng(graspSeed ? graspSeed : 1ULL);
+    Clipper2Lib::Paths64 batchBuf;
+    std::vector<CandPt> cands;
 
     for (size_t step = 0; step < order.size(); ++step) {
         if (ctx.shouldStopAt(deadline)) break;
@@ -363,7 +391,7 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                     }
                 }
                 if (ce.syncedCount < sol.placements.size() && (ce.bbox.width() > 0 || ce.bbox.height() > 0)) {
-                    Clipper2Lib::Paths64 batch;
+                    batchBuf.clear();
                     for (size_t k = ce.syncedCount; k < sol.placements.size(); ++k) {
                         const auto& pk = sol.placements[k];
                         const auto& entry = nfp.getOuterNfpEntry(pk.typeIdx, pk.oriIdx, ti, oi);
@@ -374,12 +402,12 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                         for (size_t ri = 0; ri < entry.paths.size(); ++ri) {
                             const auto& rb = entry.ringBboxes[ri];
                             IRect rBox{rb.minX + pk.x64, rb.minY + pk.y64, rb.maxX + pk.x64, rb.maxY + pk.y64};
-                            if (rBox.intersects(ce.bbox, 2)) batch.push_back(Clipper2Lib::TranslatePath(entry.paths[ri], pk.x64, pk.y64));
+                            if (rBox.intersects(ce.bbox, 2)) batchBuf.push_back(Clipper2Lib::TranslatePath(entry.paths[ri], pk.x64, pk.y64));
                         }
                     }
                     ce.syncedCount = sol.placements.size();
-                    if (!batch.empty()) {
-                        ce.feasible = Clipper2Lib::Difference(ce.feasible, batch, Clipper2Lib::FillRule::NonZero);
+                    if (!batchBuf.empty()) {
+                        ce.feasible = Clipper2Lib::Difference(ce.feasible, batchBuf, Clipper2Lib::FillRule::NonZero);
                         if (ce.feasible.empty()) { ce.exhausted = true; continue; }
                         ce.bbox = computePathsBbox(ce.feasible);
                     }
@@ -388,9 +416,9 @@ SolutionState constructNfpPartial(const PreparedContext& ctx, NfpCache& nfp,
                 double maxBonus = checkContact ? (ori.widthMm + ori.heightMm) * 2.0 * mergeW * ceScale : 0.0;
                 double maxAllowedBase = std::isfinite(bestScore) ? (bestScore + maxBonus) : 1e30;
                 int64_t droppedMinY = std::numeric_limits<int64_t>::max();
-                auto cands = buildScoredCandidates(ctx, item, ori, mode, ce.feasible, ce.bbox,
-                                                   curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase,
-                                                   floorY, &droppedMinY);
+                buildScoredCandidatesInto(ctx, item, ori, mode, ce.feasible, ce.bbox,
+                                          curMinX, curMaxX, curMinY, curMaxY, maxAllowedBase,
+                                          floorY, &droppedMinY, cands);
                 int checked = 0; size_t stoppedAt = cands.size();
                 int64_t lx = 0, ly = 0;
                 int64_t minValidYInOri = std::numeric_limits<int64_t>::max();

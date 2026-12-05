@@ -196,7 +196,8 @@ public class SecurityAdminService {
             throw new IllegalArgumentException("初始密码长度不能少于 6 位");
         }
         long nowMs = clock.millis();
-        SecurityCredentialStore.UserRecord created = store.createUser(new SecurityCredentialStore.UserRecord(
+        String targetTenant = AuthContext.tenantId();
+        SecurityCredentialStore.UserRecord newUser = new SecurityCredentialStore.UserRecord(
                 cleanUsername,
                 cleanDisplay,
                 cleanRole,
@@ -213,16 +214,18 @@ public class SecurityAdminService {
                 blankToNull(department),
                 blankToNull(phone),
                 mustChangePassword
-        ));
-        String targetTenant = AuthContext.tenantId();
-        store.ensureTenantMembership(new SecurityCredentialStore.TenantMembershipRecord(
-                targetTenant,
-                created.username(),
-                created.role(),
-                created.roles(),
-                created.customPermissions(),
-                nowMs
-        ));
+        );
+        SecurityCredentialStore.UserRecord created = store.createUserWithMembership(
+                newUser,
+                new SecurityCredentialStore.TenantMembershipRecord(
+                        targetTenant,
+                        newUser.username(),
+                        newUser.role(),
+                        newUser.roles(),
+                        newUser.customPermissions(),
+                        nowMs
+                )
+        );
         return toUserView(created);
     }
 

@@ -7,7 +7,11 @@ import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
+import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -17,6 +21,7 @@ import java.util.*;
  */
 final class StudioSchemeConfirmSupport {
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final ObjectMapper FINGERPRINT_JSON = new ObjectMapper();
 
     private final CuttingStatePort statePort;
     private final StudioDemandPoolService demandPoolService;
@@ -48,7 +53,12 @@ final class StudioSchemeConfirmSupport {
                 "DEMAND_ADJUSTMENT",
                 idemKey,
                 "UNAUTHENTICATED_LOCAL",
-                tx -> tx.findSchemeByIdempotencyKey(idemKey).map(existing -> viewSupport.enrichWithDemandFamilies(tx, existing)).orElse(null),
+                tx -> tx.findSchemeByIdempotencyKey(idemKey)
+                        .map(existing -> {
+                            verifyIdempotentReplay(tx, existing, cmd);
+                            return viewSupport.enrichWithDemandFamilies(tx, existing);
+                        })
+                        .orElse(null),
                 tx -> confirmSchemeInTx(tx, cmd, idemKey)
         );
     }
@@ -351,11 +361,231 @@ final class StudioSchemeConfirmSupport {
                 null,
                 normalizedSourceAllocs,
                 null,
-                cmd.constraintPack()
+                cmd.constraintPack(),
+                computeConfirmFingerprint(cmd)
         );
 
         tx.putScheme(scheme);
         return viewSupport.enrichWithDemandFamilies(tx, scheme);
+    }
+
+    private void verifyIdempotentReplay(
+            CuttingStatePort.ReadView tx,
+            SchedulingScheme existing,
+            StudioCommandContracts.ConfirmSchemeInput cmd
+    ) {
+        if (existing.confirmFingerprint() != null) {
+            if (!existing.confirmFingerprint().equals(computeConfirmFingerprint(cmd))) {
+                throw new InventoryConflictException("同一幂等键已用于其他排程方案内容");
+            }
+            return;
+        }
+        // 回退路径（历史 null 旧行或 bindRollInTx 通过 42 参构造器清除指纹后）：比对不可变确认期属性
+        String dim = StudioDemandPoolService.normalizeDimension(cmd.dimension(), null);
+        if (!Objects.equals(dim, existing.dimension())) {
+            throw new InventoryConflictException("同一幂等键已用于其他排程方案维度");
+        }
+        boolean isSlit = "SLITTING_1D".equals(dim);
+        int placed = isSlit
+                ? (cmd.slitting1D() == null || cmd.slitting1D().fulfillment() == null
+                        ? -1
+                        : cmd.slitting1D().fulfillment().stream().mapToInt(SchedulingScheme.SlittingFulfillmentItem::produced).sum())
+                : (cmd.layout2D() == null || cmd.layout2D().placements() == null ? -1 : cmd.layout2D().placements().size());
+        if (placed != existing.placedCount()) {
+            throw new InventoryConflictException("同一幂等键已用于其他排程方案裁片数量");
+        }
+        if (Math.abs(normalizeZero(cmd.pieceGapMm()) - normalizeZero(existing.pieceGapMm())) > 1e-6
+                || Math.abs(normalizeZero(cmd.trimStartMm()) - normalizeZero(existing.trimStartMm())) > 1e-6) {
+            throw new InventoryConflictException("同一幂等键已用于其他排程方案工艺参数");
+        }
+        verifyImmutableDemandsAndCounts(tx, existing, cmd, isSlit);
+    }
+
+    private void verifyImmutableDemandsAndCounts(
+            CuttingStatePort.ReadView tx,
+            SchedulingScheme existing,
+            StudioCommandContracts.ConfirmSchemeInput cmd,
+            boolean isSlit
+    ) {
+        boolean hasAllocs = cmd.sourceAllocations() != null && !cmd.sourceAllocations().isEmpty();
+        if (hasAllocs) {
+            Map<String, Integer> merged = new LinkedHashMap<>();
+            Set<String> taskIds = new LinkedHashSet<>();
+            for (SchedulingScheme.TaskDemandAllocation raw : cmd.sourceAllocations()) {
+                if (raw == null || raw.taskId() == null || raw.taskId().isBlank() || raw.lineId() <= 0 || raw.quantity() <= 0) {
+                    throw new InventoryConflictException("同一幂等键重放的合排分配参数无效");
+                }
+                String tid = raw.taskId().trim();
+                taskIds.add(tid);
+                merged.merge(tid + ":" + raw.lineId(), raw.quantity(), Integer::sum);
+            }
+            boolean multiTask = taskIds.size() > 1;
+            Map<String, Integer> expectedAlloc = new LinkedHashMap<>();
+            for (Map.Entry<String, Integer> entry : merged.entrySet()) {
+                String[] parts = entry.getKey().split(":", 2);
+                String key = multiTask ? entry.getKey() : parts[1];
+                expectedAlloc.merge(key, entry.getValue(), Integer::sum);
+            }
+            if (!Objects.equals(expectedAlloc, existing.allocatedDemands())) {
+                throw new InventoryConflictException("同一幂等键已用于其他排程方案需求分配");
+            }
+            int requested = 0;
+            for (String tid : taskIds) {
+                CuttingTask t = tx.findTask(tid).orElseThrow(() -> new InventoryConflictException("同一幂等键重放关联需求族不存在"));
+                requested += t.demands().stream().mapToInt(CuttingTask.Line::quantity).sum();
+            }
+            boolean requestedMatches = (existing.gapFillCount() > 0 && !multiTask)
+                    ? requested >= existing.requestedCount()
+                    : requested == existing.requestedCount();
+            if (!requestedMatches) {
+                throw new InventoryConflictException("同一幂等键已用于其他排程方案需求总量");
+            }
+            return;
+        }
+
+        if (cmd.taskId() != null && !cmd.taskId().isBlank()) {
+            if (!Objects.equals(cmd.taskId().trim(), existing.taskId())) {
+                throw new InventoryConflictException("同一幂等键已用于其他任务排程方案");
+            }
+            if (cmd.demands() != null && !cmd.demands().isEmpty()) {
+                int reqSum = cmd.demands().stream().filter(Objects::nonNull).mapToInt(StudioCommandContracts.DemandLineView::quantity).sum();
+                if (reqSum != existing.requestedCount()) {
+                    throw new InventoryConflictException("同一幂等键已用于其他排程方案需求总量");
+                }
+            } else if (existing.gapFillCount() == 0) {
+                Optional<CuttingTask> task = tx.findTask(cmd.taskId().trim());
+                if (task.isPresent()) {
+                    int reqSum = task.get().demands().stream().mapToInt(CuttingTask.Line::quantity).sum();
+                    if (reqSum != existing.requestedCount()) {
+                        throw new InventoryConflictException("同一幂等键已用于其他排程方案需求总量");
+                    }
+                }
+            }
+        } else if (cmd.demands() != null && !cmd.demands().isEmpty()) {
+            int reqSum = cmd.demands().stream().filter(Objects::nonNull).mapToInt(StudioCommandContracts.DemandLineView::quantity).sum();
+            if (reqSum != existing.requestedCount()) {
+                throw new InventoryConflictException("同一幂等键已用于其他排程方案需求总量");
+            }
+        }
+
+        if (!isSlit) {
+            if (cmd.layout2D() == null || cmd.layout2D().placements() == null) {
+                throw new InventoryConflictException("同一幂等键已用于其他排程方案布局");
+            }
+            Map<String, Integer> expectedAlloc = new LinkedHashMap<>();
+            for (SchedulingScheme.PlacementItem p : cmd.layout2D().placements()) {
+                if (!Boolean.TRUE.equals(p.gapFill())) {
+                    expectedAlloc.merge(String.valueOf(p.demandId()), 1, Integer::sum);
+                }
+            }
+            if (!Objects.equals(expectedAlloc, existing.allocatedDemands())) {
+                throw new InventoryConflictException("同一幂等键已用于其他排程方案需求分配");
+            }
+        } else {
+            if (cmd.slitting1D() == null || cmd.slitting1D().fulfillment() == null) {
+                throw new InventoryConflictException("同一幂等键已用于其他分切方案");
+            }
+            CuttingTask task = existing.taskId() != null ? tx.findTask(existing.taskId()).orElse(null) : null;
+            Map<String, Integer> maxPossibleByLine = new LinkedHashMap<>();
+            for (SchedulingScheme.SlittingFulfillmentItem f : cmd.slitting1D().fulfillment()) {
+                String lineKey = null;
+                if (f.orderId() != null && !f.orderId().isBlank()) {
+                    lineKey = f.orderId().trim();
+                } else if (task != null) {
+                    CuttingTask.Line matched = findSlittingLine(task, f);
+                    if (matched != null) lineKey = String.valueOf(matched.id());
+                }
+                if (lineKey != null && f.produced() > 0) {
+                    maxPossibleByLine.merge(lineKey, f.produced(), Integer::sum);
+                }
+            }
+            for (Map.Entry<String, Integer> e : existing.allocatedDemands().entrySet()) {
+                int cap = maxPossibleByLine.getOrDefault(e.getKey(), 0);
+                if (e.getValue() > cap) {
+                    throw new InventoryConflictException("同一幂等键已用于其他分切方案需求分配");
+                }
+            }
+        }
+    }
+
+    private static String computeConfirmFingerprint(StudioCommandContracts.ConfirmSchemeInput cmd) {
+        String dim = StudioDemandPoolService.normalizeDimension(cmd.dimension(), null);
+        String mode = (cmd.materialMode() == null || cmd.materialMode().isBlank())
+                ? "VIRTUAL_ROLL"
+                : cmd.materialMode().trim().toUpperCase();
+        if ("FREE_CANVAS".equals(mode)) mode = "VIRTUAL_ROLL";
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("dimension", dim);
+        payload.put("title", trimToNull(cmd.title()));
+        payload.put("scenarioId", trimToNull(cmd.scenarioId()));
+        payload.put("strategyId", trimToNull(cmd.strategyId()));
+        payload.put("strategyName", cmd.strategyName() == null ? "智能优化方案" : cmd.strategyName());
+        payload.put("taskId", trimToNull(cmd.taskId()));
+        payload.put("taskName", trimToNull(cmd.taskName()));
+        payload.put("externalOrderNo", trimToNull(cmd.externalOrderNo()));
+        payload.put("materialMode", mode);
+        payload.put("rollId", trimToNull(cmd.rollId()));
+        payload.put("remnantId", trimToNull(cmd.remnantId()));
+        payload.put("materialModel", trimToNull(cmd.materialModel()));
+        payload.put("widthMm", normalizeZero(cmd.widthMm()));
+        payload.put("canvasLengthMm", normalizeZero(cmd.canvasLengthMm()));
+        payload.put("windowStartY", cmd.windowStartY() == null ? null : normalizeZero(cmd.windowStartY()));
+        payload.put("occupiedLengthMm", normalizeZero(cmd.occupiedLengthMm()));
+        payload.put("trimStartMm", normalizeZero(cmd.trimStartMm()));
+        payload.put("pieceGapMm", normalizeZero(cmd.pieceGapMm()));
+        payload.put("utilizationPct", normalizeZero(cmd.utilizationPct()));
+        payload.put("pieceAreaM2", normalizeZero(cmd.pieceAreaM2()));
+        payload.put("avoidDefects", Boolean.TRUE.equals(cmd.avoidDefects()));
+        payload.put("demands", normalizeDemandViews(cmd.demands()));
+        payload.put("layout2D", cmd.layout2D());
+        payload.put("slitting1D", cmd.slitting1D());
+        payload.put("sourceAllocations", cmd.sourceAllocations());
+        payload.put("constraintPack", cmd.constraintPack());
+        try {
+            byte[] raw = FINGERPRINT_JSON.writeValueAsBytes(payload);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(raw);
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    private static List<Map<String, Object>> normalizeDemandViews(List<? extends StudioCommandContracts.DemandLineView> demands) {
+        if (demands == null || demands.isEmpty()) return List.of();
+        List<Map<String, Object>> list = new ArrayList<>(demands.size());
+        for (StudioCommandContracts.DemandLineView d : demands) {
+            if (d == null) {
+                list.add(null);
+                continue;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", d.id());
+            m.put("name", d.name());
+            m.put("width", normalizeZero(d.width()));
+            m.put("length", normalizeZero(d.length()));
+            m.put("quantity", d.quantity());
+            m.put("allowRotation", d.allowRotation());
+            m.put("allowHalfTurn", d.allowHalfTurn());
+            m.put("sizeLabel", d.sizeLabel());
+            m.put("sourceTemplateId", d.sourceTemplateId());
+            m.put("surfaceTreatment", d.surfaceTreatment());
+            m.put("shape", d.shape());
+            m.put("sourceTaskId", d.sourceTaskId());
+            m.put("sourceLineId", d.sourceLineId());
+            m.put("rule", d.rule());
+            list.add(m);
+        }
+        return list;
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null || value.isBlank()) return null;
+        return value.trim();
+    }
+
+    private static double normalizeZero(double v) {
+        return v == 0.0 ? 0.0 : v;
     }
 
     private List<SchedulingScheme.TaskDemandAllocation> normalizeAndValidateSourceAllocations(

@@ -107,7 +107,7 @@ struct SearchNode {
     int32_t totalPlaced = 0;
     int32_t softHits = 0;
     int32_t layerSlot = -1; // index into Arena::currLayerQty_/nextLayerQty_ when numTypes > 16
-    std::array<uint16_t, 16> inlineQty{};
+    std::array<uint32_t, 16> inlineQty{};
 
     uint64_t qtyHash = 0;
     uint64_t layoutHash = 0;
@@ -158,8 +158,8 @@ public:
 private:
     int numTypes_ = 0;
     std::vector<SearchNode> nodes_;
-    std::vector<uint16_t> currLayerQty_;
-    std::vector<uint16_t> nextLayerQty_;
+    std::vector<uint32_t> currLayerQty_;
+    std::vector<uint32_t> nextLayerQty_;
 };
 
 struct KitGroupInfo {
@@ -196,6 +196,8 @@ struct ProblemContext {
     std::vector<DefectUV> allDefectsUV;
     std::vector<InternalItemType> items;
     std::vector<OrientationOption> allOptions;
+    std::vector<int> altOptIdx;
+    std::vector<std::array<int, 2>> itemOptIndices;
     std::vector<int> optByAreaDesc;
     std::vector<int> optByDuDesc;
     std::vector<int> optByDvDesc;
@@ -241,7 +243,7 @@ void expandSearchNode(const ProblemContext& ctx,
                       const std::vector<int>& remQty,
                       GuideRule guide,
                       int64_t bestNoSoftArea,
-                      int64_t bestNoSoftUsedV,
+                      int64_t bestNoSoftMaxV,
                       std::vector<int>& optScratch,
                       std::vector<CandidateMove>& outMoves);
 

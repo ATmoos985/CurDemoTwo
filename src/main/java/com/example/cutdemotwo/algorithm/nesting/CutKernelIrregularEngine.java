@@ -225,9 +225,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         int poolLimit = CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
 
         if (daemonEnabled && daemonPool != null) {
-            int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
             try {
-                int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
                 long timeLimitMs = nativeTimeLimitMs(timeLimitSeconds);
                 return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
@@ -242,6 +240,8 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                         ),
                         remainingMs -> {
                             try {
+                                int threads = CutKernelGuillotineEngine.resolveThreads(
+                                        Math.max(1, CutKernelGuillotineEngine.activeProcessCount()));
                                 return jsonBuilder.build(threads, remainingMs);
                             } catch (IOException e) {
                                 throw new java.io.UncheckedIOException(e);
@@ -261,8 +261,6 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                 }
                 log.error("cutkernel-irregular daemon execution error", e);
                 throw new NativeExecException("自主异形内核执行异常: " + e.getMessage());
-            } finally {
-                CutKernelGuillotineEngine.decrementActiveProcesses();
             }
         }
 

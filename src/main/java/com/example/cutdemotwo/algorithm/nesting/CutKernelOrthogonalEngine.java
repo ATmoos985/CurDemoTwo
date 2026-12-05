@@ -181,9 +181,7 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
         int poolLimit = CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
 
         if (daemonEnabled && daemonPool != null) {
-            int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
             try {
-                int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
                 return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
                                 CutKernelDaemonPool.KernelKind.GUILLOTINE,
@@ -191,6 +189,8 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
                                 "", initialNativeBudgetMs, streamIncumbents),
                         remainingMs -> {
                             try {
+                                int threads = CutKernelGuillotineEngine.resolveThreads(
+                                        Math.max(1, CutKernelGuillotineEngine.activeProcessCount()));
                                 return jsonBuilder.build(threads, remainingMs);
                             } catch (IOException e) {
                                 throw new java.io.UncheckedIOException(e);
@@ -206,8 +206,6 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 throw new IOException("自主正交内核执行异常: " + e.getMessage(), e);
-            } finally {
-                CutKernelGuillotineEngine.decrementActiveProcesses();
             }
         }
 

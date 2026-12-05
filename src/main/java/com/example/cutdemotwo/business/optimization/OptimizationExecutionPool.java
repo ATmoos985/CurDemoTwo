@@ -6,6 +6,7 @@ import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.algorithm.api.SolverTelemetryRecorder;
 import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import com.example.cutdemotwo.persistence.LeasedOptimizationJobStore;
 import com.example.cutdemotwo.persistence.OptimizationJobStore;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
@@ -290,7 +291,7 @@ final class OptimizationExecutionPool {
 
             // 2. 按 2D 独立执行池空闲槽位领取 NESTING_2D 作业（锁外校验在 JdbcOptimizationJobStore 内执行）
             while (!closing && activeLeasesFor("NESTING_2D") < workers) {
-                var lease = shared.claim(owner2d, LEASE_MILLIS, document ->
+                var lease = shared.claim(owner2d, LEASE_MILLIS, "NESTING_2D", document ->
                         !"SLITTING_1D".equals(document.input().problemType())
                                 && "VALID".equals(solvers.validateProblem(
                                 document.input().nestingProblem(), document.input().allowFallback()).status()));
@@ -304,7 +305,7 @@ final class OptimizationExecutionPool {
 
             // 3. 按 1D 独立执行池空闲槽位领取 SLITTING_1D 作业（与 2D 彻底物理隔离，绝不相互抢槽）
             while (!closing && activeLeasesFor("SLITTING_1D") < slittingWorkers) {
-                var lease = shared.claim(owner1d, LEASE_MILLIS, document -> {
+                var lease = shared.claim(owner1d, LEASE_MILLIS, "SLITTING_1D", document -> {
                     if (!"SLITTING_1D".equals(document.input().problemType())) return false;
                     ISlittingSolverEngine engine = OptimizationResultSupport.resolveSlittingEngine(
                             document.input().slittingProblem(), slitting, slittingEngines,
@@ -364,6 +365,10 @@ final class OptimizationExecutionPool {
     }
 
     private void executeShared(LocalLease local) {
+        TenantContext.runWithTenant(local.lease.document().effectiveTenantId(), () -> executeSharedInTenant(local));
+    }
+
+    private void executeSharedInTenant(LocalLease local) {
         String id = local.lease.document().job().id();
         String problemType = local.problemType;
         long startNanos = System.nanoTime();

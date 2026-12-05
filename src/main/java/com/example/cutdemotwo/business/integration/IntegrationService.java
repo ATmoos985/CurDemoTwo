@@ -4,7 +4,9 @@ import com.example.cutdemotwo.business.cutting.RemnantService;
 import com.example.cutdemotwo.business.model.*;
 import com.example.cutdemotwo.business.model.IntegrationProgress.Attempt;
 import com.example.cutdemotwo.persistence.IntegrationDeliveryStore;
+import com.example.cutdemotwo.persistence.InventoryStore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
@@ -16,11 +18,20 @@ import java.util.*;
 public class IntegrationService {
     private final RemnantService inventory;
     private final IntegrationDeliveryStore store;
+    private final InventoryStore inventoryStore;
     private final boolean enabled;
     private final String consumer;
     private final byte[] credential;
     private final long leaseMillis;
-    public IntegrationService(RemnantService inventory,IntegrationDeliveryStore store,
+
+    public IntegrationService(RemnantService inventory, IntegrationDeliveryStore store,
+            boolean enabled, String consumer, String token, int leaseSeconds) {
+        this(inventory, store, null, enabled, consumer, token, leaseSeconds);
+    }
+
+    @Autowired
+    public IntegrationService(RemnantService inventory, IntegrationDeliveryStore store,
+            @Autowired(required = false) InventoryStore inventoryStore,
             @Value("${cutdemo.integration.enabled:false}") boolean enabled,
             @Value("${cutdemo.integration.consumer:external-inventory}") String consumer,
             @Value("${cutdemo.integration.token:}") String token,
@@ -29,7 +40,7 @@ public class IntegrationService {
             throw new IllegalArgumentException("无效的集成方或租约配置");
         if(enabled && (token==null || token.length()<32 || token.isBlank()))
             throw new IllegalArgumentException("开启集成必须配置至少 32 字符的服务凭据");
-        this.inventory=inventory;this.store=store;this.enabled=enabled;this.consumer=consumer;
+        this.inventory=inventory;this.store=store;this.inventoryStore=inventoryStore;this.enabled=enabled;this.consumer=consumer;
         credential=(token==null?"":token).getBytes(StandardCharsets.UTF_8);leaseMillis=leaseSeconds*1000L;
     }
     public void authenticate(String header) {
@@ -141,13 +152,35 @@ public class IntegrationService {
         if(state.streamId().isEmpty() && state.attempts().isEmpty() && state.acknowledgedThrough()==0)return;
         if(totalEvents<=0 || !Objects.equals(headId,state.streamId()) || state.acknowledgedThrough()>totalEvents)
             throw conflict("STREAM_MISMATCH","库存事件与外部确认记录不一致，需对账后恢复，不能自动跳过或重发历史");
+        Set<Long> seqs=new LinkedHashSet<>();
         for(var a:state.attempts()) {
             if(a.eventSequence()<1 || a.eventSequence()>totalEvents)
                 throw conflict("STREAM_MISMATCH","库存事件与外部确认记录不一致，需对账后恢复，不能自动跳过或重发历史");
-            var ev=inventory.outboxBySequence(a.eventSequence());
-            if(ev.isEmpty() || !ev.get().id().equals(a.eventId()))
+            seqs.add(a.eventSequence());
+        }
+        if(seqs.isEmpty())return;
+        Map<Long,InventoryEvent> eventsBySeq=loadOutboxEventsBySequence(seqs);
+        for(var a:state.attempts()) {
+            var ev=eventsBySeq.get(a.eventSequence());
+            if(ev==null || !ev.id().equals(a.eventId()))
                 throw conflict("STREAM_MISMATCH","库存事件与外部确认记录不一致，需对账后恢复，不能自动跳过或重发历史");
         }
+    }
+    private Map<Long,InventoryEvent> loadOutboxEventsBySequence(Set<Long> seqs){
+        if(inventoryStore!=null && inventoryStore.supportsHotColdLoading()){
+            return inventoryStore.outboxBySequences(seqs);
+        }
+        long minSeq=Long.MAX_VALUE;long maxSeq=Long.MIN_VALUE;
+        for(long s:seqs){if(s<minSeq)minSeq=s;if(s>maxSeq)maxSeq=s;}
+        long span=maxSeq-minSeq+1;
+        if(span>0 && span<=500){
+            Map<Long,InventoryEvent> map=new HashMap<>();
+            for(InventoryEvent ev:inventory.outboxPage(minSeq-1,(int)span))map.put(ev.sequence(),ev);
+            return map;
+        }
+        Map<Long,InventoryEvent> map=new HashMap<>();
+        for(long seq:seqs)inventory.outboxBySequence(seq).ifPresent(ev->map.put(seq,ev));
+        return map;
     }
     private static void requireText(String s,int max,String field){if(s==null || s.isBlank() || s.length()>max)throw invalid(field+"不能为空且最多 "+max+" 字符");}
     private static <T> IntegrationDeliveryStore.Change<T> unchanged(IntegrationProgress state,T result){return new IntegrationDeliveryStore.Change<>(state,result);}

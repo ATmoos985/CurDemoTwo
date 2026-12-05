@@ -226,9 +226,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         int poolLimit = effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
 
         if (daemonEnabled && daemonPool != null) {
-            int activeCount = ACTIVE_PROCESSES.incrementAndGet();
             try {
-                int threads = resolveThreads(activeCount);
                 return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
                                 CutKernelDaemonPool.KernelKind.GUILLOTINE,
@@ -236,6 +234,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
                                 "", initialNativeBudgetMs, streamIncumbents),
                         remainingMs -> {
                             try {
+                                int threads = resolveThreads(Math.max(1, activeProcessCount()));
                                 return jsonBuilder.build(threads, remainingMs);
                             } catch (IOException e) {
                                 throw new java.io.UncheckedIOException(e);
@@ -252,8 +251,6 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 log.error("cutkernel-guillotine daemon execution error", e);
                 throw new NativeExecException("自主直刀内核执行异常: " + e.getMessage());
-            } finally {
-                ACTIVE_PROCESSES.decrementAndGet();
             }
         }
 

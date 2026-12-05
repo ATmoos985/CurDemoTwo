@@ -90,16 +90,43 @@ export const ResultsCenterPage: React.FC<{
 
   const canvasRef = useRef<any>(null);
   const scanRef = useRef<HTMLInputElement | null>(null);
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+    };
+  }, []);
 
   const loadAll = async () => {
+    const seq = ++loadSeqRef.current;
+    loadAbortRef.current?.abort();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    loadAbortRef.current = controller;
+    const reqOptions = controller ? { signal: controller.signal } : {};
     setLoading(true);
     try {
       const q = taskIdQuery ? `?taskId=${encodeURIComponent(taskIdQuery)}` : '';
       const [list, allRolls, demandPool] = await Promise.all([
-        requestJSON('/api/v2/schemes' + q),
-        requestJSON('/api/v2/rolls').catch(() => []),
-        requestJSON('/api/v2/demand-pool').catch(() => [])
+        requestJSON('/api/v2/schemes' + q, undefined, {}, reqOptions),
+        requestJSON('/api/v2/rolls', undefined, {}, reqOptions).catch((err) => {
+          if (err?.name === 'AbortError') throw err;
+          return [];
+        }),
+        requestJSON('/api/v2/demand-pool', undefined, {}, reqOptions).catch((err) => {
+          if (err?.name === 'AbortError') throw err;
+          return [];
+        })
       ]);
+      if (!mountedRef.current || seq !== loadSeqRef.current || controller?.signal.aborted) {
+        return;
+      }
       const arr = Array.isArray(list) ? list : [];
       setEntries(arr);
       setRolls(Array.isArray(allRolls) ? allRolls : []);
@@ -110,15 +137,15 @@ export const ResultsCenterPage: React.FC<{
         }
       }
       setTaskOpenMap(openMap);
-      if (schemeId && arr.some((x) => x.scheme?.id === schemeId)) {
-        setSelectedId(schemeId);
-      } else if (!selectedId && arr.length > 0) {
-        setSelectedId(arr[0].scheme.id);
-      }
     } catch (err: any) {
+      if (err?.name === 'AbortError' || !mountedRef.current || seq !== loadSeqRef.current) {
+        return;
+      }
       toast('读取结果管理列表失败：' + err.message, true);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -151,8 +178,18 @@ export const ResultsCenterPage: React.FC<{
   };
 
   useEffect(() => {
-    loadAll();
-  }, [schemeId, taskIdQuery]);
+    void loadAll();
+  }, [taskIdQuery]);
+
+  useEffect(() => {
+    if (schemeId && entries.some((x) => x.scheme?.id === schemeId)) {
+      setSelectedId(schemeId);
+    } else if (entries.length > 0) {
+      setSelectedId((prev) =>
+        prev && entries.some((x) => x.scheme?.id === prev) ? prev : entries[0].scheme.id
+      );
+    }
+  }, [schemeId, entries]);
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -678,7 +715,7 @@ export const ResultsCenterPage: React.FC<{
             >
               生产汇总报表 (PDF / XLSX)
             </button>
-            <button type="button" className="mp-ghost-btn" onClick={loadAll}>
+            <button type="button" className="mp-ghost-btn" onClick={() => void loadAll()}>
               刷新列表
             </button>
             <a className="mp-ghost-btn" href="#/reconciliation">

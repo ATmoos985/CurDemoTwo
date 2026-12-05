@@ -1,4 +1,4 @@
-import React, { RefObject, useEffect, useRef } from 'react';
+import React, { RefObject, useEffect, useMemo, useRef } from 'react';
 import type {
   DemandCluster,
   DemandFamilySummary,
@@ -102,7 +102,7 @@ export interface WorkbenchDemandSidebarProps {
   activeDemands2D?: DemandItem[];
 }
 
-export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
+export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = React.memo(({
   leftPaneRef,
   collapsed = false,
   onCollapse,
@@ -142,7 +142,10 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
 }) => {
   const storeDemands2D = useActiveDemands2D();
   const resolvedDemands2D = activeDemands2D ?? storeDemands2D;
-  const demandById = new Map<number, DemandItem>(resolvedDemands2D.map((d) => [d.id, d]));
+  const demandById = useMemo(
+    () => new Map<number, DemandItem>(resolvedDemands2D.map((d) => [d.id, d])),
+    [resolvedDemands2D]
+  );
   const demandListRef = useRef<HTMLDivElement | null>(null);
   const lastScrolledLinkedRef = useRef<string>('');
 
@@ -533,4 +536,4 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = ({
       </div>
     </section>
   );
-};
+});

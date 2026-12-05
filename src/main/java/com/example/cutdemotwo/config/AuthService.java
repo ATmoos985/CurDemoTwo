@@ -46,6 +46,8 @@ public class AuthService {
     private static final long LOGIN_WINDOW_SECONDS = 900L;
     private static final long LOGIN_LOCK_SECONDS = 300L;
     private static final int MAX_LOGIN_LOCK_KEYS = 4096;
+    public static final long AGENT_LAST_USED_THROTTLE_MS = 60_000L;
+    private static final int MAX_AGENT_TOUCH_KEYS = 4096;
     public static final long DEFAULT_REFRESH_TOKEN_TTL_DAYS = 14L;
 
     private static final byte[] JWT_HEADER_BYTES =
@@ -227,6 +229,7 @@ public class AuthService {
     private final Clock clock;
     private final TenantAuthServiceSupport tenantSupport;
     private final ConcurrentHashMap<String, LoginAttemptState> loginAttempts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> agentLastTouchMillis = new ConcurrentHashMap<>();
 
     @Autowired
     public AuthService(
@@ -762,10 +765,12 @@ public class AuthService {
         if (agent.expiresAt() != null && agent.expiresAt() <= nowMs) {
             return Optional.empty();
         }
-        try {
-            credentialStore.touchAgentLastUsed(agent.agentId(), nowMs);
-        } catch (RuntimeException ex) {
-            log.debug("更新 Agent 最近使用时间失败（不影响鉴权）: agentId={}", agent.agentId(), ex);
+        if (tryAcquireAgentTouchSlot(agent.agentId(), nowMs)) {
+            try {
+                credentialStore.touchAgentLastUsed(agent.agentId(), nowMs);
+            } catch (RuntimeException ex) {
+                log.debug("更新 Agent 最近使用时间失败（不影响鉴权）: agentId={}", agent.agentId(), ex);
+            }
         }
         List<String> effectiveScopes = agent.scopes().stream()
                 .filter(AuthContext.AGENT_ALLOWED_SCOPES::contains)
@@ -787,6 +792,27 @@ public class AuthService {
                 agent.tenantId()
         );
         return Optional.of(new VerifiedClaims(principal, exp));
+    }
+
+    private boolean tryAcquireAgentTouchSlot(String agentId, long nowMs) {
+        if (agentId == null || agentId.isBlank()) {
+            return false;
+        }
+        if (agentLastTouchMillis.size() > MAX_AGENT_TOUCH_KEYS) {
+            agentLastTouchMillis.entrySet().removeIf(e -> (nowMs - e.getValue()) >= AGENT_LAST_USED_THROTTLE_MS);
+            if (agentLastTouchMillis.size() > MAX_AGENT_TOUCH_KEYS) {
+                agentLastTouchMillis.clear();
+            }
+        }
+        boolean[] acquired = new boolean[1];
+        agentLastTouchMillis.compute(agentId, (id, lastTouchMs) -> {
+            if (lastTouchMs == null || (nowMs - lastTouchMs) >= AGENT_LAST_USED_THROTTLE_MS || nowMs < lastTouchMs) {
+                acquired[0] = true;
+                return nowMs;
+            }
+            return lastTouchMs;
+        });
+        return acquired[0];
     }
 
     private String signUserToken(

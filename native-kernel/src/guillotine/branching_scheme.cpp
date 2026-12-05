@@ -53,8 +53,29 @@ int64_t snapLocalCoordForward(int64_t localCoord,
     return maxLocalCoord + 1; // infeasible
 }
 
-bool overlapsAny(int64_t u, int64_t v, int64_t du, int64_t dv, const std::vector<DefectUV>& defs) {
-    for (const auto& d : defs) {
+struct CollidingDefects {
+    std::array<DefectUV, 32> inlineBuf{};
+    size_t inlineCount = 0;
+    std::vector<DefectUV> overflow;
+
+    bool empty() const { return inlineCount == 0 && overflow.empty(); }
+    void push_back(const DefectUV& d) {
+        if (overflow.empty() && inlineCount < inlineBuf.size()) {
+            inlineBuf[inlineCount++] = d;
+        } else {
+            if (overflow.empty()) {
+                overflow.assign(inlineBuf.begin(), inlineBuf.begin() + static_cast<ptrdiff_t>(inlineCount));
+            }
+            overflow.push_back(d);
+        }
+    }
+    const DefectUV* data() const { return overflow.empty() ? inlineBuf.data() : overflow.data(); }
+    size_t size() const { return overflow.empty() ? inlineCount : overflow.size(); }
+};
+
+bool overlapsAny(int64_t u, int64_t v, int64_t du, int64_t dv, const DefectUV* defs, size_t nDefs) {
+    for (size_t i = 0; i < nDefs; ++i) {
+        const auto& d = defs[i];
         if (u + du > d.u0 && u < d.u1 && v + dv > d.v0 && v < d.v1) {
             return true;
         }
@@ -62,8 +83,9 @@ bool overlapsAny(int64_t u, int64_t v, int64_t du, int64_t dv, const std::vector
     return false;
 }
 
-const DefectUV* firstOverlap(int64_t u, int64_t v, int64_t du, int64_t dv, const std::vector<DefectUV>& defs) {
-    for (const auto& d : defs) {
+const DefectUV* firstOverlap(int64_t u, int64_t v, int64_t du, int64_t dv, const DefectUV* defs, size_t nDefs) {
+    for (size_t i = 0; i < nDefs; ++i) {
+        const auto& d = defs[i];
         if (u + du > d.u0 && u < d.u1 && v + dv > d.v0 && v < d.v1) {
             return &d;
         }
@@ -80,7 +102,7 @@ bool checkPatternAndSnap(const ProblemContext& ctx,
                          int64_t uHi,
                          int64_t vLo,
                          int64_t vHi,
-                         const std::vector<DefectUV>& colliding,
+                         const CollidingDefects& colliding,
                          int64_t& ioU,
                          int64_t& ioV) {
     int64_t pw = rotated ? item.h : item.w;
@@ -117,7 +139,7 @@ bool checkPatternAndSnap(const ProblemContext& ctx,
         }
         if (v < vLo || v > maxV) return false;
 
-        const DefectUV* hit = firstOverlap(u, v, du, dv, colliding);
+        const DefectUV* hit = firstOverlap(u, v, du, dv, colliding.data(), colliding.size());
         if (!hit) {
             int64_t lx = ctx.toLocalX(u, v);
             int64_t ly = ctx.toLocalY(u, v);
@@ -205,14 +227,13 @@ bool findValidPlacement(const ProblemContext& ctx,
     }
 
     const auto& defs = avoidAllDefects ? item.allDefects : item.hardDefects;
-    if (!item.hasPattern() && !overlapsAny(effULo, effVLo, du, dv, defs)) {
+    if (!item.hasPattern() && !overlapsAny(effULo, effVLo, du, dv, defs.data(), defs.size())) {
         outU = effULo;
         outV = effVLo;
         return true;
     }
 
-    std::vector<DefectUV> colliding;
-    colliding.reserve(defs.size());
+    CollidingDefects colliding;
     for (const auto& d : defs) {
         if (effUHi > d.u0 && effULo < d.u1 && effVHi > d.v0 && effVLo < d.v1) {
             colliding.push_back(d);
@@ -232,7 +253,10 @@ bool findValidPlacement(const ProblemContext& ctx,
     candU[nU++] = effULo;
     candV[nV++] = effVLo;
 
-    for (const auto& d : colliding) {
+    const DefectUV* collData = colliding.data();
+    const size_t collSize = colliding.size();
+    for (size_t ci = 0; ci < collSize; ++ci) {
+        const auto& d = collData[ci];
         if (d.u1 > effULo && d.u1 + du <= effUHi && nU < 64) candU[nU++] = d.u1;
         if (d.v1 > effVLo && d.v1 + dv <= effVHi && nV < 64) candV[nV++] = d.v1;
     }
@@ -248,7 +272,7 @@ bool findValidPlacement(const ProblemContext& ctx,
             int64_t u0 = candU[iu];
             if (u0 + du > effUHi) break;
             if (!item.hasPattern()) {
-                if (!overlapsAny(u0, v0, du, dv, colliding)) {
+                if (!overlapsAny(u0, v0, du, dv, collData, collSize)) {
                     outU = u0;
                     outV = v0;
                     return true;
@@ -285,7 +309,7 @@ void emitCandidateWithRepeat(const ProblemContext& ctx,
                              uint64_t groupRotMask,
                              GuideRule guide,
                              int64_t bestNoSoftArea,
-                             int64_t bestNoSoftUsedV,
+                             int64_t bestNoSoftMaxV,
                              int64_t remDemandArea,
                              std::vector<CandidateMove>& outMoves) {
     int64_t spanDv = static_cast<int64_t>(repeatCount) * opt.dv + static_cast<int64_t>(repeatCount - 1) * ctx.effSep;
@@ -324,7 +348,7 @@ void emitCandidateWithRepeat(const ProblemContext& ctx,
                     return;
                 }
             }
-        } else if (nf.v1Curr >= bestNoSoftUsedV) {
+        } else if (nf.v1Curr >= bestNoSoftMaxV) {
             return;
         }
     }
@@ -375,7 +399,7 @@ bool tryAddCandidate(const ProblemContext& ctx,
                      int64_t vHi,
                      GuideRule guide,
                      int64_t bestNoSoftArea,
-                     int64_t bestNoSoftUsedV,
+                     int64_t bestNoSoftMaxV,
                      int64_t remDemandArea,
                      std::vector<CandidateMove>& outMoves) {
     const SearchNode& parent = arena.node(parentIdx);
@@ -410,7 +434,7 @@ bool tryAddCandidate(const ProblemContext& ctx,
 
     emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
                             pu, pv, softHit, 1, nextSetMask, nextRotMask,
-                            guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                            guide, bestNoSoftArea, bestNoSoftMaxV, remDemandArea, outMoves);
 
     // Macro batching along V inside the same 2-cut stack to shrink search tree depth for high-qty types
     if (!softHit && remQty[opt.itemIdx] >= 2 && !item.hasPattern() && ctx.maxStages >= 3
@@ -440,20 +464,20 @@ bool tryAddCandidate(const ProblemContext& ctx,
                     if (plateFit >= 2) {
                         emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
                                                 pu, pv, false, plateFit, nextSetMask, nextRotMask,
-                                                guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                                                guide, bestNoSoftArea, bestNoSoftMaxV, remDemandArea, outMoves);
                     }
                 }
                 if (maxFit != plateFit) {
                     emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
                                             pu, pv, false, maxFit, nextSetMask, nextRotMask,
-                                            guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                                            guide, bestNoSoftArea, bestNoSoftMaxV, remDemandArea, outMoves);
                 }
                 if (maxFit >= 8) {
                     int halfFit = maxFit / 2;
                     if (halfFit >= 2 && halfFit != plateFit && halfFit != maxFit) {
                         emitCandidateWithRepeat(ctx, parent, parentIdx, remQty, opt, depth, uLo, vLo,
                                                 pu, pv, false, halfFit, nextSetMask, nextRotMask,
-                                                guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                                                guide, bestNoSoftArea, bestNoSoftMaxV, remDemandArea, outMoves);
                     }
                 }
             }
@@ -537,7 +561,7 @@ void expandSearchNode(const ProblemContext& ctx,
                       const std::vector<int>& remQty,
                       GuideRule guide,
                       int64_t bestNoSoftArea,
-                      int64_t bestNoSoftUsedV,
+                      int64_t bestNoSoftMaxV,
                       std::vector<int>& optScratch,
                       std::vector<CandidateMove>& outMoves) {
     const SearchNode& node = arena.node(nodeIdx);
@@ -556,7 +580,7 @@ void expandSearchNode(const ProblemContext& ctx,
             if (node.front.u2Prev + opt.du > ctx.uTrimHi) continue;
             tryAddCandidate(ctx, arena, nodeIdx, remQty, opt, 3,
                             node.front.u2Prev, ctx.uTrimHi, node.front.v3Curr, ctx.vTrimHi,
-                            guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                            guide, bestNoSoftArea, bestNoSoftMaxV, remDemandArea, outMoves);
         }
     }
 
@@ -572,7 +596,7 @@ void expandSearchNode(const ProblemContext& ctx,
                 if (ctx.maxStages == 2 && opt.dv != plateH) continue;
                 tryAddCandidate(ctx, arena, nodeIdx, remQty, opt, 2,
                                 uStart, ctx.uTrimHi, node.front.v1Prev, ctx.vTrimHi,
-                                guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                                guide, bestNoSoftArea, bestNoSoftMaxV, remDemandArea, outMoves);
             }
         }
     }
@@ -587,7 +611,7 @@ void expandSearchNode(const ProblemContext& ctx,
             if (ctx.maxStages == 1 && opt.du != (ctx.uTrimHi - ctx.uTrimLo)) continue;
             tryAddCandidate(ctx, arena, nodeIdx, remQty, opt, 1,
                             ctx.uTrimLo, ctx.uTrimHi, vStart, ctx.vTrimHi,
-                            guide, bestNoSoftArea, bestNoSoftUsedV, remDemandArea, outMoves);
+                            guide, bestNoSoftArea, bestNoSoftMaxV, remDemandArea, outMoves);
         }
     }
 }

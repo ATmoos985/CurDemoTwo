@@ -91,7 +91,8 @@ int64_t computeMaxPv(const std::vector<PlacedAction>& actions) {
 struct SharedBeamState {
     std::mutex mtx;
     std::atomic<int64_t> bestNoSoftArea{0};
-    std::atomic<int64_t> bestNoSoftUsedV{std::numeric_limits<int64_t>::max()};
+    std::atomic<int64_t> bestNoSoftMaxV{std::numeric_limits<int64_t>::max()};
+    std::atomic<int64_t> bestNoSoftUsedLen{std::numeric_limits<int64_t>::max()};
     std::atomic<int64_t> exploredNodes{0};
     std::atomic<int> beamWidthReached{0};
     std::atomic<bool> optimalStop{false};
@@ -101,7 +102,10 @@ struct SharedBeamState {
         if (out.hasSolution && out.bestSoftHits == 0) {
             bestNoSoftArea.store(out.bestArea, std::memory_order_relaxed);
             if (out.bestArea >= 0) {
-                bestNoSoftUsedV.store(computeMaxPv(out.bestActions), std::memory_order_relaxed);
+                bestNoSoftMaxV.store(computeMaxPv(out.bestActions), std::memory_order_relaxed);
+                if (out.bestUsedV > 0) {
+                    bestNoSoftUsedLen.store(out.bestUsedV, std::memory_order_relaxed);
+                }
             }
         }
     }
@@ -138,7 +142,8 @@ struct SharedBeamState {
             if (mv.softHits == 0) {
                 bestNoSoftArea.store(mv.itemArea, std::memory_order_relaxed);
                 if (mv.itemArea == ctx.totalDemandArea) {
-                    bestNoSoftUsedV.store(exactUsedV, std::memory_order_relaxed);
+                    bestNoSoftMaxV.store(computeMaxPv(bestOutcome.bestActions), std::memory_order_relaxed);
+                    bestNoSoftUsedLen.store(exactUsedV, std::memory_order_relaxed);
                     if (!ctx.req.continuesAfterRegion) {
                         optimalStop.store(true, std::memory_order_relaxed);
                     }
@@ -192,15 +197,15 @@ void runBeamWorker(const ProblemContext& ctx,
         while (!frontier.empty() && !ctx.timeUp() && !shared.optimalStop.load(std::memory_order_relaxed)) {
             moves.clear();
             int64_t bestNoSoftArea = shared.bestNoSoftArea.load(std::memory_order_relaxed);
-            int64_t bestNoSoftUsedV = (bestNoSoftArea == ctx.totalDemandArea)
-                ? shared.bestNoSoftUsedV.load(std::memory_order_relaxed)
+            int64_t bestNoSoftMaxV = (!ctx.transposed && bestNoSoftArea == ctx.totalDemandArea)
+                ? shared.bestNoSoftMaxV.load(std::memory_order_relaxed)
                 : std::numeric_limits<int64_t>::max();
 
             for (size_t fi = 0; fi < frontier.size(); ++fi) {
                 if ((fi & 15) == 0 && (ctx.timeUp() || shared.optimalStop.load(std::memory_order_relaxed))) break;
                 int32_t nid = frontier[fi];
                 arena.extractRemainingQty(nid, remQtyScratch);
-                expandSearchNode(ctx, arena, nid, remQtyScratch, guide, bestNoSoftArea, bestNoSoftUsedV, optScratch, moves);
+                expandSearchNode(ctx, arena, nid, remQtyScratch, guide, bestNoSoftArea, bestNoSoftMaxV, optScratch, moves);
                 ++localExplored;
             }
 
@@ -258,10 +263,11 @@ void runBeamWorker(const ProblemContext& ctx,
 
         if (ctx.totalDemandPieces >= 1000 && round >= 0 &&
             shared.bestNoSoftArea.load(std::memory_order_relaxed) == ctx.totalDemandArea) {
-            int64_t bv = shared.bestNoSoftUsedV.load(std::memory_order_relaxed);
+            int64_t bv = shared.bestNoSoftUsedLen.load(std::memory_order_relaxed);
             if (bv > 0 && bv < std::numeric_limits<int64_t>::max()) {
+                int64_t spanAxis = ctx.transposed ? ctx.V : ctx.U;
                 double effUtil = static_cast<double>(ctx.totalDemandArea) /
-                    (static_cast<double>(ctx.U) * static_cast<double>(bv));
+                    (static_cast<double>(spanAxis) * static_cast<double>(bv));
                 if (!ctx.req.continuesAfterRegion || effUtil >= 0.960) {
                     shared.optimalStop.store(true, std::memory_order_relaxed);
                 }

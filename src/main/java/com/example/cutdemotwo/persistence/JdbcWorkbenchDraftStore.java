@@ -2,6 +2,8 @@ package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,6 +22,7 @@ import java.util.function.UnaryOperator;
  * 仅读写 {@code workbench_scheme_draft} 独立表，绝不读写库存表或修改库存 revision。
  */
 public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
+    private static final Logger log = LoggerFactory.getLogger(JdbcWorkbenchDraftStore.class);
     private static final String VALID_ID_PATTERN = "[A-Za-z0-9._-]{1,128}";
 
     private final JdbcTemplate jdbc;
@@ -435,6 +438,37 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
             }
             return affected;
         });
+    }
+
+    @Override
+    public List<String> cleanupCandidateTenants() {
+        List<String> raw = jdbc.queryForList(
+                "SELECT DISTINCT tenant_id FROM workbench_scheme_draft ORDER BY tenant_id ASC",
+                String.class
+        );
+        if (raw.isEmpty()) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> tenants = new java.util.LinkedHashSet<>(raw.size());
+        for (String tid : raw) {
+            if (tid == null || tid.isBlank()) {
+                log.warn("跳过空白工作台草案租户标识记录");
+                continue;
+            }
+            String normalized;
+            try {
+                normalized = TenantContext.normalizeTenantId(tid);
+            } catch (IllegalArgumentException invalid) {
+                log.warn("跳过非法工作台草案租户标识记录: {}", tid);
+                continue;
+            }
+            if (!tid.equals(normalized)) {
+                log.warn("跳过非规范工作台草案租户标识记录: {}", tid);
+                continue;
+            }
+            tenants.add(normalized);
+        }
+        return List.copyOf(tenants);
     }
 
     private static Long firstNonNull(Long a, Long b, Long c, Long d) {

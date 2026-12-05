@@ -76,6 +76,14 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const createDialogRef = useRef<HTMLDialogElement | null>(null);
   const inviteDialogRef = useRef<HTMLDialogElement | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (Array.isArray(auth.tenants)) {
@@ -198,6 +206,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     setSwitchingTenantId(target.id);
     try {
       const loginRes = await switchTenantWorkspace(target.id);
+      if (!mountedRef.current) return;
       const nextTenants =
         loginRes.tenants && loginRes.tenants.length > 0 ? loginRes.tenants : effectiveTenants;
       setTenants(nextTenants);
@@ -211,9 +220,10 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         tenantName: nextSession.tenantName || target.name
       });
     } catch (err: any) {
+      if (!mountedRef.current) return;
       toast(err?.message || '切换工作区失败，请稍后重试', true);
     } finally {
-      setSwitchingTenantId(null);
+      if (mountedRef.current) setSwitchingTenantId(null);
     }
   };
 
@@ -232,6 +242,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         name: cleanName,
         industryPackId: newIndustryPack
       });
+      if (!mountedRef.current) return;
       const mergedTenants =
         login.tenants && login.tenants.length > 0
           ? login.tenants
@@ -248,9 +259,10 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         tenantName: tenant.name
       });
     } catch (err: any) {
+      if (!mountedRef.current) return;
       setCreateError(err?.message || '新建企业/厂区失败，请稍后重试');
     } finally {
-      setCreateSubmitting(false);
+      if (mountedRef.current) setCreateSubmitting(false);
     }
   };
 
@@ -265,12 +277,14 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         emailHint: inviteEmailHint.trim() || undefined,
         ttlHours: inviteTtlHours
       });
+      if (!mountedRef.current) return;
       setInviteResult(res);
       toast('已生成一次性工作区邀请链接');
     } catch (err: any) {
+      if (!mountedRef.current) return;
       setInviteError(err?.message || '生成邀请链接失败');
     } finally {
-      setInviteSubmitting(false);
+      if (mountedRef.current) setInviteSubmitting(false);
     }
   };
 

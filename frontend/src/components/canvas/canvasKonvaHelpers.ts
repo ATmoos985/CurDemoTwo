@@ -82,6 +82,7 @@ export interface BoardCanvasRefs {
   rollGroupsRef: MutableRefObject<any[]>;
   stagingGroupRef: MutableRefObject<any>;
   baseRollGroupRef: MutableRefObject<any>;
+  rollSheetRef?: MutableRefObject<any>;
   piecesRollGroupRef: MutableRefObject<any>;
   toolpathRollGroupRef: MutableRefObject<any>;
   dynamicRollGroupRef: MutableRefObject<any>;

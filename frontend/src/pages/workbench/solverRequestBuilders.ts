@@ -196,6 +196,7 @@ export function extractSlittingKnifeSequenceSummary(
 }
 
 export interface UseWorkbenchSolverOptions {
+  activeDimension?: '2D' | '1D';
   // 2D inputs
   activeDemands2D: DemandItem[];
   activeAlgos: SolverStrategyDef[];

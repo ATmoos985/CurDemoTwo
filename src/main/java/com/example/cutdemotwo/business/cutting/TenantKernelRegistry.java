@@ -5,9 +5,12 @@ import com.example.cutdemotwo.persistence.HotColdModels;
 import com.example.cutdemotwo.persistence.InventorySnapshot;
 import com.example.cutdemotwo.persistence.InventoryStore;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.DoubleSupplier;
 
@@ -30,6 +33,7 @@ final class TenantKernelRegistry {
     private final int maxNonDefaultTenants;
     private final ReentrantLock registryLock = new ReentrantLock();
     private final LinkedHashMap<String, InventoryStateKernel> lruKernels;
+    private final Map<String, CompletableFuture<InventoryStateKernel>> inFlightLoads = new HashMap<>();
 
     TenantKernelRegistry(InventoryStore store, InventoryTelemetryRecorder telemetry) {
         this(store, telemetry, DEFAULT_MAX_CAPACITY);
@@ -71,18 +75,60 @@ final class TenantKernelRegistry {
         if (TenantContext.DEFAULT_TENANT_ID.equals(tenantId)) {
             return defaultKernel;
         }
+        CompletableFuture<InventoryStateKernel> future;
+        boolean creator = false;
         registryLock.lock();
         try {
             InventoryStateKernel existing = lruKernels.get(tenantId);
             if (existing != null) {
                 return existing;
             }
-            InventoryStateKernel created = new InventoryStateKernel(store, tenantTelemetry);
-            TenantContext.withTenant(tenantId, () -> bootstrapKernel(created));
-            lruKernels.put(tenantId, created);
-            return created;
+            future = inFlightLoads.get(tenantId);
+            if (future == null) {
+                future = new CompletableFuture<>();
+                inFlightLoads.put(tenantId, future);
+                creator = true;
+            }
         } finally {
             registryLock.unlock();
+        }
+        if (!creator) {
+            try {
+                return future.join();
+            } catch (CompletionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException re) throw re;
+                if (cause instanceof Error err) throw err;
+                throw new RuntimeException(cause);
+            }
+        }
+        try {
+            InventoryStateKernel created = new InventoryStateKernel(store, tenantTelemetry);
+            TenantContext.withTenant(tenantId, () -> bootstrapKernel(created));
+            registryLock.lock();
+            try {
+                if (inFlightLoads.get(tenantId) == future) {
+                    inFlightLoads.remove(tenantId);
+                    lruKernels.put(tenantId, created);
+                }
+            } finally {
+                registryLock.unlock();
+            }
+            future.complete(created);
+            return created;
+        } catch (Throwable t) {
+            registryLock.lock();
+            try {
+                if (inFlightLoads.get(tenantId) == future) {
+                    inFlightLoads.remove(tenantId);
+                }
+            } finally {
+                registryLock.unlock();
+            }
+            future.completeExceptionally(t);
+            if (t instanceof RuntimeException re) throw re;
+            if (t instanceof Error err) throw err;
+            throw new RuntimeException(t);
         }
     }
 
@@ -116,6 +162,7 @@ final class TenantKernelRegistry {
         registryLock.lock();
         try {
             lruKernels.remove(tenantId);
+            inFlightLoads.remove(tenantId);
         } finally {
             registryLock.unlock();
         }

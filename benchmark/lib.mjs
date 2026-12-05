@@ -60,7 +60,7 @@ function measure2D(body, http, response, wallMs, expected, extraIssues = [], all
         pieceAreaM2: metrics.pieceAreaMm2 == null ? null : round(metrics.pieceAreaMm2 / 1e6, 2),
         // Continuous feed advances along +Y, so the furthest piece edge is the length this solve consumes.
         usedLengthMm: body.process.feedMode === 'CONTINUOUS' && placements.length
-            ? round(placements.reduce((max, p) => Math.max(max, p.y + p.shape.height), 0), 1) : null,
+            ? round(placements.reduce((max, p) => Math.max(max, (Number(p?.y) || 0) + (Number(p?.shape?.height) || 0)), 0), 1) : null,
         cuts: cuts.length, airDistanceM: round(cuts.reduce((sum, c) => sum + (c.airDistanceMm ?? 0), 0) / 1000, 2),
         elapsedMs, wallMs, overrunMs: elapsedMs == null ? null : elapsedMs - body.timeLimitSeconds * 1000
     };

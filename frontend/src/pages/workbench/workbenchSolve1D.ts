@@ -154,6 +154,7 @@ export function buildSlittingProbeRequest(opts: UseWorkbenchSolverOptions) {
 export async function executeSolve1D(
   opts: UseWorkbenchSolverOptions,
   activeSessionsRef: MutableRefObject<OptimizationSession[]>,
+  solveEpochRef: MutableRefObject<number>,
   callbacks: {
     setRunningSolve: (running: boolean) => void;
     setLastConfirmSummary: (summary: LastConfirmSummary | null) => void;
@@ -176,6 +177,10 @@ export async function executeSolve1D(
     return;
   }
   if (input.usingOriginalOrders) toast('已排齐，按原单试算');
+  const epoch = ++solveEpochRef.current;
+  const isStale = () => solveEpochRef.current !== epoch;
+  activeSessionsRef.current.forEach((s) => s.cancel());
+  activeSessionsRef.current = [];
   setRunningSolve(true);
   setLastConfirmSummary(null);
   const advOpts = extractSlittingSolverOptions(settings);
@@ -226,6 +231,9 @@ export async function executeSolve1D(
       });
 
     const runProfile = async (profile: SlittingProfile): Promise<SlittingSchemeRun> => {
+      if (isStale()) {
+        return { ...makePending(profile), state: 'FAILED', errorMessage: '已取消' };
+      }
       const session = new OptimizationSession();
       activeSessionsRef.current.push(session);
       const t0 = performance.now();
@@ -244,6 +252,7 @@ export async function executeSolve1D(
       try {
         const { result } = await (session as any).solve(req, {
           onProgress: (j: any) => {
+            if (isStale()) return;
             const liveElapsed =
               typeof j?.elapsedMs === 'number' && Number.isFinite(j.elapsedMs)
                 ? Math.round(j.elapsedMs)
@@ -261,6 +270,9 @@ export async function executeSolve1D(
             }
           }
         });
+        if (isStale()) {
+          return { ...makePending(profile), state: 'FAILED', errorMessage: '已取消' };
+        }
         const s = result.slitting;
         const knifeMetrics = extractSlittingKnifeMetrics(s);
         const knifeSequenceSummary = extractSlittingKnifeSequenceSummary(s);
@@ -342,6 +354,7 @@ export async function executeSolve1D(
     const results = await Promise.all(
       runProfiles.map((prof) =>
         runProfile(prof).then((done) => {
+          if (isStale()) return done;
           liveRuns.set(prof, done);
           const currentOrdered = sortSchemes(
             runProfiles.map((p) => liveRuns.get(p) || makePending(p))
@@ -351,6 +364,7 @@ export async function executeSolve1D(
         })
       )
     );
+    if (isStale()) return;
     const orderedResults = sortSchemes(results);
     setSlitSchemes(orderedResults);
     const bestSolved = orderedResults.find((r) => r.state === 'SUCCEEDED');
@@ -358,8 +372,12 @@ export async function executeSolve1D(
       toast(orderedResults[0]?.errorMessage || '分切求解未返回有效方案', true);
     }
   } catch (e: any) {
-    toast('求解失败：' + e.message, true);
+    if (!isStale()) {
+      toast('求解失败：' + e.message, true);
+    }
   } finally {
-    setRunningSolve(false);
+    if (!isStale()) {
+      setRunningSolve(false);
+    }
   }
 }

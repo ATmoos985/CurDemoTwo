@@ -20,15 +20,29 @@ export function renderToolpathLayer(
   if (!Konva || !tpRollGroup || !host) return;
 
   const p0 = propsRef.current;
+  const activeLeftovers = (p0.leftovers || []).filter(
+    (rm) => !rm.discarded && rm.width > 0 && rm.height > 0
+  );
+  const shouldRenderPath = (p0.showPath || p0.simCutStep != null) && p0.cuts.length > 0;
+  const hadChildren =
+    typeof tpRollGroup.hasChildren === 'function'
+      ? Boolean(tpRollGroup.hasChildren())
+      : Array.isArray(tpRollGroup.children)
+      ? tpRollGroup.children.length > 0
+      : true;
+
+  if (!hadChildren && activeLeftovers.length === 0 && !shouldRenderPath) {
+    refs.toolpathScaleNodesRef.current = [];
+    cam.syncAllRollGroupsTransform();
+    return;
+  }
+
   tpRollGroup.destroyChildren();
   refs.toolpathScaleNodesRef.current = [];
   ensureHatchTiles(refs.hatchCacheRef.current);
   cam.syncAllRollGroupsTransform();
 
   // 3.1 计划余料（料头）虚线绿框渲染 + 点击高亮 + 右键抛弃菜单
-  const activeLeftovers = (p0.leftovers || []).filter(
-    (rm) => !rm.discarded && rm.width > 0 && rm.height > 0
-  );
   if (activeLeftovers.length > 0) {
     const remGroup = new Konva.Group();
     tpRollGroup.add(remGroup);
@@ -106,7 +120,6 @@ export function renderToolpathLayer(
   }
 
   // 3.2 切割刀路与走刀仿真动画（含提刀空程 G00 路径）
-  const shouldRenderPath = (p0.showPath || p0.simCutStep != null) && p0.cuts.length > 0;
   if (shouldRenderPath) {
     const pathGroup = new Konva.Group({ listening: false });
     tpRollGroup.add(pathGroup);

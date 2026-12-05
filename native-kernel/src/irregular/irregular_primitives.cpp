@@ -221,7 +221,9 @@ bool validateSolutionExact(const PreparedContext& ctx, const std::vector<Placeme
             qp.reserve(1 + ori.collHoles.size());
             qp.push_back(Clipper2Lib::TranslatePath(ori.collOuter, p.x64, p.y64));
             for (const auto& h : ori.collHoles) {
-                qp.push_back(Clipper2Lib::TranslatePath(h, p.x64, p.y64));
+                auto wh = Clipper2Lib::TranslatePath(h, p.x64, p.y64);
+                std::reverse(wh.begin(), wh.end());
+                qp.push_back(std::move(wh));
             }
             quantSafePolys[i] = std::move(qp);
         }
@@ -463,17 +465,11 @@ void pushScoredCand(const PreparedContext& ctx, const PreparedItemType& item, co
 }
 } // namespace
 
-std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
-                                          const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
-                                          int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase) {
-    return buildScoredCandidates(ctx, item, ori, mode, feasible, fbox, curMinX, curMaxX, curMinY, curMaxY,
-                                 maxAllowedBase, std::numeric_limits<int64_t>::min(), nullptr);
-}
-
-std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
-                                          const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
-                                          int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase,
-                                          int64_t minCandY, int64_t* outDroppedMinY) {
+void buildScoredCandidatesInto(const PreparedContext& ctx, const PreparedItemType& item,
+                               const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
+                               int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase,
+                               int64_t minCandY, int64_t* outDroppedMinY, std::vector<CandPt>& cands) {
+    cands.clear();
     int64_t minX = item.minX64 - ori.exactBbox.minX, maxX = item.maxX64 - ori.exactBbox.maxX;
     int64_t rawMinY = ctx.minY64 - ori.exactBbox.minY;
     int64_t minY = std::max(rawMinY, minCandY);
@@ -481,12 +477,12 @@ std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const Prep
     int64_t droppedMinY = std::numeric_limits<int64_t>::max();
     if (maxX < minX || maxY < minY) {
         if (outDroppedMinY) *outDroppedMinY = droppedMinY;
-        return {};
+        return;
     }
     int64_t creaseY = ctx.req.preferBottom ? curMinY : (curMaxY - ori.height64), creaseX = ctx.req.preferRight ? curMinX : (curMaxX - ori.width64);
     bool hasPattern = item.patternMatchX || item.patternMatchY;
     const Clipper2Lib::Paths64* fPtr = hasPattern ? &feasible : nullptr;
-    std::vector<CandPt> cands; cands.reserve(feasible.size() * 12);
+    if (cands.capacity() < feasible.size() * 12) cands.reserve(feasible.size() * 12);
     for (const auto& ring : feasible) {
         size_t rn = ring.size();
         for (size_t k = 0; k < rn; ++k) {
@@ -524,7 +520,55 @@ std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const Prep
     }
     std::sort(cands.begin(), cands.end(), candCmp);
     if (outDroppedMinY) *outDroppedMinY = droppedMinY;
+}
+
+std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
+                                          const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
+                                          int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase) {
+    return buildScoredCandidates(ctx, item, ori, mode, feasible, fbox, curMinX, curMaxX, curMinY, curMaxY,
+                                 maxAllowedBase, std::numeric_limits<int64_t>::min(), nullptr);
+}
+
+std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
+                                          const PreparedOri& ori, PlacementMode mode, const Clipper2Lib::Paths64& feasible, const IRect& fbox,
+                                          int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY, double maxAllowedBase,
+                                          int64_t minCandY, int64_t* outDroppedMinY) {
+    std::vector<CandPt> cands;
+    buildScoredCandidatesInto(ctx, item, ori, mode, feasible, fbox, curMinX, curMaxX, curMinY, curMaxY,
+                              maxAllowedBase, minCandY, outDroppedMinY, cands);
     return cands;
+}
+
+double axisPatternErrorMm(double coordMm, double anchorMm, double phaseMm, double periodMm) {
+    if (periodMm <= 0.0) return 0.0;
+    double rem = std::fmod(std::fmod(coordMm + anchorMm - phaseMm, periodMm) + periodMm, periodMm);
+    return std::min(rem, periodMm - rem);
+}
+
+double snapAxisNearestMm(double rawMm, double anchorMm, double phaseMm, double periodMm,
+                         double tolMm, double minBoundMm, double maxBoundMm) {
+    if (periodMm <= 0.0) return std::clamp(rawMm, minBoundMm, maxBoundMm);
+    double rem = std::fmod(std::fmod(rawMm + anchorMm - phaseMm, periodMm) + periodMm, periodMm);
+    if (rem <= tolMm + 1e-9 || periodMm - rem <= tolMm + 1e-9) return std::clamp(rawMm, minBoundMm, maxBoundMm);
+    double down = rawMm - rem, up = rawMm + (periodMm - rem);
+    bool downOk = down >= minBoundMm - 1e-6 && down <= maxBoundMm + 1e-6;
+    bool upOk = up >= minBoundMm - 1e-6 && up <= maxBoundMm + 1e-6;
+    if (downOk && upOk) return rem <= (periodMm - rem) ? std::max(minBoundMm, down) : std::min(maxBoundMm, up);
+    if (downOk) return std::max(minBoundMm, down);
+    if (upOk) return std::min(maxBoundMm, up);
+    return std::clamp(up, minBoundMm, maxBoundMm);
+}
+
+bool isPlacementDomainFeasible(const PreparedContext& ctx, const PreparedItemType& item,
+                               const PreparedOri& ori, int64_t x64, int64_t y64) {
+    if (x64 + ori.exactBbox.minX < item.minX64 || x64 + ori.exactBbox.maxX > item.maxX64 ||
+        y64 + ori.exactBbox.minY < ctx.minY64 || y64 + ori.exactBbox.maxY > ctx.maxY64) return false;
+    double xMm = toMm(x64), yMm = toMm(y64);
+    if (item.patternMatchX &&
+        axisPatternErrorMm(xMm, ori.anchorX, item.patternPhaseX, item.patternPeriodX) > item.patternTolerance + 1e-5) return false;
+    if (item.patternMatchY &&
+        axisPatternErrorMm(yMm, ori.anchorY, item.patternPhaseY, item.patternPeriodY) > item.patternTolerance + 1e-5) return false;
+    return true;
 }
 
 } // namespace cutkernel::irregular

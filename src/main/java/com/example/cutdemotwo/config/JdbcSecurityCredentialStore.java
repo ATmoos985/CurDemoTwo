@@ -440,6 +440,138 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
     }
 
     @Override
+    public TenantRegistrationResult registerTenantAndOwner(
+            UserRecord user,
+            TenantRecord tenant,
+            TenantMembershipRecord membership
+    ) {
+        return transaction.execute(status -> {
+            if (findUserForUpdate(user.username()).isPresent()) {
+                throw new IllegalStateException("用户名已存在：" + user.username());
+            }
+            if (tenantSupport.findTenant(tenant.id()).isPresent()) {
+                throw new IllegalStateException("租户工作区标识已存在：" + tenant.id());
+            }
+            try {
+                insertUser(user);
+            } catch (DuplicateKeyException duplicate) {
+                throw new IllegalStateException("用户名已存在：" + user.username(), duplicate);
+            }
+            TenantRecord savedTenant = tenantSupport.createTenantInTx(tenant);
+            TenantMembershipRecord savedMembership = tenantSupport.upsertMembershipInTx(membership);
+            UserRecord savedUser = findUser(user.username()).orElse(user);
+            return new TenantRegistrationResult(savedUser, savedTenant, savedMembership);
+        });
+    }
+
+    @Override
+    public TenantInviteAcceptanceResult acceptTenantInviteForExistingUser(
+            String inviteCode,
+            String username,
+            long nowEpochMs
+    ) {
+        return transaction.execute(status -> {
+            TenantInviteRecord existing = tenantSupport.lockAndValidateInviteInTx(inviteCode, nowEpochMs);
+            TenantRecord tenant = tenantSupport.requireActiveTenantInTx(existing.tenantId());
+            String cleanUser = username == null ? "" : username.trim();
+            UserRecord user = findUserForUpdate(cleanUser)
+                    .orElseThrow(() -> new IllegalArgumentException("当前登录账号不存在"));
+            if (!user.enabled()) {
+                throw new IllegalStateException("当前账号已被禁用");
+            }
+            if (tenantSupport.findTenantMembershipForUpdate(existing.tenantId(), user.username()).isPresent()) {
+                throw new IllegalStateException("您已是该工作区成员，无需重复加入");
+            }
+            TenantInviteRecord consumed = tenantSupport.markInviteConsumedInTx(existing, user.username(), nowEpochMs);
+            TenantMembershipRecord membership = tenantSupport.upsertMembershipInTx(new TenantMembershipRecord(
+                    consumed.tenantId(),
+                    user.username(),
+                    consumed.role(),
+                    List.of(consumed.role()),
+                    null,
+                    nowEpochMs
+            ));
+            return new TenantInviteAcceptanceResult(consumed, tenant, user, membership);
+        });
+    }
+
+    @Override
+    public TenantInviteAcceptanceResult acceptTenantInviteForNewUser(
+            String inviteCode,
+            String username,
+            String displayName,
+            String passwordHash,
+            long nowEpochMs
+    ) {
+        return transaction.execute(status -> {
+            TenantInviteRecord existing = tenantSupport.lockAndValidateInviteInTx(inviteCode, nowEpochMs);
+            TenantRecord tenant = tenantSupport.requireActiveTenantInTx(existing.tenantId());
+            if (findUserForUpdate(username).isPresent()) {
+                throw new IllegalStateException("用户名已存在，请先登录后再接受邀请：" + username);
+            }
+            TenantInviteRecord consumed = tenantSupport.markInviteConsumedInTx(existing, username, nowEpochMs);
+            UserRecord newUser = new UserRecord(
+                    username,
+                    displayName,
+                    consumed.role(),
+                    passwordHash,
+                    true,
+                    1L,
+                    nowEpochMs,
+                    nowEpochMs,
+                    nowEpochMs,
+                    nowEpochMs,
+                    false,
+                    List.of(consumed.role()),
+                    null,
+                    null,
+                    null,
+                    false
+            );
+            try {
+                insertUser(newUser);
+            } catch (DuplicateKeyException duplicate) {
+                throw new IllegalStateException("用户名已存在，请先登录后再接受邀请：" + username, duplicate);
+            }
+            TenantMembershipRecord membership = tenantSupport.upsertMembershipInTx(new TenantMembershipRecord(
+                    consumed.tenantId(),
+                    newUser.username(),
+                    consumed.role(),
+                    List.of(consumed.role()),
+                    null,
+                    nowEpochMs
+            ));
+            UserRecord savedUser = findUser(newUser.username()).orElse(newUser);
+            return new TenantInviteAcceptanceResult(consumed, tenant, savedUser, membership);
+        });
+    }
+
+    @Override
+    public TenantRecord createTenantWithMembership(TenantRecord tenant, TenantMembershipRecord membership) {
+        return transaction.execute(status -> {
+            TenantRecord created = tenantSupport.createTenantInTx(tenant);
+            tenantSupport.upsertMembershipInTx(membership);
+            return created;
+        });
+    }
+
+    @Override
+    public UserRecord createUserWithMembership(UserRecord user, TenantMembershipRecord membership) {
+        return transaction.execute(status -> {
+            if (findUserForUpdate(user.username()).isPresent()) {
+                throw new IllegalStateException("用户名已存在：" + user.username());
+            }
+            try {
+                insertUser(user);
+            } catch (DuplicateKeyException duplicate) {
+                throw new IllegalStateException("用户名已存在：" + user.username(), duplicate);
+            }
+            tenantSupport.ensureMembershipInTx(membership);
+            return findUser(user.username()).orElse(user);
+        });
+    }
+
+    @Override
     public RefreshTokenRecord createRefreshToken(RefreshTokenRecord token) {
         return tenantSupport.createRefreshToken(token);
     }

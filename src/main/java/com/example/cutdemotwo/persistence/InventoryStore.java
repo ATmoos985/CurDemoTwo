@@ -16,6 +16,8 @@ import com.example.cutdemotwo.business.model.QualityReleaseDocument;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -93,6 +95,17 @@ public interface InventoryStore {
 
     default Optional<InventoryEvent> findOutboxBySequence(long sequence) { return Optional.empty(); }
 
+    default Map<Long, InventoryEvent> outboxBySequences(Collection<Long> sequences) {
+        if (sequences == null || sequences.isEmpty()) return Map.of();
+        Map<Long, InventoryEvent> result = new LinkedHashMap<>();
+        for (Long sequence : sequences) {
+            if (sequence != null && sequence >= 1) {
+                findOutboxBySequence(sequence).ifPresent(ev -> result.put(sequence, ev));
+            }
+        }
+        return result;
+    }
+
     default List<InventoryEvent> queryOutboxPage(long after, int limit) { return List.of(); }
 
     default List<InventoryTransfer> listTransfers(int limit, int offset) { return List.of(); }
@@ -145,6 +158,28 @@ public interface InventoryStore {
 
     default List<Map<String, Object>> findCutReportsByTaskId(String taskId) { return List.of(); }
 
+    default Map<String, List<Map<String, Object>>> findCutReportsByTaskIds(Collection<String> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        Map<String, List<Map<String, Object>>> result = new LinkedHashMap<>();
+        for (String taskId : taskIds) {
+            if (taskId != null && !taskId.isBlank()) {
+                result.putIfAbsent(taskId, findCutReportsByTaskId(taskId));
+            }
+        }
+        return result;
+    }
+
+    default Map<String, Map<String, Object>> findCutReportsByPlanIds(Collection<String> planIds) {
+        if (planIds == null || planIds.isEmpty()) return Map.of();
+        Map<String, Map<String, Object>> result = new LinkedHashMap<>();
+        for (String planId : planIds) {
+            if (planId != null && !planId.isBlank() && !result.containsKey(planId)) {
+                findCutReport(planId).ifPresent(e -> result.put(planId, e.value()));
+            }
+        }
+        return result;
+    }
+
     default HotColdModels.PagedSlice<Map<String, Object>> queryCutReportsPage(int limit, int offset, String statusFilter, String taskIdFilter) {
         return new HotColdModels.PagedSlice<>(List.of(), 0L, limit, offset, false);
     }
@@ -175,9 +210,31 @@ public interface InventoryStore {
 
     default List<CuttingPlan> listTaskPlans(String taskId) { return List.of(); }
 
+    default Map<String, List<CuttingPlan>> listTaskPlansByTaskIds(Collection<String> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        Map<String, List<CuttingPlan>> result = new LinkedHashMap<>();
+        for (String taskId : taskIds) {
+            if (taskId != null && !taskId.isBlank()) {
+                result.putIfAbsent(taskId, listTaskPlans(taskId));
+            }
+        }
+        return result;
+    }
+
     default Optional<HotColdModels.OrderedEntry<ExecutionOrder>> findExecutionOrder(String id) { return Optional.empty(); }
 
     default List<ExecutionOrder> listTaskExecutions(String taskId) { return List.of(); }
+
+    default Map<String, List<ExecutionOrder>> listTaskExecutionsByTaskIds(Collection<String> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        Map<String, List<ExecutionOrder>> result = new LinkedHashMap<>();
+        for (String taskId : taskIds) {
+            if (taskId != null && !taskId.isBlank()) {
+                result.putIfAbsent(taskId, listTaskExecutions(taskId));
+            }
+        }
+        return result;
+    }
 
     default Optional<HotColdModels.OrderedEntry<SchedulingScheme>> findSchedulingScheme(String id) { return Optional.empty(); }
 

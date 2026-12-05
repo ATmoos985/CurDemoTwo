@@ -67,9 +67,10 @@ bool patternOkAxis(int64_t physCoord, int64_t anchor, int64_t phase, int64_t per
     return err <= tol;
 }
 
-void splitFreeRects(std::vector<Rect>& freeRects, const Rect& excl) {
-    std::vector<Rect> next;
-    next.reserve(freeRects.size() + 8);
+void splitFreeRects(std::vector<Rect>& freeRects, const Rect& excl, FreeRectScratch& scratch) {
+    auto& next = scratch.next;
+    next.clear();
+    if (next.capacity() < freeRects.size() + 8) next.reserve(freeRects.size() + 8);
     for (const auto& r : freeRects) {
         if (!rectsOverlap(r, excl)) {
             next.push_back(r);
@@ -86,7 +87,8 @@ void splitFreeRects(std::vector<Rect>& freeRects, const Rect& excl) {
         });
         next.resize(600);
     }
-    std::vector<uint8_t> dead(next.size(), 0);
+    auto& dead = scratch.dead;
+    dead.assign(next.size(), 0);
     for (size_t i = 0; i < next.size(); ++i) {
         if (dead[i]) continue;
         for (size_t j = i + 1; j < next.size(); ++j) {
@@ -96,20 +98,19 @@ void splitFreeRects(std::vector<Rect>& freeRects, const Rect& excl) {
         }
     }
     freeRects.clear();
-    freeRects.reserve(next.size());
     for (size_t i = 0; i < next.size(); ++i) {
         if (!dead[i] && next[i].w > 0 && next[i].h > 0) freeRects.push_back(next[i]);
     }
 }
 
-std::vector<Rect> buildInitialFreeRects(const OrthoContext& ctx, bool subtractAllDefects) {
+std::vector<Rect> buildInitialFreeRects(const OrthoContext& ctx, bool subtractAllDefects, FreeRectScratch& scratch) {
     std::vector<Rect> fr;
     if (ctx.usableX1 > ctx.usableX0 && ctx.usableY1 > ctx.usableY0) {
         fr.push_back({ctx.usableX0, ctx.usableY0, ctx.usableX1 - ctx.usableX0, ctx.usableY1 - ctx.usableY0});
     }
     if (subtractAllDefects) {
         for (const auto& d : ctx.req.defects) {
-            if (d.w > 0 && d.h > 0) splitFreeRects(fr, {d.x, d.y, d.w, d.h});
+            if (d.w > 0 && d.h > 0) splitFreeRects(fr, {d.x, d.y, d.w, d.h}, scratch);
         }
     }
     return fr;
@@ -154,7 +155,8 @@ Solution runMaxRectsOrder(const OrthoContext& ctx,
     for (size_t i = 0; i < ctx.req.itemTypes.size(); ++i) {
         if (ctx.req.itemTypes[i].useExplicitHardDefects) { allDefectsHard = false; break; }
     }
-    std::vector<Rect> freeRects = buildInitialFreeRects(ctx, allDefectsHard);
+    FreeRectScratch scratch;
+    std::vector<Rect> freeRects = buildInitialFreeRects(ctx, allDefectsHard, scratch);
     std::vector<int> groupRot(ctx.numOrientGroups, -1);
 
     for (const auto& p : seedPlaced) {
@@ -162,12 +164,14 @@ Solution runMaxRectsOrder(const OrthoContext& ctx,
         int og = ctx.orientGroupId[p.typeIdx];
         if (og >= 0 && groupRot[og] < 0) groupRot[og] = p.rotated ? 1 : 0;
         int64_t g = ctx.effGap;
-        splitFreeRects(freeRects, {p.x - g, p.y - g, p.w + 2 * g, p.h + 2 * g});
+        splitFreeRects(freeRects, {p.x - g, p.y - g, p.w + 2 * g, p.h + 2 * g}, scratch);
     }
 
     for (int ti : itemSeq) {
         if (ctx.shouldStop()) break;
         const auto& it = ctx.req.itemTypes[ti];
+        const int64_t itemMinX = std::max(ctx.usableX0, it.minX);
+        const int64_t itemMaxX = (it.maxX > 0) ? std::min(ctx.usableX1, it.maxX) : ctx.usableX1;
         int og = ctx.orientGroupId[ti];
         int fixedRot = (og >= 0) ? groupRot[og] : -1;
 
@@ -182,30 +186,36 @@ Solution runMaxRectsOrder(const OrthoContext& ctx,
             if (fixedRot >= 0 && rot != fixedRot) continue;
             int64_t pw = rot ? it.h : it.w;
             int64_t ph = rot ? it.w : it.h;
+            if (itemMaxX - itemMinX < pw || ctx.usableY1 - ctx.usableY0 < ph) continue;
 
             for (const auto& fr : freeRects) {
                 if (fr.w < pw || fr.h < ph) continue;
-                int64_t cx = std::max(fr.x, std::max(ctx.usableX0, it.minX));
+                int64_t cx = std::max(fr.x, itemMinX);
                 int64_t cy = fr.y;
-                if (cx + pw > fr.x2()) continue;
+                if (cx + pw > fr.x2() || cx + pw > itemMaxX) continue;
+
+                int64_t s1 = 0, s2 = 0;
+                if (rule != MaxRectsRule::CP) {
+                    int64_t leftX = fr.w - pw, leftY = fr.h - ph;
+                    switch (rule) {
+                        case MaxRectsRule::BSSF: s1 = std::min(leftX, leftY); s2 = std::max(leftX, leftY); break;
+                        case MaxRectsRule::BLSF: s1 = std::max(leftX, leftY); s2 = std::min(leftX, leftY); break;
+                        case MaxRectsRule::BAF:  s1 = fr.area() - pw * ph; s2 = std::min(leftX, leftY); break;
+                        case MaxRectsRule::BL:   s1 = cy + ph; s2 = cx; break;
+                        case MaxRectsRule::BL_TIGHT: s1 = cy; s2 = cx; break;
+                        default: break;
+                    }
+                    if (found && (s1 > bestS1 || (s1 == bestS1 && s2 >= bestS2))) continue;
+                }
 
                 double soft = 0.0;
                 if (!isPlacementFeasible(ctx, ti, cx, cy, pw, ph, rot == 1, sol.pieces, avoidSoftDefects, &soft)) {
                     continue;
                 }
 
-                int64_t leftX = fr.w - pw, leftY = fr.h - ph;
-                int64_t s1 = 0, s2 = 0;
-                switch (rule) {
-                    case MaxRectsRule::BSSF: s1 = std::min(leftX, leftY); s2 = std::max(leftX, leftY); break;
-                    case MaxRectsRule::BLSF: s1 = std::max(leftX, leftY); s2 = std::min(leftX, leftY); break;
-                    case MaxRectsRule::BAF:  s1 = fr.area() - pw * ph; s2 = std::min(leftX, leftY); break;
-                    case MaxRectsRule::BL:   s1 = cy + ph; s2 = cx; break;
-                    case MaxRectsRule::BL_TIGHT: s1 = cy; s2 = cx; break;
-                    case MaxRectsRule::CP:
-                        s1 = -computeContactScore(ctx, sol.pieces, cx, cy, pw, ph);
-                        s2 = cy + ph;
-                        break;
+                if (rule == MaxRectsRule::CP) {
+                    s1 = -computeContactScore(ctx, sol.pieces, cx, cy, pw, ph);
+                    s2 = cy + ph;
                 }
                 if (soft > 0.0) s1 += static_cast<int64_t>(1e12);
 
@@ -225,7 +235,7 @@ Solution runMaxRectsOrder(const OrthoContext& ctx,
             sol.softPen += bestSoft;
             if (og >= 0 && groupRot[og] < 0) groupRot[og] = bestPi.rotated ? 1 : 0;
             int64_t g = ctx.effGap;
-            splitFreeRects(freeRects, {bestPi.x - g, bestPi.y - g, bestPi.w + 2 * g, bestPi.h + 2 * g});
+            splitFreeRects(freeRects, {bestPi.x - g, bestPi.y - g, bestPi.w + 2 * g, bestPi.h + 2 * g}, scratch);
         }
     }
     sol.usedH = computeUsedH(sol.pieces);
@@ -303,10 +313,11 @@ void extractCutsAndRemnants(const OrthoContext& ctx, const std::vector<PlacedIte
     }
 
     if (ctx.req.minReusableW <= 0 && ctx.req.minReusableH <= 0) return;
-    std::vector<Rect> fr = buildInitialFreeRects(ctx, true);
+    FreeRectScratch scratch;
+    std::vector<Rect> fr = buildInitialFreeRects(ctx, true, scratch);
     const int64_t g = ctx.effGap;
     for (const auto& p : pieces) {
-        splitFreeRects(fr, {p.x - g, p.y - g, p.w + 2 * g, p.h + 2 * g});
+        splitFreeRects(fr, {p.x - g, p.y - g, p.w + 2 * g, p.h + 2 * g}, scratch);
     }
     std::sort(fr.begin(), fr.end(), [](const Rect& a, const Rect& b) { return a.area() > b.area(); });
     std::vector<Rect> chosen;
@@ -338,7 +349,7 @@ bool isPlacementFeasible(const OrthoContext& ctx, int typeIdx, int64_t x, int64_
                          bool avoidSoftDefects, double* outSoftPen) {
     const auto& it = ctx.req.itemTypes[typeIdx];
     int64_t minX = std::max(ctx.usableX0, it.minX);
-    int64_t maxX = (it.maxX > it.minX) ? std::min(ctx.usableX1, it.maxX) : ctx.usableX1;
+    int64_t maxX = (it.maxX > 0) ? std::min(ctx.usableX1, it.maxX) : ctx.usableX1;
     if (x < minX || x + w > maxX || y < ctx.usableY0 || y + h > ctx.usableY1) return false;
 
     if (it.patternMatchX) {
@@ -381,9 +392,17 @@ SolveResponse solve(const SolveRequest& req, IncumbentCallback onIncumbent) {
     SolveResponse res;
     res.schemaVersion = req.schemaVersion;
     OrthoContext ctx = buildContext(req, std::move(onIncumbent));
-    if (ctx.totalRequested <= 0 || ctx.usableX1 <= ctx.usableX0 || ctx.usableY1 <= ctx.usableY0) {
+    if (ctx.usableX1 <= ctx.usableX0 || ctx.usableY1 <= ctx.usableY0) {
         res.status = "NO_SOLUTION";
-        res.message = "No feasible items or usable plate area";
+        res.message = "Invalid or zero usable plate area";
+        return res;
+    }
+    if (ctx.totalRequested <= 0) {
+        res.status = "FEASIBLE";
+        res.message = "No positive-quantity items to place";
+        extractCutsAndRemnants(ctx, {}, res.cuts, res.remnants);
+        res.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - ctx.startTime).count();
         return res;
     }
 
@@ -397,7 +416,9 @@ SolveResponse solve(const SolveRequest& req, IncumbentCallback onIncumbent) {
     };
 
     // Phase 1: Multi-rule x Multi-ordering MaxRects constructive portfolio
-    for (int strat = 0; strat < 9 && !ctx.shouldStop(); ++strat) {
+    bool optimal = false;
+    const int64_t usableW = ctx.usableX1 - ctx.usableX0;
+    for (int strat = 0; strat < 9 && !optimal && !ctx.shouldStop(); ++strat) {
         auto seq = buildItemOrder(ctx, strat, rng);
         int ruleLimit = (strat < 6) ? 6 : 3;
         for (int ri = 0; ri < ruleLimit && !ctx.shouldStop(); ++ri) {
@@ -405,7 +426,12 @@ SolveResponse solve(const SolveRequest& req, IncumbentCallback onIncumbent) {
             ++explored;
             if (isBetterSolution(cand, best)) {
                 best = std::move(cand);
-                if (best.area == ctx.totalRequestedArea && best.usedH <= ctx.usableY0) break;
+                reportOrthoProgress(ctx, best);
+                if (best.area == ctx.totalRequestedArea && usableW > 0 &&
+                    (best.usedH - ctx.usableY0) <= (best.area + usableW - 1) / usableW) {
+                    optimal = true;
+                    break;
+                }
             }
         }
     }
@@ -414,7 +440,10 @@ SolveResponse solve(const SolveRequest& req, IncumbentCallback onIncumbent) {
         auto seq = buildItemOrder(ctx, 0, rng);
         Solution cand = runMaxRectsOrder(ctx, seq, MaxRectsRule::BSSF, false);
         ++explored;
-        if (isBetterSolution(cand, best)) best = std::move(cand);
+        if (isBetterSolution(cand, best)) {
+            best = std::move(cand);
+            reportOrthoProgress(ctx, best);
+        }
     }
 
     // Phase 2: Exact conflict-driven backtracking for small/medium instances (N <= 36)
@@ -461,7 +490,10 @@ SolveResponse solve(const SolveRequest& req, IncumbentCallback onIncumbent) {
         MaxRectsRule rule = RULES[rng() % 6];
         Solution cand = runMaxRectsOrder(ctx, toPlace, rule, true, survivors);
         ++explored;
-        if (isBetterSolution(cand, best)) best = std::move(cand);
+        if (isBetterSolution(cand, best)) {
+            best = std::move(cand);
+            reportOrthoProgress(ctx, best);
+        }
         if (explored >= 240) break;
     }
 

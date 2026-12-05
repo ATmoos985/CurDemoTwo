@@ -13,6 +13,7 @@ import {
 } from './canvasKonvaHelpers';
 import type { CameraController } from './canvasCamera';
 import { renderStagingArea } from './canvasStagingArea';
+import { hitTestBatchPieces, shouldUseFastBatch } from './canvasBatchPieces';
 
 export interface RenderBaseLayerParams {
   refs: BoardCanvasRefs;
@@ -53,6 +54,9 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
   }
   refs.lastBaseSigRef.current = sig;
 
+  if (refs.rollSheetRef) {
+    refs.rollSheetRef.current = null;
+  }
   stagingGroup.destroyChildren();
   rollGroup.destroyChildren();
   refs.baseScaleNodesRef.current = [];
@@ -155,6 +159,9 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
     stroke: sheetStroke,
     strokeWidth: 1.5
   });
+  if (refs.rollSheetRef) {
+    refs.rollSheetRef.current = rollSheet;
+  }
   rollSheet.on('mouseenter', () => {
     const t = propsRef.current.tool;
     if (t === 'pan') host.style.cursor = 'grab';
@@ -167,17 +174,32 @@ export function renderBaseLayer(params: RenderBaseLayerParams): void {
         : '';
   });
   rollSheet.on('click tap', (e: any) => {
+    const cur = propsRef.current;
+    if (cur.tool !== 'measure' && cur.tool !== 'defect' && shouldUseFastBatch(cur.placedPieces)) {
+      const pt = refs.stageRef.current?.getPointerPosition();
+      const local = pt ? cam.stageToRollLocal(pt) : null;
+      if (local && hitTestBatchPieces(cur.placedPieces, local.x, local.y)) {
+        // 批量直绘模式下由上层 stage.on('click tap') / pointerup 统一命中并选中裁片，不阻断冒泡也不误清选
+        return;
+      }
+    }
     e.cancelBubble = true;
-    propsRef.current.onSelectPiece?.(null);
-    propsRef.current.onSelectLeftover?.(null);
+    cur.onSelectPiece?.(null);
+    cur.onSelectLeftover?.(null);
   });
   rollSheet.on('contextmenu', (e: any) => {
     const cur = propsRef.current;
     if (!cur.onContextMenu && !cur.onContextInspect) return;
     e.evt.preventDefault();
-    e.cancelBubble = true;
     const pt = refs.stageRef.current?.getPointerPosition();
     const local = pt ? cam.stageToRollLocal(pt) : null;
+    if (local && shouldUseFastBatch(cur.placedPieces)) {
+      if (hitTestBatchPieces(cur.placedPieces, local.x, local.y)) {
+        // 批量直绘模式下放行冒泡至 stage.on('contextmenu') 分发 piece 右键菜单
+        return;
+      }
+    }
+    e.cancelBubble = true;
     const lx = local ? round1(local.x) : 0;
     const ly = local ? round1(local.y) : 0;
     cur.onContextMenu?.({

@@ -12,7 +12,9 @@ import com.example.cutdemotwo.persistence.InventoryStore;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -152,6 +154,181 @@ final class ColdStateQueryBridge {
                     .toList();
         }
         return raw.stream().map(r -> qualityProjection(json, r)).toList();
+    }
+
+    static Map<String, List<CuttingPlan>> loadPlansByTaskIds(
+            InventoryStore store,
+            Map<String, CuttingPlan> hotPlans,
+            Collection<String> taskIds
+    ) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        if (store.supportsHotColdLoading()) {
+            return store.listTaskPlansByTaskIds(taskIds);
+        }
+        Map<String, List<CuttingPlan>> grouped = new LinkedHashMap<>();
+        for (String tid : taskIds) {
+            if (tid != null) grouped.putIfAbsent(tid, new ArrayList<>());
+        }
+        for (CuttingPlan plan : hotPlans.values()) {
+            String tid = plan.request().getTaskId();
+            if (tid != null) {
+                List<CuttingPlan> list = grouped.get(tid);
+                if (list != null) list.add(plan);
+            }
+        }
+        return grouped;
+    }
+
+    static Map<String, List<ExecutionOrder>> loadExecutionsByTaskIds(
+            InventoryStore store,
+            Map<String, ExecutionOrder> hotExecutions,
+            Collection<String> taskIds
+    ) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        if (store.supportsHotColdLoading()) {
+            return store.listTaskExecutionsByTaskIds(taskIds);
+        }
+        Map<String, List<ExecutionOrder>> grouped = new LinkedHashMap<>();
+        for (String tid : taskIds) {
+            if (tid != null) grouped.putIfAbsent(tid, new ArrayList<>());
+        }
+        for (ExecutionOrder exec : hotExecutions.values()) {
+            List<ExecutionOrder> list = grouped.get(exec.taskId());
+            if (list != null) list.add(exec);
+        }
+        return grouped;
+    }
+
+    static Map<String, List<Map<String, Object>>> loadRawReportsByTaskIds(
+            InventoryStore store,
+            Map<String, Map<String, Object>> hotReceipts,
+            Collection<String> taskIds
+    ) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        Map<String, Map<String, Map<String, Object>>> mergedByTask = new LinkedHashMap<>();
+        for (String tid : taskIds) {
+            if (tid != null) mergedByTask.putIfAbsent(tid, new LinkedHashMap<>());
+        }
+        if (store.supportsHotColdLoading()) {
+            Map<String, List<Map<String, Object>>> dbMap = store.findCutReportsByTaskIds(taskIds);
+            for (Map.Entry<String, List<Map<String, Object>>> entry : dbMap.entrySet()) {
+                Map<String, Map<String, Object>> byPlan = mergedByTask.get(entry.getKey());
+                if (byPlan == null) continue;
+                for (Map<String, Object> dbRec : entry.getValue()) {
+                    Object pid = dbRec.get("planId");
+                    if (pid != null) byPlan.put(pid.toString(), dbRec);
+                }
+            }
+        }
+        for (Map<String, Object> hot : hotReceipts.values()) {
+            Object pid = hot.get("planId");
+            if (pid == null) continue;
+            for (String tid : InventoryJournal.receiptTaskIds(hot)) {
+                Map<String, Map<String, Object>> byPlan = mergedByTask.get(tid);
+                if (byPlan != null) byPlan.put(pid.toString(), hot);
+            }
+        }
+        Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>(mergedByTask.size() * 2);
+        for (Map.Entry<String, Map<String, Map<String, Object>>> entry : mergedByTask.entrySet()) {
+            out.put(entry.getKey(), new ArrayList<>(entry.getValue().values()));
+        }
+        return out;
+    }
+
+    static Map<String, Map<String, Integer>> computeCompletedByTaskIds(
+            Map<String, List<Map<String, Object>>> reportsByTask,
+            Collection<String> taskIds
+    ) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        Map<String, Map<String, Integer>> result = new LinkedHashMap<>();
+        for (String tid : taskIds) {
+            if (tid == null) continue;
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (Map<String, Object> receipt : reportsByTask.getOrDefault(tid, List.of())) {
+                InventoryJournal.accumulateCompletedForTask(receipt, tid, counts);
+            }
+            result.put(tid, counts);
+        }
+        return result;
+    }
+
+    static Map<String, Map<String, Integer>> computeReservedByTaskIds(
+            InventoryStore store,
+            Map<String, List<SchedulingScheme>> activeSchemesByTask,
+            Map<String, ExecutionOrder> hotExecutions,
+            Map<String, Map<String, Object>> hotReceipts,
+            Map<String, List<Map<String, Object>>> reportsByTask,
+            long now,
+            Collection<String> taskIds
+    ) {
+        if (taskIds == null || taskIds.isEmpty()) return Map.of();
+        Map<String, Map<String, Object>> receiptsByPlanId = new LinkedHashMap<>(hotReceipts);
+        for (List<Map<String, Object>> list : reportsByTask.values()) {
+            for (Map<String, Object> rec : list) {
+                Object pid = rec.get("planId");
+                if (pid != null) receiptsByPlanId.putIfAbsent(pid.toString(), rec);
+            }
+        }
+        if (store.supportsHotColdLoading()) {
+            Set<String> missingPlanIds = new LinkedHashSet<>();
+            for (List<SchedulingScheme> list : activeSchemesByTask.values()) {
+                for (SchedulingScheme s : list) {
+                    for (String pid : s.linkedPlanIds()) {
+                        if (pid != null && !receiptsByPlanId.containsKey(pid)) missingPlanIds.add(pid);
+                    }
+                }
+            }
+            if (!missingPlanIds.isEmpty()) {
+                store.findCutReportsByPlanIds(missingPlanIds).forEach(receiptsByPlanId::putIfAbsent);
+            }
+        }
+        Map<String, List<ExecutionOrder>> activeExecsByTask = new HashMap<>();
+        for (ExecutionOrder exec : hotExecutions.values()) {
+            if (exec.reserves(now)) {
+                activeExecsByTask.computeIfAbsent(exec.taskId(), k -> new ArrayList<>()).add(exec);
+            }
+        }
+        Map<String, Map<String, Integer>> reservedByTask = new LinkedHashMap<>();
+        for (String taskId : taskIds) {
+            if (taskId == null) continue;
+            Map<String, Integer> result = new LinkedHashMap<>();
+            Set<String> coveredPlans = new HashSet<>();
+            for (SchedulingScheme s : activeSchemesByTask.getOrDefault(taskId, List.of())) {
+                coveredPlans.addAll(s.linkedPlanIds());
+                Map<String, Integer> reportedInScheme = new HashMap<>();
+                for (String pid : s.linkedPlanIds()) {
+                    Map<String, Object> rec = receiptsByPlanId.get(pid);
+                    if (rec != null && !"REVERSED".equals(rec.get("status"))) {
+                        accumulateReceiptDemandForTask(rec, taskId, reportedInScheme);
+                    }
+                }
+                for (SchedulingScheme.TaskDemandAllocation alloc : s.effectiveAllocations()) {
+                    if (!Objects.equals(taskId, alloc.taskId())) continue;
+                    String lineKey = String.valueOf(alloc.lineId());
+                    int net = Math.max(0, alloc.quantity() - reportedInScheme.getOrDefault(lineKey, 0));
+                    if (net > 0) result.merge(lineKey, net, Integer::sum);
+                }
+            }
+            for (ExecutionOrder exec : activeExecsByTask.getOrDefault(taskId, List.of())) {
+                if (!coveredPlans.contains(exec.planId())) {
+                    exec.demandQuantities().forEach((id, n) -> result.merge(id, n, Integer::sum));
+                }
+            }
+            reservedByTask.put(taskId, result);
+        }
+        return reservedByTask;
+    }
+
+    private static void accumulateReceiptDemandForTask(Map<String, Object> receipt, String taskId, Map<String, Integer> targetCounts) {
+        if (receipt.get("taskDemandQuantities") instanceof Map<?, ?> multi) {
+            if (multi.get(taskId) instanceof Map<?, ?> taskOutput) {
+                taskOutput.forEach((id, n) -> targetCounts.merge(id.toString(), ((Number) n).intValue(), Integer::sum));
+            }
+            return;
+        }
+        if (Objects.equals(taskId, receipt.get("taskId")) && receipt.get("demandQuantities") instanceof Map<?, ?> output) {
+            output.forEach((id, n) -> targetCounts.merge(id.toString(), ((Number) n).intValue(), Integer::sum));
+        }
     }
 
     static Map<String, Object> buildReconciliationReportsPage(

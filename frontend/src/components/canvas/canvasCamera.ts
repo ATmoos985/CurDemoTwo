@@ -203,13 +203,25 @@ export function createCameraController(
     for (const fn of refs.piecesScaleNodesRef.current) fn();
     for (const fn of refs.toolpathScaleNodesRef.current) fn();
     syncCulledPieces(refs, propsRef);
-    updateFeedLineVisual(refs, propsRef, false);
-    renderOverlay(refs, propsRef);
+    const feedDirty = updateFeedLineVisual(refs, propsRef, false);
+    const overlayDirty = renderOverlay(refs, propsRef, false);
 
     refs.baseLayerRef.current?.batchDraw();
     refs.piecesLayerRef.current?.batchDraw();
-    refs.toolpathLayerRef.current?.batchDraw();
-    refs.dynamicLayerRef.current?.batchDraw();
+    const tpRollGroup = refs.toolpathRollGroupRef.current;
+    const hasToolpathChildren = tpRollGroup
+      ? typeof tpRollGroup.hasChildren === 'function'
+        ? Boolean(tpRollGroup.hasChildren())
+        : Array.isArray(tpRollGroup.children)
+        ? tpRollGroup.children.length > 0
+        : true
+      : false;
+    if (hasToolpathChildren) {
+      refs.toolpathLayerRef.current?.batchDraw();
+    }
+    if (feedDirty || overlayDirty) {
+      refs.dynamicLayerRef.current?.batchDraw();
+    }
     drawGridNow();
     drawRulersNow();
 

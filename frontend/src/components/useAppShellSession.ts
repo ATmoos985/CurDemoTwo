@@ -1,17 +1,23 @@
-import { Dispatch, SetStateAction, useEffect, useState } from 'react';
+import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
 import { requestJSON, toast } from '../lib/core/util.js';
+import { resetConstraintPackCatalog } from '../lib/domain/industry-profiles.js';
 import {
   StudioSettings,
   applyAppearanceToDocument,
   loadStudioSettings
 } from '../store/studioSettings';
+import { resetTenantRuntimeState } from '../store/selectors';
 import {
   AuthSession,
+  DEFAULT_TENANT_ID,
   LOCAL_FALLBACK_SESSION,
   fetchAuthMe,
+  getActiveTenantId,
   installAuthFetchInterceptor,
   logoutServer,
+  normalizeTenantId,
   roleDisplayName,
+  setActiveAuthUsername,
   setActiveTenantId,
   toAuthSessionFromLogin
 } from '../utils/authClient';
@@ -33,6 +39,7 @@ export interface UseAppShellSessionOptions {
   updateStudioSettings: (next: StudioSettings) => void;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setProfileOpen: Dispatch<SetStateAction<boolean>>;
+  setSettingsMounted?: Dispatch<SetStateAction<boolean>>;
   setExpandedCats: Dispatch<SetStateAction<Record<string, boolean>>>;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabItem[]>>;
 }
@@ -44,6 +51,7 @@ export function useAppShellSession({
   updateStudioSettings,
   setSettingsOpen,
   setProfileOpen,
+  setSettingsMounted,
   setExpandedCats,
   setWorkspaceTabs
 }: UseAppShellSessionOptions) {
@@ -54,6 +62,19 @@ export function useAppShellSession({
   const [authNotice, setAuthNotice] = useState<string>('');
   const [authReloadKey, setAuthReloadKey] = useState<number>(0);
 
+  const authSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const routeStateRef = useRef({ route, lastContentRoute });
+  routeStateRef.current = { route, lastContentRoute };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      authSeqRef.current += 1;
+    };
+  }, []);
+
   const isDemoMode = isDemoShowcaseSession(auth);
 
   const refreshHealth = () => {
@@ -63,6 +84,7 @@ export function useAppShellSession({
       requestJSON('/api/v2/capabilities').catch(() => null)
     ])
       .then(([h, c]) => {
+        if (!mountedRef.current) return;
         const availableEngines =
           (c?.engines || []).filter((e: any) => e.available).length +
           (c?.slittingEngine?.available ? 1 : 0);
@@ -73,40 +95,106 @@ export function useAppShellSession({
         });
       })
       .finally(() => {
-        window.setTimeout(() => setRefreshingHealth(false), 320);
+        window.setTimeout(() => {
+          if (mountedRef.current) setRefreshingHealth(false);
+        }, 320);
       });
   };
 
+  const syncTenantLocalPreferences = (
+    session: AuthSession,
+    options?: { resetStore?: boolean }
+  ) => {
+    setActiveTenantId(session.isGuest ? 'default' : session.tenantId || 'default');
+    if (options?.resetStore) {
+      resetTenantRuntimeState();
+      resetConstraintPackCatalog();
+    }
+    const reloaded = loadStudioSettings();
+    updateStudioSettings(reloaded);
+    applyAppearanceToDocument(reloaded.appearance, reloaded.accentColor);
+    const { route: curRoute, lastContentRoute: curLastContentRoute } = routeStateRef.current;
+    const contentRoute =
+      isSettingsLikePage(curRoute.page) || curRoute.page === 'profile'
+        ? curLastContentRoute
+        : curRoute;
+    setWorkspaceTabs(
+      loadInitialWorkspaceTabs(
+        contentRoute,
+        canAccessAdminSecurity(session),
+        location.hash,
+        isDemoShowcaseSession(session)
+      )
+    );
+  };
+
   useEffect(() => {
+    let cancelled = false;
+    const seq = ++authSeqRef.current;
     const uninstall = installAuthFetchInterceptor({
       onUnauthorized: () => {
+        authSeqRef.current += 1;
+        setActiveAuthUsername(null);
+        setActiveTenantId('default');
+        resetTenantRuntimeState();
+        resetConstraintPackCatalog();
+        setSettingsOpen(false);
+        setProfileOpen(false);
+        setSettingsMounted?.(false);
         setAuth((prev) =>
           prev.enabled ? { ...prev, authenticated: false } : { ...prev, enabled: true, authenticated: false }
         );
+        setAuthReloadKey((k) => k + 1);
         setAuthNotice('会话令牌已失效或已过期，请重新登录');
         if (!location.hash.startsWith('#/login')) {
           window.location.replace(buildLoginHash(location.hash));
         }
       },
       onSessionRefreshed: (refreshed) => {
-        setAuth((prev) => toAuthSessionFromLogin(refreshed, prev));
+        const expectedTenant = normalizeTenantId(refreshed.tenantId);
+        setAuth((prev) => {
+          const prevTenant = normalizeTenantId(prev.tenantId);
+          if (prev.enabled && !prev.authenticated) return prev;
+          if (prevTenant !== expectedTenant) return prev;
+          return toAuthSessionFromLogin(refreshed, prev);
+        });
       }
     });
-    fetchAuthMe().then((session) => {
+    const initialTenant = getActiveTenantId();
+    fetchAuthMe({ syncGlobals: false }).then((session) => {
+      if (cancelled || !mountedRef.current || seq !== authSeqRef.current) return;
       setAuth(session);
-      setAuthLoaded(true);
       if (session.enabled && !session.authenticated) {
+        setActiveAuthUsername(null);
+        setActiveTenantId(DEFAULT_TENANT_ID);
+        if (initialTenant !== DEFAULT_TENANT_ID) {
+          resetTenantRuntimeState();
+          resetConstraintPackCatalog();
+        }
+        setAuthLoaded(true);
         if (!location.hash.startsWith('#/login')) {
           window.location.replace(buildLoginHash(location.hash));
         }
       } else {
-        const reloaded = loadStudioSettings();
-        updateStudioSettings(reloaded);
-        applyAppearanceToDocument(reloaded.appearance, reloaded.accentColor);
+        const isLocalGuestFallback = !session.enabled && Boolean(session.isGuest);
+        setActiveAuthUsername(
+          session.enabled && session.authenticated
+            ? session.username
+            : isLocalGuestFallback
+            ? 'guest'
+            : null
+        );
+        const resolvedTenant = normalizeTenantId(session.isGuest ? DEFAULT_TENANT_ID : session.tenantId);
+        syncTenantLocalPreferences(session, { resetStore: resolvedTenant !== initialTenant });
+        setAuthLoaded(true);
         refreshHealth();
       }
     });
-    return () => uninstall();
+    return () => {
+      cancelled = true;
+      authSeqRef.current += 1;
+      uninstall();
+    };
   }, []);
 
   useEffect(() => {
@@ -124,33 +212,33 @@ export function useAppShellSession({
   }, [authLoaded, auth.enabled, auth.authenticated, isDemoMode, route.page]);
 
   const handleRefreshAuth = async () => {
-    const session = await fetchAuthMe();
+    const seq = ++authSeqRef.current;
+    const session = await fetchAuthMe({ syncGlobals: false });
+    if (!mountedRef.current || seq !== authSeqRef.current) return;
+    const isLocalGuestFallback = !session.enabled && Boolean(session.isGuest);
+    setActiveAuthUsername(
+      session.enabled && session.authenticated
+        ? session.username
+        : isLocalGuestFallback
+        ? 'guest'
+        : null
+    );
+    setActiveTenantId(
+      session.enabled && session.authenticated && !session.isGuest
+        ? session.tenantId || DEFAULT_TENANT_ID
+        : DEFAULT_TENANT_ID
+    );
     setAuth(session);
   };
 
-  const syncTenantLocalPreferences = (session: AuthSession) => {
-    setActiveTenantId(session.isGuest ? 'default' : session.tenantId || 'default');
-    const reloaded = loadStudioSettings();
-    updateStudioSettings(reloaded);
-    applyAppearanceToDocument(reloaded.appearance, reloaded.accentColor);
-    const contentRoute =
-      isSettingsLikePage(route.page) || route.page === 'profile' ? lastContentRoute : route;
-    setWorkspaceTabs(
-      loadInitialWorkspaceTabs(
-        contentRoute,
-        canAccessAdminSecurity(session),
-        location.hash,
-        isDemoShowcaseSession(session)
-      )
-    );
-  };
-
   const handleAuthenticated = (session: AuthSession) => {
+    authSeqRef.current += 1;
     const demoSession = isDemoShowcaseSession(session);
     setAuth(session);
     setAuthLoaded(true);
     setAuthNotice('');
-    syncTenantLocalPreferences(session);
+    syncTenantLocalPreferences(session, { resetStore: true });
+    setSettingsMounted?.(false);
     setAuthReloadKey((k) => k + 1);
     if (demoSession) {
       setSettingsOpen(false);
@@ -171,8 +259,12 @@ export function useAppShellSession({
     nextSession: AuthSession,
     summary: { tenantId: string; tenantName: string }
   ) => {
+    authSeqRef.current += 1;
     setAuth(nextSession);
-    syncTenantLocalPreferences(nextSession);
+    syncTenantLocalPreferences(nextSession, { resetStore: true });
+    setSettingsOpen(false);
+    setProfileOpen(false);
+    setSettingsMounted?.(false);
     setAuthReloadKey((k) => k + 1);
     refreshHealth();
     toast(`已切换至工作区：${summary.tenantName}`);
@@ -180,8 +272,28 @@ export function useAppShellSession({
 
   const handleLogout = async () => {
     const wasGuest = Boolean(auth.isGuest);
+    const wasAuthEnabled = Boolean(auth.enabled);
+    const seq = ++authSeqRef.current;
     await logoutServer();
-    if (!auth.enabled) {
+    if (!mountedRef.current || seq !== authSeqRef.current) return;
+    resetTenantRuntimeState();
+    resetConstraintPackCatalog();
+    setSettingsOpen(false);
+    setProfileOpen(false);
+    setSettingsMounted?.(false);
+    setAuthReloadKey((k) => k + 1);
+    const reloaded = loadStudioSettings();
+    updateStudioSettings(reloaded);
+    applyAppearanceToDocument(reloaded.appearance, reloaded.accentColor);
+    const { route: curRoute, lastContentRoute: curLastContentRoute } = routeStateRef.current;
+    const contentRoute =
+      isSettingsLikePage(curRoute.page) || curRoute.page === 'profile'
+        ? curLastContentRoute
+        : curRoute;
+    setWorkspaceTabs(
+      loadInitialWorkspaceTabs(contentRoute, !wasAuthEnabled, location.hash, false)
+    );
+    if (!wasAuthEnabled) {
       setAuth({ ...LOCAL_FALLBACK_SESSION });
     } else {
       setAuth((prev) => ({
@@ -203,7 +315,7 @@ export function useAppShellSession({
         ? '已退出游客模式，请登录账号或重新以游客进入'
         : '您已退出当前企业账号，请重新登录'
     );
-    if (auth.enabled || wasGuest) {
+    if (wasAuthEnabled || wasGuest) {
       window.location.replace('#/login');
     }
   };

@@ -8,22 +8,23 @@ import {
 } from './canvasGeometry';
 import type { BoardCanvasLiveProps, BoardCanvasRefs } from './canvasKonvaHelpers';
 
-/** 原地更新独立动态 Layer 上的验布线（零节点创建/销毁，专为 10Hz 跑布设计）。 */
+/** 原地更新独立动态 Layer 上的验布线（零节点创建/销毁，专为 10Hz 跑布设计）。返回动态层是否需重绘。 */
 export function updateFeedLineVisual(
   refs: BoardCanvasRefs,
   propsRef: MutableRefObject<BoardCanvasLiveProps>,
   drawLayer = true
-): void {
+): boolean {
   const fn = refs.feedNodesRef.current;
   const dynLayer = refs.dynamicLayerRef.current;
-  if (!fn || !dynLayer) return;
+  if (!fn || !dynLayer) return false;
   const p = propsRef.current;
   if (p.feedPositionMm == null || !Number.isFinite(p.feedPositionMm)) {
     if (fn.group.visible()) {
       fn.group.visible(false);
       if (drawLayer) dynLayer.batchDraw();
+      return true;
     }
-    return;
+    return false;
   }
   const fy = Math.max(0, Math.min(p.rollLengthMm, p.feedPositionMm));
   const s = Math.max(0.002, refs.camRef.current.scale);
@@ -57,16 +58,41 @@ export function updateFeedLineVisual(
   }
 
   if (drawLayer) dynLayer.batchDraw();
+  return true;
 }
 
 export function renderOverlay(
   refs: BoardCanvasRefs,
-  propsRef: MutableRefObject<BoardCanvasLiveProps>
-): void {
+  propsRef: MutableRefObject<BoardCanvasLiveProps>,
+  drawLayer = true
+): boolean {
   const overlay = refs.overlayGroupRef.current;
   const dynLayer = refs.dynamicLayerRef.current;
-  if (!Konva || !overlay || !dynLayer) return;
+  if (!Konva || !overlay || !dynLayer) return false;
+
+  const dragGuides = refs.dragGuidesRef.current;
+  const hasOverlayContent = Boolean(
+    refs.measureLineRef.current ||
+      refs.defectDraftRef.current ||
+      (refs.snapHintRef.current && propsRef.current.tool === 'measure') ||
+      (dragGuides && (dragGuides.guides.length > 0 || dragGuides.gaps.length > 0))
+  );
+  const hadChildren =
+    typeof overlay.hasChildren === 'function'
+      ? Boolean(overlay.hasChildren())
+      : Array.isArray(overlay.children)
+      ? overlay.children.length > 0
+      : true;
+
+  if (!hasOverlayContent && !hadChildren) {
+    return false;
+  }
+
   overlay.destroyChildren();
+  if (!hasOverlayContent) {
+    if (drawLayer) dynLayer.batchDraw();
+    return true;
+  }
   const s = Math.max(0.03, refs.camRef.current.scale);
   const isVert = propsRef.current.vertical;
 
@@ -226,9 +252,9 @@ export function renderOverlay(
     }
   }
 
-  const dragGuides = refs.dragGuidesRef.current;
-  if (dragGuides) {
-    for (const g of dragGuides.guides) {
+  const dragGuidesOverlay = refs.dragGuidesRef.current;
+  if (dragGuidesOverlay) {
+    for (const g of dragGuidesOverlay.guides) {
       const pts = g.axis === 'x' ? [g.coord, g.from, g.coord, g.to] : [g.from, g.coord, g.to, g.coord];
       overlay.add(
         new Konva.Line({
@@ -241,7 +267,7 @@ export function renderOverlay(
         })
       );
     }
-    for (const gp of dragGuides.gaps) {
+    for (const gp of dragGuidesOverlay.gaps) {
       overlay.add(
         new Konva.Line({
           points: [gp.x1, gp.y1, gp.x2, gp.y2],
@@ -288,7 +314,8 @@ export function renderOverlay(
     }
   }
 
-  dynLayer.batchDraw();
+  if (drawLayer) dynLayer.batchDraw();
+  return true;
 }
 
 /** 视口裁剪（Viewport Culling）：跳过完全在视口外的裁片标签同步并按需裁剪隐藏。 */

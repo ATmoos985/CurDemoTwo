@@ -13,6 +13,7 @@ namespace cutkernel::orthogonal {
 namespace {
 
 SolveRequest makeBinSolveRequest(const MultiBinRequest& req, const BinSpec& bin,
+                                 const std::vector<ItemTypeSpec>& items,
                                  const std::vector<int>& remQty, int64_t timeLimitMs) {
     SolveRequest sr;
     sr.schemaVersion = req.schemaVersion;
@@ -33,12 +34,13 @@ SolveRequest makeBinSolveRequest(const MultiBinRequest& req, const BinSpec& bin,
     sr.minReusableW = req.minReusableW;
     sr.minReusableH = req.minReusableH;
     sr.defects = bin.defects;
-    sr.itemTypes.reserve(req.itemTypes.size());
-    for (size_t i = 0; i < req.itemTypes.size(); ++i) {
+    sr.itemTypes.reserve(items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
         if (remQty[i] <= 0) continue;
-        ItemTypeSpec it = req.itemTypes[i];
+        ItemTypeSpec it = items[i];
         it.qty = remQty[i];
-        if (it.maxX <= it.minX || it.maxX > bin.width) it.maxX = bin.width;
+        if (it.maxX <= 0) it.maxX = bin.width;
+        else it.maxX = std::min(it.maxX, bin.width);
         sr.itemTypes.push_back(std::move(it));
     }
     return sr;
@@ -96,11 +98,23 @@ MultiBinResponse solveMultiBin(const MultiBinRequest& req) {
     MultiBinResponse res;
     res.schemaVersion = req.schemaVersion;
     std::unordered_map<int, size_t> typeIdToIdx;
-    std::vector<int> remQty(req.itemTypes.size(), 0);
-    for (size_t i = 0; i < req.itemTypes.size(); ++i) {
-        typeIdToIdx[req.itemTypes[i].typeId] = i;
-        remQty[i] = std::max(0, req.itemTypes[i].qty);
-        res.totalRequested += remQty[i];
+    std::vector<ItemTypeSpec> items;
+    std::vector<int> remQty;
+    items.reserve(req.itemTypes.size());
+    remQty.reserve(req.itemTypes.size());
+    for (const auto& src : req.itemTypes) {
+        int q = std::max(0, src.qty);
+        if (q <= 0 || src.w <= 0 || src.h <= 0) continue;
+        auto [itFound, inserted] = typeIdToIdx.emplace(src.typeId, items.size());
+        if (inserted) {
+            items.push_back(src);
+            items.back().qty = q;
+            remQty.push_back(q);
+        } else {
+            items[itFound->second].qty += q;
+            remQty[itFound->second] += q;
+        }
+        res.totalRequested += q;
     }
     if (res.totalRequested <= 0 || req.bins.empty()) {
         res.status = "NO_SOLUTION";
@@ -130,7 +144,7 @@ MultiBinResponse solveMultiBin(const MultiBinRequest& req) {
             if (bin.width <= 0 || bin.height <= 0) continue;
             if (bin.maxCopies > 0 && binUsedCopies[bi] >= bin.maxCopies) continue;
 
-            SolveRequest sr = makeBinSolveRequest(req, bin, remQty, perBinMs);
+            SolveRequest sr = makeBinSolveRequest(req, bin, items, remQty, perBinMs);
             SolveResponse cand = solve(sr);
             if (cand.status != "FEASIBLE" || cand.pieces.empty()) continue;
 
@@ -156,7 +170,7 @@ MultiBinResponse solveMultiBin(const MultiBinRequest& req) {
     if (res.allocations.size() >= 2 && std::chrono::steady_clock::now() < deadline) {
         const size_t last = res.allocations.size() - 1;
         const size_t prev = res.allocations.size() - 2;
-        std::vector<int> mergedQty(req.itemTypes.size(), 0);
+        std::vector<int> mergedQty(items.size(), 0);
         int mergedTotal = 0;
         for (const auto& p : res.allocations[prev].pieces) {
             auto it = typeIdToIdx.find(p.typeId);
@@ -167,15 +181,19 @@ MultiBinResponse solveMultiBin(const MultiBinRequest& req) {
             if (it != typeIdToIdx.end()) { mergedQty[it->second]++; mergedTotal++; }
         }
         double twoCost = res.allocations[prev].unitCost + res.allocations[last].unitCost;
+        double prevArea = static_cast<double>(res.allocations[prev].width) * static_cast<double>(res.allocations[prev].height);
+        double lastArea = static_cast<double>(res.allocations[last].width) * static_cast<double>(res.allocations[last].height);
         for (size_t bi = 0; bi < req.bins.size() && std::chrono::steady_clock::now() < deadline; ++bi) {
             const auto& bin = req.bins[bi];
             if (bin.unitCost > twoCost + 1e-6) continue;
+            double binArea = static_cast<double>(bin.width) * static_cast<double>(bin.height);
+            if (std::abs(bin.unitCost - twoCost) <= 1e-6 && binArea > prevArea + lastArea + 1e-6) continue;
             if (bin.maxCopies > 0 && binUsedCopies[bi] >= bin.maxCopies) {
                 // Allow if one of the two released bins is this same binId
                 bool releasedSame = (res.allocations[prev].binId == bin.binId || res.allocations[last].binId == bin.binId);
                 if (!releasedSame) continue;
             }
-            SolveRequest sr = makeBinSolveRequest(req, bin, mergedQty, 200);
+            SolveRequest sr = makeBinSolveRequest(req, bin, items, mergedQty, 200);
             SolveResponse cand = solve(sr);
             if (cand.status == "FEASIBLE" && static_cast<int>(cand.pieces.size()) == mergedTotal) {
                 res.allocations.pop_back();
@@ -184,6 +202,11 @@ MultiBinResponse solveMultiBin(const MultiBinRequest& req) {
                 break;
             }
         }
+    }
+
+    std::unordered_map<std::string, int> copyCounter;
+    for (auto& a : res.allocations) {
+        a.copyIndex = ++copyCounter[a.binId];
     }
 
     // Aggregate metrics

@@ -76,7 +76,7 @@ export interface WorkbenchTopBarProps {
   onRequestChangeMaterial1D: (spec: Record<string, any>, label: string) => void;
 }
 
-export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
+export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = React.memo(({
   is2D, setActiveDimension, showWorkflowGuide, currentStage, stageHintText, onSelectWorkflowStep,
   leftPaneRef, rightPaneRef, stripRef, materialControlRef, isCanvasFocused, onToggleFocusCanvas,
   pendingDraftCount = 0, onOpenDraftInbox, canvasMode, scenario2D, multiWidthsText2D,
@@ -812,4 +812,4 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
       )}
     </div>
   );
-};
+});

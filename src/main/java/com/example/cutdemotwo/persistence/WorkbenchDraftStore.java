@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +55,11 @@ public interface WorkbenchDraftStore extends AutoCloseable {
     List<String> listCleanupCandidateIds(long nowMs, long purgeBeforeMs);
 
     int expireOrPurgeSingle(String draftId, long nowMs, long purgeBeforeMs);
+
+    /** 发现当前持久化存储中存在草案的租户标识列表（供后台无 HTTP 上下文定时跨租户清理使用）。 */
+    default List<String> cleanupCandidateTenants() {
+        return List.of(TenantContext.DEFAULT_TENANT_ID);
+    }
 
     @Override
     default void close() {}

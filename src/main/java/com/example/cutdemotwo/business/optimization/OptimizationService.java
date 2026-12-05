@@ -353,14 +353,21 @@ public class OptimizationService implements AutoCloseable {
             executionPool.submitPending(pendingEntry);
         } catch (RejectedExecutionException rejected) {
             executionPool.removePending(id);
-            StoredOptimizationJob failedDoc;
+            StoredOptimizationJob current;
+            boolean transitioned = false;
             synchronized (lockFor(id)) {
-                failedDoc = OptimizationResultSupport.transition(documents.get(id), "FAILED", "STOPPED", "QUEUE_REJECTED",
-                        "队列已关闭，请使用新的幂等键重试", null);
-                persist(failedDoc);
+                current = documents.get(id);
+                if (current != null && !current.job().terminal()) {
+                    current = OptimizationResultSupport.transition(current, "FAILED", "STOPPED", "QUEUE_REJECTED",
+                            "队列已关闭，请使用新的幂等键重试", null);
+                    persist(current);
+                    transitioned = true;
+                }
             }
-            sseHub.publishJobEvent(failedDoc, 1);
-            return failedDoc.job();
+            if (transitioned) {
+                sseHub.publishJobEvent(current, 1);
+            }
+            return (current != null ? current : accepted).job();
         }
         sseHub.publishJobEvent(accepted, 1);
         return documents.getOrDefault(id, accepted).job();
@@ -582,6 +589,15 @@ public class OptimizationService implements AutoCloseable {
     }
 
     private void execute(String id) {
+        StoredOptimizationJob initial = documents.get(id);
+        if (initial == null || initial.job().terminal()) {
+            executionPool.clearExecutionTracking(id);
+            return;
+        }
+        TenantContext.runWithTenant(initial.effectiveTenantId(), () -> executeInTenant(id));
+    }
+
+    private void executeInTenant(String id) {
         ScheduledFuture<?> timeout = null;
         long start = System.nanoTime();
         String problemType = "NESTING_2D";
@@ -610,7 +626,7 @@ public class OptimizationService implements AutoCloseable {
                 StoredOptimizationJob finalDoc;
                 synchronized (lockFor(id)) {
                     document = documents.get(id);
-                    if (document == null) return;
+                    if (document == null || document.job().terminal()) return;
                     boolean stop = "CANCEL_REQUESTED".equals(document.job().state());
                     boolean timed = "TIMED_OUT".equals(document.job().code())
                             || (!stop && System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(document.input().problem().timeLimitSeconds()));
@@ -640,7 +656,7 @@ public class OptimizationService implements AutoCloseable {
             StoredOptimizationJob finalDoc;
             synchronized (lockFor(id)) {
                 document = documents.get(id);
-                if (document == null) return;
+                if (document == null || document.job().terminal()) return;
                 boolean stop = "CANCEL_REQUESTED".equals(document.job().state());
                 boolean timed = "TIMED_OUT".equals(document.job().code())
                         || (!stop && System.nanoTime() - start >= TimeUnit.SECONDS.toNanos(document.input().problem().timeLimitSeconds()));

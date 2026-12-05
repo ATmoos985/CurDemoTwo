@@ -10,13 +10,19 @@ namespace cutkernel::irregular {
 
 namespace {
 
-void updateStripLengthContext(PreparedContext& subCtx, NfpCache& subNfp, int64_t newLen, int64_t baseMaxY64) {
-    subCtx.matH64 = newLen;
-    subCtx.matHMm = toMm(newLen);
-    subCtx.maxY64 = std::min(baseMaxY64, newLen);
-    if (subCtx.isRectMaterial && subCtx.matOuter.size() == 4) {
-        subCtx.matOuter[2].y = newLen;
-        subCtx.matOuter[3].y = newLen;
+void updateStripLengthContext(PreparedContext& subCtx, NfpCache& subNfp, int64_t newLen,
+                              int64_t baseMinY64, int64_t baseMaxY64) {
+    if (subCtx.req.preferBottom) {
+        subCtx.minY64 = std::max(baseMinY64, baseMaxY64 - newLen);
+        subCtx.maxY64 = baseMaxY64;
+    } else {
+        subCtx.matH64 = newLen;
+        subCtx.matHMm = toMm(newLen);
+        subCtx.maxY64 = std::min(baseMaxY64, newLen);
+        if (subCtx.isRectMaterial && subCtx.matOuter.size() == 4) {
+            subCtx.matOuter[2].y = newLen;
+            subCtx.matOuter[3].y = newLen;
+        }
     }
     subNfp.clearStaticIfp();
 }
@@ -28,8 +34,9 @@ bool tryFastInPlaceOriFlip(const PreparedContext& ctx, std::vector<PlacementStat
     int numOri = static_cast<int>(item.orientations.size());
     if (numOri <= 1) return false;
 
+    const bool pb = ctx.req.preferBottom;
     const int origOri = ps[idx].oriIdx;
-    int64_t bestMaxY = ps[idx].exactBbox.maxY;
+    int64_t bestEdge = pb ? ps[idx].exactBbox.minY : ps[idx].exactBbox.maxY;
     int bestOri = origOri;
     int64_t bestX = ps[idx].x64, bestY = ps[idx].y64;
     bool improved = false;
@@ -45,40 +52,42 @@ bool tryFastInPlaceOriFlip(const PreparedContext& ctx, std::vector<PlacementStat
         auto tryPt = [&](int64_t cx, int64_t cy) {
             int64_t sx = snapCoordI64(item, ori, cx, true, minX, maxX);
             int64_t sy = snapCoordI64(item, ori, cy, false, minY, maxY);
-            if (sy + ori.exactBbox.maxY >= bestMaxY) return;
+            int64_t candEdge = pb ? (sy + ori.exactBbox.minY) : (sy + ori.exactBbox.maxY);
+            if (pb ? (candEdge <= bestEdge) : (candEdge >= bestEdge)) return;
             if (std::abs(sx - lastX) <= 1 && std::abs(sy - lastY) <= 1) return;
             lastX = sx; lastY = sy;
             bool ok = useGrid ? isValidMoveInStateGrid(ctx, ps, grid, idx, oi, sx, sy, maxLen64, 0.0)
                               : isValidMoveInState(ctx, ps, idx, oi, sx, sy, maxLen64, 0.0);
             if (ok) {
-                bestMaxY = sy + ori.exactBbox.maxY;
-                bestOri = oi; bestX = sx; bestY = sy;
-                improved = true;
+                bestEdge = candEdge; bestOri = oi; bestX = sx; bestY = sy; improved = true;
             }
         };
 
         tryPt(ps[idx].x64, ps[idx].y64);
-        tryPt(ps[idx].x64, ps[idx].y64 - std::max<int64_t>(0, ori.height64 / 4));
-        tryPt(minX, minY);
+        tryPt(ps[idx].x64, ps[idx].y64 + (pb ? 1 : -1) * std::max<int64_t>(0, ori.height64 / 4));
+        tryPt(minX, pb ? maxY : minY);
         for (size_t j = 0; j < ps.size(); ++j) {
             if (j == idx) continue;
-            if (ps[j].exactBbox.minY >= bestMaxY + 200) continue;
+            if (pb ? (ps[j].exactBbox.maxY <= bestEdge - 200) : (ps[j].exactBbox.minY >= bestEdge + 200)) continue;
             const auto& pj = ps[j];
             const auto& entry = nfp.getOuterNfpEntry(pj.typeIdx, pj.oriIdx, ps[idx].typeIdx, oi);
             if (entry.paths.empty()) continue;
-            if (pj.y64 + entry.totalBbox.minY + ori.exactBbox.maxY >= bestMaxY) continue;
-            if (pj.y64 + entry.totalBbox.maxY < minY - 10) continue;
+            if (pb ? (pj.y64 + entry.totalBbox.maxY + ori.exactBbox.minY <= bestEdge)
+                   : (pj.y64 + entry.totalBbox.minY + ori.exactBbox.maxY >= bestEdge)) continue;
+            if (pj.y64 + entry.totalBbox.maxY < minY - 10 || pj.y64 + entry.totalBbox.minY > maxY + 10) continue;
             if (pj.x64 + entry.totalBbox.maxX < minX - 10 || pj.x64 + entry.totalBbox.minX > maxX + 10) continue;
             for (const auto& ring : entry.paths) {
                 size_t rn = ring.size();
                 size_t step = (rn <= 24) ? 1 : std::max<size_t>(1, rn / 16);
                 for (size_t vi = 0; vi < rn; vi += step) {
                     int64_t vx = ring[vi].x + pj.x64, vy = ring[vi].y + pj.y64;
-                    if (vy + ori.exactBbox.maxY < bestMaxY) tryPt(vx, vy);
+                    int64_t vEdge = pb ? (vy + ori.exactBbox.minY) : (vy + ori.exactBbox.maxY);
+                    if (pb ? (vEdge > bestEdge) : (vEdge < bestEdge)) tryPt(vx, vy);
                     const auto& nextP = ring[(vi + 1) % rn];
                     int64_t mx = (ring[vi].x + nextP.x) / 2 + pj.x64;
                     int64_t my = (ring[vi].y + nextP.y) / 2 + pj.y64;
-                    if (my + ori.exactBbox.maxY < bestMaxY) tryPt(mx, my);
+                    int64_t mEdge = pb ? (my + ori.exactBbox.minY) : (my + ori.exactBbox.maxY);
+                    if (pb ? (mEdge > bestEdge) : (mEdge < bestEdge)) tryPt(mx, my);
                 }
             }
         }
@@ -87,11 +96,12 @@ bool tryFastInPlaceOriFlip(const PreparedContext& ctx, std::vector<PlacementStat
     if (improved) {
         ps[idx].oriIdx = bestOri; ps[idx].x64 = bestX; ps[idx].y64 = bestY;
         updatePlacementBox(ctx, ps[idx]);
+        int64_t slideDy = pb ? 1 : -1;
         if (useGrid) {
             grid.update(idx, ps[idx].collBbox);
-            binarySlideOneGrid(ctx, ps, grid, idx, 0, -1, maxLen64, 0.0);
+            binarySlideOneGrid(ctx, ps, grid, idx, 0, slideDy, maxLen64, 0.0);
         } else {
-            binarySlideOne(ctx, ps, idx, 0, -1, maxLen64, 0.0);
+            binarySlideOne(ctx, ps, idx, 0, slideDy, maxLen64, 0.0);
         }
     }
     return improved;
@@ -103,9 +113,10 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
                       int64_t maxLen64, NfpCache& nfp,
                       std::chrono::steady_clock::time_point deadline) {
     if (ps.empty()) return;
+    const bool pb = ctx.req.preferBottom;
     DynamicPlacementGrid grid;
     const bool useGrid = (ps.size() >= 12);
-    if (useGrid) grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, maxLen64);
+    if (useGrid) grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, pb ? ctx.maxY64 : maxLen64);
 
     std::vector<size_t> order(ps.size());
     std::iota(order.begin(), order.end(), 0);
@@ -116,7 +127,8 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
         int64_t prevUsedLen = computeUsedLength64(ctx, ps);
         bool anyMoved = false;
         std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            return ps[a].exactBbox.maxY > ps[b].exactBbox.maxY;
+            return pb ? (ps[a].exactBbox.minY < ps[b].exactBbox.minY)
+                      : (ps[a].exactBbox.maxY > ps[b].exactBbox.maxY);
         });
 
         for (size_t k = 0; k < limit && !ctx.shouldStopAt(deadline); ++k) {
@@ -124,7 +136,7 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
             const auto& item = ctx.itemTypes[ps[idx].typeIdx];
             int numOri = static_cast<int>(item.orientations.size());
             int fixedDeg = resolveGroupFixedAngle(ctx, ps, idx, ps[idx].typeIdx);
-            int64_t bestMaxY = ps[idx].exactBbox.maxY;
+            int64_t bestEdge = pb ? ps[idx].exactBbox.minY : ps[idx].exactBbox.maxY;
             int bestOri = ps[idx].oriIdx;
             int64_t bestX = ps[idx].x64, bestY = ps[idx].y64;
             bool improved = false;
@@ -138,36 +150,40 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
                 auto tryPt = [&](int64_t cx, int64_t cy) {
                     int64_t sx = snapCoordI64(item, ori, cx, true, minX, maxX);
                     int64_t sy = snapCoordI64(item, ori, cy, false, minY, maxY);
-                    if (sy + ori.exactBbox.maxY >= bestMaxY) return;
+                    int64_t candEdge = pb ? (sy + ori.exactBbox.minY) : (sy + ori.exactBbox.maxY);
+                    if (pb ? (candEdge <= bestEdge) : (candEdge >= bestEdge)) return;
                     if (std::abs(sx - lastTriedX) <= 1 && std::abs(sy - lastTriedY) <= 1) return;
                     lastTriedX = sx; lastTriedY = sy;
                     bool ok = useGrid ? isValidMoveInStateGrid(ctx, ps, grid, idx, oi, sx, sy, maxLen64, 0.0)
                                       : isValidMoveInState(ctx, ps, idx, oi, sx, sy, maxLen64, 0.0);
                     if (ok) {
-                        bestMaxY = sy + ori.exactBbox.maxY; bestOri = oi; bestX = sx; bestY = sy; improved = true;
+                        bestEdge = candEdge; bestOri = oi; bestX = sx; bestY = sy; improved = true;
                     }
                 };
-                tryPt(minX, minY);
-                tryPt(maxX, minY);
+                tryPt(minX, pb ? maxY : minY);
+                tryPt(maxX, pb ? maxY : minY);
                 for (size_t j = 0; j < ps.size(); ++j) {
                     if (j == idx) continue;
-                    if (ps[j].exactBbox.minY >= bestMaxY + 200) continue;
+                    if (pb ? (ps[j].exactBbox.maxY <= bestEdge - 200) : (ps[j].exactBbox.minY >= bestEdge + 200)) continue;
                     const auto& pj = ps[j];
                     const auto& entry = nfp.getOuterNfpEntry(pj.typeIdx, pj.oriIdx, ps[idx].typeIdx, oi);
                     if (entry.paths.empty()) continue;
-                    if (pj.y64 + entry.totalBbox.minY + ori.exactBbox.maxY >= bestMaxY) continue;
-                    if (pj.y64 + entry.totalBbox.maxY < minY - 10) continue;
+                    if (pb ? (pj.y64 + entry.totalBbox.maxY + ori.exactBbox.minY <= bestEdge)
+                           : (pj.y64 + entry.totalBbox.minY + ori.exactBbox.maxY >= bestEdge)) continue;
+                    if (pj.y64 + entry.totalBbox.maxY < minY - 10 || pj.y64 + entry.totalBbox.minY > maxY + 10) continue;
                     if (pj.x64 + entry.totalBbox.maxX < minX - 10 || pj.x64 + entry.totalBbox.minX > maxX + 10) continue;
                     for (const auto& ring : entry.paths) {
                         size_t rn = ring.size();
                         size_t step = (rn <= 32) ? 1 : std::max<size_t>(1, rn / 20);
                         for (size_t vi = 0; vi < rn; vi += step) {
                             int64_t vx = ring[vi].x + pj.x64, vy = ring[vi].y + pj.y64;
-                            if (vy + ori.exactBbox.maxY < bestMaxY) tryPt(vx, vy);
+                            int64_t vEdge = pb ? (vy + ori.exactBbox.minY) : (vy + ori.exactBbox.maxY);
+                            if (pb ? (vEdge > bestEdge) : (vEdge < bestEdge)) tryPt(vx, vy);
                             const auto& nextP = ring[(vi + 1) % rn];
                             int64_t mx = (ring[vi].x + nextP.x) / 2 + pj.x64;
                             int64_t my = (ring[vi].y + nextP.y) / 2 + pj.y64;
-                            if (my + ori.exactBbox.maxY < bestMaxY) tryPt(mx, my);
+                            int64_t mEdge = pb ? (my + ori.exactBbox.minY) : (my + ori.exactBbox.maxY);
+                            if (pb ? (mEdge > bestEdge) : (mEdge < bestEdge)) tryPt(mx, my);
                         }
                     }
                 }
@@ -175,11 +191,12 @@ void nfpSlideDownPass(const PreparedContext& ctx, std::vector<PlacementState>& p
             if (improved) {
                 ps[idx].oriIdx = bestOri; ps[idx].x64 = bestX; ps[idx].y64 = bestY;
                 updatePlacementBox(ctx, ps[idx]);
+                int64_t slideDy = pb ? 1 : -1;
                 if (useGrid) {
                     grid.update(idx, ps[idx].collBbox);
-                    binarySlideOneGrid(ctx, ps, grid, idx, 0, -1, maxLen64, 0.0);
+                    binarySlideOneGrid(ctx, ps, grid, idx, 0, slideDy, maxLen64, 0.0);
                 } else {
-                    binarySlideOne(ctx, ps, idx, 0, -1, maxLen64, 0.0);
+                    binarySlideOne(ctx, ps, idx, 0, slideDy, maxLen64, 0.0);
                 }
                 anyMoved = true;
             }
@@ -200,17 +217,19 @@ bool orientFlipCompactionPass(const PreparedContext& ctx, std::vector<PlacementS
     }
     if (!anyMultiOri) return false;
 
+    const bool pb = ctx.req.preferBottom;
     bool overallImproved = false;
     DynamicPlacementGrid grid;
     const bool useGrid = (ps.size() >= 12);
-    if (useGrid) grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ioUsedLen64);
+    if (useGrid) grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, pb ? ctx.maxY64 : ioUsedLen64);
 
     for (int pass = 0; pass < 3 && !ctx.shouldStopAt(deadline); ++pass) {
         bool passImproved = false;
         std::vector<size_t> order(ps.size());
         std::iota(order.begin(), order.end(), 0);
         std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            return ps[a].exactBbox.maxY > ps[b].exactBbox.maxY;
+            return pb ? (ps[a].exactBbox.minY < ps[b].exactBbox.minY)
+                      : (ps[a].exactBbox.maxY > ps[b].exactBbox.maxY);
         });
 
         // Layer 1 (large N): fast zero-Clipper in-place flip + NFP contact slide (reserve budget for Layer 2)
@@ -333,7 +352,7 @@ bool orientFlipCompactionPass(const PreparedContext& ctx, std::vector<PlacementS
                         }
                         ps = std::move(candPlacements);
                         ioUsedLen64 = newLen;
-                        if (useGrid) grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ioUsedLen64);
+                        if (useGrid) grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, pb ? ctx.maxY64 : ioUsedLen64);
                         passImproved = true;
                         overallImproved = true;
                         break;
@@ -346,27 +365,6 @@ bool orientFlipCompactionPass(const PreparedContext& ctx, std::vector<PlacementS
         if (!passImproved) break;
     }
     return overallImproved;
-}
-
-void publishSharedBest(SharedBestStrip* sharedBest, const SolutionState& candSol) {
-    if (!sharedBest) return;
-    int64_t cur = sharedBest->bestLen64.load(std::memory_order_relaxed);
-    if (candSol.usedLength64 >= cur) return;
-    std::lock_guard<std::mutex> lk(sharedBest->mtx);
-    if (candSol.usedLength64 < sharedBest->sol.usedLength64) {
-        sharedBest->sol = candSol;
-        sharedBest->bestLen64.store(candSol.usedLength64, std::memory_order_relaxed);
-    }
-}
-
-void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest) {
-    if (!sharedBest) return;
-    if (sharedBest->bestLen64.load(std::memory_order_relaxed) < localBest.usedLength64) {
-        std::lock_guard<std::mutex> lk(sharedBest->mtx);
-        if (sharedBest->sol.usedLength64 < localBest.usedLength64) {
-            localBest = sharedBest->sol;
-        }
-    }
 }
 
 bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
@@ -430,7 +428,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
         bool resolved = false;
         int64_t resolvedLen = targetLen;
         std::vector<PlacementState> cand;
-        updateStripLengthContext(subCtx, subNfp, targetLen, ctx.maxY64);
+        updateStripLengthContext(subCtx, subNfp, targetLen, ctx.minY64, ctx.maxY64);
 
         std::vector<PlacementState> nearCompleteSeed;
         {
@@ -439,26 +437,37 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
             int64_t origRemovedMinY = std::numeric_limits<int64_t>::max(), maxRemH = 0;
             bool isTopBandRuin = false;
             size_t totalN = bestSol.placements.size();
+            const bool pb = ctx.req.preferBottom;
+            const int64_t floorY = std::max(ctx.minY64, ctx.maxY64 - targetLen);
             if (bandPhase % 3 == 0 && totalN <= 40) {
-                int64_t ruinCutoff = targetLen - std::max<int64_t>(26000, delta * 5);
-                for (const auto& p : bestSol.placements) {
-                    const auto& ori = ctx.itemTypes[p.typeIdx].orientations[p.oriIdx];
-                    if (p.y64 + ori.exactBbox.maxY > ruinCutoff) removedOrder.push_back({p.typeIdx, p.oriIdx});
-                    else kept.push_back(p);
+                if (pb) {
+                    int64_t ruinCutoff = floorY + std::max<int64_t>(26000, delta * 5);
+                    for (const auto& p : bestSol.placements) {
+                        if (p.exactBbox.minY < ruinCutoff) removedOrder.push_back({p.typeIdx, p.oriIdx});
+                        else kept.push_back(p);
+                    }
+                } else {
+                    int64_t ruinCutoff = targetLen - std::max<int64_t>(26000, delta * 5);
+                    for (const auto& p : bestSol.placements) {
+                        if (p.exactBbox.maxY > ruinCutoff) removedOrder.push_back({p.typeIdx, p.oriIdx});
+                        else kept.push_back(p);
+                    }
                 }
             } else if (bandPhase % 3 != 2 || totalN > 40) {
-                isTopBandRuin = true;
+                isTopBandRuin = !pb;
                 std::vector<size_t> byY(totalN);
                 std::iota(byY.begin(), byY.end(), 0);
                 std::sort(byY.begin(), byY.end(), [&](size_t a, size_t b) {
-                    return bestSol.placements[a].exactBbox.maxY < bestSol.placements[b].exactBbox.maxY;
+                    return pb ? (bestSol.placements[a].exactBbox.minY > bestSol.placements[b].exactBbox.minY)
+                              : (bestSol.placements[a].exactBbox.maxY < bestSol.placements[b].exactBbox.maxY);
                 });
                 size_t minKeep = (totalN > 36) ? (totalN - std::min<size_t>(24, totalN / 2)) : (totalN * 35 / 100);
                 size_t maxKeep = (totalN > 36) ? (totalN - std::min<size_t>(10, totalN / 4)) : (totalN * 70 / 100);
                 size_t keepN = minKeep + static_cast<size_t>(seed % std::max<size_t>(1, maxKeep - minKeep + 1));
                 for (size_t k = 0; k < totalN; ++k) {
                     const auto& p = bestSol.placements[byY[k]];
-                    if (k < keepN && p.exactBbox.maxY <= targetLen) kept.push_back(p);
+                    bool inTarget = pb ? (p.exactBbox.minY >= floorY) : (p.exactBbox.maxY <= targetLen);
+                    if (k < keepN && inTarget) kept.push_back(p);
                     else {
                         removedOrder.push_back({p.typeIdx, p.oriIdx});
                         origRemovedMinY = std::min(origRemovedMinY, p.exactBbox.minY);
@@ -467,11 +476,12 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                 }
             } else {
                 int64_t bandH = std::max<int64_t>(28000, targetLen / 3);
-                int64_t y0 = static_cast<int64_t>(seed % static_cast<uint64_t>(std::max<int64_t>(1, targetLen - bandH / 2)));
+                int64_t baseY = pb ? floorY : ctx.minY64;
+                int64_t y0 = baseY + static_cast<int64_t>(seed % static_cast<uint64_t>(std::max<int64_t>(1, targetLen - bandH / 2)));
                 for (const auto& p : bestSol.placements) {
-                    const auto& ori = ctx.itemTypes[p.typeIdx].orientations[p.oriIdx];
-                    int64_t py1 = p.y64 + ori.exactBbox.maxY, py0 = p.y64 + ori.exactBbox.minY;
-                    if ((py1 >= y0 && py0 <= y0 + bandH) || py1 > targetLen) removedOrder.push_back({p.typeIdx, p.oriIdx});
+                    int64_t py1 = p.exactBbox.maxY, py0 = p.exactBbox.minY;
+                    bool out = pb ? (py0 < floorY) : (py1 > targetLen);
+                    if ((py1 >= y0 && py0 <= y0 + bandH) || out) removedOrder.push_back({p.typeIdx, p.oriIdx});
                     else kept.push_back(p);
                 }
             }
@@ -572,9 +582,19 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                 cand = bestSol.placements;
                 for (auto& p : cand) {
                     const auto& item = ctx.itemTypes[p.typeIdx]; const auto& ori = item.orientations[p.oriIdx];
-                    int64_t maxY = std::min(targetLen, ctx.maxY64) - ori.exactBbox.maxY;
-                    if (p.y64 > maxY) {
-                        p.y64 = snapCoordI64(item, ori, maxY, false, ctx.minY64 - ori.exactBbox.minY, maxY);
+                    if (ctx.req.preferBottom) {
+                        int64_t floorY = std::max(ctx.minY64, ctx.maxY64 - targetLen);
+                        int64_t minY = floorY - ori.exactBbox.minY;
+                        int64_t maxY = ctx.maxY64 - ori.exactBbox.maxY;
+                        if (p.y64 < minY && minY <= maxY) {
+                            p.y64 = snapCoordI64(item, ori, minY, false, minY, maxY);
+                        }
+                    } else {
+                        int64_t maxY = std::min(targetLen, ctx.maxY64) - ori.exactBbox.maxY;
+                        int64_t minY = ctx.minY64 - ori.exactBbox.minY;
+                        if (p.y64 > maxY && minY <= maxY) {
+                            p.y64 = snapCoordI64(item, ori, maxY, false, minY, maxY);
+                        }
                     }
                     updatePlacementBox(ctx, p);
                 }
@@ -585,7 +605,7 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
                 resolved = true;
             } else if (!ctx.shouldStopAt(deadline) && globalRefLen - targetLen > 400) {
                 int64_t midLen = targetLen + (globalRefLen - targetLen) * 45 / 100;
-                updateStripLengthContext(subCtx, subNfp, midLen, ctx.maxY64);
+                updateStripLengthContext(subCtx, subNfp, midLen, ctx.minY64, ctx.maxY64);
                 if (tryResolveOverlapGls(subCtx, cand, midLen, seed++,
                         std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(130)), &subNfp)) {
                     resolved = true; resolvedLen = midLen;

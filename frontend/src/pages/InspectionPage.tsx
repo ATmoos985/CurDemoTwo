@@ -331,25 +331,27 @@ export const InspectionPage: React.FC<{
   }, [running, roll?.rollId]);
 
   const handleUndo = () => {
-    if (saving || !history.length || !roll) return;
-    const prev = history[history.length - 1];
+    const st = stateRef.current;
+    if (st.saving || !st.history.length || !st.roll) return;
+    const prev = st.history[st.history.length - 1];
     setHistory((h) => h.slice(0, -1));
     setPending(prev);
     setSel(null);
-    persistDraft(roll, prev, pos);
+    persistDraft(st.roll, prev, st.pos);
   };
 
   const handleRemoveSelected = () => {
-    if (saving || sel == null || !roll) return;
-    const savedCount = (roll.defects || []).length;
-    const k = sel - savedCount;
+    const st = stateRef.current;
+    if (st.saving || st.sel == null || !st.roll) return;
+    const savedCount = (st.roll.defects || []).length;
+    const k = st.sel - savedCount;
     if (k < 0) return;
-    const nextHistory = [...history.slice(-49), structuredClone(pending)];
-    const nextPending = pending.filter((_, idx) => idx !== k);
+    const nextHistory = [...st.history.slice(-49), structuredClone(st.pending)];
+    const nextPending = st.pending.filter((_, idx) => idx !== k);
     setHistory(nextHistory);
     setPending(nextPending);
     setSel(null);
-    persistDraft(roll, nextPending, pos);
+    persistDraft(st.roll, nextPending, st.pos);
   };
 
   useEffect(() => {
@@ -415,7 +417,7 @@ export const InspectionPage: React.FC<{
       window.removeEventListener(SAVED_EVENT, onSaved);
       document.removeEventListener('keydown', onKey);
     };
-  }, [history, pending, pos, roll, saving, sel]);
+  }, []);
 
   const handleSaveToRoll = async () => {
     if (!roll || !pending.length || saving) return;

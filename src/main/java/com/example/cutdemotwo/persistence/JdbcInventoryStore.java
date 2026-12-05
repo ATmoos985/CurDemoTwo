@@ -512,6 +512,7 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public long countOutboxEvents() { return coldQueries.countOutboxEvents(); }
     @Override public Optional<String> findOutboxFirstEventId() { return coldQueries.findOutboxFirstEventId(); }
     @Override public Optional<InventoryEvent> findOutboxBySequence(long sequence) { return coldQueries.findOutboxBySequence(sequence); }
+    @Override public Map<Long, InventoryEvent> outboxBySequences(Collection<Long> sequences) { return coldQueries.outboxBySequences(sequences); }
     @Override public List<InventoryEvent> queryOutboxPage(long after, int limit) { return coldQueries.queryOutboxPage(after, limit); }
     @Override public List<InventoryTransfer> listTransfers(int limit, int offset) { return coldQueries.listDocumentPage("inventory_transfer", InventoryTransfer.class, limit, offset); }
     @Override public Optional<InventoryTransfer> findTransferByIdempotencyKey(String key) { return coldQueries.findByIdempotencyKey("inventory_transfer", InventoryTransfer.class, key); }
@@ -537,6 +538,8 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public Optional<HotColdModels.OrderedEntry<Map<String, Object>>> findCutReport(String planId) { return coldQueries.findCutReport(planId); }
     @Override public List<Map<String, Object>> findCutReportsByRollId(String rollId) { return coldQueries.findCutReportsByRollId(rollId); }
     @Override public List<Map<String, Object>> findCutReportsByTaskId(String taskId) { return coldQueries.findCutReportsByTaskId(taskId); }
+    @Override public Map<String, List<Map<String, Object>>> findCutReportsByTaskIds(Collection<String> taskIds) { return coldQueries.findCutReportsByTaskIds(taskIds); }
+    @Override public Map<String, Map<String, Object>> findCutReportsByPlanIds(Collection<String> planIds) { return coldQueries.findCutReportsByPlanIds(planIds); }
     @Override public HotColdModels.PagedSlice<Map<String, Object>> queryCutReportsPage(int limit, int offset, String statusFilter, String taskIdFilter) { return coldQueries.queryCutReportsPage(limit, offset, statusFilter, taskIdFilter); }
     @Override public void streamActiveCutReports(int batchSize, Consumer<List<Map<String, Object>>> consumer) { coldQueries.streamCutReports(true, batchSize, consumer); }
     @Override public void streamAllCutReports(int batchSize, Consumer<List<Map<String, Object>>> consumer) { coldQueries.streamCutReports(false, batchSize, consumer); }
@@ -550,8 +553,10 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public void streamCuttingTasks(int batchSize, Consumer<List<CuttingTask>> consumer) { coldQueries.streamBySortOrder("cutting_task", CuttingTask.class, batchSize, consumer); }
     @Override public Optional<HotColdModels.OrderedEntry<CuttingPlan>> findCuttingPlan(String id) { return coldQueries.findOrderedById("cutting_plan", id, CuttingPlan.class); }
     @Override public List<CuttingPlan> listTaskPlans(String taskId) { return coldQueries.findByColumn("cutting_plan", "task_id", taskId, CuttingPlan.class); }
+    @Override public Map<String, List<CuttingPlan>> listTaskPlansByTaskIds(Collection<String> taskIds) { return coldQueries.findByColumnIn("cutting_plan", "task_id", taskIds, CuttingPlan.class); }
     @Override public Optional<HotColdModels.OrderedEntry<ExecutionOrder>> findExecutionOrder(String id) { return coldQueries.findOrderedById("execution_order", id, ExecutionOrder.class); }
     @Override public List<ExecutionOrder> listTaskExecutions(String taskId) { return coldQueries.findByColumn("execution_order", "task_id", taskId, ExecutionOrder.class); }
+    @Override public Map<String, List<ExecutionOrder>> listTaskExecutionsByTaskIds(Collection<String> taskIds) { return coldQueries.findByColumnIn("execution_order", "task_id", taskIds, ExecutionOrder.class); }
     @Override public Optional<HotColdModels.OrderedEntry<SchedulingScheme>> findSchedulingScheme(String id) { return coldQueries.findOrderedById("scheduling_scheme", id, SchedulingScheme.class); }
     @Override public Optional<SchedulingScheme> findSchemeByIdempotencyKey(String key) { return coldQueries.findFirstByIndexedColumnOrFallback("scheduling_scheme", "idempotency_key", key, SchedulingScheme.class, s -> Objects.equals(key, s.idempotencyKey())).map(HotColdModels.OrderedEntry::value); }
     @Override public Optional<SchedulingScheme> findSchemeByMesReceiptNo(String receiptNo) { return coldQueries.findFirstByIndexedColumnOrFallback("scheduling_scheme", "mes_receipt_no", receiptNo, SchedulingScheme.class, s -> Objects.equals(receiptNo, s.mesReceiptNo())).map(HotColdModels.OrderedEntry::value); }

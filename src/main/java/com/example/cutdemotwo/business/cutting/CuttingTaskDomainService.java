@@ -5,6 +5,7 @@ import com.example.cutdemotwo.business.model.CuttingTask;
 import com.example.cutdemotwo.business.model.ExecutionOrder;
 import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.RemnantStock;
+import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.business.model.SolveRequest;
 import com.example.cutdemotwo.contracts.geometry.Defect;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
@@ -74,28 +75,50 @@ final class CuttingTaskDomainService {
             List<CuttingTask> allTasks = kernel.store.supportsHotColdLoading()
                     ? kernel.store.listAllTasks()
                     : new ArrayList<>(kernel.tasks.values());
+            if (allTasks.isEmpty()) return List.of();
+
+            List<String> taskIds = allTasks.stream().map(CuttingTask::id).toList();
+            Set<String> taskIdSet = new HashSet<>(taskIds);
+            long now = kernel.currentOperationTime();
+
+            Map<String, List<CuttingPlan>> plansByTask = ColdStateQueryBridge.loadPlansByTaskIds(kernel.store, kernel.plans, taskIds);
+            Map<String, List<ExecutionOrder>> executionsByTask = ColdStateQueryBridge.loadExecutionsByTaskIds(kernel.store, kernel.executions, taskIds);
+            Map<String, List<Map<String, Object>>> reportsByTask = ColdStateQueryBridge.loadRawReportsByTaskIds(kernel.store, kernel.receipts, taskIds);
+            Map<String, Map<String, Integer>> completedByTask = ColdStateQueryBridge.computeCompletedByTaskIds(reportsByTask, taskIds);
+
+            Map<String, List<SchedulingScheme>> activeSchemesByTask = new LinkedHashMap<>();
+            for (SchedulingScheme s : kernel.schemes.values()) {
+                if (!s.occupiesDemand()) continue;
+                for (String tid : s.involvedTaskIds()) {
+                    if (taskIdSet.contains(tid)) {
+                        activeSchemesByTask.computeIfAbsent(tid, k -> new ArrayList<>()).add(s);
+                    }
+                }
+            }
+            Map<String, Map<String, Integer>> reservedByTask = ColdStateQueryBridge.computeReservedByTaskIds(
+                    kernel.store, activeSchemesByTask, kernel.executions, kernel.receipts, reportsByTask, now, taskIds);
+
             return allTasks.stream().map(task -> {
-                Map<String, Integer> completedMap = kernel.completedQuantitiesInternal(task.id());
+                Map<String, Integer> completedMap = completedByTask.getOrDefault(task.id(), Map.of());
                 int total = task.demands().stream().mapToInt(CuttingTask.Line::quantity).sum();
                 int completed = task.demands().stream().mapToInt(line -> completedMap.getOrDefault(String.valueOf(line.id()), 0)).sum();
-                List<CuttingPlan> taskPlanList = kernel.store.supportsHotColdLoading()
-                        ? kernel.store.listTaskPlans(task.id())
-                        : kernel.plans.values().stream().filter(p -> Objects.equals(task.id(), p.request().getTaskId())).toList();
+                List<CuttingPlan> taskPlanList = plansByTask.getOrDefault(task.id(), List.of());
                 long pending = taskPlanList.stream().filter(plan -> Objects.equals(task.id(), plan.request().getTaskId())
                         && task.revision() == plan.request().getTaskRevision() && "PENDING".equals(plan.status())).count();
+                long reportCount = reportsByTask.getOrDefault(task.id(), List.of()).stream()
+                        .filter(r -> !"REVERSED".equals(r.get("status"))).count();
+
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("task", task);
                 item.put("total", total);
                 item.put("completed", completed);
                 item.put("remaining", Math.max(0, total - completed));
                 item.put("pendingCount", pending);
-                item.put("reportCount", kernel.taskReportsInternal(task.id()).stream().filter(r -> !"REVERSED".equals(r.get("status"))).count());
-                long now = kernel.currentOperationTime();
-                var taskExecutions = (kernel.store.supportsHotColdLoading()
-                        ? kernel.store.listTaskExecutions(task.id())
-                        : kernel.executions.values().stream().filter(e -> e.taskId().equals(task.id())).toList());
+                item.put("reportCount", reportCount);
+
+                List<ExecutionOrder> taskExecutions = executionsByTask.getOrDefault(task.id(), List.of());
                 var active = taskExecutions.stream().filter(e -> e.reserves(now)).toList();
-                var reserved = kernel.reservedQuantities(task.id(), null);
+                var reserved = reservedByTask.getOrDefault(task.id(), Map.of());
                 int reservedCount = reserved.values().stream().mapToInt(Integer::intValue).sum();
                 int available = task.demands().stream().mapToInt(line -> Math.max(0, line.quantity()
                         - completedMap.getOrDefault(String.valueOf(line.id()), 0)
@@ -103,13 +126,18 @@ final class CuttingTaskDomainService {
                 long running = active.stream().filter(e -> "RUNNING".equals(e.state())).count();
                 Map<String, CuttingPlan> planMap = new LinkedHashMap<>();
                 taskPlanList.forEach(p -> planMap.put(p.id(), p));
+                Set<String> activePlanIds = new HashSet<>();
+                for (ExecutionOrder a : taskExecutions) {
+                    if (!Set.of("EXPIRED", "CANCELLED").contains(a.effectiveState(now))) {
+                        activePlanIds.add(a.planId());
+                    }
+                }
                 long expired = total == completed ? 0 : taskExecutions.stream().filter(e -> "EXPIRED".equals(e.effectiveState(now)))
                         .filter(e -> planMap.containsKey(e.planId()) && "PENDING".equals(planMap.get(e.planId()).status())
                                 && planMap.get(e.planId()).request().getTaskRevision() == task.revision())
-                        .filter(e -> taskExecutions.stream().noneMatch(a -> a.planId().equals(e.planId())
-                                && !Set.of("EXPIRED", "CANCELLED").contains(a.effectiveState(now))))
+                        .filter(e -> !activePlanIds.contains(e.planId()))
                         .map(ExecutionOrder::planId).distinct().count();
-                var activeSchemes = kernel.schemes.values().stream().filter(s -> s.occupiesDemand() && s.involvesTask(task.id())).toList();
+                List<SchedulingScheme> activeSchemes = activeSchemesByTask.getOrDefault(task.id(), List.of());
                 String status = running > 0 ? "REPORT_PENDING" : total == completed ? "COMPLETED" : expired > 0 ? "ATTENTION" :
                         !active.isEmpty() || pending > 0 || !activeSchemes.isEmpty() ? "EXECUTION_PENDING" : "PLAN_PENDING";
                 item.put("status", status);

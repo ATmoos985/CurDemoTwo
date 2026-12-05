@@ -8,31 +8,25 @@
 
 namespace cutkernel::irregular {
 
-int64_t snapCoordI64(const PreparedItemType& item, const PreparedOri& ori,
-                     int64_t raw64, bool isX, int64_t minBound, int64_t maxBound) {
-    int64_t clamped = std::clamp(raw64, minBound, maxBound);
-    bool match = isX ? item.patternMatchX : item.patternMatchY;
-    if (!match) return clamped;
-    double snapped = snapAxisNearestMm(toMm(clamped), isX ? ori.anchorX : ori.anchorY,
-        isX ? item.patternPhaseX : item.patternPhaseY, isX ? item.patternPeriodX : item.patternPeriodY,
-        item.patternTolerance, toMm(minBound), toMm(maxBound));
-    return std::clamp(toI64(snapped), minBound, maxBound);
+namespace {
+
+std::pair<int64_t, int64_t> yRangeForMaxLen(const PreparedContext& ctx, int64_t maxLen64) {
+    if (ctx.req.preferBottom) {
+        return {std::max(ctx.minY64, ctx.maxY64 - maxLen64), ctx.maxY64};
+    }
+    return {ctx.minY64, std::min(maxLen64, ctx.maxY64)};
 }
 
-bool oriDomainBounds(const PreparedContext& ctx, const PreparedItemType& item, const PreparedOri& ori,
-                     int64_t maxLen64, int64_t& minX, int64_t& maxX, int64_t& minY, int64_t& maxY) {
-    minX = item.minX64 - ori.exactBbox.minX; maxX = item.maxX64 - ori.exactBbox.maxX;
-    minY = ctx.minY64 - ori.exactBbox.minY; maxY = std::min(maxLen64, ctx.maxY64) - ori.exactBbox.maxY;
-    return maxX >= minX && maxY >= minY;
-}
+} // namespace
 
 bool isValidMoveInState(const PreparedContext& ctx, const std::vector<PlacementState>& ps,
                         size_t idx, int oriIdx, int64_t nx, int64_t ny,
                         int64_t maxLen64, double maxSoftPen) {
     const auto& item = ctx.itemTypes[ps[idx].typeIdx];
     const auto& ori = item.orientations[oriIdx];
+    auto [yLo, yHi] = yRangeForMaxLen(ctx, maxLen64);
     if (nx + ori.exactBbox.minX < item.minX64 || nx + ori.exactBbox.maxX > item.maxX64 ||
-        ny + ori.exactBbox.minY < ctx.minY64 || ny + ori.exactBbox.maxY > std::min(maxLen64, ctx.maxY64) ||
+        ny + ori.exactBbox.minY < yLo || ny + ori.exactBbox.maxY > yHi ||
         !isPlacementDomainFeasible(ctx, item, ori, nx, ny)) return false;
 
     double softPen = 0.0;
@@ -53,8 +47,9 @@ bool isValidMoveInStateGrid(const PreparedContext& ctx, const std::vector<Placem
                             int64_t nx, int64_t ny, int64_t maxLen64, double maxSoftPen) {
     const auto& item = ctx.itemTypes[ps[idx].typeIdx];
     const auto& ori = item.orientations[oriIdx];
+    auto [yLo, yHi] = yRangeForMaxLen(ctx, maxLen64);
     if (nx + ori.exactBbox.minX < item.minX64 || nx + ori.exactBbox.maxX > item.maxX64 ||
-        ny + ori.exactBbox.minY < ctx.minY64 || ny + ori.exactBbox.maxY > std::min(maxLen64, ctx.maxY64) ||
+        ny + ori.exactBbox.minY < yLo || ny + ori.exactBbox.maxY > yHi ||
         !isPlacementDomainFeasible(ctx, item, ori, nx, ny)) return false;
 
     double softPen = 0.0;
@@ -91,11 +86,12 @@ bool binarySlideImpl(const PreparedContext& ctx, std::vector<PlacementState>& ps
     int64_t maxStep = 0;
     if (dxDir < 0) maxStep = (ps[idx].x64 + ori.exactBbox.minX) - item.minX64;
     else if (dxDir > 0) maxStep = item.maxX64 - (ps[idx].x64 + ori.exactBbox.maxX);
+    auto [yLo, yHi] = yRangeForMaxLen(ctx, maxLen64);
     if (dyDir < 0) {
-        int64_t my = (ps[idx].y64 + ori.exactBbox.minY) - ctx.minY64;
+        int64_t my = (ps[idx].y64 + ori.exactBbox.minY) - yLo;
         maxStep = (dxDir == 0) ? my : std::min(maxStep, my);
     } else if (dyDir > 0) {
-        int64_t my = std::min(maxLen64, ctx.maxY64) - (ps[idx].y64 + ori.exactBbox.maxY);
+        int64_t my = yHi - (ps[idx].y64 + ori.exactBbox.maxY);
         maxStep = (dxDir == 0) ? my : std::min(maxStep, my);
     }
     if (maxStep <= 1) return false;
@@ -185,7 +181,8 @@ struct GlsState {
             itemRawPen[i] = obsPen[i];
             totalRawPen += obsPen[i];
         }
-        grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, maxLen64);
+        auto [yLo, yHi] = yRangeForMaxLen(ctx, maxLen64);
+        grid.build(ps, ctx.trimLeft64, yLo, ctx.trimRightX64, yHi);
         for (size_t i = 0; i < n; ++i) {
             const auto& oriA = ctx.itemTypes[ps[i].typeIdx].orientations[ps[i].oriIdx];
             grid.query(ps[i].collBbox, [&](size_t j) {
@@ -429,13 +426,6 @@ bool tryNfpEscapeMove(const PreparedContext& ctx, GlsState& gls, size_t idx,
 
 } // namespace
 
-bool isTimedOut(const PreparedContext& ctx, int marginMs) { return std::chrono::steady_clock::now() + std::chrono::milliseconds(marginMs) >= ctx.deadline; }
-double computeSolutionArea(const PreparedContext& ctx, const std::vector<PlacementState>& ps) {
-    double a = 0.0; for (const auto& p : ps) a += ctx.itemTypes[p.typeIdx].orientations[p.oriIdx].exactAreaMm2; return a;
-}
-int64_t computeUsedLength64(const PreparedContext& ctx, const std::vector<PlacementState>& ps) {
-    int64_t len = 0; for (const auto& p : ps) len = std::max(len, p.y64 + ctx.itemTypes[p.typeIdx].orientations[p.oriIdx].exactBbox.maxY); return len;
-}
 void compactDirectionalCorner(const PreparedContext& ctx, std::vector<PlacementState>& placements,
                               int64_t maxLength64, int64_t dxMain, int64_t dyMain,
                               std::chrono::steady_clock::time_point deadline) {
@@ -443,7 +433,8 @@ void compactDirectionalCorner(const PreparedContext& ctx, std::vector<PlacementS
     for (auto& p : placements) updatePlacementBox(ctx, p);
     const bool useGrid = (placements.size() >= 16);
     DynamicPlacementGrid grid;
-    if (useGrid) grid.build(placements, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, maxLength64);
+    auto [yLo, yHi] = yRangeForMaxLen(ctx, maxLength64);
+    if (useGrid) grid.build(placements, ctx.trimLeft64, yLo, ctx.trimRightX64, yHi);
 
     std::vector<size_t> order(placements.size());
     std::iota(order.begin(), order.end(), 0);
@@ -506,10 +497,11 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
             if (!oriDomainBounds(ctx, item, ori, targetLen64, minX, maxX, minY, maxY)) return;
             int64_t sx = snapCoordI64(item, ori, cx, true, minX, maxX);
             int64_t sy = snapCoordI64(item, ori, cy, false, minY, maxY);
-            if (bestW <= 1e-6 && sy >= bestY) return;
+            const bool betterPos = ctx.req.preferBottom ? (sy > bestY) : (sy < bestY);
+            if (bestW <= 1e-6 && !betterPos) return;
             if (!isPlacementDomainFeasible(ctx, item, ori, sx, sy)) return;
             double w = gls.evalMoveWeightedCost(idx, oIdx, sx, sy, bestW + 1e-6);
-            if (w < bestW - 1e-6 || (std::abs(w - bestW) <= 1e-6 && sy < bestY)) {
+            if (w < bestW - 1e-6 || (std::abs(w - bestW) <= 1e-6 && betterPos)) {
                 bestW = w; bestOri = oIdx; bestX = sx; bestY = sy;
             }
         };

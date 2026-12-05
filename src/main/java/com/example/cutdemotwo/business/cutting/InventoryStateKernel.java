@@ -686,6 +686,16 @@ final class InventoryStateKernel {
         String storageError;
         try { storageError = store.healthCheckError(); }
         catch (Exception e) { storageError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName(); }
+        if (storageError == null) {
+            try { return read(() -> healthStatusView(null)); }
+            catch (Exception e) { storageError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName(); }
+        }
+        rwLock.readLock().lock();
+        try { return healthStatusView(storageError); }
+        finally { rwLock.readLock().unlock(); }
+    }
+
+    private Map<String, Object> healthStatusView(String storageError) {
         long availableRemnants = remnantPool.values().stream().filter(r -> "AVAILABLE".equalsIgnoreCase(r.getStatus())).count();
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("storageHealthy", storageError == null);

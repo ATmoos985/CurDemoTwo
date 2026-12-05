@@ -60,7 +60,8 @@ public record SchedulingScheme(
         String cancelReason,
         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<TaskDemandAllocation> sourceAllocations,
         @JsonInclude(JsonInclude.Include.NON_NULL) String mesReceiptNo,
-        @JsonInclude(JsonInclude.Include.NON_NULL) ConstraintPack constraintPack
+        @JsonInclude(JsonInclude.Include.NON_NULL) ConstraintPack constraintPack,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String confirmFingerprint
 ) {
     public static final String STATE_AWAITING_ROLL = "AWAITING_ROLL";
     public static final String STATE_READY_TO_CUT = "READY_TO_CUT";
@@ -75,6 +76,30 @@ public record SchedulingScheme(
                 : Collections.unmodifiableMap(new LinkedHashMap<>(allocatedDemands));
         linkedPlanIds = linkedPlanIds == null ? List.of() : List.copyOf(linkedPlanIds);
         sourceAllocations = sourceAllocations == null ? List.of() : List.copyOf(sourceAllocations);
+    }
+
+    /** 兼容旧 42 参数构造器（无确认请求幂等指纹）。 */
+    public SchedulingScheme(
+            String id, String idempotencyKey, String title, String dimension,
+            String scenarioId, String strategyId, String strategyName,
+            String taskId, String taskName, String externalOrderNo,
+            String materialMode, String rollId, String remnantId, String materialModel,
+            double widthMm, double canvasLengthMm, double windowStartY, double occupiedLengthMm,
+            double trimStartMm, double pieceGapMm, double utilizationPct, double pieceAreaM2,
+            int placedCount, int requestedCount, int gapFillCount, boolean complete,
+            Map<String, Integer> allocatedDemands, List<String> linkedPlanIds, String linkedExecutionId,
+            String state, SuggestedRollSpec suggestedRoll, Layout2DPayload layout2D,
+            Slitting1DPayload slitting1D, String mesWorkOrderNo, String createdAt,
+            String dispatchedAt, String completedAt, String cancelledAt, String cancelReason,
+            List<TaskDemandAllocation> sourceAllocations, String mesReceiptNo, ConstraintPack constraintPack
+    ) {
+        this(id, idempotencyKey, title, dimension, scenarioId, strategyId, strategyName,
+                taskId, taskName, externalOrderNo, materialMode, rollId, remnantId, materialModel,
+                widthMm, canvasLengthMm, windowStartY, occupiedLengthMm, trimStartMm, pieceGapMm,
+                utilizationPct, pieceAreaM2, placedCount, requestedCount, gapFillCount, complete,
+                allocatedDemands, linkedPlanIds, linkedExecutionId, state, suggestedRoll, layout2D,
+                slitting1D, mesWorkOrderNo, createdAt, dispatchedAt, completedAt, cancelledAt, cancelReason,
+                sourceAllocations, mesReceiptNo, constraintPack, null);
     }
 
     /** 兼容旧 41 参数构造器（无冻结契约包快照）。 */
@@ -218,7 +243,7 @@ public record SchedulingScheme(
                 utilizationPct, pieceAreaM2, placedCount, requestedCount, gapFillCount, complete,
                 allocatedDemands, planIds, execId, nextState, suggestedRoll, layout2D, slitting1D,
                 mesWorkOrderNo, createdAt, dispatchedAt, completedAt, cancelledAt, cancelReason,
-                sourceAllocations, mesReceiptNo, constraintPack
+                sourceAllocations, mesReceiptNo, constraintPack, confirmFingerprint
         );
     }
 
@@ -230,7 +255,7 @@ public record SchedulingScheme(
                 utilizationPct, pieceAreaM2, placedCount, requestedCount, gapFillCount, complete,
                 allocatedDemands, linkedPlanIds, linkedExecutionId, STATE_DISPATCHED_MES, suggestedRoll,
                 layout2D, slitting1D, workOrderNo, createdAt, at, completedAt, cancelledAt, cancelReason,
-                sourceAllocations, mesReceiptNo, constraintPack
+                sourceAllocations, mesReceiptNo, constraintPack, confirmFingerprint
         );
     }
 
@@ -247,7 +272,7 @@ public record SchedulingScheme(
                 utilizationPct, pieceAreaM2, placedCount, requestedCount, gapFillCount, complete,
                 allocatedDemands, linkedPlanIds, linkedExecutionId, STATE_COMPLETED, suggestedRoll,
                 layout2D, slitting1D, mesWorkOrderNo, createdAt, dispatchedAt, at, cancelledAt, cancelReason,
-                sourceAllocations, effectiveReceiptNo, constraintPack
+                sourceAllocations, effectiveReceiptNo, constraintPack, confirmFingerprint
         );
     }
 
@@ -259,7 +284,7 @@ public record SchedulingScheme(
                 utilizationPct, pieceAreaM2, placedCount, requestedCount, gapFillCount, complete,
                 allocatedDemands, linkedPlanIds, linkedExecutionId, STATE_CANCELLED, suggestedRoll,
                 layout2D, slitting1D, mesWorkOrderNo, createdAt, dispatchedAt, completedAt, at, reason,
-                sourceAllocations, mesReceiptNo, constraintPack
+                sourceAllocations, mesReceiptNo, constraintPack, confirmFingerprint
         );
     }
 
@@ -271,7 +296,7 @@ public record SchedulingScheme(
                 utilizationPct, pieceAreaM2, placedCount, requestedCount, gapFillCount, complete,
                 allocatedDemands, linkedPlanIds, linkedExecutionId, STATE_REVERSED, suggestedRoll,
                 layout2D, slitting1D, mesWorkOrderNo, createdAt, dispatchedAt, completedAt, at, reason,
-                sourceAllocations, mesReceiptNo, constraintPack
+                sourceAllocations, mesReceiptNo, constraintPack, confirmFingerprint
         );
     }
 

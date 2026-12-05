@@ -18,14 +18,40 @@ public final class SlittingWidthRangeProber implements SlittingRangeProbe, AutoC
     private static final long BUDGET_NS = TimeUnit.MILLISECONDS.toNanos(1450);
     private static final RangeProbeResult UNKNOWN = new RangeProbeResult(null, null, List.of(), List.of(), false);
     private final HighsProcessBridge highs = HighsProcessBridge.forRangeProbe();
+    private final long budgetNs;
     // Native library loading, backend detection and process cleanup may block outside the LP
     // time limit. Bound caller latency and work in flight even during simultaneous cold starts.
-    private final ExecutorService workers = new ThreadPoolExecutor(0, 2, 30, TimeUnit.SECONDS,
-            new SynchronousQueue<>(), task -> {
-                Thread thread = new Thread(task, "slitting-range-probe");
-                thread.setDaemon(true);
-                return thread;
-            });
+    // corePoolSize=2 + allowCoreThreadTimeOut(true) ensures 2-way parallelism even with ArrayBlockingQueue.
+    private final ThreadPoolExecutor workers = createWorkers();
+
+    public SlittingWidthRangeProber() {
+        this(BUDGET_NS);
+    }
+
+    SlittingWidthRangeProber(long budgetNs) {
+        this.budgetNs = Math.max(1L, budgetNs);
+    }
+
+    private static ThreadPoolExecutor createWorkers() {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                2,
+                2,
+                30L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(8),
+                task -> {
+                    Thread thread = new Thread(task, "slitting-range-probe");
+                    thread.setDaemon(true);
+                    return thread;
+                }
+        );
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
+    ThreadPoolExecutor workersForTest() {
+        return workers;
+    }
 
     /** Called once at service startup, outside the interactive request budget. */
     public void warmUp() {
@@ -43,7 +69,7 @@ public final class SlittingWidthRangeProber implements SlittingRangeProbe, AutoC
 
     @Override
     public RangeProbeResult probe(SlittingProblem p, Integer floorMinWidthMm) {
-        long deadline = System.nanoTime() + BUDGET_NS;
+        long deadline = System.nanoTime() + budgetNs;
         SlittingValidation.validateProblem(p);
         if (p.maxKnives() != null || p.minBladeSpacingMm() != null || p.hasForbiddenNarrowEdge()
                 || p.effectiveKerfMm() > 0 || p.hasCandidateRollWidths()) {
@@ -66,6 +92,9 @@ public final class SlittingWidthRangeProber implements SlittingRangeProbe, AutoC
         Future<RangeProbeResult> job;
         try {
             job = workers.submit(() -> {
+                if (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadline) {
+                    return UNKNOWN;
+                }
                 if (SlittingProblem.ENGINE_HIGHS.equals(p.engine())) {
                     return new Search(p, alignedFloor, new HighsHsSprSubSolver(highs), deadline, snapshot).run();
                 }

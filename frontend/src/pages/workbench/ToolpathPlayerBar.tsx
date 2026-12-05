@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardCutLine } from '../../components/WorkbenchBoardCanvas';
 import { computeToolpathSegments } from '../../components/canvas/canvasGeometry';
 
@@ -13,7 +13,7 @@ export interface ToolpathPlayerBarProps {
 
 const SPEEDS: Array<1 | 2 | 4> = [1, 2, 4];
 
-export const ToolpathPlayerBar: React.FC<ToolpathPlayerBarProps> = ({
+export const ToolpathPlayerBar: React.FC<ToolpathPlayerBarProps> = React.memo(({
   cuts,
   startCorner,
   rollWidthMm,
@@ -30,31 +30,41 @@ export const ToolpathPlayerBar: React.FC<ToolpathPlayerBarProps> = ({
   );
 
   const totalSteps = metrics.segments.length;
+  const simCutStepRef = useRef(simCutStep);
+  const totalStepsRef = useRef(totalSteps);
+  const onChangeSimCutStepRef = useRef(onChangeSimCutStep);
+  simCutStepRef.current = simCutStep;
+  totalStepsRef.current = totalSteps;
+  onChangeSimCutStepRef.current = onChangeSimCutStep;
 
   useEffect(() => {
     if (totalSteps === 0) {
       setPlaying(false);
-      if (simCutStep != null) onChangeSimCutStep(null);
+      if (simCutStepRef.current != null) onChangeSimCutStepRef.current(null);
     }
   }, [totalSteps]);
 
   useEffect(() => {
-    if (!playing || totalSteps === 0) return;
+    if (!playing || totalStepsRef.current === 0) return;
     const intervalMs = Math.max(120, Math.round(700 / speed));
     const timer = window.setInterval(() => {
-      onChangeSimCutStep(
-        (() => {
-          const cur = simCutStep == null ? 0 : simCutStep;
-          if (cur >= totalSteps) {
-            setPlaying(false);
-            return totalSteps;
-          }
-          return cur + 1;
-        })()
-      );
+      const total = totalStepsRef.current;
+      if (total === 0) {
+        setPlaying(false);
+        return;
+      }
+      const cur = simCutStepRef.current == null ? 0 : simCutStepRef.current;
+      if (cur >= total) {
+        setPlaying(false);
+        onChangeSimCutStepRef.current(total);
+        return;
+      }
+      const next = cur + 1;
+      simCutStepRef.current = next;
+      onChangeSimCutStepRef.current(next);
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [playing, speed, simCutStep, totalSteps, onChangeSimCutStep]);
+  }, [playing, speed]);
 
   if (totalSteps === 0) return null;
 
@@ -149,4 +159,4 @@ export const ToolpathPlayerBar: React.FC<ToolpathPlayerBarProps> = ({
       </span>
     </div>
   );
-};
+});

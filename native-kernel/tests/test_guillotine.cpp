@@ -1,4 +1,7 @@
 #include "cutkernel/guillotine_solver.hpp"
+#include "cutkernel/guillotine_internal.hpp"
+#include "cutkernel/daemon_loop.hpp"
+#include "cutkernel/solve_progress.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -579,6 +582,8 @@ void testPrimitivesAndStagnation() {
     }
 }
 
+#include "guillotine_nk_tests.hpp"
+
 } // namespace
 
 int main() {
@@ -590,6 +595,10 @@ int main() {
         testSoftDefectFallback();
         testScenario4KerfAndCurtain();
         testPrimitivesAndStagnation();
+        testNkB1TransposedPruningAndUtil();
+        testNkB8ProgressAndDaemonError();
+        testNkB9LargeDemandArena();
+        testNkEmptyDemandOnZeroUsablePlate();
         benchScenario4();
         benchSynthetic(200, 5000, 98.15);
         benchSynthetic(2000, 8000, 98.80);

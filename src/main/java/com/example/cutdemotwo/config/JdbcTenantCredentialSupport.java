@@ -50,17 +50,19 @@ final class JdbcTenantCredentialSupport {
     }
 
     TenantRecord createTenant(TenantRecord tenant) {
-        return transaction.execute(status -> {
-            if (findTenant(tenant.id()).isPresent()) {
-                throw new IllegalStateException("租户工作区标识已存在：" + tenant.id());
-            }
-            try {
-                insertTenant(tenant);
-            } catch (DuplicateKeyException duplicate) {
-                throw new IllegalStateException("租户工作区标识已存在：" + tenant.id(), duplicate);
-            }
-            return findTenant(tenant.id()).orElse(tenant);
-        });
+        return transaction.execute(status -> createTenantInTx(tenant));
+    }
+
+    TenantRecord createTenantInTx(TenantRecord tenant) {
+        if (findTenant(tenant.id()).isPresent()) {
+            throw new IllegalStateException("租户工作区标识已存在：" + tenant.id());
+        }
+        try {
+            insertTenant(tenant);
+        } catch (DuplicateKeyException duplicate) {
+            throw new IllegalStateException("租户工作区标识已存在：" + tenant.id(), duplicate);
+        }
+        return findTenant(tenant.id()).orElse(tenant);
     }
 
     void createTenantIfAbsent(TenantRecord tenant) {
@@ -111,42 +113,52 @@ final class JdbcTenantCredentialSupport {
     }
 
     TenantMembershipRecord upsertTenantMembership(TenantMembershipRecord membership) {
-        return transaction.execute(status -> {
-            List<TenantMembershipRecord> existing = jdbc.query(
-                    "SELECT tenant_id, username, role, roles_json, permissions_json, joined_at "
-                            + "FROM saas_tenant_membership WHERE tenant_id = ? AND username = ? FOR UPDATE",
-                    (rs, idx) -> mapMembership(rs),
+        return transaction.execute(status -> upsertMembershipInTx(membership));
+    }
+
+    TenantMembershipRecord upsertMembershipInTx(TenantMembershipRecord membership) {
+        Optional<TenantMembershipRecord> existing = findTenantMembershipForUpdate(membership.tenantId(), membership.username());
+        if (existing.isEmpty()) {
+            insertMembership(membership);
+        } else {
+            jdbc.update(
+                    "UPDATE saas_tenant_membership SET role = ?, roles_json = ?, permissions_json = ? "
+                            + "WHERE tenant_id = ? AND username = ?",
+                    membership.role(),
+                    writeJsonList(membership.roles()),
+                    membership.customPermissions() == null ? null : writeJsonList(membership.customPermissions()),
                     membership.tenantId(),
                     membership.username()
             );
-            if (existing.isEmpty()) {
-                insertMembership(membership);
-            } else {
-                jdbc.update(
-                        "UPDATE saas_tenant_membership SET role = ?, roles_json = ?, permissions_json = ? "
-                                + "WHERE tenant_id = ? AND username = ?",
-                        membership.role(),
-                        writeJsonList(membership.roles()),
-                        membership.customPermissions() == null ? null : writeJsonList(membership.customPermissions()),
-                        membership.tenantId(),
-                        membership.username()
-                );
-            }
-            return findTenantMembership(membership.tenantId(), membership.username()).orElse(membership);
-        });
+        }
+        return findTenantMembership(membership.tenantId(), membership.username()).orElse(membership);
+    }
+
+    Optional<TenantMembershipRecord> findTenantMembershipForUpdate(String tenantId, String username) {
+        if (tenantId == null || username == null || username.isBlank()) return Optional.empty();
+        List<TenantMembershipRecord> rows = jdbc.query(
+                "SELECT tenant_id, username, role, roles_json, permissions_json, joined_at "
+                        + "FROM saas_tenant_membership WHERE tenant_id = ? AND username = ? FOR UPDATE",
+                (rs, idx) -> mapMembership(rs),
+                AuthContext.normalizeTenantId(tenantId),
+                username.trim()
+        );
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
     void ensureTenantMembership(TenantMembershipRecord membership) {
-        transaction.executeWithoutResult(status -> {
-            if (findTenantMembership(membership.tenantId(), membership.username()).isPresent()) {
-                return;
-            }
-            try {
-                insertMembership(membership);
-            } catch (DuplicateKeyException ignored) {
-                // 幂等忽略并发写入
-            }
-        });
+        transaction.executeWithoutResult(status -> ensureMembershipInTx(membership));
+    }
+
+    void ensureMembershipInTx(TenantMembershipRecord membership) {
+        if (findTenantMembership(membership.tenantId(), membership.username()).isPresent()) {
+            return;
+        }
+        try {
+            insertMembership(membership);
+        } catch (DuplicateKeyException ignored) {
+            // 幂等忽略并发写入
+        }
     }
 
     TenantInviteRecord createTenantInvite(TenantInviteRecord invite) {
@@ -195,48 +207,66 @@ final class JdbcTenantCredentialSupport {
     }
 
     TenantInviteRecord consumeTenantInvite(String inviteCode, String usedBy, long nowEpochMs) {
+        return transaction.execute(status -> {
+            TenantInviteRecord existing = lockAndValidateInviteInTx(inviteCode, nowEpochMs);
+            return markInviteConsumedInTx(existing, usedBy, nowEpochMs);
+        });
+    }
+
+    TenantInviteRecord lockAndValidateInviteInTx(String inviteCode, long nowEpochMs) {
         if (inviteCode == null || inviteCode.isBlank()) {
             throw new IllegalArgumentException("邀请码不能为空");
         }
         String code = inviteCode.trim();
-        return transaction.execute(status -> {
-            List<TenantInviteRecord> rows = jdbc.query(
-                    "SELECT invite_code, tenant_id, role, invited_by, email_hint, expires_at, used_by, used_at, created_at "
-                            + "FROM saas_tenant_invite WHERE invite_code = ? FOR UPDATE",
-                    (rs, idx) -> mapInvite(rs),
-                    code
-            );
-            if (rows.isEmpty()) {
-                throw new IllegalArgumentException("邀请链接不存在或无效");
-            }
-            TenantInviteRecord existing = rows.get(0);
-            if (existing.usedBy() != null || existing.usedAt() != null) {
-                throw new IllegalStateException("该邀请链接已被使用");
-            }
-            if (existing.expiresAt() <= nowEpochMs) {
-                throw new IllegalStateException("该邀请链接已过期");
-            }
-            int updated = jdbc.update(
-                    "UPDATE saas_tenant_invite SET used_by = ?, used_at = ? WHERE invite_code = ? AND used_by IS NULL AND used_at IS NULL",
-                    usedBy,
-                    nowEpochMs,
-                    code
-            );
-            if (updated == 0) {
-                throw new IllegalStateException("该邀请链接已被使用");
-            }
-            return new TenantInviteRecord(
-                    existing.inviteCode(),
-                    existing.tenantId(),
-                    existing.role(),
-                    existing.invitedBy(),
-                    existing.emailHint(),
-                    existing.expiresAt(),
-                    usedBy,
-                    nowEpochMs,
-                    existing.createdAt()
-            );
-        });
+        List<TenantInviteRecord> rows = jdbc.query(
+                "SELECT invite_code, tenant_id, role, invited_by, email_hint, expires_at, used_by, used_at, created_at "
+                        + "FROM saas_tenant_invite WHERE invite_code = ? FOR UPDATE",
+                (rs, idx) -> mapInvite(rs),
+                code
+        );
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("邀请链接不存在或无效");
+        }
+        TenantInviteRecord existing = rows.get(0);
+        if (existing.usedBy() != null || existing.usedAt() != null) {
+            throw new IllegalStateException("该邀请链接已被使用");
+        }
+        if (existing.expiresAt() <= nowEpochMs) {
+            throw new IllegalStateException("该邀请链接已过期");
+        }
+        return existing;
+    }
+
+    TenantRecord requireActiveTenantInTx(String tenantId) {
+        TenantRecord tenant = findTenant(tenantId)
+                .orElseThrow(() -> new IllegalStateException("目标工作区不存在"));
+        if (!"ACTIVE".equalsIgnoreCase(tenant.status())) {
+            throw new IllegalStateException("目标工作区未启用");
+        }
+        return tenant;
+    }
+
+    TenantInviteRecord markInviteConsumedInTx(TenantInviteRecord existing, String usedBy, long nowEpochMs) {
+        int updated = jdbc.update(
+                "UPDATE saas_tenant_invite SET used_by = ?, used_at = ? WHERE invite_code = ? AND used_by IS NULL AND used_at IS NULL",
+                usedBy,
+                nowEpochMs,
+                existing.inviteCode()
+        );
+        if (updated == 0) {
+            throw new IllegalStateException("该邀请链接已被使用");
+        }
+        return new TenantInviteRecord(
+                existing.inviteCode(),
+                existing.tenantId(),
+                existing.role(),
+                existing.invitedBy(),
+                existing.emailHint(),
+                existing.expiresAt(),
+                usedBy,
+                nowEpochMs,
+                existing.createdAt()
+        );
     }
 
     RefreshTokenRecord createRefreshToken(RefreshTokenRecord token) {

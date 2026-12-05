@@ -2,6 +2,8 @@
 // 自主可控 C++20 内核 (cutkernel-guillotine) vs packingsolver vs javaguillotine 自动对打裁判脚本。
 // 基于 benchmark/problems.mjs 与 Node 22 原生 fetch，向运行中服务发起 POST /api/v2/nesting/solve?allowFallback=false。
 import { parseArgs } from 'node:util';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { netShapeArea, problem } from './problems.mjs';
 
 export const DEFAULT_BASE = 'http://127.0.0.1:18395';
@@ -525,7 +527,14 @@ async function main() {
     return evaluation.passed ? 0 : 1;
 }
 
-const isEntrypoint = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1].replace(/\\/g, '/')}`).href;
+export function isMainEntrypoint(argv1 = process.argv[1], metaUrl = import.meta.url, platform = process.platform) {
+    if (!argv1) return false;
+    const lhs = path.resolve(argv1);
+    const rhs = path.resolve(fileURLToPath(metaUrl));
+    return platform === 'win32' ? lhs.toLowerCase() === rhs.toLowerCase() : lhs === rhs;
+}
+
+const isEntrypoint = isMainEntrypoint();
 if (isEntrypoint) {
     try {
         process.exitCode = await main();

@@ -2,6 +2,7 @@
 #include "clipper2/clipper.h"
 
 #include <iomanip>
+#include <limits>
 #include <random>
 #include <set>
 
@@ -569,6 +570,8 @@ void testLargeStripSlideAndFlipCompaction() {
     REQUIRE(util >= 75.0);
 }
 
+#include "irregular_nk_tests.hpp"
+
 } // namespace
 
 #include "irregular_p0_tests.hpp"
@@ -588,6 +591,13 @@ int main() {
     testGarment16Rot180Monotonicity();
     testDynamicPlacementGridConsistency();
     testLargeStripSlideAndFlipCompaction();
+    testNkB2StaticIfpTightEdge();
+    testNkB3HoleInHole45Deg();
+    testNkB5IntervalInfeasible();
+    testNkB6PreferBottomStrip();
+    testNkB7SparrowConcaveAndLaser();
+    testNkB9NonFiniteSanitization();
+    testNkEmptyDemandZeroOrDegeneratePlate();
     if (!cutkernel::irregular::p0_tests::testCdeInscribedCirclesProxy()) ++g_failures;
     if (!cutkernel::irregular::p0_tests::testSparrowExploreCompressStrip()) ++g_failures;
     if (!cutkernel::irregular::p0_tests::testDenseAngleFreeRotation36()) ++g_failures;

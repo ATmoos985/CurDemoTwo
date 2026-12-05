@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 /**
  * 跨平台 HiGHS 双通道求解适配器。
@@ -238,7 +240,7 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
-    private static final class WarmWorker {
+    static final class WarmWorker {
         final Process process;
         final Path workDir;
         final Path logFile;
@@ -278,7 +280,16 @@ final class HighsProcessBridge implements AutoCloseable {
                     }
                 }
             } finally {
-                // 必须在关闭 reader 前先终止子进程，避免与 readExecutor 阻塞读在 BufferedReader.lock 上死锁
+                // 必须在关闭 reader 前先终止子进程树（先孙进程再父进程），避免与 readExecutor 阻塞读在 BufferedReader.lock 上死锁及孙进程残留
+                try {
+                    process.descendants().forEach(descendant -> {
+                        try {
+                            descendant.destroyForcibly();
+                        } catch (RuntimeException ignored) {
+                        }
+                    });
+                } catch (RuntimeException ignored) {
+                }
                 if (process.isAlive()) {
                     process.destroyForcibly();
                     try {
@@ -319,6 +330,8 @@ final class HighsProcessBridge implements AutoCloseable {
         return t;
     });
     private final Thread shutdownHook;
+    private final Object pythonProbeLock = new Object();
+    private final Predicate<String> pythonProbe;
 
     private volatile String cachedPythonCmd;
     private volatile boolean pythonProbed;
@@ -348,12 +361,19 @@ final class HighsProcessBridge implements AutoCloseable {
 
     private HighsProcessBridge(String explicitHighsPath, String explicitPythonPath, boolean allowPythonFallback,
             BackendMode explicitBackendMode, Path projectRoot, long idleTtlNanos) {
+        this(explicitHighsPath, explicitPythonPath, allowPythonFallback, explicitBackendMode, projectRoot,
+                idleTtlNanos, cmd -> HighsBackendLocator.probePythonSciPy(cmd, PROBE_TIMEOUT_MS));
+    }
+
+    HighsProcessBridge(String explicitHighsPath, String explicitPythonPath, boolean allowPythonFallback,
+            BackendMode explicitBackendMode, Path projectRoot, long idleTtlNanos, Predicate<String> pythonProbe) {
         this.idleTtlNanos = idleTtlNanos;
         this.explicitHighsPath = explicitHighsPath;
         this.explicitPythonPath = explicitPythonPath;
         this.allowPythonFallback = allowPythonFallback;
         this.explicitBackendMode = explicitBackendMode;
         this.projectRoot = (projectRoot == null ? Path.of("") : projectRoot).toAbsolutePath().normalize();
+        this.pythonProbe = Objects.requireNonNull(pythonProbe, "pythonProbe");
         this.shutdownHook = registerShutdownCleanup(this);
     }
 
@@ -513,23 +533,28 @@ final class HighsProcessBridge implements AutoCloseable {
         if (pythonProbed) {
             return Optional.ofNullable(cachedPythonCmd);
         }
-        List<String> candidates = buildPythonCandidates(
-                explicitPythonPath,
-                System.getProperty(PROP_PYTHON_PATH),
-                System.getenv(ENV_PYTHON_PATH),
-                projectRoot,
-                HighsBackendLocator.isWindowsOs()
-        );
-        for (String cmd : candidates) {
-            if (HighsBackendLocator.probePythonSciPy(cmd, PROBE_TIMEOUT_MS)) {
-                cachedPythonCmd = cmd;
-                pythonProbed = true;
-                return Optional.of(cmd);
+        synchronized (pythonProbeLock) {
+            if (pythonProbed) {
+                return Optional.ofNullable(cachedPythonCmd);
             }
+            List<String> candidates = buildPythonCandidates(
+                    explicitPythonPath,
+                    System.getProperty(PROP_PYTHON_PATH),
+                    System.getenv(ENV_PYTHON_PATH),
+                    projectRoot,
+                    HighsBackendLocator.isWindowsOs()
+            );
+            for (String cmd : candidates) {
+                if (pythonProbe.test(cmd)) {
+                    cachedPythonCmd = cmd;
+                    pythonProbed = true;
+                    return Optional.of(cmd);
+                }
+            }
+            cachedPythonCmd = null;
+            pythonProbed = true;
+            return Optional.empty();
         }
-        cachedPythonCmd = null;
-        pythonProbed = true;
-        return Optional.empty();
     }
 
     static List<String> buildPythonCandidates(

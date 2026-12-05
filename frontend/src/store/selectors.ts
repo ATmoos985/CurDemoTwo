@@ -2,9 +2,14 @@ import { useShallow } from 'zustand/react/shallow';
 import type { StudioSettings } from './studioSettings';
 import type { DemandItem, SavedScheme2D } from './studioTypes';
 import { expandClusterToDemands } from './slices/templateHelpers';
-import { useStudioStore } from './useStudioStore';
+import { resetStudioStoreState, useStudioStore } from './useStudioStore';
 
 export { expandClusterToDemands };
+
+/** 切换租户或登出时同步重置全局工作台 Store 运行时状态并按当前租户重载设置与模板 */
+export function resetTenantRuntimeState(): void {
+  resetStudioStoreState();
+}
 
 /** 仅订阅全局系统与工艺设置对象（引用稳定，其它域变更不触发重渲染） */
 export function useStudioSettings(): StudioSettings {

@@ -28,7 +28,7 @@ int32_t SearchTreeArena::addRoot(const std::vector<int>& initialQty) {
     uint64_t qh = 0;
     if (numTypes_ <= 16) {
         for (int i = 0; i < numTypes_; ++i) {
-            uint16_t q = static_cast<uint16_t>(std::max(0, initialQty[i]));
+            uint32_t q = static_cast<uint32_t>(std::max(0, initialQty[i]));
             root.inlineQty[i] = q;
             qh ^= splitMix64Local(static_cast<uint64_t>(i + 1) * 1000003ULL + q);
         }
@@ -38,7 +38,7 @@ int32_t SearchTreeArena::addRoot(const std::vector<int>& initialQty) {
         root.layerSlot = 0;
         currLayerQty_.resize(static_cast<size_t>(numTypes_));
         for (int i = 0; i < numTypes_; ++i) {
-            uint16_t q = static_cast<uint16_t>(std::max(0, initialQty[i]));
+            uint32_t q = static_cast<uint32_t>(std::max(0, initialQty[i]));
             currLayerQty_[i] = q;
             qh ^= splitMix64Local(static_cast<uint64_t>(i + 1) * 1000003ULL + q);
         }
@@ -65,11 +65,11 @@ int32_t SearchTreeArena::addChild(const CandidateMove& move) {
     child.guideScore = move.guideScore;
 
     const SearchNode& p = nodes_[move.parentIdx];
-    int dec = std::max(1, move.action.repeatCount);
+    uint32_t decU = static_cast<uint32_t>(std::max(1, move.action.repeatCount));
     if (numTypes_ <= 16) {
         child.inlineQty = p.inlineQty;
-        uint16_t curQ = child.inlineQty[move.action.itemIdx];
-        child.inlineQty[move.action.itemIdx] = static_cast<uint16_t>(curQ > dec ? (curQ - dec) : 0);
+        uint32_t curQ = child.inlineQty[move.action.itemIdx];
+        child.inlineQty[move.action.itemIdx] = (curQ > decU) ? (curQ - decU) : 0U;
     } else {
         size_t nt = static_cast<size_t>(numTypes_);
         child.layerSlot = static_cast<int32_t>(nextLayerQty_.size() / nt);
@@ -77,8 +77,8 @@ int32_t SearchTreeArena::addChild(const CandidateMove& move) {
         size_t baseDst = nextLayerQty_.size();
         nextLayerQty_.resize(baseDst + nt);
         std::copy_n(currLayerQty_.data() + baseSrc, nt, nextLayerQty_.data() + baseDst);
-        uint16_t curQ = nextLayerQty_[baseDst + static_cast<size_t>(move.action.itemIdx)];
-        nextLayerQty_[baseDst + static_cast<size_t>(move.action.itemIdx)] = static_cast<uint16_t>(curQ > dec ? (curQ - dec) : 0);
+        uint32_t curQ = nextLayerQty_[baseDst + static_cast<size_t>(move.action.itemIdx)];
+        nextLayerQty_[baseDst + static_cast<size_t>(move.action.itemIdx)] = (curQ > decU) ? (curQ - decU) : 0U;
     }
     nodes_.push_back(child);
     return static_cast<int32_t>(nodes_.size()) - 1;
@@ -88,10 +88,10 @@ void SearchTreeArena::extractRemainingQty(int32_t nodeIdx, std::vector<int>& out
     out.resize(numTypes_);
     const SearchNode& n = nodes_[nodeIdx];
     if (numTypes_ <= 16) {
-        for (int i = 0; i < numTypes_; ++i) out[i] = n.inlineQty[i];
+        for (int i = 0; i < numTypes_; ++i) out[i] = static_cast<int>(n.inlineQty[i]);
     } else {
-        const uint16_t* ptr = currLayerQty_.data() + static_cast<size_t>(std::max(0, n.layerSlot)) * static_cast<size_t>(numTypes_);
-        for (int i = 0; i < numTypes_; ++i) out[i] = ptr[i];
+        const uint32_t* ptr = currLayerQty_.data() + static_cast<size_t>(std::max(0, n.layerSlot)) * static_cast<size_t>(numTypes_);
+        for (int i = 0; i < numTypes_; ++i) out[i] = static_cast<int>(ptr[i]);
     }
 }
 
@@ -228,16 +228,24 @@ ProblemContext::ProblemContext(const SolveRequest& request,
         int64_t usableV = std::max<int64_t>(0, vTrimHi - vTrimLo);
         int64_t du0 = transposed ? cur.h : cur.w;
         int64_t dv0 = transposed ? cur.w : cur.h;
+        int opt0 = -1;
+        int opt1 = -1;
         if (du0 <= usableU && dv0 <= usableV) {
+            opt0 = static_cast<int>(allOptions.size());
             allOptions.push_back({itemIdx, false, du0, dv0, cur.w, cur.h, cur.w * cur.h});
+            altOptIdx.push_back(-1);
         }
         if (cur.allowRotation && (cur.w != cur.h || cur.orientGroupIdx >= 0)) {
             int64_t du1 = transposed ? cur.w : cur.h;
             int64_t dv1 = transposed ? cur.h : cur.w;
             if (du1 <= usableU && dv1 <= usableV) {
+                opt1 = static_cast<int>(allOptions.size());
                 allOptions.push_back({itemIdx, true, du1, dv1, cur.h, cur.w, cur.w * cur.h});
+                altOptIdx.push_back(opt0);
+                if (opt0 >= 0) altOptIdx[static_cast<size_t>(opt0)] = opt1;
             }
         }
+        itemOptIndices.push_back({opt0, opt1});
     }
 
     numTypes = static_cast<int>(items.size());
@@ -295,11 +303,23 @@ SolveResponse solve(const SolveRequest& req, cutkernel::IncumbentCallback onIncu
 
     ProblemContext ctx(req, monitor);
     ctx.deadline = deadline;
+    if (ctx.uTrimHi <= ctx.uTrimLo || ctx.vTrimHi <= ctx.vTrimLo) {
+        res.status = "NO_SOLUTION";
+        res.message = "Invalid or zero usable plate area";
+        res.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - startTime).count();
+        return res;
+    }
     if (ctx.items.empty()) {
         res.status = "FEASIBLE";
         res.message = "No positive-quantity items to place";
-        if (req.rollW >= req.minReusableW && req.rollH >= req.minReusableH) {
-            res.remnants.push_back({0, 0, req.rollW, req.rollH});
+        int64_t x0 = ctx.transposed ? ctx.vTrimLo : ctx.uTrimLo;
+        int64_t x1 = ctx.transposed ? ctx.vTrimHi : ctx.uTrimHi;
+        int64_t y0 = ctx.transposed ? ctx.uTrimLo : ctx.vTrimLo;
+        int64_t y1 = ctx.transposed ? ctx.uTrimHi : ctx.vTrimHi;
+        int64_t uw = x1 - x0;
+        int64_t uh = y1 - y0;
+        if (uw >= req.minReusableW && uh >= req.minReusableH) {
+            res.remnants.push_back({x0, y0, uw, uh});
         }
         res.elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - startTime).count();
         return res;

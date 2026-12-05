@@ -8,6 +8,119 @@
 
 namespace cutkernel::irregular {
 
+namespace {
+
+double ptSegDistSqMm(double px, double py, double ax, double ay, double bx, double by) {
+    double dx = bx - ax, dy = by - ay, lenSq = dx * dx + dy * dy;
+    if (lenSq <= 1e-18) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
+    double t = std::clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0.0, 1.0);
+    double cx = ax + t * dx - px, cy = ay + t * dy - py;
+    return cx * cx + cy * cy;
+}
+
+bool segsIntersectDouble(double ax, double ay, double bx, double by,
+                         double cx, double cy, double dx, double dy) {
+    auto ccw = [](double x1, double y1, double x2, double y2, double x3, double y3) {
+        return (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
+    };
+    if (std::max(ax, bx) < std::min(cx, dx) - 1e-9 || std::max(cx, dx) < std::min(ax, bx) - 1e-9 ||
+        std::max(ay, by) < std::min(cy, dy) - 1e-9 || std::max(cy, dy) < std::min(ay, by) - 1e-9) return false;
+    double d1 = ccw(ax, ay, bx, by, cx, cy), d2 = ccw(ax, ay, bx, by, dx, dy);
+    double d3 = ccw(cx, cy, dx, dy, ax, ay), d4 = ccw(cx, cy, dx, dy, bx, by);
+    return ((d1 > 1e-11 && d2 < -1e-11) || (d1 < -1e-11 && d2 > 1e-11))
+        && ((d3 > 1e-11 && d4 < -1e-11) || (d3 < -1e-11 && d4 > 1e-11));
+}
+
+bool ringViolatesGap(const Clipper2Lib::Path64& a, int64_t ax, int64_t ay,
+                     const Clipper2Lib::Path64& b, int64_t bx, int64_t by, double minGapMm) {
+    double minSq = minGapMm * minGapMm, pad = minGapMm + 0.02;
+    size_t na = a.size(), nb = b.size();
+    for (size_t i = 0; i < na; ++i) {
+        double x1 = toMm(a[i].x + ax), y1 = toMm(a[i].y + ay);
+        double x2 = toMm(a[(i + 1) % na].x + ax), y2 = toMm(a[(i + 1) % na].y + ay);
+        double minX = std::min(x1, x2) - pad, maxX = std::max(x1, x2) + pad;
+        double minY = std::min(y1, y2) - pad, maxY = std::max(y1, y2) + pad;
+        for (size_t j = 0; j < nb; ++j) {
+            double x3 = toMm(b[j].x + bx), y3 = toMm(b[j].y + by);
+            double x4 = toMm(b[(j + 1) % nb].x + bx), y4 = toMm(b[(j + 1) % nb].y + by);
+            if (std::max(x3, x4) < minX || std::min(x3, x4) > maxX ||
+                std::max(y3, y4) < minY || std::min(y3, y4) > maxY) continue;
+            if (segsIntersectDouble(x1, y1, x2, y2, x3, y3, x4, y4)) return true;
+            double dSq = std::min(
+                std::min(ptSegDistSqMm(x3, y3, x1, y1, x2, y2), ptSegDistSqMm(x4, y4, x1, y1, x2, y2)),
+                std::min(ptSegDistSqMm(x1, y1, x3, y3, x4, y4), ptSegDistSqMm(x2, y2, x3, y3, x4, y4))
+            );
+            if (dSq + 1e-6 < minSq && std::sqrt(dSq) + 1e-3 < minGapMm) return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool violatesMinGapExact(const PreparedOri& oriA, int64_t ax, int64_t ay,
+                         const PreparedOri& oriB, int64_t bx, int64_t by, double minGapMm) {
+    if (minGapMm <= 1e-6) return false;
+    if (ringViolatesGap(oriA.exactOuter, ax, ay, oriB.exactOuter, bx, by, minGapMm)) return true;
+    for (const auto& ha : oriA.exactHoles)
+        if (ringViolatesGap(ha, ax, ay, oriB.exactOuter, bx, by, minGapMm)) return true;
+    for (const auto& hb : oriB.exactHoles)
+        if (ringViolatesGap(oriA.exactOuter, ax, ay, hb, bx, by, minGapMm)) return true;
+    return false;
+}
+
+int64_t snapCoordI64(const PreparedItemType& item, const PreparedOri& ori,
+                     int64_t raw64, bool isX, int64_t minBound, int64_t maxBound) {
+    int64_t clamped = std::clamp(raw64, minBound, maxBound);
+    bool match = isX ? item.patternMatchX : item.patternMatchY;
+    if (!match) return clamped;
+    double snapped = snapAxisNearestMm(toMm(clamped), isX ? ori.anchorX : ori.anchorY,
+        isX ? item.patternPhaseX : item.patternPhaseY, isX ? item.patternPeriodX : item.patternPeriodY,
+        item.patternTolerance, toMm(minBound), toMm(maxBound));
+    return std::clamp(toI64(snapped), minBound, maxBound);
+}
+
+bool oriDomainBounds(const PreparedContext& ctx, const PreparedItemType& item, const PreparedOri& ori,
+                     int64_t maxLen64, int64_t& minX, int64_t& maxX, int64_t& minY, int64_t& maxY) {
+    minX = item.minX64 - ori.exactBbox.minX;
+    maxX = item.maxX64 - ori.exactBbox.maxX;
+    if (ctx.req.preferBottom) {
+        int64_t floorY = std::max(ctx.minY64, ctx.maxY64 - maxLen64);
+        minY = floorY - ori.exactBbox.minY;
+        maxY = ctx.maxY64 - ori.exactBbox.maxY;
+    } else {
+        minY = ctx.minY64 - ori.exactBbox.minY;
+        maxY = std::min(maxLen64, ctx.maxY64) - ori.exactBbox.maxY;
+    }
+    return maxX >= minX && maxY >= minY;
+}
+
+bool isTimedOut(const PreparedContext& ctx, int marginMs) {
+    return std::chrono::steady_clock::now() + std::chrono::milliseconds(marginMs) >= ctx.deadline;
+}
+
+double computeSolutionArea(const PreparedContext& ctx, const std::vector<PlacementState>& ps) {
+    double a = 0.0;
+    for (const auto& p : ps) a += ctx.itemTypes[p.typeIdx].orientations[p.oriIdx].exactAreaMm2;
+    return a;
+}
+
+int64_t computeUsedLength64(const PreparedContext& ctx, const std::vector<PlacementState>& ps) {
+    if (ps.empty()) return 0;
+    if (ctx.req.preferBottom) {
+        int64_t minTop = ctx.maxY64;
+        for (const auto& p : ps) {
+            minTop = std::min(minTop, p.y64 + ctx.itemTypes[p.typeIdx].orientations[p.oriIdx].exactBbox.minY);
+        }
+        return std::max<int64_t>(0, ctx.maxY64 - minTop);
+    }
+    int64_t len = 0;
+    for (const auto& p : ps) {
+        len = std::max(len, p.y64 + ctx.itemTypes[p.typeIdx].orientations[p.oriIdx].exactBbox.maxY);
+    }
+    return len;
+}
+
 bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                    std::chrono::steady_clock::time_point deadline,
                    uint64_t seedBase, SharedBestStrip* sharedBest) {
@@ -171,6 +284,27 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
         }
     }
     return improved;
+}
+
+void publishSharedBest(SharedBestStrip* sharedBest, const SolutionState& candSol) {
+    if (!sharedBest) return;
+    int64_t cur = sharedBest->bestLen64.load(std::memory_order_relaxed);
+    if (candSol.usedLength64 >= cur) return;
+    std::lock_guard<std::mutex> lk(sharedBest->mtx);
+    if (candSol.usedLength64 < sharedBest->sol.usedLength64) {
+        sharedBest->sol = candSol;
+        sharedBest->bestLen64.store(candSol.usedLength64, std::memory_order_relaxed);
+    }
+}
+
+void syncSharedBest(SharedBestStrip* sharedBest, SolutionState& localBest) {
+    if (!sharedBest) return;
+    if (sharedBest->bestLen64.load(std::memory_order_relaxed) < localBest.usedLength64) {
+        std::lock_guard<std::mutex> lk(sharedBest->mtx);
+        if (sharedBest->sol.usedLength64 < localBest.usedLength64) {
+            localBest = sharedBest->sol;
+        }
+    }
 }
 
 } // namespace cutkernel::irregular

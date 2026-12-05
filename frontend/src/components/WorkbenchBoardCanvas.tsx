@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { validateRollPlacement as validateRollPlacementPure } from './canvas/boardPlacementValidation';
 import type {
   BoardContextMenuEvent,
@@ -51,7 +51,7 @@ export type {
   WorkbenchBoardCanvasProps
 };
 
-export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
+export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = React.memo(({
   rollTitle,
   rollWidthMm,
   rollLengthMm,
@@ -109,8 +109,51 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
   const gridCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rulerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dragFeedback, setDragFeedback] = useState<DragFeedbackState | null>(null);
+  const dragFeedbackRef = useRef<DragFeedbackState | null>(null);
+  const pendingDragFeedbackRef = useRef<DragFeedbackState | null | undefined>(undefined);
+  const rafFeedbackIdRef = useRef<number | null>(null);
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [darkTheme, setDarkTheme] = useState<boolean>(() => isDocumentDarkTheme());
+
+  const scheduleDragFeedback = useCallback((next: DragFeedbackState | null) => {
+    const isSame = (a: DragFeedbackState | null, b: DragFeedbackState | null) =>
+      a === b || (a != null && b != null && a.tone === b.tone && a.text === b.text);
+
+    if (next === null) {
+      if (rafFeedbackIdRef.current != null) {
+        window.cancelAnimationFrame(rafFeedbackIdRef.current);
+        rafFeedbackIdRef.current = null;
+      }
+      pendingDragFeedbackRef.current = undefined;
+      if (!isSame(dragFeedbackRef.current, null)) {
+        dragFeedbackRef.current = null;
+        setDragFeedback(null);
+      }
+      return;
+    }
+
+    pendingDragFeedbackRef.current = next;
+    if (rafFeedbackIdRef.current != null) return;
+    rafFeedbackIdRef.current = window.requestAnimationFrame(() => {
+      rafFeedbackIdRef.current = null;
+      const pending = pendingDragFeedbackRef.current;
+      pendingDragFeedbackRef.current = undefined;
+      if (pending === undefined) return;
+      if (!isSame(dragFeedbackRef.current, pending)) {
+        dragFeedbackRef.current = pending;
+        setDragFeedback(pending);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafFeedbackIdRef.current != null) {
+        window.cancelAnimationFrame(rafFeedbackIdRef.current);
+        rafFeedbackIdRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
@@ -132,6 +175,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
   const rollGroupsRef = useRef<any[]>([]);
   const stagingGroupRef = useRef<any>(null);
   const baseRollGroupRef = useRef<any>(null);
+  const rollSheetRef = useRef<any>(null);
   const piecesRollGroupRef = useRef<any>(null);
   const toolpathRollGroupRef = useRef<any>(null);
   const dynamicRollGroupRef = useRef<any>(null);
@@ -194,6 +238,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
     rollGroupsRef,
     stagingGroupRef,
     baseRollGroupRef,
+    rollSheetRef,
     piecesRollGroupRef,
     toolpathRollGroupRef,
     dynamicRollGroupRef,
@@ -351,7 +396,13 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
 
   // LAYER 1: 静态材料底图 + 左侧待排区
   useEffect(() => {
-    renderBaseLayer({ refs, propsRef, cam, validateRollPlacement, setDragFeedback });
+    renderBaseLayer({
+      refs,
+      propsRef,
+      cam,
+      validateRollPlacement,
+      setDragFeedback: scheduleDragFeedback
+    });
   }, [
     rollTitle,
     rollWidthMm,
@@ -373,7 +424,13 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
 
   // LAYER 2: 裁片 + 疵点 Layer
   useEffect(() => {
-    renderPiecesLayer({ refs, propsRef, cam, validateRollPlacement, setDragFeedback });
+    renderPiecesLayer({
+      refs,
+      propsRef,
+      cam,
+      validateRollPlacement,
+      setDragFeedback: scheduleDragFeedback
+    });
   }, [
     placedPieces,
     defects,
@@ -471,4 +528,4 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = ({
       </div>
     </div>
   );
-};
+});

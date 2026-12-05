@@ -155,6 +155,11 @@ export const App: React.FC = () => {
     return loadInitialWorkspaceTabs(contentInitial, true, location.hash);
   });
 
+  const isSettingsRoute = isSettingsLikePage(route.page);
+  const isModalVisible = settingsOpen || isSettingsRoute;
+  const isProfileVisible = profileOpen || route.page === 'profile';
+  const [settingsMounted, setSettingsMounted] = useState<boolean>(() => isModalVisible);
+
   const {
     health,
     setHealth,
@@ -177,6 +182,7 @@ export const App: React.FC = () => {
     updateStudioSettings,
     setSettingsOpen,
     setProfileOpen,
+    setSettingsMounted,
     setExpandedCats,
     setWorkspaceTabs
   });
@@ -342,11 +348,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const isSettingsRoute = isSettingsLikePage(route.page);
-  const isModalVisible = settingsOpen || isSettingsRoute;
-  const isProfileVisible = profileOpen || route.page === 'profile';
-  const [settingsMounted, setSettingsMounted] = useState<boolean>(() => isModalVisible);
-
   useEffect(() => {
     if (isModalVisible && !settingsMounted) {
       setSettingsMounted(true);
@@ -473,6 +474,7 @@ export const App: React.FC = () => {
         {!isDemoMode && settingsMounted && (
           <Suspense fallback={null}>
             <SettingsModal
+              key={authReloadKey}
               open={isModalVisible}
               initialTab={settingsTab}
               auth={auth}

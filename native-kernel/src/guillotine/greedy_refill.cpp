@@ -34,19 +34,14 @@ enum class GreedySort {
     RATIO_EXTREME_DESC
 };
 
-void collectItemOrients(const ProblemContext& ctx, const OrientationOption& primaryOpt,
-                        std::vector<OrientationOption>& orients) {
-    orients.clear();
-    orients.push_back(primaryOpt);
-    const auto& item = ctx.items[primaryOpt.itemIdx];
-    if (item.allowRotation && (item.w != item.h || item.orientGroupIdx >= 0)) {
-        for (const auto& alt : ctx.allOptions) {
-            if (alt.itemIdx == primaryOpt.itemIdx && alt.rotated != primaryOpt.rotated) {
-                orients.push_back(alt);
-                break;
-            }
-        }
+int collectItemOrients(const ProblemContext& ctx, int optIdx, std::array<OrientationOption, 2>& orients) {
+    orients[0] = ctx.allOptions[optIdx];
+    int alt = ctx.altOptIdx[optIdx];
+    if (alt >= 0) {
+        orients[1] = ctx.allOptions[alt];
+        return 2;
     }
+    return 1;
 }
 
 void runSingleGreedyHeuristicCore(const ProblemContext& ctx,
@@ -94,7 +89,7 @@ void runSingleGreedyHeuristicCore(const ProblemContext& ctx,
     const double wCe = useCommonEdge ? std::min(10.0, ctx.req.commonEdgeBonus) : 0.0;
 
     std::vector<GreedyPlate> plates;
-    std::vector<OrientationOption> orients;
+    std::array<OrientationOption, 2> orients{};
     int64_t placedArea = 0;
     int32_t softHits = 0;
     int32_t placedCount = 0;
@@ -107,7 +102,7 @@ void runSingleGreedyHeuristicCore(const ProblemContext& ctx,
         while (remQty[primaryOpt.itemIdx] > 0) {
             if (ctx.timeUp()) break;
             const auto& item = ctx.items[primaryOpt.itemIdx];
-            collectItemOrients(ctx, primaryOpt, orients);
+            int numOrients = collectItemOrients(ctx, oi, orients);
 
             bool found = false;
             bool bestIsSoft = false;
@@ -120,7 +115,8 @@ void runSingleGreedyHeuristicCore(const ProblemContext& ctx,
 
             for (int pass = 0; pass < (item.hasSoftDefects ? 2 : 1) && !found; ++pass) {
                 bool avoidAll = (pass == 0);
-                for (const auto& opt : orients) {
+                for (int oIdx = 0; oIdx < numOrients; ++oIdx) {
+                    const auto& opt = orients[oIdx];
                     if (item.orientGroupIdx >= 0 && groupRot[item.orientGroupIdx] != -1
                         && groupRot[item.orientGroupIdx] != (opt.rotated ? 1 : 0)) {
                         continue;

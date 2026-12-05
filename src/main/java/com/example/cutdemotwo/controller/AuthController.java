@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -100,7 +101,8 @@ public class AuthController {
                         "DENIED",
                         429,
                         ip,
-                        Map.of("reason", "LOGIN_LOCKED", "retryAfterSeconds", lockedSeconds.get())
+                        Map.of("reason", "LOGIN_LOCKED", "retryAfterSeconds", lockedSeconds.get()),
+                        resolveAuditTenantForUser(attemptedUser)
                 );
             }
             Map<String, Object> body = new LinkedHashMap<>();
@@ -130,7 +132,8 @@ public class AuthController {
                         "FAILED",
                         401,
                         ip,
-                        Map.of("reason", "INVALID_CREDENTIALS_OR_DISABLED")
+                        Map.of("reason", "INVALID_CREDENTIALS_OR_DISABLED"),
+                        resolveAuditTenantForUser(attemptedUser)
                 );
             }
             return unauthorized("用户名、密码错误或账号已禁用");
@@ -151,7 +154,8 @@ public class AuthController {
                     "SUCCESS",
                     200,
                     ip,
-                    Map.of("role", login.role(), "superAdmin", login.superAdmin(), "tenantId", login.tenantId())
+                    Map.of("role", login.role(), "superAdmin", login.superAdmin(), "tenantId", login.tenantId()),
+                    login.tenantId()
             );
         }
         return okWithRefreshCookie(login);
@@ -186,7 +190,8 @@ public class AuthController {
                     "SUCCESS",
                     200,
                     httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("tenantId", login.tenantId(), "tenantName", login.tenantName() == null ? "" : login.tenantName())
+                    Map.of("tenantId", login.tenantId(), "tenantName", login.tenantName() == null ? "" : login.tenantName()),
+                    login.tenantId()
             );
         }
         return okWithRefreshCookie(login);
@@ -219,7 +224,8 @@ public class AuthController {
                     "SUCCESS",
                     200,
                     httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("tenantId", login.tenantId())
+                    Map.of("tenantId", login.tenantId()),
+                    login.tenantId()
             );
         }
         return okWithRefreshCookie(login);
@@ -305,7 +311,8 @@ public class AuthController {
                     "SUCCESS",
                     200,
                     httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("tenantId", login.tenantId(), "role", login.role(), "existingUser", authenticatedUsername != null)
+                    Map.of("tenantId", login.tenantId(), "role", login.role(), "existingUser", authenticatedUsername != null),
+                    login.tenantId()
             );
         }
         return okWithRefreshCookie(login);
@@ -329,7 +336,8 @@ public class AuthController {
                     "SUCCESS",
                     200,
                     ip,
-                    Map.of("role", guest.role(), "guest", true)
+                    Map.of("role", guest.role(), "guest", true),
+                    guest.tenantId()
             );
         }
         return ResponseEntity.ok(guest);
@@ -425,6 +433,25 @@ public class AuthController {
             }
             throw error;
         }
+    }
+
+    private String resolveAuditTenantForUser(String username) {
+        if (username == null || username.isBlank()) {
+            return AuthContext.DEFAULT_TENANT_ID;
+        }
+        List<AuthService.TenantSummary> tenants = authService.listUserTenants(username);
+        if (tenants.isEmpty()) {
+            return AuthContext.DEFAULT_TENANT_ID;
+        }
+        if (tenants.size() == 1) {
+            return tenants.get(0).id();
+        }
+        for (AuthService.TenantSummary t : tenants) {
+            if (AuthContext.DEFAULT_TENANT_ID.equals(t.id())) {
+                return AuthContext.DEFAULT_TENANT_ID;
+            }
+        }
+        return tenants.get(0).id();
     }
 
     private AuthContext.Principal resolvePrincipal(String authorization) {

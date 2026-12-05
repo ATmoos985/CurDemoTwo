@@ -378,7 +378,7 @@ const Clipper2Lib::Paths64& NfpCache::getStaticIfp(int typeIdx, int rotIdx, bool
     const auto& ori = item.orientations[rotIdx];
     int64_t domMinX = item.minX64 - ori.exactBbox.minX, domMaxX = item.maxX64 - ori.exactBbox.maxX;
     int64_t domMinY = ctx_.minY64 - ori.exactBbox.minY, domMaxY = ctx_.maxY64 - ori.exactBbox.maxY;
-    int64_t chPad = (ctx_.effectiveGapMm <= 1e-6) ? 2 : 0;
+    int64_t chPad = (ctx_.effectiveGapMm <= 1e-6) ? 2 : 1;
 
     Clipper2Lib::Paths64 ifp;
     // An exact fit has one translation and no polygonal area for Clipper to preserve.
@@ -553,6 +553,32 @@ double pairCollisionPenalty(const PreparedContext&,
     };
     bool checkHoles = (!oriA.collHoles.empty() && canFitAnyHole(oriA, bb))
                    || (!oriB.collHoles.empty() && canFitAnyHole(oriB, ba));
+
+    const bool needPush = (outPushX != nullptr || outPushY != nullptr);
+    if (!checkHoles && !needPush) {
+        double cdePen = cdeInscribedOverlap(oriA.cdeProxy, ax, ay, oriB.cdeProxy, bx, by);
+        if (cdePen > 0.0) return cdePen;
+    }
+
+    double satTotal = 0.0, maxPen = 0.0;
+    int64_t px = 0, py = 0;
+    if (oriA.collConvex.size() == 1 && oriB.collConvex.size() == 1) {
+        satTotal = satConvexOverlapScore(oriA.collConvex[0], ax, ay, oriB.collConvex[0], bx, by,
+                                         needPush ? &px : nullptr, needPush ? &py : nullptr);
+    } else {
+        for (const auto& ca : oriA.collConvex) {
+            for (const auto& cb : oriB.collConvex) {
+                int64_t tx = 0, ty = 0;
+                double s = satConvexOverlapScore(ca, ax, ay, cb, bx, by,
+                                                 needPush ? &tx : nullptr, needPush ? &ty : nullptr);
+                if (s > 0.0) {
+                    satTotal += s;
+                    if (needPush && s > maxPen) { maxPen = s; px = tx; py = ty; }
+                }
+            }
+        }
+    }
+    if (satTotal <= 0.0) return 0.0;
     if (checkHoles) {
         auto buildColl = [](const PreparedOri& ori, int64_t x, int64_t y) {
             Clipper2Lib::Paths64 ps{Clipper2Lib::TranslatePath(ori.collOuter, x, y)};
@@ -564,34 +590,14 @@ double pairCollisionPenalty(const PreparedContext&,
             return ps;
         };
         double ov = overlapAreaExactMm2(buildColl(oriA, ax, ay), buildColl(oriB, bx, by));
-        return ov <= 0.0 ? 0.0 : ov * SCALE * SCALE;
-    }
-
-    const bool needPush = (outPushX != nullptr || outPushY != nullptr);
-    if (!needPush) {
-        double cdePen = cdeInscribedOverlap(oriA.cdeProxy, ax, ay, oriB.cdeProxy, bx, by);
-        if (cdePen > 0.0) return cdePen;
-    }
-    if (oriA.collConvex.size() == 1 && oriB.collConvex.size() == 1) {
-        return satConvexOverlapScore(oriA.collConvex[0], ax, ay, oriB.collConvex[0], bx, by, outPushX, outPushY);
-    }
-    double total = 0.0, maxPen = 0.0;
-    int64_t px = 0, py = 0;
-    for (const auto& ca : oriA.collConvex) {
-        for (const auto& cb : oriB.collConvex) {
-            if (needPush) {
-                int64_t tx = 0, ty = 0;
-                double s = satConvexOverlapScore(ca, ax, ay, cb, bx, by, &tx, &ty);
-                if (s > 0.0) { total += s; if (s > maxPen) { maxPen = s; px = tx; py = ty; } }
-            } else {
-                double s = satConvexOverlapScore(ca, ax, ay, cb, bx, by, nullptr, nullptr);
-                if (s > 0.0) total += s;
-            }
-        }
+        if (ov <= 0.0) return 0.0;
+        if (outPushX) *outPushX = px;
+        if (outPushY) *outPushY = py;
+        return ov * SCALE * SCALE;
     }
     if (outPushX) *outPushX = px;
     if (outPushY) *outPushY = py;
-    return total;
+    return satTotal;
 }
 
 double obstacleCollisionPenalty(const PreparedContext& ctx, const PreparedItemType& item,
@@ -600,16 +606,23 @@ double obstacleCollisionPenalty(const PreparedContext& ctx, const PreparedItemTy
     if (outSoftPenalty) *outSoftPenalty = 0.0;
     double hardPen = 0.0;
     IRect eb{ori.exactBbox.minX + x64, ori.exactBbox.minY + y64, ori.exactBbox.maxX + x64, ori.exactBbox.maxY + y64};
-    if (!ctx.isRectMaterial) {
-        auto wp = Clipper2Lib::TranslatePath(ori.proxyOuter, x64, y64);
-        for (const auto& conc : ctx.matConcavities) {
-            double ov = overlapAreaExactMm2({wp}, {conc});
-            if (ov > 0.0) hardPen += ov * SCALE * SCALE;
-        }
-        if (!ctx.matHoles.empty()) {
-            double ov = overlapAreaExactMm2({wp}, ctx.matHoles);
-            if (ov > 0.0) hardPen += ov * SCALE * SCALE;
-        }
+    if (!ctx.isRectMaterial && (!ctx.matConcavityObs.empty() || !ctx.matHoleObs.empty())) {
+        IRect pBox{ori.proxyBbox.minX + x64, ori.proxyBbox.minY + y64, ori.proxyBbox.maxX + x64, ori.proxyBbox.maxY + y64};
+        Clipper2Lib::Path64 wp;
+        auto checkObs = [&](const std::vector<PreparedObstacle>& obsList) {
+            for (const auto& obs : obsList) {
+                if (!pBox.intersects(obs.bbox, 2)) continue;
+                double sat = 0.0;
+                for (const auto& cp : ori.proxyConvex)
+                    for (const auto& oc : obs.convex) sat += satConvexOverlapScore(cp, x64, y64, oc, 0, 0);
+                if (sat <= 0.0) continue;
+                if (wp.empty()) wp = Clipper2Lib::TranslatePath(ori.proxyOuter, x64, y64);
+                double ov = overlapAreaExactMm2({wp}, {obs.poly});
+                if (ov > 0.0) hardPen += ov * SCALE * SCALE;
+            }
+        };
+        checkObs(ctx.matConcavityObs);
+        checkObs(ctx.matHoleObs);
     }
     for (size_t ei = 0; ei < ctx.exclusions.size(); ++ei) {
         const auto& ex = ctx.exclusions[ei];

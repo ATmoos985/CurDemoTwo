@@ -40,6 +40,7 @@ final class SlittingWorkerProcessPool implements AutoCloseable {
     private final ConcurrentLinkedDeque<WarmWorker> idleWorkers = new ConcurrentLinkedDeque<>();
     private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final Thread shutdownHook;
     private volatile Thread prewarmThread;
 
     SlittingWorkerProcessPool(int maxIdleWorkers, long idleTtlSeconds, int maxActiveWorkers,
@@ -52,7 +53,7 @@ final class SlittingWorkerProcessPool implements AutoCloseable {
         this.availabilityCheck = availabilityCheck;
         this.activeWorkerPermits = new Semaphore(maxActiveWorkers, true);
         this.idleReaper = createIdleReaper(maxIdleWorkers, idleTtlSeconds);
-        registerShutdownCleanup(this);
+        this.shutdownHook = registerShutdownCleanup(this);
     }
 
     private ScheduledExecutorService createIdleReaper(int maxIdle, long ttlSeconds) {
@@ -67,15 +68,21 @@ final class SlittingWorkerProcessPool implements AutoCloseable {
         return scheduler;
     }
 
-    private static void registerShutdownCleanup(SlittingWorkerProcessPool pool) {
+    private static Thread registerShutdownCleanup(SlittingWorkerProcessPool pool) {
         WeakReference<SlittingWorkerProcessPool> ref = new WeakReference<>(pool);
+        Thread hook = new Thread(() -> {
+            SlittingWorkerProcessPool target = ref.get();
+            if (target != null) target.close();
+        }, "slitting-worker-pool-shutdown");
         try {
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                SlittingWorkerProcessPool target = ref.get();
-                if (target != null) target.close();
-            }, "slitting-worker-pool-shutdown"));
-        } catch (IllegalStateException ignored) {}
+            Runtime.getRuntime().addShutdownHook(hook);
+            return hook;
+        } catch (IllegalStateException ignored) {
+            return null;
+        }
     }
+
+    Thread shutdownHookForTest() { return shutdownHook; }
 
     int maxIdleWorkers() { return maxIdleWorkers; }
     long idleTtlSeconds() { return idleTtlSeconds; }
@@ -103,6 +110,12 @@ final class SlittingWorkerProcessPool implements AutoCloseable {
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
+        if (shutdownHook != null && Thread.currentThread() != shutdownHook) {
+            try {
+                Runtime.getRuntime().removeShutdownHook(shutdownHook);
+            } catch (IllegalStateException ignored) {
+            }
+        }
         Thread pw = prewarmThread;
         if (pw != null) pw.interrupt();
         if (idleReaper != null) idleReaper.shutdownNow();

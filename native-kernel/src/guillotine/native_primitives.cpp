@@ -201,8 +201,8 @@ void runKitBalancedGreedy(const ProblemContext& ctx, SearchOutcome& bestOutcome)
         if (ti < 0) break;
 
         singleOptList.clear();
-        for (int oi = 0; oi < static_cast<int>(ctx.allOptions.size()); ++oi) {
-            if (ctx.allOptions[oi].itemIdx == ti) singleOptList.push_back(oi);
+        for (int oi : ctx.itemOptIndices[ti]) {
+            if (oi >= 0) singleOptList.push_back(oi);
         }
         if (singleOptList.empty()) {
             remQty[ti] = 0;

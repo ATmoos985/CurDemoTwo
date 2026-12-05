@@ -169,6 +169,104 @@ void testMultiBinOrthogonal() {
     REQUIRE(res.binsUsed <= 2);
 }
 
+// 5) NK-B4: duplicate typeId merging, zero-cost area guard in Phase 2, sequential copyIndex
+void testNkB4MultiBinMergeAndDupTypeIds() {
+    // 5a. Duplicate typeId demand conservation across items
+    {
+        MultiBinRequest req;
+        req.timeLimitMs = 1500;
+        req.strategy = "MIN_WASTE";
+        req.nonGuillotine = true;
+        BinSpec b;
+        b.binId = "B1"; b.width = 4000; b.height = 4000; b.maxCopies = 5; b.unitCost = 10.0;
+        req.bins = {b};
+        req.itemTypes = {
+            {7, 2000, 2000, 3, false, 0, 4000},
+            {7, 2000, 2000, 2, false, 0, 4000} // duplicate typeId=7 -> total 5
+        };
+        auto res = orthogonal::solveMultiBin(req);
+        REQUIRE(res.status == "FEASIBLE");
+        REQUIRE(res.totalRequested == 5);
+        REQUIRE(res.totalPlaced == 5);
+        // Verify sequential copyIndex per binId
+        for (size_t i = 0; i < res.allocations.size(); ++i) {
+            REQUIRE(res.allocations[i].binId == "B1");
+            REQUIRE(res.allocations[i].copyIndex == static_cast<int>(i + 1));
+        }
+    }
+
+    // 5b. unitCost == 0.0 Phase 2 merge must not replace two smaller bins with a strictly larger-area bin
+    {
+        MultiBinRequest req;
+        req.timeLimitMs = 1500;
+        req.strategy = "MIN_WASTE";
+        req.nonGuillotine = true;
+        BinSpec smallBin;
+        smallBin.binId = "S"; smallBin.width = 1000; smallBin.height = 1000; smallBin.maxCopies = 2; smallBin.unitCost = 0.0;
+        BinSpec bigWastefulBin;
+        bigWastefulBin.binId = "BIG"; bigWastefulBin.width = 2500; bigWastefulBin.height = 1000; bigWastefulBin.maxCopies = 1; bigWastefulBin.unitCost = 0.0;
+        req.bins = {smallBin, bigWastefulBin};
+        req.itemTypes = {
+            {1, 1000, 1000, 2, false, 0, 2500}
+        };
+        auto res = orthogonal::solveMultiBin(req);
+        REQUIRE(res.status == "FEASIBLE");
+        REQUIRE(res.totalPlaced == 2);
+        REQUIRE(res.binsUsed == 2);
+        REQUIRE(res.allocations[0].binId == "S");
+        REQUIRE(res.allocations[0].copyIndex == 1);
+        REQUIRE(res.allocations[1].binId == "S");
+        REQUIRE(res.allocations[1].copyIndex == 2);
+    }
+    std::cout << "[PASS] nk-b4-multibin-merge-and-dups" << std::endl;
+}
+
+// 6) NK-B5: empty X interval (minX >= maxX > 0), empty demand usable-area guard, and streamIncumbents
+void testNkB5IntervalEmptyAndProgress() {
+    // 6a. Tight empty interval minX = 100, maxX = 100 > 0 must not allow placement
+    {
+        SolveRequest req;
+        req.rollW = 1000;
+        req.rollH = 1000;
+        req.timeLimitMs = 500;
+        ItemTypeSpec it;
+        it.typeId = 1; it.w = 100; it.h = 100; it.qty = 1; it.allowRotation = false;
+        it.minX = 100; it.maxX = 100;
+        req.itemTypes.push_back(it);
+        auto res = orthogonal::solve(req);
+        REQUIRE(res.status == "NO_SOLUTION");
+        REQUIRE(res.pieces.empty());
+    }
+
+    // 6b. Empty demand returns FEASIBLE on positive usable plate, NO_SOLUTION on degenerate plate
+    {
+        SolveRequest req;
+        req.rollW = 1000; req.rollH = 500; req.timeLimitMs = 300;
+        auto okRes = orthogonal::solve(req);
+        REQUIRE(okRes.status == "FEASIBLE");
+        REQUIRE(okRes.pieces.empty());
+
+        req.trimLeft = 600; req.trimRight = 400; // usableW == 0
+        auto badRes = orthogonal::solve(req);
+        REQUIRE(badRes.status == "NO_SOLUTION");
+    }
+
+    // 6c. IncumbentCallback receives progress event when streamIncumbents == true
+    {
+        SolveRequest req;
+        req.rollW = 2000; req.rollH = 1000; req.timeLimitMs = 800;
+        req.streamIncumbents = true;
+        req.itemTypes.push_back({1, 500, 400, 6, true, 0, 2000});
+        int events = 0;
+        auto res = orthogonal::solve(req, [&](const IncumbentEvent& ev) {
+            if (ev.placedCount > 0) ++events;
+        });
+        assertOrthogonalValid(req, res, "nk-b5-progress");
+        REQUIRE(events >= 1);
+    }
+    std::cout << "[PASS] nk-b5-interval-empty-and-progress" << std::endl;
+}
+
 } // namespace
 
 int main() {
@@ -177,6 +275,8 @@ int main() {
     testDefectsKerfTrimAndRemnants();
     testSynthetic200Orthogonal();
     testMultiBinOrthogonal();
+    testNkB4MultiBinMergeAndDupTypeIds();
+    testNkB5IntervalEmptyAndProgress();
     if (g_failures > 0) {
         std::cerr << "TOTAL FAILURES: " << g_failures << std::endl;
         return 1;

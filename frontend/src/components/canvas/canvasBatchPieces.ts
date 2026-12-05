@@ -15,6 +15,7 @@ import {
 } from './canvasGeometry';
 
 export const FAST_BATCH_THRESHOLD = 300;
+export const MAX_BATCH_TEMPLATE_CACHE = 512;
 
 export interface Path2DLike {
   rect(x: number, y: number, w: number, h: number): void;
@@ -142,11 +143,12 @@ export function createPieceTemplate(
   };
 }
 
-/** 预构建高密度裁片渲染列表与 Path2D 模板缓存（同几何规格复用同一模板）。 */
+/** 预构建高密度裁片渲染列表与 Path2D 模板缓存（同几何规格复用同一模板，并做有界 LRU 淘汰）。 */
 export function buildBatchPieceScene(
   placedPieces: readonly BoardPlacedPiece[],
   templateCache?: Map<string, BatchPieceTemplate>,
-  pathCtor?: Path2DCtor | null
+  pathCtor?: Path2DCtor | null,
+  maxCacheEntries = MAX_BATCH_TEMPLATE_CACHE
 ): BatchPieceScene {
   const templates = templateCache ?? new Map<string, BatchPieceTemplate>();
   const items: BatchPieceItem[] = new Array(placedPieces.length);
@@ -155,8 +157,16 @@ export function buildBatchPieceScene(
     const pc = placedPieces[i];
     const key = buildPieceTemplateKey(pc.shape, pc.width, pc.height);
     let tpl = templates.get(key);
-    if (!tpl) {
+    if (tpl) {
+      templates.delete(key);
+      templates.set(key, tpl);
+    } else {
       tpl = createPieceTemplate(pc.shape, pc.width, pc.height, key, pathCtor);
+      while (maxCacheEntries > 0 && templates.size >= maxCacheEntries) {
+        const oldestKey = templates.keys().next().value;
+        if (oldestKey === undefined) break;
+        templates.delete(oldestKey);
+      }
       templates.set(key, tpl);
     }
     items[i] = {

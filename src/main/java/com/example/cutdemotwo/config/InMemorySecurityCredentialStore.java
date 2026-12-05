@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * 内存安全凭据存储（用于纯单元测试与未装配外部持久化时的默认兜底）。
@@ -30,62 +31,34 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
     }
 
     @Override
-    public long countUsers() {
-        lock.readLock().lock();
-        try {
-            return users.size();
-        } finally {
-            lock.readLock().unlock();
-        }
-    }
+    public long countUsers() { return readLocked(users::size); }
 
     @Override
     public Optional<UserRecord> findUser(String username) {
-        if (username == null) return Optional.empty();
-        lock.readLock().lock();
-        try {
-            return Optional.ofNullable(users.get(username));
-        } finally {
-            lock.readLock().unlock();
-        }
+        return username == null ? Optional.empty() : readLocked(() -> Optional.ofNullable(users.get(username)));
     }
 
     @Override
     public List<UserRecord> listUsers() {
-        lock.readLock().lock();
-        try {
-            return users.values().stream()
-                    .sorted(Comparator.comparing(UserRecord::superAdmin).reversed()
-                            .thenComparing(UserRecord::createdAt)
-                            .thenComparing(UserRecord::username))
-                    .toList();
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> users.values().stream()
+                .sorted(Comparator.comparing(UserRecord::superAdmin).reversed()
+                        .thenComparing(UserRecord::createdAt)
+                        .thenComparing(UserRecord::username))
+                .toList());
     }
 
     @Override
-    public void createUserIfAbsent(UserRecord user) {
-        lock.writeLock().lock();
-        try {
-            users.putIfAbsent(user.username(), user);
-        } finally {
-            lock.writeLock().unlock();
-        }
-    }
+    public void createUserIfAbsent(UserRecord user) { writeLocked(() -> { users.putIfAbsent(user.username(), user); return null; }); }
 
     @Override
-    public UserRecord createUser(UserRecord user) {
-        lock.writeLock().lock();
-        try {
-            if (users.containsKey(user.username())) {
-                throw new IllegalStateException("用户名已存在：" + user.username());
-            }
-            users.put(user.username(), user);
-            return user;
-        } finally {
-            lock.writeLock().unlock();
+    public UserRecord createUser(UserRecord user) { return writeLocked(() -> createUserLocked(user)); }
+
+    private UserRecord createUserLocked(UserRecord user) {
+        if (users.containsKey(user.username())) {
+            throw new IllegalStateException("用户名已存在：" + user.username());
         }
+        users.put(user.username(), user);
+        return user;
     }
 
     @Override
@@ -357,92 +330,57 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
 
     @Override
     public void revokeToken(TokenRevocationRecord revocation) {
-        lock.writeLock().lock();
-        try {
-            revocations.put(revocation.jti(), revocation);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        writeLocked(() -> { revocations.put(revocation.jti(), revocation); return null; });
     }
 
     @Override
     public boolean isTokenRevoked(String jti) {
-        if (jti == null || jti.isBlank()) return false;
-        lock.readLock().lock();
-        try {
-            return revocations.containsKey(jti);
-        } finally {
-            lock.readLock().unlock();
-        }
+        return (jti == null || jti.isBlank()) ? false : readLocked(() -> revocations.containsKey(jti));
     }
 
     @Override
     public int purgeExpiredRevocations(long nowEpochMs) {
-        lock.writeLock().lock();
-        try {
+        return writeLocked(() -> {
             List<String> expired = new ArrayList<>();
             for (var entry : revocations.entrySet()) {
-                if (entry.getValue().expiresAt() <= nowEpochMs) {
-                    expired.add(entry.getKey());
-                }
+                if (entry.getValue().expiresAt() <= nowEpochMs) expired.add(entry.getKey());
             }
             expired.forEach(revocations::remove);
             return expired.size();
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public Optional<AgentRecord> findAgent(String agentId) {
-        if (agentId == null) return Optional.empty();
-        lock.readLock().lock();
-        try {
-            return Optional.ofNullable(agents.get(agentId));
-        } finally {
-            lock.readLock().unlock();
-        }
+        return agentId == null ? Optional.empty() : readLocked(() -> Optional.ofNullable(agents.get(agentId)));
     }
 
     @Override
     public List<AgentRecord> listAgents() {
-        lock.readLock().lock();
-        try {
-            return agents.values().stream()
-                    .sorted(Comparator.comparing(AgentRecord::createdAt).reversed().thenComparing(AgentRecord::agentId))
-                    .toList();
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> agents.values().stream()
+                .sorted(Comparator.comparing(AgentRecord::createdAt).reversed().thenComparing(AgentRecord::agentId))
+                .toList());
     }
 
     @Override
     public List<AgentRecord> listAgentsByTenant(String tenantId) {
         if (tenantId == null || tenantId.isBlank()) return List.of();
         String cleanTenant = AuthContext.normalizeTenantId(tenantId);
-        lock.readLock().lock();
-        try {
-            return agents.values().stream()
-                    .filter(a -> cleanTenant.equals(AuthContext.normalizeTenantId(a.tenantId())))
-                    .sorted(Comparator.comparing(AgentRecord::createdAt).reversed().thenComparing(AgentRecord::agentId))
-                    .toList();
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> agents.values().stream()
+                .filter(a -> cleanTenant.equals(AuthContext.normalizeTenantId(a.tenantId())))
+                .sorted(Comparator.comparing(AgentRecord::createdAt).reversed().thenComparing(AgentRecord::agentId))
+                .toList());
     }
 
     @Override
     public AgentRecord createAgent(AgentRecord agent) {
-        lock.writeLock().lock();
-        try {
+        return writeLocked(() -> {
             if (agents.containsKey(agent.agentId())) {
                 throw new IllegalStateException("Agent ID 已存在：" + agent.agentId());
             }
             agents.put(agent.agentId(), agent);
             return agent;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
@@ -506,190 +444,207 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
     public Optional<TenantRecord> findTenant(String tenantId) {
         if (tenantId == null || tenantId.isBlank()) return Optional.empty();
         String id = AuthContext.normalizeTenantId(tenantId);
-        lock.readLock().lock();
-        try {
-            return Optional.ofNullable(tenants.get(id));
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> Optional.ofNullable(tenants.get(id)));
     }
 
     @Override
     public List<TenantRecord> listTenants() {
-        lock.readLock().lock();
-        try {
-            return tenants.values().stream()
-                    .sorted(Comparator.comparing(TenantRecord::createdAt).thenComparing(TenantRecord::id))
-                    .toList();
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> tenants.values().stream()
+                .sorted(Comparator.comparing(TenantRecord::createdAt).thenComparing(TenantRecord::id))
+                .toList());
     }
 
     @Override
-    public TenantRecord createTenant(TenantRecord tenant) {
-        lock.writeLock().lock();
-        try {
-            if (tenants.containsKey(tenant.id())) {
-                throw new IllegalStateException("租户工作区标识已存在：" + tenant.id());
-            }
-            tenants.put(tenant.id(), tenant);
-            return tenant;
-        } finally {
-            lock.writeLock().unlock();
+    public TenantRecord createTenant(TenantRecord tenant) { return writeLocked(() -> createTenantLocked(tenant)); }
+
+    private TenantRecord createTenantLocked(TenantRecord tenant) {
+        if (tenants.containsKey(tenant.id())) {
+            throw new IllegalStateException("租户工作区标识已存在：" + tenant.id());
         }
+        tenants.put(tenant.id(), tenant);
+        return tenant;
     }
 
     @Override
-    public void createTenantIfAbsent(TenantRecord tenant) {
-        lock.writeLock().lock();
-        try {
-            tenants.putIfAbsent(tenant.id(), tenant);
-        } finally {
-            lock.writeLock().unlock();
-        }
-    }
+    public void createTenantIfAbsent(TenantRecord tenant) { writeLocked(() -> { tenants.putIfAbsent(tenant.id(), tenant); return null; }); }
 
     @Override
     public Optional<TenantMembershipRecord> findTenantMembership(String tenantId, String username) {
         if (tenantId == null || username == null || username.isBlank()) return Optional.empty();
         String key = membershipKey(AuthContext.normalizeTenantId(tenantId), username.trim());
-        lock.readLock().lock();
-        try {
-            return Optional.ofNullable(memberships.get(key));
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> Optional.ofNullable(memberships.get(key)));
     }
 
     @Override
     public List<TenantMembershipRecord> listUserMemberships(String username) {
         if (username == null || username.isBlank()) return List.of();
         String cleanUser = username.trim();
-        lock.readLock().lock();
-        try {
-            return memberships.values().stream()
-                    .filter(m -> cleanUser.equals(m.username()))
-                    .sorted(Comparator.comparing(TenantMembershipRecord::joinedAt)
-                            .thenComparing(TenantMembershipRecord::tenantId))
-                    .toList();
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> memberships.values().stream()
+                .filter(m -> cleanUser.equals(m.username()))
+                .sorted(Comparator.comparing(TenantMembershipRecord::joinedAt).thenComparing(TenantMembershipRecord::tenantId))
+                .toList());
     }
 
     @Override
     public List<TenantMembershipRecord> listTenantMemberships(String tenantId) {
         if (tenantId == null || tenantId.isBlank()) return List.of();
         String cleanTenant = AuthContext.normalizeTenantId(tenantId);
-        lock.readLock().lock();
-        try {
-            return memberships.values().stream()
-                    .filter(m -> cleanTenant.equals(m.tenantId()))
-                    .sorted(Comparator.comparing(TenantMembershipRecord::joinedAt)
-                            .thenComparing(TenantMembershipRecord::username))
-                    .toList();
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> memberships.values().stream()
+                .filter(m -> cleanTenant.equals(m.tenantId()))
+                .sorted(Comparator.comparing(TenantMembershipRecord::joinedAt).thenComparing(TenantMembershipRecord::username))
+                .toList());
     }
 
     @Override
     public TenantMembershipRecord upsertTenantMembership(TenantMembershipRecord membership) {
-        lock.writeLock().lock();
-        try {
-            memberships.put(membershipKey(membership.tenantId(), membership.username()), membership);
-            return membership;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        return writeLocked(() -> { memberships.put(membershipKey(membership.tenantId(), membership.username()), membership); return membership; });
     }
 
     @Override
     public void ensureTenantMembership(TenantMembershipRecord membership) {
-        lock.writeLock().lock();
-        try {
-            memberships.putIfAbsent(membershipKey(membership.tenantId(), membership.username()), membership);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        writeLocked(() -> { memberships.putIfAbsent(membershipKey(membership.tenantId(), membership.username()), membership); return null; });
     }
 
     @Override
     public TenantInviteRecord createTenantInvite(TenantInviteRecord invite) {
-        lock.writeLock().lock();
-        try {
-            if (invites.containsKey(invite.inviteCode())) {
-                throw new IllegalStateException("邀请码已存在：" + invite.inviteCode());
-            }
+        return writeLocked(() -> {
+            if (invites.containsKey(invite.inviteCode())) throw new IllegalStateException("邀请码已存在：" + invite.inviteCode());
             invites.put(invite.inviteCode(), invite);
             return invite;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public Optional<TenantInviteRecord> findTenantInvite(String inviteCode) {
-        if (inviteCode == null || inviteCode.isBlank()) return Optional.empty();
-        lock.readLock().lock();
-        try {
-            return Optional.ofNullable(invites.get(inviteCode.trim()));
-        } finally {
-            lock.readLock().unlock();
-        }
+        return (inviteCode == null || inviteCode.isBlank()) ? Optional.empty() : readLocked(() -> Optional.ofNullable(invites.get(inviteCode.trim())));
     }
 
     @Override
     public List<TenantInviteRecord> listTenantInvites(String tenantId) {
         if (tenantId == null || tenantId.isBlank()) return List.of();
         String cleanTenant = AuthContext.normalizeTenantId(tenantId);
-        lock.readLock().lock();
-        try {
-            return invites.values().stream()
-                    .filter(i -> cleanTenant.equals(i.tenantId()))
-                    .sorted(Comparator.comparing(TenantInviteRecord::createdAt).reversed()
-                            .thenComparing(TenantInviteRecord::inviteCode))
-                    .toList();
-        } finally {
-            lock.readLock().unlock();
-        }
+        return readLocked(() -> invites.values().stream()
+                .filter(i -> cleanTenant.equals(i.tenantId()))
+                .sorted(Comparator.comparing(TenantInviteRecord::createdAt).reversed().thenComparing(TenantInviteRecord::inviteCode))
+                .toList());
     }
 
     @Override
     public TenantInviteRecord consumeTenantInvite(String inviteCode, String usedBy, long nowEpochMs) {
+        return writeLocked(() -> consumeTenantInviteLocked(inviteCode, usedBy, nowEpochMs));
+    }
+
+    @Override
+    public TenantRegistrationResult registerTenantAndOwner(
+            UserRecord user, TenantRecord tenant, TenantMembershipRecord membership
+    ) {
+        return writeLocked(() -> {
+            if (users.containsKey(user.username())) throw new IllegalStateException("用户名已存在：" + user.username());
+            if (tenants.containsKey(tenant.id())) throw new IllegalStateException("租户工作区标识已存在：" + tenant.id());
+            users.put(user.username(), user);
+            tenants.put(tenant.id(), tenant);
+            memberships.put(membershipKey(membership.tenantId(), membership.username()), membership);
+            return new TenantRegistrationResult(user, tenant, membership);
+        });
+    }
+
+    @Override
+    public TenantInviteAcceptanceResult acceptTenantInviteForExistingUser(
+            String inviteCode, String username, long nowEpochMs
+    ) {
+        return writeLocked(() -> {
+            TenantInviteRecord existing = requireUsableInviteLocked(inviteCode, nowEpochMs);
+            TenantRecord tenant = requireActiveTenantLocked(existing.tenantId());
+            String cleanUser = username == null ? "" : username.trim();
+            UserRecord user = users.get(cleanUser);
+            if (user == null) throw new IllegalArgumentException("当前登录账号不存在");
+            if (!user.enabled()) throw new IllegalStateException("当前账号已被禁用");
+            String mKey = membershipKey(existing.tenantId(), user.username());
+            if (memberships.containsKey(mKey)) throw new IllegalStateException("您已是该工作区成员，无需重复加入");
+            TenantInviteRecord consumed = markInviteConsumedLocked(existing, user.username(), nowEpochMs);
+            TenantMembershipRecord membership = new TenantMembershipRecord(
+                    consumed.tenantId(), user.username(), consumed.role(), List.of(consumed.role()), null, nowEpochMs);
+            memberships.put(mKey, membership);
+            return new TenantInviteAcceptanceResult(consumed, tenant, user, membership);
+        });
+    }
+
+    @Override
+    public TenantInviteAcceptanceResult acceptTenantInviteForNewUser(
+            String inviteCode, String username, String displayName, String passwordHash, long nowEpochMs
+    ) {
+        return writeLocked(() -> {
+            TenantInviteRecord existing = requireUsableInviteLocked(inviteCode, nowEpochMs);
+            TenantRecord tenant = requireActiveTenantLocked(existing.tenantId());
+            if (users.containsKey(username)) throw new IllegalStateException("用户名已存在，请先登录后再接受邀请：" + username);
+            TenantInviteRecord consumed = markInviteConsumedLocked(existing, username, nowEpochMs);
+            UserRecord created = createUserLocked(new UserRecord(
+                    username, displayName, consumed.role(), passwordHash, true, 1L,
+                    nowEpochMs, nowEpochMs, nowEpochMs, nowEpochMs,
+                    false, List.of(consumed.role()), null, null, null, false));
+            TenantMembershipRecord membership = new TenantMembershipRecord(
+                    consumed.tenantId(), created.username(), consumed.role(), List.of(consumed.role()), null, nowEpochMs);
+            memberships.put(membershipKey(consumed.tenantId(), created.username()), membership);
+            return new TenantInviteAcceptanceResult(consumed, tenant, created, membership);
+        });
+    }
+
+    @Override
+    public TenantRecord createTenantWithMembership(TenantRecord tenant, TenantMembershipRecord membership) {
+        return writeLocked(() -> {
+            TenantRecord created = createTenantLocked(tenant);
+            memberships.put(membershipKey(membership.tenantId(), membership.username()), membership);
+            return created;
+        });
+    }
+
+    @Override
+    public UserRecord createUserWithMembership(UserRecord user, TenantMembershipRecord membership) {
+        return writeLocked(() -> {
+            UserRecord created = createUserLocked(user);
+            memberships.putIfAbsent(membershipKey(membership.tenantId(), membership.username()), membership);
+            return created;
+        });
+    }
+
+    private TenantInviteRecord consumeTenantInviteLocked(String inviteCode, String usedBy, long nowEpochMs) {
+        return markInviteConsumedLocked(requireUsableInviteLocked(inviteCode, nowEpochMs), usedBy, nowEpochMs);
+    }
+
+    private TenantInviteRecord requireUsableInviteLocked(String inviteCode, long nowEpochMs) {
         if (inviteCode == null || inviteCode.isBlank()) {
             throw new IllegalArgumentException("邀请码不能为空");
         }
-        lock.writeLock().lock();
-        try {
-            String code = inviteCode.trim();
-            TenantInviteRecord existing = invites.get(code);
-            if (existing == null) {
-                throw new IllegalArgumentException("邀请链接不存在或无效");
-            }
-            if (existing.usedBy() != null || existing.usedAt() != null) {
-                throw new IllegalStateException("该邀请链接已被使用");
-            }
-            if (existing.expiresAt() <= nowEpochMs) {
-                throw new IllegalStateException("该邀请链接已过期");
-            }
-            TenantInviteRecord consumed = new TenantInviteRecord(
-                    existing.inviteCode(),
-                    existing.tenantId(),
-                    existing.role(),
-                    existing.invitedBy(),
-                    existing.emailHint(),
-                    existing.expiresAt(),
-                    usedBy,
-                    nowEpochMs,
-                    existing.createdAt()
-            );
-            invites.put(code, consumed);
-            return consumed;
-        } finally {
-            lock.writeLock().unlock();
+        TenantInviteRecord existing = invites.get(inviteCode.trim());
+        if (existing == null) {
+            throw new IllegalArgumentException("邀请链接不存在或无效");
         }
+        if (existing.usedBy() != null || existing.usedAt() != null) {
+            throw new IllegalStateException("该邀请链接已被使用");
+        }
+        if (existing.expiresAt() <= nowEpochMs) {
+            throw new IllegalStateException("该邀请链接已过期");
+        }
+        return existing;
+    }
+
+    private TenantRecord requireActiveTenantLocked(String tenantId) {
+        TenantRecord tenant = tenants.get(tenantId);
+        if (tenant == null) {
+            throw new IllegalStateException("目标工作区不存在");
+        }
+        if (!"ACTIVE".equalsIgnoreCase(tenant.status())) {
+            throw new IllegalStateException("目标工作区未启用");
+        }
+        return tenant;
+    }
+
+    private TenantInviteRecord markInviteConsumedLocked(TenantInviteRecord existing, String usedBy, long nowEpochMs) {
+        TenantInviteRecord consumed = new TenantInviteRecord(
+                existing.inviteCode(), existing.tenantId(), existing.role(), existing.invitedBy(),
+                existing.emailHint(), existing.expiresAt(), usedBy, nowEpochMs, existing.createdAt());
+        invites.put(existing.inviteCode(), consumed);
+        return consumed;
     }
 
     @Override
@@ -879,13 +834,35 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
     List<TenantInviteRecord> snapshotInvites() { return snapshotValues(invites); }
     List<RefreshTokenRecord> snapshotRefreshTokens() { return snapshotValues(refreshTokens); }
 
-    private <T> List<T> snapshotValues(Map<String, T> source) {
+    StoreSnapshot snapshotAll() {
         lock.readLock().lock();
         try {
-            return new ArrayList<>(source.values());
+            return new StoreSnapshot(
+                    new ArrayList<>(users.values()),
+                    new ArrayList<>(revocations.values()),
+                    new ArrayList<>(agents.values()),
+                    new ArrayList<>(tenants.values()),
+                    new ArrayList<>(memberships.values()),
+                    new ArrayList<>(invites.values()),
+                    new ArrayList<>(refreshTokens.values())
+            );
         } finally {
             lock.readLock().unlock();
         }
+    }
+
+    private <T> T readLocked(Supplier<T> action) {
+        lock.readLock().lock();
+        try { return action.get(); } finally { lock.readLock().unlock(); }
+    }
+
+    private <T> T writeLocked(Supplier<T> action) {
+        lock.writeLock().lock();
+        try { return action.get(); } finally { lock.writeLock().unlock(); }
+    }
+
+    private <T> List<T> snapshotValues(Map<String, T> source) {
+        return readLocked(() -> new ArrayList<>(source.values()));
     }
 
     private long countActiveAdminsLocked() {

@@ -13,69 +13,15 @@ namespace cutkernel::irregular {
 
 namespace {
 
-struct SparrowGrid {
-    int64_t minX = 0, minY = 0, cellW = 1, cellH = 1;
-    int gx = 1, gy = 1;
-    std::vector<std::vector<size_t>> cells;
-    mutable std::vector<uint32_t> mark;
-    mutable uint32_t stamp = 1;
-
-    void init(int64_t x0, int64_t y0, int64_t x1, int64_t y1, size_t nItems) {
-        minX = x0; minY = y0;
-        gx = 10;
-        gy = std::clamp(static_cast<int>(nItems / 4 + 8), 8, 28);
-        cellW = std::max<int64_t>(1, (x1 - x0 + gx - 1) / gx);
-        cellH = std::max<int64_t>(1, (y1 - y0 + gy - 1) / gy);
-        cells.assign(static_cast<size_t>(gx * gy), {});
-        mark.assign(nItems + 4, 0);
-        stamp = 1;
-    }
-
-    void rebuild(const std::vector<PlacementState>& ps) {
-        for (auto& c : cells) c.clear();
-        for (size_t i = 0; i < ps.size(); ++i) {
-            const auto& b = ps[i].collBbox;
-            int c0 = std::clamp(static_cast<int>((b.minX - minX) / cellW), 0, gx - 1);
-            int c1 = std::clamp(static_cast<int>((b.maxX - minX) / cellW), 0, gx - 1);
-            int r0 = std::clamp(static_cast<int>((b.minY - minY) / cellH), 0, gy - 1);
-            int r1 = std::clamp(static_cast<int>((b.maxY - minY) / cellH), 0, gy - 1);
-            for (int r = r0; r <= r1; ++r)
-                for (int c = c0; c <= c1; ++c)
-                    cells[static_cast<size_t>(r) * gx + c].push_back(i);
-        }
-    }
-
-    template <typename Fn>
-    void query(const IRect& box, Fn&& fn) const {
-        int c0 = std::clamp(static_cast<int>((box.minX - minX) / cellW), 0, gx - 1);
-        int c1 = std::clamp(static_cast<int>((box.maxX - minX) / cellW), 0, gx - 1);
-        int r0 = std::clamp(static_cast<int>((box.minY - minY) / cellH), 0, gy - 1);
-        int r1 = std::clamp(static_cast<int>((box.maxY - minY) / cellH), 0, gy - 1);
-        uint32_t s = ++stamp;
-        if (s == 0) {
-            mark.assign(mark.size(), 0);
-            s = ++stamp;
-        }
-        for (int r = r0; r <= r1; ++r) {
-            for (int c = c0; c <= c1; ++c) {
-                for (size_t idx : cells[static_cast<size_t>(r) * gx + c]) {
-                    if (idx < mark.size() && mark[idx] != s) {
-                        mark[idx] = s;
-                        fn(idx);
-                    }
-                }
-            }
-        }
-    }
-};
-
 struct SparrowState {
     const PreparedContext& ctx;
     const LaserModel* laser;
     std::vector<PlacementState> ps;
-    SparrowGrid grid;
+    DynamicPlacementGrid grid;
     size_t n = 0;
     std::vector<float> pairW; // n * n decaying GLS pair weights
+    std::vector<size_t> collidingBuf;
+    std::vector<int> candOrisBuf;
     int64_t targetLen64 = 0;
     double maxSoftPen = 0.0;
 
@@ -84,8 +30,21 @@ struct SparrowState {
         : ctx(c), laser(lm), ps(initPs), n(initPs.size()),
           pairW(initPs.size() * initPs.size(), 0.0f),
           targetLen64(tgtLen), maxSoftPen(maxSoft) {
-        grid.init(ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ctx.maxY64, n);
-        grid.rebuild(ps);
+        collidingBuf.reserve(n);
+        candOrisBuf.reserve(16);
+        grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ctx.maxY64);
+    }
+
+    void resetRound(const std::vector<PlacementState>& initPs, int64_t tgtLen, bool decayPrevWeights) {
+        ps = initPs;
+        targetLen64 = tgtLen;
+        if (ps.size() != n) {
+            n = ps.size();
+            pairW.assign(n * n, 0.0f);
+        } else if (decayPrevWeights) {
+            decayWeights(0.5f);
+        }
+        grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ctx.maxY64);
     }
 
     inline float getW(size_t i, size_t j) const { return pairW[i * n + j]; }
@@ -179,24 +138,34 @@ struct SparrowState {
             const auto& ori = item.orientations[ps[i].oriIdx];
             int64_t minX = 0, maxX = 0, minY = 0, maxY = 0;
             if (!oriDomainBounds(ctx, item, ori, targetLen64, minX, maxX, minY, maxY)) continue;
-            bool moved = false;
-            int64_t nx = std::clamp(ps[i].x64, minX, maxX);
+            int64_t baseX = std::clamp(ps[i].x64, minX, maxX);
+            int64_t nx = baseX;
             int64_t ny = std::clamp(ps[i].y64, minY, maxY);
             if (ny != ps[i].y64) {
                 // Slight horizontal jitter when pushed inward from strip frontier
                 int64_t jitter = static_cast<int64_t>(rng() % 201) - 100;
                 nx = std::clamp(nx + jitter, minX, maxX);
-                moved = true;
             }
-            if (item.patternMatchX) nx = snapCoordI64(item, ori, nx, true, minX, maxX);
+            if (item.patternMatchX) {
+                nx = snapCoordI64(item, ori, nx, true, minX, maxX);
+                baseX = snapCoordI64(item, ori, baseX, true, minX, maxX);
+            }
             if (item.patternMatchY) ny = snapCoordI64(item, ori, ny, false, minY, maxY);
-            if (moved || nx != ps[i].x64 || ny != ps[i].y64) {
+            if (!ctx.isRectMaterial && !isInsideMaterialExact(ctx, ori, nx, ny)) {
+                if (isInsideMaterialExact(ctx, ori, baseX, ny)) {
+                    nx = baseX;
+                } else {
+                    nx = ps[i].x64;
+                    ny = ps[i].y64;
+                }
+            }
+            if (nx != ps[i].x64 || ny != ps[i].y64) {
                 ps[i].x64 = nx;
                 ps[i].y64 = ny;
                 updatePlacementBox(ctx, ps[i]);
+                grid.update(i, ps[i].collBbox);
             }
         }
-        grid.rebuild(ps);
     }
 
     // Continuous 8-direction decaying coordinate descent down to 1 unit (0.01 mm).
@@ -236,7 +205,8 @@ struct SparrowState {
         const int numOri = static_cast<int>(item.orientations.size());
         const int fixedDeg = (item.orientGroupIdx >= 0) ? resolveGroupFixedAngle(ctx, ps, i, ps[i].typeIdx) : -1;
 
-        std::vector<int> candOris;
+        auto& candOris = candOrisBuf;
+        candOris.clear();
         if (fixedDeg >= 0) {
             for (int oi = 0; oi < numOri; ++oi)
                 if (normAngleDeg(item.orientations[oi].angleDeg) == fixedDeg) candOris.push_back(oi);
@@ -329,7 +299,7 @@ struct SparrowState {
             ps[i].x64 = bestX;
             ps[i].y64 = bestY;
             updatePlacementBox(ctx, ps[i]);
-            grid.rebuild(ps);
+            grid.update(i, ps[i].collBbox);
             return true;
         }
         return false;
@@ -379,7 +349,8 @@ struct SparrowState {
 
             ps[i].x64 = nxi; ps[i].y64 = nyi; updatePlacementBox(ctx, ps[i]);
             ps[j].x64 = nxj; ps[j].y64 = nyj; updatePlacementBox(ctx, ps[j]);
-            grid.rebuild(ps);
+            grid.update(i, ps[i].collBbox);
+            grid.update(j, ps[j].collBbox);
 
             double newSum = evalItemEnergy(i, ps[i].oriIdx, ps[i].x64, ps[i].y64)
                           + evalItemEnergy(j, ps[j].oriIdx, ps[j].x64, ps[j].y64);
@@ -388,15 +359,16 @@ struct SparrowState {
             }
             ps[i] = origI;
             ps[j] = origJ;
+            grid.update(i, ps[i].collBbox);
+            grid.update(j, ps[j].collBbox);
         }
-        grid.rebuild(ps);
         return false;
     }
 
     bool separate(std::mt19937_64& rng,
                   std::chrono::steady_clock::time_point phaseDeadline,
                   int maxRounds, bool fineMode) {
-        std::vector<size_t> colliding;
+        auto& colliding = collidingBuf;
         double curE = totalCollisionEnergy(colliding);
         if (curE <= 0.0) return true;
 
@@ -481,9 +453,8 @@ bool anglePolishPass(const PreparedContext& ctx, std::vector<PlacementState>& ps
                      std::chrono::steady_clock::time_point deadline) {
     if (ps.empty()) return false;
     bool improved = false;
-    SparrowGrid grid;
-    grid.init(ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ctx.maxY64, ps.size());
-    grid.rebuild(ps);
+    DynamicPlacementGrid grid;
+    grid.build(ps, ctx.trimLeft64, ctx.minY64, ctx.trimRightX64, ctx.maxY64);
 
     // Focus on pieces near the strip frontier first
     std::vector<size_t> order(ps.size());
@@ -543,7 +514,7 @@ bool anglePolishPass(const PreparedContext& ctx, std::vector<PlacementState>& ps
                 ps[i].x64 = nx;
                 ps[i].y64 = ny;
                 updatePlacementBox(ctx, ps[i]);
-                grid.rebuild(ps);
+                grid.update(i, ps[i].collBbox);
                 improved = true;
                 break;
             }
@@ -562,7 +533,7 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
                           std::chrono::steady_clock::time_point deadline,
                           uint64_t seedBase, SharedBestStrip* sharedBest, const LaserModel* laser) {
     (void)nfp;
-    if (!bestSol.complete || bestSol.placements.size() < 2) return false;
+    if (!bestSol.complete || bestSol.placements.size() < 2 || (laser && laser->active)) return false;
     auto now = std::chrono::steady_clock::now();
     if (now >= deadline) return false;
 
@@ -571,6 +542,7 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
     auto totalWin = deadline - now;
     auto exploreDeadline = now + totalWin * 65 / 100;
     bool anyImproved = false;
+    SparrowState st(ctx, laser, bestSol.placements, bestSol.usedLength64, maxSoft);
 
     // Phase 1: Exploration (65% budget) — adaptive strip-length shrink + continuous separation
     double shrinkStep = (bestSol.placements.size() > 60) ? 0.018 : 0.032;
@@ -581,7 +553,7 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
         int64_t delta = std::max<int64_t>(80, static_cast<int64_t>(std::llround(baseLen * shrinkStep)));
         int64_t targetLen = std::max<int64_t>(100, baseLen - delta);
 
-        SparrowState st(ctx, laser, bestSol.placements, targetLen, maxSoft);
+        st.resetRound(bestSol.placements, targetLen, true);
         st.clampIntoTargetLen(rng);
 
         auto roundDead = std::min(exploreDeadline,
@@ -611,7 +583,7 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
         int64_t delta = std::max<int64_t>(30, static_cast<int64_t>(std::llround(baseLen * compStep)));
         int64_t targetLen = std::max<int64_t>(100, baseLen - delta);
 
-        SparrowState st(ctx, laser, bestSol.placements, targetLen, maxSoft);
+        st.resetRound(bestSol.placements, targetLen, true);
         st.clampIntoTargetLen(rng);
 
         auto roundDead = std::min(deadline,

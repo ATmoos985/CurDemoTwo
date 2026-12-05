@@ -114,8 +114,8 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
                 stored -= evictTerminalLocked(nowMs, terminalRetentionMillis, minToFree);
             }
             if (stored >= archive) throw new OptimizationFailure("QUOTA_EXCEEDED", "共享作业归档限额已满且无可清理的终态作业", 429, true);
-            jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,created_at,token,document_json) VALUES(?,?,?,?,?,0,?)",
-                    scoped.job().id(), tenantId, digest, "QUEUED", nowMs, json.writeValueAsString(scoped));
+            jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,problem_type,created_at,token,document_json) VALUES(?,?,?,?,?,?,0,?)",
+                    scoped.job().id(), tenantId, digest, "QUEUED", resolveProblemType(scoped), nowMs, json.writeValueAsString(scoped));
             return scoped;
         });
     }
@@ -147,8 +147,8 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
                 throw new OptimizationFailure("QUOTA_EXCEEDED", "共享作业归档限额已满且无可清理的终态作业", 429, true);
             }
             var j = scoped.job();
-            jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,created_at,token,document_json) VALUES(?,?,?,?,?,0,?)",
-                    j.id(), tenantId, digest, j.state(), nowMs, json.writeValueAsString(scoped));
+            jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,problem_type,created_at,token,document_json) VALUES(?,?,?,?,?,?,0,?)",
+                    j.id(), tenantId, digest, j.state(), resolveProblemType(scoped), nowMs, json.writeValueAsString(scoped));
             jdbc.update("INSERT INTO optimization_attempt(job_id,token,owner_id,started_at,finished_at,outcome) VALUES(?,0,'workbench-sync-archive',?,?,'COMPLETED')",
                     j.id(), nowMs, nowMs);
             if (scoped.result() != null) {
@@ -298,23 +298,31 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
     }
 
     @Override
-    public Lease claim(String owner, long leaseMillis, Predicate<StoredOptimizationJob> executable) {
+    public Lease claim(String owner, long leaseMillis, String problemType, Predicate<StoredOptimizationJob> executable) {
         if (owner == null || owner.isBlank() || owner.length() > 64 || leaseMillis < 1)
             throw new IllegalArgumentException("无效的 worker 或租约");
         Objects.requireNonNull(executable, "作业可执行校验谓词不能为空");
         if (workers < 1) throw new IllegalStateException("作业存储尚未配置");
 
+        String queueSelectSql;
+        if ("NESTING_2D".equals(problemType)) {
+            queueSelectSql = "SELECT id FROM optimization_job WHERE state='QUEUED' AND (problem_type IS NULL OR problem_type <> 'SLITTING_1D') ORDER BY created_at,id";
+        } else if ("SLITTING_1D".equals(problemType)) {
+            queueSelectSql = "SELECT id FROM optimization_job WHERE state='QUEUED' AND (problem_type IS NULL OR problem_type = 'SLITTING_1D') ORDER BY created_at,id";
+        } else {
+            queueSelectSql = "SELECT id FROM optimization_job WHERE state='QUEUED' ORDER BY created_at,id";
+        }
+
         Set<String> incompatibleIds = new HashSet<>();
         for (int round = 0; round < MAX_CLAIM_CONTENTION_ROUNDS; round++) {
-            // 阶段一（极短事务锁）：仅恢复过期租约、按当前节点 owner_id 核验本节点执行槽并拉取待排 ID 列表，绝不在锁内做多边形校验。
+            // 阶段一（极短事务锁）：仅恢复过期租约、按当前节点 owner_id 核验本节点执行槽并按 problemType 过滤待排 ID 列表，绝不在锁内做多边形校验。
             List<String> candidateIds = locked(() -> {
                 long time = now();
                 recover(time);
                 if (ownerActiveCount(owner) >= workers) {
                     return List.of();
                 }
-                return jdbc.query("SELECT id FROM optimization_job WHERE state='QUEUED' ORDER BY created_at,id",
-                        (rs, n) -> rs.getString(1));
+                return jdbc.query(queueSelectSql, (rs, n) -> rs.getString(1));
             });
             if (candidateIds.isEmpty()) {
                 return null;
@@ -453,6 +461,17 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
         });
     }
 
+    private static String resolveProblemType(StoredOptimizationJob document) {
+        if (document == null || document.input() == null || document.input().problemType() == null) {
+            return null;
+        }
+        String raw = document.input().problemType().trim();
+        if (raw.isEmpty()) {
+            return null;
+        }
+        return raw.length() > 32 ? raw.substring(0, 32) : raw;
+    }
+
     private static StoredOptimizationJob bindTenant(StoredOptimizationJob document, String tenantId) {
         if (document.tenantId() != null && !document.effectiveTenantId().equals(tenantId)) {
             throw new IllegalArgumentException("计算作业文档租户与当前上下文不一致: " + document.effectiveTenantId() + " vs " + tenantId);
@@ -498,8 +517,8 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
                 String docTenant = original.tenantId() != null ? original.effectiveTenantId() : tenantId;
                 var scoped = bindTenant(document, docTenant);
                 var j = scoped.job();
-                jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,created_at,token,document_json) VALUES(?,?,?,?,?,0,?)",
-                        j.id(), docTenant, digest(docTenant, scoped.idempotencyKey()), j.state(), Instant.parse(j.createdAt()).toEpochMilli(), json.writeValueAsString(scoped));
+                jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,problem_type,created_at,token,document_json) VALUES(?,?,?,?,?,?,0,?)",
+                        j.id(), docTenant, digest(docTenant, scoped.idempotencyKey()), j.state(), resolveProblemType(scoped), Instant.parse(j.createdAt()).toEpochMilli(), json.writeValueAsString(scoped));
                 // Token zero is an imported snapshot, explicitly not a fabricated worker execution.
                 jdbc.update("INSERT INTO optimization_attempt(job_id,token,owner_id,started_at,finished_at,outcome) VALUES(?,0,'archive-import',?,?,'IMPORTED')",
                         j.id(), time, time);

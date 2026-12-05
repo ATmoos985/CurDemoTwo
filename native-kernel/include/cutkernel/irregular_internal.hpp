@@ -32,7 +32,15 @@ inline int resolveWorkerThreads(int requested) {
 inline constexpr double SCALE = 100.0; // 0.01 mm integer precision
 inline constexpr int64_t SCALE_I64 = 100;
 
-inline int64_t toI64(double mm) { return static_cast<int64_t>(std::llround(mm * SCALE)); }
+inline int64_t toI64(double mm) {
+    if (!std::isfinite(mm)) return 0;
+    double scaled = mm * SCALE;
+    if (!std::isfinite(scaled) || std::abs(scaled) >= 4.0e18) {
+        return scaled >= 0.0 ? std::numeric_limits<int64_t>::max() / 2
+                             : std::numeric_limits<int64_t>::min() / 2;
+    }
+    return static_cast<int64_t>(std::llround(scaled));
+}
 inline double toMm(int64_t units) { return static_cast<double>(units) / SCALE; }
 
 inline double crossD(const Clipper2Lib::Point64& a, const Clipper2Lib::Point64& b, const Clipper2Lib::Point64& c) {
@@ -113,7 +121,7 @@ struct PreparedOri {
     Clipper2Lib::Path64 collOuter;
     Clipper2Lib::Paths64 collHoles;
 
-    IRect exactBbox, collBbox;
+    IRect exactBbox, collBbox, proxyBbox;
     std::vector<ConvexPoly> collConvex;
     std::vector<ConvexPoly> proxyConvex;
     CdeShapeProxy cdeProxy;
@@ -145,6 +153,12 @@ struct PreparedExclusion {
     std::vector<ConvexPoly> convex;
 };
 
+struct PreparedObstacle {
+    Clipper2Lib::Path64 poly;
+    IRect bbox;
+    std::vector<ConvexPoly> convex;
+};
+
 struct IrregularKitGroup {
     std::vector<int> itemIndices;
     double unitKitAreaMm2 = 0.0;
@@ -162,6 +176,7 @@ struct PreparedContext {
     std::vector<IrregularKitGroup> kitGroups;
     Clipper2Lib::Path64 matOuter, matHull;
     Clipper2Lib::Paths64 matHoles, matConcavities;
+    std::vector<PreparedObstacle> matHoleObs, matConcavityObs;
     double matAreaMm2 = 0.0;
     double effectiveGapMm = 0.0;
     int64_t gapHalfPad64 = 0, gapFullPad64 = 0;
@@ -439,6 +454,12 @@ bool verifySpotExactQuick(const PreparedContext& ctx, const std::vector<Placemen
                           const PreparedItemType& item, const PreparedOri& ori,
                           int64_t x64, int64_t y64, bool avoidSoftDefects,
                           const PlacementSpatialIndex* grid);
+void buildScoredCandidatesInto(const PreparedContext& ctx, const PreparedItemType& item,
+                               const PreparedOri& ori, PlacementMode mode,
+                               const Clipper2Lib::Paths64& feasible, const IRect& fbox,
+                               int64_t curMinX, int64_t curMaxX, int64_t curMinY, int64_t curMaxY,
+                               double maxAllowedBase, int64_t minCandY, int64_t* outDroppedMinY,
+                               std::vector<CandPt>& outCands);
 std::vector<CandPt> buildScoredCandidates(const PreparedContext& ctx, const PreparedItemType& item,
                                           const PreparedOri& ori, PlacementMode mode,
                                           const Clipper2Lib::Paths64& feasible, const IRect& fbox,

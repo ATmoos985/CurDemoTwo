@@ -21,6 +21,7 @@ import {
 export async function executeSolve2D(
   opts: UseWorkbenchSolverOptions,
   activeSessionsRef: MutableRefObject<OptimizationSession[]>,
+  solveEpochRef: MutableRefObject<number>,
   callbacks: {
     setRunningSolve: (running: boolean) => void;
     setLastConfirmSummary: (summary: LastConfirmSummary | null) => void;
@@ -83,6 +84,8 @@ export async function executeSolve2D(
       toast('已排齐，按原单试算多料联排');
     }
 
+    const epoch = ++solveEpochRef.current;
+    const isStale = () => solveEpochRef.current !== epoch;
     setRunningSolve(true);
     setLastConfirmSummary(null);
     activeSessionsRef.current.forEach((s) => s.cancel());
@@ -106,6 +109,7 @@ export async function executeSolve2D(
         '/api/v2/planning/multi-material',
         builtReq.payload
       );
+      if (isStale()) return;
       const elapsedMs = Math.round(performance.now() - t0);
       const { schemes, summary } = mapMultiMaterialResponseToSchemes2D(res, {
         demands: builtReq.effectiveDemands,
@@ -158,6 +162,7 @@ export async function executeSolve2D(
         );
       }
     } catch (err: any) {
+      if (isStale()) return;
       const rawMsg = err?.message || '多料联排计算失败';
       const isNetErr = /failed to fetch|networkerror|connection|无法连接|fetch/i.test(rawMsg);
       const friendlyDetail = isNetErr ? '无法连接后端求解服务（8080）' : rawMsg;
@@ -173,7 +178,9 @@ export async function executeSolve2D(
       ]);
       toast('多料联排失败：' + friendlyDetail, true);
     } finally {
-      setRunningSolve(false);
+      if (!isStale()) {
+        setRunningSolve(false);
+      }
     }
     return;
   }
@@ -225,6 +232,8 @@ export async function executeSolve2D(
   const effectiveScenario: Scenario2DType =
     canvasMode === 'REMNANT' ? 'FIXED_BED' : scenario2D;
 
+  const epoch = ++solveEpochRef.current;
+  const isStale = () => solveEpochRef.current !== epoch;
   setRunningSolve(true);
   setLastConfirmSummary(null);
   activeSessionsRef.current.forEach((s) => s.cancel());
@@ -328,6 +337,7 @@ export async function executeSolve2D(
         );
         return;
       }
+      if (isStale()) return;
       const session = new OptimizationSession();
       activeSessionsRef.current.push(session);
       const built = buildSafeNestingRequest2D({
@@ -359,6 +369,7 @@ export async function executeSolve2D(
       try {
         const { job, result: rawResult } = await (session as any).solve(req, {
           onProgress: (j: any) => {
+            if (isStale()) return;
             const liveState = j.state || j.status || 'RUNNING';
             const livePhase = formatSolverProgressText({
               state: liveState,
@@ -385,6 +396,7 @@ export async function executeSolve2D(
             );
           }
         });
+        if (isStale()) return;
         const result = unpadGuillotineResult(rawResult, built);
         const elapsedMs = Math.round(performance.now() - t0);
         const layout = result?.layout;
@@ -476,6 +488,7 @@ export async function executeSolve2D(
           failureMessages.push(`${label}：${layout?.message || '未排入裁片'}`);
         }
       } catch (err: any) {
+        if (isStale()) return;
         const isAbort = err?.name === 'AbortError';
         const rawMsg = err?.message || '求解失败';
         const isNetErr = /failed to fetch|networkerror|connection|无法连接|fetch/i.test(rawMsg);
@@ -506,6 +519,7 @@ export async function executeSolve2D(
     })
   );
 
+  if (isStale()) return;
   if (createdSchemes.length === 0 && failureMessages.length > 0) {
     toast(failureMessages[0], true);
   }

@@ -4,9 +4,11 @@ import { AccountMenuDrawer } from '../components/AccountMenuDrawer';
 import type { SettingsTabId } from '../store/studioSettings';
 import type { AuthSession } from '../utils/authClient';
 import type { ParsedRoute } from '../utils/routeUtils';
-import { CuttingWorkbenchPage } from './CuttingWorkbenchPage';
 
-// 非首屏业务页面采用路由级 React.lazy 拆包，显著削减首屏入口包体积
+// 业务页面统一采用路由级 React.lazy 拆包，避免把重型工作台与 Konva 打包进首屏入口
+const CuttingWorkbenchPage = lazy(() =>
+  import('./CuttingWorkbenchPage').then((m) => ({ default: m.CuttingWorkbenchPage }))
+);
 const OverviewDashboardPage = lazy(() =>
   import('./OverviewDashboardPage').then((m) => ({ default: m.OverviewDashboardPage }))
 );

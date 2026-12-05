@@ -2,6 +2,8 @@ package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -27,6 +29,7 @@ import java.util.function.UnaryOperator;
  * 独立写入 {@code *.drafts} 目录并采用独占锁 + 读写锁 + 原子替换，绝不触碰实物库存文件或库存 revision。
  */
 public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
+    private static final Logger log = LoggerFactory.getLogger(FileWorkbenchDraftStore.class);
     private static final String VALID_ID_PATTERN = "[A-Za-z0-9._-]{1,128}";
 
     private final Path directory;
@@ -358,6 +361,48 @@ public final class FileWorkbenchDraftStore implements WorkbenchDraftStore {
             throw new IllegalStateException("清理单条过期工作台草案失败: " + draftId, error);
         } finally {
             rwLock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public List<String> cleanupCandidateTenants() {
+        rwLock.readLock().lock();
+        try {
+            java.util.LinkedHashSet<String> tenants = new java.util.LinkedHashSet<>();
+            if (Files.isDirectory(directory)) {
+                try (var stream = Files.list(directory)) {
+                    boolean hasDefaultDrafts = stream.anyMatch(
+                            p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".json"));
+                    if (hasDefaultDrafts) {
+                        tenants.add(TenantContext.DEFAULT_TENANT_ID);
+                    }
+                }
+            }
+            Path tenantsRoot = directory.resolve("tenants");
+            if (Files.isDirectory(tenantsRoot)) {
+                try (var dirs = Files.list(tenantsRoot)) {
+                    for (Path sub : dirs.filter(Files::isDirectory).sorted().toList()) {
+                        String rawName = sub.getFileName().toString();
+                        String normalized;
+                        try {
+                            normalized = TenantContext.normalizeTenantId(rawName);
+                        } catch (IllegalArgumentException invalid) {
+                            log.warn("跳过非法工作台草案租户子目录: {}", rawName);
+                            continue;
+                        }
+                        if (!rawName.equals(normalized) || TenantContext.DEFAULT_TENANT_ID.equals(normalized)) {
+                            log.warn("跳过非规范或保留名称的工作台草案租户子目录: {}", rawName);
+                            continue;
+                        }
+                        tenants.add(normalized);
+                    }
+                }
+            }
+            return List.copyOf(tenants);
+        } catch (IOException | RuntimeException error) {
+            throw new IllegalStateException("扫描工作台草案租户目录失败", error);
+        } finally {
+            rwLock.readLock().unlock();
         }
     }
 

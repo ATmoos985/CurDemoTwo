@@ -6,7 +6,8 @@ import {
   fetchWorkbenchDrafts,
   generateMultiMaterialDraftBatch,
   type DraftStatusFilter,
-  type WorkbenchDraftDto
+  type WorkbenchDraftDto,
+  type WorkbenchDraftPageDto
 } from './draftInboxApi';
 
 const PAGE_SIZE = 40;
@@ -53,6 +54,12 @@ export function useDraftInbox(options: UseDraftInboxOptions = {}) {
   const loadingMoreRef = useRef<boolean>(false);
   const requestSeqRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightRefreshRef = useRef<{
+    seq: number;
+    status: DraftStatusFilter;
+    batchGroupId: string | null;
+    promise: Promise<WorkbenchDraftPageDto | null>;
+  } | null>(null);
   const prevInitialOpenRef = useRef<boolean>(Boolean(initialOpenDrawer));
 
   statusFilterRef.current = statusFilter;
@@ -102,43 +109,59 @@ export function useDraftInbox(options: UseDraftInboxOptions = {}) {
       setLoadingMore(false);
       setError(null);
 
-      try {
-        const page = await fetchWorkbenchDrafts(
-          {
-            status: targetStatus,
-            batchGroupId: targetGroup || undefined,
-            page: 0,
-            size: PAGE_SIZE
-          },
-          { signal: controller.signal }
-        );
-        if (seq !== requestSeqRef.current || controller.signal.aborted) {
-          return null;
-        }
-        pageRef.current = page.page ?? 0;
-        totalRef.current = page.total;
-        draftsLengthRef.current = page.items.length;
-        setDrafts(page.items);
-        setTotal(page.total);
-        setPendingCount(page.pendingCount);
-        syncMatchedActiveDraft(page.items);
-        return page;
-      } catch (err: any) {
-        if (seq !== requestSeqRef.current || controller.signal.aborted || err?.name === 'AbortError') {
-          return null;
-        }
-        const msg = err?.message || '加载待确认草案列表失败';
-        setError(msg);
-        return null;
-      } finally {
-        if (seq === requestSeqRef.current) {
-          if (abortControllerRef.current === controller) {
-            abortControllerRef.current = null;
+      const task = (async (): Promise<WorkbenchDraftPageDto | null> => {
+        try {
+          const page = await fetchWorkbenchDrafts(
+            {
+              status: targetStatus,
+              batchGroupId: targetGroup || undefined,
+              page: 0,
+              size: PAGE_SIZE
+            },
+            { signal: controller.signal }
+          );
+          if (seq !== requestSeqRef.current || controller.signal.aborted) {
+            return null;
           }
-          loadingRef.current = false;
-          setLoading(false);
+          pageRef.current = page.page ?? 0;
+          totalRef.current = page.total;
+          draftsLengthRef.current = page.items.length;
+          setDrafts(page.items);
+          setTotal(page.total);
+          setPendingCount(page.pendingCount);
+          syncMatchedActiveDraft(page.items);
+          return page;
+        } catch (err: any) {
+          if (
+            seq !== requestSeqRef.current ||
+            controller.signal.aborted ||
+            err?.name === 'AbortError'
+          ) {
+            return null;
+          }
+          const msg = err?.message || '加载待确认草案列表失败';
+          setError(msg);
+          return null;
+        } finally {
+          if (inFlightRefreshRef.current?.seq === seq) {
+            inFlightRefreshRef.current = null;
+          }
+          if (seq === requestSeqRef.current) {
+            if (abortControllerRef.current === controller) {
+              abortControllerRef.current = null;
+            }
+            loadingRef.current = false;
+            setLoading(false);
+          }
         }
-      }
+      })();
+      inFlightRefreshRef.current = {
+        seq,
+        status: targetStatus,
+        batchGroupId: targetGroup ?? null,
+        promise: task
+      };
+      return task;
     },
     [syncMatchedActiveDraft]
   );
@@ -202,26 +225,37 @@ export function useDraftInbox(options: UseDraftInboxOptions = {}) {
   }, [syncMatchedActiveDraft]);
 
   useEffect(() => {
-    refreshDraftInbox({ silent: true }).catch(() => {});
+    refreshDraftInbox({ silent: !initialOpenDrawer }).catch(() => {});
     return () => {
       requestSeqRef.current += 1;
+      inFlightRefreshRef.current = null;
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
     };
   }, [refreshDraftInbox]);
 
-  useEffect(() => {
-    if (initialOpenDrawer && !prevInitialOpenRef.current) {
-      setDrawerOpen(true);
-      refreshDraftInbox().catch(() => {});
-    }
-    prevInitialOpenRef.current = Boolean(initialOpenDrawer);
-  }, [initialOpenDrawer, refreshDraftInbox]);
-
   const openDrawer = useCallback(() => {
     setDrawerOpen(true);
+    const active = inFlightRefreshRef.current;
+    if (
+      active &&
+      active.status === statusFilterRef.current &&
+      active.batchGroupId === batchGroupFilterRef.current
+    ) {
+      loadingRef.current = true;
+      setLoading(true);
+      active.promise.catch(() => {});
+      return;
+    }
     refreshDraftInbox().catch(() => {});
   }, [refreshDraftInbox]);
+
+  useEffect(() => {
+    if (initialOpenDrawer && !prevInitialOpenRef.current) {
+      openDrawer();
+    }
+    prevInitialOpenRef.current = Boolean(initialOpenDrawer);
+  }, [initialOpenDrawer, openDrawer]);
 
   const closeDrawer = useCallback(() => {
     setDrawerOpen(false);

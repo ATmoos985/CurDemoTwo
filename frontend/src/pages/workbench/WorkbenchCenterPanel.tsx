@@ -1,4 +1,4 @@
-import React, { Dispatch, RefObject, SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Dispatch, RefObject, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CanvasMode2D,
   SavedScheme2D,
@@ -24,6 +24,7 @@ import type { DefectScheduleRow } from './workbenchTypes';
 import { WorkbenchContextMenu } from './WorkbenchContextMenu';
 import { ToolpathPlayerBar } from './ToolpathPlayerBar';
 import { WorkbenchEmptyGuide } from './WorkbenchEmptyGuide';
+import { createCursorChannel, WorkbenchCursorReadout } from './WorkbenchCursorReadout';
 import { FloatingRightFab, PaneEdgeHandles } from './WorkbenchPaneOverlays';
 import {
   describeBatchRegularizationBadge,
@@ -70,8 +71,6 @@ export interface WorkbenchCenterPanelProps {
   setSelectedPieceIndex: Dispatch<SetStateAction<number | null>>;
   selectedLeftoverId: string | null;
   setSelectedLeftoverId: Dispatch<SetStateAction<string | null>>;
-  cursor: { x: number; y: number } | null;
-  setCursor: Dispatch<SetStateAction<{ x: number; y: number } | null>>;
   activeScheme2D: SavedScheme2D | null;
   schemes2D: SavedScheme2D[];
   bestUtil2D: number;
@@ -133,14 +132,14 @@ function fmtElapsed(ms?: number): string {
   return n < 1000 ? `${n}ms` : `${(n / 1000).toFixed(1)}s`;
 }
 
-export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
+export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = React.memo(({
   auth, is2D, stripRef, boardRef, leftCollapsed = false, rightCollapsed = false,
   onExpandLeftPane, onExpandRightPane, runningSolve = false, hasExternalPlan = false,
   hasConfirmedScheme = false, canvasMode = 'FREE_CANVAS', loadedTaskId = null,
   loadedTaskName = '', demandItemCount = 0, demandPieceCount = 0, onRunSolve2D,
   onSwitchRealOrder, onFocusMaterialStep, onFocusDemandStep, vertical, onToggleVertical,
   startCorner, showDimensions, setShowDimensions, showPath, setShowPath, selectedPieceIndex,
-  setSelectedPieceIndex, selectedLeftoverId, setSelectedLeftoverId, cursor, setCursor,
+  setSelectedPieceIndex, selectedLeftoverId, setSelectedLeftoverId,
   activeScheme2D, schemes2D, bestUtil2D, setActiveScheme2D, removeScheme2D, clearSchemes2D,
   effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm, trimStartMm, trimEdgesMm, pieceGapMm,
   windowDefects2D, boardStagingDemands, boardPlacedPieces, boardLeftovers, boardCuts,
@@ -160,6 +159,40 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
   const [showCrosshair, setShowCrosshair] = useState<boolean>(true);
   const patternsListRef = useRef<HTMLDivElement | null>(null);
   const lastScrolledPinRef = useRef<string>('');
+  const cursorChannel = useMemo(() => createCursorChannel(), []);
+
+  const handleCursorMove = useCallback(
+    (pt: { x: number; y: number } | null) => {
+      cursorChannel.publish(pt);
+    },
+    [cursorChannel]
+  );
+
+  const handleToggleTool = useCallback(
+    (next: 'pan' | 'measure') => {
+      setCanvasTool(next);
+      if (next !== 'measure') boardRef.current?.clearMeasure();
+    },
+    [boardRef]
+  );
+
+  const handleToggleRenderStyle = useCallback(() => {
+    setRenderStyle((s) => (s === 'filled' ? 'wireframe' : 'filled'));
+  }, []);
+
+  const handleCollisionNotice = useCallback((msg: string) => {
+    toast(msg, true);
+  }, []);
+
+  const handleChangeSimCutStep = useCallback(
+    (next: number | null) => {
+      setSimCutStep(next);
+      if (next != null) {
+        setShowPath((prev) => (prev ? prev : true));
+      }
+    },
+    [setShowPath]
+  );
 
   useEffect(() => {
     setSimCutStep(null);
@@ -341,12 +374,14 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
 
           <span className="sp" />
 
-          <span className="num ctool-readout">
-            {activeScheme2D
-              ? `${activeScheme2D.widthMm}×${fmtN(activeScheme2D.occupiedLengthMm, 1)} mm · ${activeScheme2D.utilizationPct}%`
-              : `${effectiveRollWidthMm}×${effectiveRollLengthMm} mm`}
-            {cursor ? ` · X ${fmtN(cursor.x, 1)} / Y ${fmtN(cursor.y, 1)}` : ''}
-          </span>
+          <WorkbenchCursorReadout
+            channel={cursorChannel}
+            summaryText={
+              activeScheme2D
+                ? `${activeScheme2D.widthMm}×${fmtN(activeScheme2D.occupiedLengthMm, 1)} mm · ${activeScheme2D.utilizationPct}%`
+                : `${effectiveRollWidthMm}×${effectiveRollLengthMm} mm`
+            }
+          />
         </div>
 
         {selectedLeftover && (
@@ -390,13 +425,8 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
             showCrosshair={showCrosshair}
             showDimensions={showDimensions}
             showPath={showPath}
-            onToggleTool={(next) => {
-              setCanvasTool(next);
-              if (next !== 'measure') boardRef.current?.clearMeasure();
-            }}
-            onToggleRenderStyle={() =>
-              setRenderStyle((s) => (s === 'filled' ? 'wireframe' : 'filled'))
-            }
+            onToggleTool={handleToggleTool}
+            onToggleRenderStyle={handleToggleRenderStyle}
             highlightedDemandKey={activeHighlightKey}
             selectedPieceIndex={selectedPieceIndex}
             onDropStagingPiece={onDropStagingPiece}
@@ -409,9 +439,9 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
             onSelectLeftover={setSelectedLeftoverId}
             onHoverDemandKey={setHoveredDemandKey}
             onSelectPiece={setSelectedPieceIndex}
-            onCursorMove={setCursor}
+            onCursorMove={handleCursorMove}
             onContextMenu={setContextMenu}
-            onCollisionNotice={(msg) => toast(msg, true)}
+            onCollisionNotice={handleCollisionNotice}
             boardRef={boardRef}
           />
         </div>
@@ -423,10 +453,7 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
             rollWidthMm={effectiveRollWidthMm}
             rollLengthMm={activeScheme2D?.occupiedLengthMm || effectiveRollLengthMm}
             simCutStep={simCutStep}
-            onChangeSimCutStep={(next) => {
-              setSimCutStep(next);
-              if (next != null && !showPath) setShowPath(true);
-            }}
+            onChangeSimCutStep={handleChangeSimCutStep}
           />
         )}
 
@@ -932,4 +959,4 @@ export const WorkbenchCenterPanel: React.FC<WorkbenchCenterPanelProps> = ({
       </div>
     </section>
   );
-};
+});

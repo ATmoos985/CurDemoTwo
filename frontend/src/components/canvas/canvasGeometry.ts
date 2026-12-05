@@ -243,6 +243,50 @@ export function rollLocalBoxToWorldRect(
   };
 }
 
+/** 将母卷局部落位坐标反算为待排区世界坐标左上角（供纵向/横向拖放视觉吸附复用）。 */
+export function rollLocalToStagingWorldPos(
+  localX: number,
+  localY: number,
+  width: number,
+  height: number,
+  rollOffset: BoardPoint,
+  vertical: boolean
+): BoardPoint {
+  if (vertical) {
+    return {
+      x: rollOffset.x + localX,
+      y: rollOffset.y + localY
+    };
+  }
+  return {
+    x: rollOffset.x + localY + (height - width) / 2,
+    y: rollOffset.y - localX - (width + height) / 2
+  };
+}
+
+/** 将待排区世界坐标左上角逆映射到母卷局部落位坐标（rollLocalToStagingWorldPos 的精确逆变换）。 */
+export function stagingWorldToRollLocalPos(
+  worldX: number,
+  worldY: number,
+  width: number,
+  height: number,
+  rollOffset: BoardPoint,
+  vertical: boolean
+): BoardPoint {
+  if (vertical) {
+    return {
+      x: worldX - rollOffset.x,
+      y: worldY - rollOffset.y
+    };
+  }
+  const worldCx = worldX + width / 2;
+  const worldCy = worldY + height / 2;
+  return {
+    x: rollOffset.y - worldCy - width / 2,
+    y: worldCx - rollOffset.x - height / 2
+  };
+}
+
 /** 判断两个世界矩形是否相交（用于视口裁剪 Viewport Culling）。 */
 export function isWorldBoxVisible(box: WorldRect, viewportWorld: WorldRect): boolean {
   return (

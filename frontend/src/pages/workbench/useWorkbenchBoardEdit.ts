@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useRef, useState } from 'react';
+import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
 import { patchScheme2DById, upsertActiveScheme2D } from '../../store/selectors';
 import type {
   CanvasMode2D,
@@ -166,7 +166,12 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
 
   const [validatingLayout, setValidatingLayout] = useState(false);
   const historyMapRef = useRef<Map<string, BoardHistoryStack>>(new Map());
+  const editRevisionRef = useRef<number>(0);
   const [, setHistoryTick] = useState(0);
+
+  useEffect(() => {
+    editRevisionRef.current += 1;
+  }, [activeScheme2D?.id]);
 
   const getHistoryFor = (schemeId: string | undefined): BoardHistoryStack => {
     if (!schemeId) return createEmptyHistoryStack();
@@ -374,6 +379,7 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
       structuredClone(beforeSnap.leftovers)
     );
     if (!mutated) return;
+    editRevisionRef.current += 1;
 
     const { mainPlacements, gapPlacements, notice } = mutated;
     const allPieces = [...mainPlacements, ...gapPlacements];
@@ -627,6 +633,7 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
       captureSchemeSnapshot(activeScheme2D)
     );
     if (!snapshot) return;
+    editRevisionRef.current += 1;
     setHistoryFor(activeScheme2D.id, nextStack);
     applySchemeSnapshotToStore(activeScheme2D, snapshot);
     setSelectedPieceIndex(null);
@@ -642,6 +649,7 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
       captureSchemeSnapshot(activeScheme2D)
     );
     if (!snapshot) return;
+    editRevisionRef.current += 1;
     setHistoryFor(activeScheme2D.id, nextStack);
     applySchemeSnapshotToStore(activeScheme2D, snapshot);
     setSelectedPieceIndex(null);
@@ -657,6 +665,7 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
       captureSchemeSnapshot(activeScheme2D)
     );
     if (!snapshot) return;
+    editRevisionRef.current += 1;
     setHistoryFor(activeScheme2D.id, nextStack);
     applySchemeSnapshotToStore(activeScheme2D, snapshot);
     setSelectedPieceIndex(null);
@@ -666,6 +675,8 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
 
   const handleValidateAndRebuildLayout = async () => {
     if (!activeScheme2D || activeScheme2D.confirmedSchemeId || validatingLayout) return;
+    const startRevision = editRevisionRef.current;
+    const targetId = activeScheme2D.id;
     setValidatingLayout(true);
     try {
       const payload = buildValidateLayoutPayload({
@@ -681,7 +692,10 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
         '/api/v2/schemes/validate-layout',
         payload
       );
-      const targetId = activeScheme2D.id;
+      if (editRevisionRef.current !== startRevision) {
+        patchScheme2DById(targetId, (s) => (s.layoutDirty ? s : { ...s, layoutDirty: true }));
+        return;
+      }
       patchScheme2DById(targetId, (s) => applyLayoutValidationResult(s, res));
       if (res?.feasible) {
         const cutCount = Array.isArray(res.cuts) ? res.cuts.length : 0;
@@ -692,8 +706,11 @@ export function useWorkbenchBoardEdit(opts: UseWorkbenchBoardEditOptions) {
         toast(firstErr, true);
       }
     } catch (err: any) {
+      if (editRevisionRef.current !== startRevision) {
+        patchScheme2DById(targetId, (s) => (s.layoutDirty ? s : { ...s, layoutDirty: true }));
+        return;
+      }
       const msg = err?.message || '刀路校验与重建请求失败';
-      const targetId = activeScheme2D.id;
       patchScheme2DById(targetId, (s) => ({
         ...s,
         layoutDirty: true,

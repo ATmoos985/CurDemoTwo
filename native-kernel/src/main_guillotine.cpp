@@ -5,10 +5,12 @@
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -16,6 +18,14 @@ using json = nlohmann::json;
 using cutkernel::jsonOpt;
 
 namespace {
+
+double jsonOptFinite(const json& j, const char* key, double def) {
+    double val = jsonOpt<double>(j, key, def);
+    if (!std::isfinite(val)) {
+        throw std::invalid_argument(std::string("Non-finite numeric value for ") + key);
+    }
+    return val;
+}
 
 std::vector<cutkernel::DefectBox> parseDefects(const json& j) {
     std::vector<cutkernel::DefectBox> out;
@@ -91,7 +101,7 @@ cutkernel::SolveRequest parseRequest(const json& j) {
     req.trimBottom = jsonOpt<int64_t>(j, "trimBottom", int64_t{0});
     req.kerf = jsonOpt<int64_t>(j, "kerf", int64_t{0});
     req.pieceGap = jsonOpt<int64_t>(j, "pieceGap", int64_t{0});
-    req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
+    req.commonEdgeBonus = jsonOptFinite(j, "commonEdgeBonus", 0.0);
     if (j.contains("maxStages") && !j["maxStages"].is_null()) {
         req.maxStages = j["maxStages"].get<int>();
     }
@@ -112,7 +122,7 @@ cutkernel::MultiBinRequest parseMultiBinRequest(const json& j) {
     req.nonGuillotine = jsonOpt<bool>(j, "nonGuillotine", false);
     req.kerf = jsonOpt<int64_t>(j, "kerf", int64_t{0});
     req.pieceGap = jsonOpt<int64_t>(j, "pieceGap", int64_t{0});
-    req.commonEdgeBonus = jsonOpt<double>(j, "commonEdgeBonus", 0.0);
+    req.commonEdgeBonus = jsonOptFinite(j, "commonEdgeBonus", 0.0);
     if (j.contains("maxStages") && !j["maxStages"].is_null()) {
         req.maxStages = j["maxStages"].get<int>();
     }
@@ -126,7 +136,7 @@ cutkernel::MultiBinRequest parseMultiBinRequest(const json& j) {
             b.width = jsonOpt<int64_t>(jb, "width", int64_t{0});
             b.height = jsonOpt<int64_t>(jb, "height", int64_t{0});
             b.maxCopies = jsonOpt<int>(jb, "maxCopies", 1);
-            b.unitCost = jsonOpt<double>(jb, "unitCost", 0.0);
+            b.unitCost = jsonOptFinite(jb, "unitCost", 0.0);
             b.isRemnant = jsonOpt<bool>(jb, "isRemnant", false);
             b.priority = jsonOpt<int>(jb, "priority", 0);
             b.continuesAfterRegion = jsonOpt<bool>(jb, "continuesAfterRegion", false);
@@ -144,6 +154,7 @@ cutkernel::MultiBinRequest parseMultiBinRequest(const json& j) {
 
 json serializePieces(const std::vector<cutkernel::PlacedPieceOut>& pieces) {
     json jp = json::array();
+    jp.get_ref<json::array_t&>().reserve(pieces.size());
     for (const auto& p : pieces) {
         jp.push_back({
             {"typeId", p.typeId}, {"x", p.x}, {"y", p.y},
@@ -155,6 +166,7 @@ json serializePieces(const std::vector<cutkernel::PlacedPieceOut>& pieces) {
 
 json serializeCuts(const std::vector<cutkernel::CutLineOut>& cuts) {
     json jc = json::array();
+    jc.get_ref<json::array_t&>().reserve(cuts.size());
     for (const auto& c : cuts) {
         jc.push_back({
             {"horizontal", c.horizontal}, {"pos", c.pos},
@@ -166,6 +178,7 @@ json serializeCuts(const std::vector<cutkernel::CutLineOut>& cuts) {
 
 json serializeRemnants(const std::vector<cutkernel::RemnantOut>& remnants) {
     json jr = json::array();
+    jr.get_ref<json::array_t&>().reserve(remnants.size());
     for (const auto& r : remnants) {
         jr.push_back({{"x", r.x}, {"y", r.y}, {"w", r.w}, {"h", r.h}});
     }
@@ -200,6 +213,7 @@ json serializeMultiBinResponse(const cutkernel::MultiBinResponse& res) {
     if (!res.message.empty()) j["message"] = res.message;
 
     json ja = json::array();
+    ja.get_ref<json::array_t&>().reserve(res.allocations.size());
     for (const auto& a : res.allocations) {
         ja.push_back({
             {"binId", a.binId},

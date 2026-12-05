@@ -100,6 +100,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [capError, setCapError] = useState<string | null>(null);
   const [packCatalogSource, setPackCatalogSource] = useState<'server' | 'fallback' | 'loading'>('fallback');
   const fetchSeqRef = useRef(0);
+  const packSeqRef = useRef(0);
 
   const adminVisible = canAccessAdminSecurity(auth);
 
@@ -163,17 +164,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setHighlightedRowId(null);
       setActiveTab(initialTab);
       fetchRuntimeStatus();
+      const packSeq = ++packSeqRef.current;
       setPackCatalogSource('loading');
       fetchAndSyncConstraintPacks().then((res) => {
+        if (packSeq !== packSeqRef.current) return;
         setPackCatalogSource(res.source);
       });
+      return () => {
+        packSeqRef.current += 1;
+      };
     } else {
       fetchSeqRef.current += 1;
+      packSeqRef.current += 1;
     }
   }, [open, initialTab]);
 
   useEffect(() => {
     return () => {
+      fetchSeqRef.current += 1;
+      packSeqRef.current += 1;
       if (highlightTimerRef.current) {
         window.clearTimeout(highlightTimerRef.current);
       }

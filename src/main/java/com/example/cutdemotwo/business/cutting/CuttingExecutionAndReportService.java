@@ -216,11 +216,20 @@ final class CuttingExecutionAndReportService {
         }
     }
 
+    private Map<String, Map<String, Object>> mergeRollReports(InventoryStateKernel kernel, String rollId) {
+        Map<String, Map<String, Object>> rollReports = new LinkedHashMap<>();
+        if (kernel.store.supportsHotColdLoading()) {
+            for (Map<String, Object> dbRec : kernel.store.findCutReportsByRollId(rollId)) {
+                if (dbRec.get("planId") != null) rollReports.put(dbRec.get("planId").toString(), dbRec);
+            }
+        }
+        rollReports.putAll(kernel.receipts);
+        return rollReports;
+    }
+
     private double skippedCoverage(InventoryStateKernel kernel, String rollId, double from, double to) {
         double covered = 0;
-        Collection<Map<String, Object>> source = kernel.store.supportsHotColdLoading()
-                ? kernel.store.findCutReportsByRollId(rollId) : kernel.receipts.values();
-        for (Map<String, Object> receipt : source) {
+        for (Map<String, Object> receipt : mergeRollReports(kernel, rollId).values()) {
             if ("REVERSED".equals(receipt.get("status")) || !"roll".equals(receipt.get("feedPortType")) || !Objects.equals(rollId, receipt.get("rollId"))) continue;
             if (!(receipt.get("undo") instanceof Map<?, ?> undo) || !(undo.get("skippedFrom") instanceof Number a) || !(undo.get("skipped") instanceof Number n)) continue;
             covered += Math.max(0, Math.min(to, a.doubleValue() + n.doubleValue()) - Math.max(from, a.doubleValue()));
@@ -465,14 +474,7 @@ final class CuttingExecutionAndReportService {
             if (!Double.isFinite(start) || start < 0 || start + len > roll.getTotalLength()) {
                 throw new IllegalArgumentException("红框实切区间超出母卷范围");
             }
-            Map<String, Map<String, Object>> rollReports = new LinkedHashMap<>();
-            if (kernel.store.supportsHotColdLoading()) {
-                for (Map<String, Object> dbRec : kernel.store.findCutReportsByRollId(request.getRollId())) {
-                    if (dbRec.get("planId") != null) rollReports.put(dbRec.get("planId").toString(), dbRec);
-                }
-            }
-            rollReports.putAll(kernel.receipts);
-            for (Map<String, Object> receipt : rollReports.values()) {
+            for (Map<String, Object> receipt : mergeRollReports(kernel, request.getRollId()).values()) {
                 if ("REVERSED".equals(receipt.get("status"))) continue;
                 if (!request.getRollId().equals(receipt.get("rollId")) || !"roll".equals(receipt.get("feedPortType"))) continue;
                 double oldStart = ((Number) receipt.get("windowStartY")).doubleValue();

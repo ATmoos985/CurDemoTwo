@@ -48,52 +48,6 @@ bool rayRayIntersect(const Clipper2Lib::Point64& a, const Clipper2Lib::Point64& 
     return true;
 }
 
-double ptSegDistSqMm(double px, double py, double ax, double ay, double bx, double by) {
-    double dx = bx - ax, dy = by - ay, lenSq = dx * dx + dy * dy;
-    if (lenSq <= 1e-18) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
-    double t = std::clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0.0, 1.0);
-    double cx = ax + t * dx - px, cy = ay + t * dy - py;
-    return cx * cx + cy * cy;
-}
-
-bool segsIntersectDouble(double ax, double ay, double bx, double by,
-                         double cx, double cy, double dx, double dy) {
-    auto ccw = [](double x1, double y1, double x2, double y2, double x3, double y3) {
-        return (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
-    };
-    if (std::max(ax, bx) < std::min(cx, dx) - 1e-9 || std::max(cx, dx) < std::min(ax, bx) - 1e-9 ||
-        std::max(ay, by) < std::min(cy, dy) - 1e-9 || std::max(cy, dy) < std::min(ay, by) - 1e-9) return false;
-    double d1 = ccw(ax, ay, bx, by, cx, cy), d2 = ccw(ax, ay, bx, by, dx, dy);
-    double d3 = ccw(cx, cy, dx, dy, ax, ay), d4 = ccw(cx, cy, dx, dy, bx, by);
-    return ((d1 > 1e-11 && d2 < -1e-11) || (d1 < -1e-11 && d2 > 1e-11))
-        && ((d3 > 1e-11 && d4 < -1e-11) || (d3 < -1e-11 && d4 > 1e-11));
-}
-
-bool ringViolatesGap(const Clipper2Lib::Path64& a, int64_t ax, int64_t ay,
-                     const Clipper2Lib::Path64& b, int64_t bx, int64_t by, double minGapMm) {
-    double minSq = minGapMm * minGapMm, pad = minGapMm + 0.02;
-    size_t na = a.size(), nb = b.size();
-    for (size_t i = 0; i < na; ++i) {
-        double x1 = toMm(a[i].x + ax), y1 = toMm(a[i].y + ay);
-        double x2 = toMm(a[(i + 1) % na].x + ax), y2 = toMm(a[(i + 1) % na].y + ay);
-        double minX = std::min(x1, x2) - pad, maxX = std::max(x1, x2) + pad;
-        double minY = std::min(y1, y2) - pad, maxY = std::max(y1, y2) + pad;
-        for (size_t j = 0; j < nb; ++j) {
-            double x3 = toMm(b[j].x + bx), y3 = toMm(b[j].y + by);
-            double x4 = toMm(b[(j + 1) % nb].x + bx), y4 = toMm(b[(j + 1) % nb].y + by);
-            if (std::max(x3, x4) < minX || std::min(x3, x4) > maxX ||
-                std::max(y3, y4) < minY || std::min(y3, y4) > maxY) continue;
-            if (segsIntersectDouble(x1, y1, x2, y2, x3, y3, x4, y4)) return true;
-            double dSq = std::min(
-                std::min(ptSegDistSqMm(x3, y3, x1, y1, x2, y2), ptSegDistSqMm(x4, y4, x1, y1, x2, y2)),
-                std::min(ptSegDistSqMm(x1, y1, x3, y3, x4, y4), ptSegDistSqMm(x2, y2, x3, y3, x4, y4))
-            );
-            if (dSq + 1e-6 < minSq && std::sqrt(dSq) + 1e-3 < minGapMm) return true;
-        }
-    }
-    return false;
-}
-
 bool containsExactPoly(const Clipper2Lib::Path64& container, const Clipper2Lib::Path64& inner) {
     constexpr int64_t SUB = 100;
     auto up = [](const Clipper2Lib::Path64& path) {
@@ -115,6 +69,10 @@ Clipper2Lib::Path64 sanitizePolygon(const std::vector<Point2D>& pts, bool* wasSa
     Clipper2Lib::Path64 raw;
     raw.reserve(pts.size());
     for (const auto& pt : pts) {
+        if (!std::isfinite(pt.x) || !std::isfinite(pt.y)) {
+            if (wasSanitized) *wasSanitized = true;
+            return {};
+        }
         Clipper2Lib::Point64 ip(toI64(pt.x), toI64(pt.y));
         if (raw.empty() || raw.back() != ip) raw.push_back(ip);
     }
@@ -332,24 +290,26 @@ Clipper2Lib::Paths64 shrinkPolygon(const Clipper2Lib::Path64& ccw, double deltaU
 }
 
 void initContextMaterialAndExclusions(PreparedContext& ctx, const IrregularRequest& req) {
+    double reqMatW = std::isfinite(req.materialWidth) ? req.materialWidth : 0.0;
+    double reqMatH = std::isfinite(req.materialHeight) ? req.materialHeight : 0.0;
     if (!req.materialOuter.empty()) {
         bool san = false;
         ctx.matOuter = sanitizePolygon(req.materialOuter, &san);
         if (san) ctx.sanitizedCount++;
-    } else if (req.materialWidth > 0 && req.materialHeight > 0) {
-        ctx.matOuter = rectPath64(0, 0, toI64(req.materialWidth), toI64(req.materialHeight));
+    } else if (reqMatW > 0 && reqMatH > 0) {
+        ctx.matOuter = rectPath64(0, 0, toI64(reqMatW), toI64(reqMatH));
     }
 
     IRect mbox = computeBbox(ctx.matOuter);
-    ctx.matW64 = req.materialWidth > 0 ? toI64(req.materialWidth) : mbox.width();
-    ctx.matH64 = req.materialHeight > 0 ? toI64(req.materialHeight) : mbox.height();
+    ctx.matW64 = reqMatW > 0 ? toI64(reqMatW) : mbox.width();
+    ctx.matH64 = reqMatH > 0 ? toI64(reqMatH) : mbox.height();
     ctx.matWMm = toMm(ctx.matW64);
     ctx.matHMm = toMm(ctx.matH64);
 
-    ctx.trimLeftMm = std::max(0.0, req.trimLeft);
-    ctx.trimRightMm = std::max(0.0, req.trimRight);
-    ctx.trimTopMm = std::max(0.0, req.trimTop);
-    ctx.trimBottomMm = std::max(0.0, req.trimBottom);
+    ctx.trimLeftMm = std::isfinite(req.trimLeft) ? std::max(0.0, req.trimLeft) : 0.0;
+    ctx.trimRightMm = std::isfinite(req.trimRight) ? std::max(0.0, req.trimRight) : 0.0;
+    ctx.trimTopMm = std::isfinite(req.trimTop) ? std::max(0.0, req.trimTop) : 0.0;
+    ctx.trimBottomMm = std::isfinite(req.trimBottom) ? std::max(0.0, req.trimBottom) : 0.0;
     ctx.trimLeft64 = static_cast<int64_t>(std::ceil(ctx.trimLeftMm * SCALE - 1e-6));
     ctx.trimRightX64 = static_cast<int64_t>(std::floor(std::max(0.0, ctx.matWMm - ctx.trimRightMm) * SCALE + 1e-6));
     ctx.minY64 = static_cast<int64_t>(std::ceil(ctx.trimTopMm * SCALE - 1e-6));
@@ -371,7 +331,13 @@ void initContextMaterialAndExclusions(PreparedContext& ctx, const IrregularReque
     if (!ctx.isRectMaterial && !ctx.matOuter.empty()) {
         ctx.matHull = convexHullCCW(ctx.matOuter);
         ctx.matConcavities = Clipper2Lib::Difference({ctx.matHull}, {ctx.matOuter}, Clipper2Lib::FillRule::NonZero);
-        for (auto& c : ctx.matConcavities) ensurePositiveWinding(c);
+        for (auto& c : ctx.matConcavities) {
+            ensurePositiveWinding(c);
+            if (c.size() >= 3) ctx.matConcavityObs.push_back({c, computeBbox(c), decomposeConvexCCW(c)});
+        }
+        for (const auto& h : ctx.matHoles) {
+            ctx.matHoleObs.push_back({h, computeBbox(h), decomposeConvexCCW(h)});
+        }
     }
 
     for (const auto& ex : req.exclusions) {
@@ -402,7 +368,9 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
     ctx.startTime = std::chrono::steady_clock::now();
     ctx.deadline = ctx.startTime + std::chrono::milliseconds(std::max<int64_t>(200, req.timeLimitMs));
 
-    ctx.effectiveGapMm = std::max(std::max(0.0, req.pieceGap), std::max(0.0, req.kerf));
+    double gapMm = std::isfinite(req.pieceGap) ? std::max(0.0, req.pieceGap) : 0.0;
+    double kerfMm = std::isfinite(req.kerf) ? std::max(0.0, req.kerf) : 0.0;
+    ctx.effectiveGapMm = std::max(gapMm, kerfMm);
     if (ctx.effectiveGapMm > 1e-6) {
         ctx.gapHalfPad64 = toI64(ctx.effectiveGapMm * 0.5 + 0.02);
         ctx.gapFullPad64 = toI64(ctx.effectiveGapMm + 0.04);
@@ -419,10 +387,12 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
         pit.typeIdx = static_cast<int>(ctx.itemTypes.size());
         pit.typeId = src.typeId;
         pit.qty = src.qty;
-        pit.netArea = src.netArea;
-        pit.minXMm = std::max(ctx.trimLeftMm, src.minX);
+        pit.netArea = std::isfinite(src.netArea) ? src.netArea : 0.0;
+        double sMinX = std::isfinite(src.minX) ? src.minX : 0.0;
+        double sMaxX = std::isfinite(src.maxX) ? src.maxX : 0.0;
+        pit.minXMm = std::max(ctx.trimLeftMm, sMinX);
         double upperXMm = std::max(0.0, ctx.matWMm - ctx.trimRightMm);
-        pit.maxXMm = src.maxX > src.minX ? std::min(upperXMm, src.maxX) : upperXMm;
+        pit.maxXMm = sMaxX > 0.0 ? std::min(upperXMm, sMaxX) : upperXMm;
         pit.minX64 = static_cast<int64_t>(std::ceil(pit.minXMm * SCALE - 1e-6));
         pit.maxX64 = static_cast<int64_t>(std::floor(pit.maxXMm * SCALE + 1e-6));
         pit.useExplicitHardDefects = src.useExplicitHardDefects;
@@ -503,6 +473,7 @@ PreparedContext buildPreparedContext(const IrregularRequest& req) {
                 po.collOuter = po.proxyOuter;
             }
             po.collBbox = computeBbox(po.collOuter);
+            po.proxyBbox = computeBbox(po.proxyOuter);
             po.proxyConvex = decomposeConvexCCW(po.proxyOuter);
             po.collConvex = (ctx.gapHalfPad64 > 0 || needsQuantPad) ? decomposeConvexCCW(po.collOuter) : po.proxyConvex;
             po.collAreaMm2 = polygonAreaMm2(po.collOuter);
@@ -562,8 +533,10 @@ PreparedContext buildBinPreparedContextFromMaster(const PreparedContext& masterC
         auto it = reqMap.find(pit.typeId);
         if (it == reqMap.end()) continue;
         const IrregularItemType& src = *it->second;
-        pit.minXMm = std::max(ctx.trimLeftMm, src.minX);
-        pit.maxXMm = src.maxX > src.minX ? std::min(upperXMm, src.maxX) : upperXMm;
+        double sMinX = std::isfinite(src.minX) ? src.minX : 0.0;
+        double sMaxX = std::isfinite(src.maxX) ? src.maxX : 0.0;
+        pit.minXMm = std::max(ctx.trimLeftMm, sMinX);
+        pit.maxXMm = sMaxX > 0.0 ? std::min(upperXMm, sMaxX) : upperXMm;
         pit.minX64 = static_cast<int64_t>(std::ceil(pit.minXMm * SCALE - 1e-6));
         pit.maxX64 = static_cast<int64_t>(std::floor(pit.maxXMm * SCALE + 1e-6));
         if (pit.minX64 >= pit.maxX64) continue;
@@ -582,38 +555,6 @@ PreparedContext buildBinPreparedContextFromMaster(const PreparedContext& masterC
         ctx.totalRequestedAreaMm2 += pit.netArea * pit.qty;
     }
     return ctx;
-}
-
-double axisPatternErrorMm(double coordMm, double anchorMm, double phaseMm, double periodMm) {
-    if (periodMm <= 0.0) return 0.0;
-    double rem = std::fmod(std::fmod(coordMm + anchorMm - phaseMm, periodMm) + periodMm, periodMm);
-    return std::min(rem, periodMm - rem);
-}
-
-double snapAxisNearestMm(double rawMm, double anchorMm, double phaseMm, double periodMm,
-                         double tolMm, double minBoundMm, double maxBoundMm) {
-    if (periodMm <= 0.0) return std::clamp(rawMm, minBoundMm, maxBoundMm);
-    double rem = std::fmod(std::fmod(rawMm + anchorMm - phaseMm, periodMm) + periodMm, periodMm);
-    if (rem <= tolMm + 1e-9 || periodMm - rem <= tolMm + 1e-9) return std::clamp(rawMm, minBoundMm, maxBoundMm);
-    double down = rawMm - rem, up = rawMm + (periodMm - rem);
-    bool downOk = down >= minBoundMm - 1e-6 && down <= maxBoundMm + 1e-6;
-    bool upOk = up >= minBoundMm - 1e-6 && up <= maxBoundMm + 1e-6;
-    if (downOk && upOk) return rem <= (periodMm - rem) ? std::max(minBoundMm, down) : std::min(maxBoundMm, up);
-    if (downOk) return std::max(minBoundMm, down);
-    if (upOk) return std::min(maxBoundMm, up);
-    return std::clamp(up, minBoundMm, maxBoundMm);
-}
-
-bool isPlacementDomainFeasible(const PreparedContext& ctx, const PreparedItemType& item,
-                               const PreparedOri& ori, int64_t x64, int64_t y64) {
-    if (x64 + ori.exactBbox.minX < item.minX64 || x64 + ori.exactBbox.maxX > item.maxX64 ||
-        y64 + ori.exactBbox.minY < ctx.minY64 || y64 + ori.exactBbox.maxY > ctx.maxY64) return false;
-    double xMm = toMm(x64), yMm = toMm(y64);
-    if (item.patternMatchX &&
-        axisPatternErrorMm(xMm, ori.anchorX, item.patternPhaseX, item.patternPeriodX) > item.patternTolerance + 1e-5) return false;
-    if (item.patternMatchY &&
-        axisPatternErrorMm(yMm, ori.anchorY, item.patternPhaseY, item.patternPeriodY) > item.patternTolerance + 1e-5) return false;
-    return true;
 }
 
 double overlapAreaExactMm2(const Clipper2Lib::Paths64& a, const Clipper2Lib::Paths64& b) {
@@ -644,17 +585,6 @@ bool isInsideMaterialExact(const PreparedContext& ctx, const PreparedOri& ori, i
     auto world = Clipper2Lib::TranslatePath(ori.exactOuter, x64, y64);
     if (!containsExactPoly(ctx.matOuter, world)) return false;
     return ctx.matHoles.empty() || overlapAreaExactMm2({world}, ctx.matHoles) <= 0.0;
-}
-
-bool violatesMinGapExact(const PreparedOri& oriA, int64_t ax, int64_t ay,
-                         const PreparedOri& oriB, int64_t bx, int64_t by, double minGapMm) {
-    if (minGapMm <= 1e-6) return false;
-    if (ringViolatesGap(oriA.exactOuter, ax, ay, oriB.exactOuter, bx, by, minGapMm)) return true;
-    for (const auto& ha : oriA.exactHoles)
-        if (ringViolatesGap(ha, ax, ay, oriB.exactOuter, bx, by, minGapMm)) return true;
-    for (const auto& hb : oriB.exactHoles)
-        if (ringViolatesGap(oriA.exactOuter, ax, ay, hb, bx, by, minGapMm)) return true;
-    return false;
 }
 
 } // namespace cutkernel::irregular

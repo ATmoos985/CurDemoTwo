@@ -3,6 +3,7 @@ package com.example.cutdemotwo.business.exports;
 import com.example.cutdemotwo.business.cutting.CuttingStatePort;
 import com.example.cutdemotwo.business.cutting.RemnantService;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -58,8 +59,17 @@ public class BatchExportService {
     public record PreparedBatch(
             List<String> schemeIds,
             List<String> formats,
-            CamExportOptions camOptions
-    ) {}
+            CamExportOptions camOptions,
+            String tenantId
+    ) {
+        public PreparedBatch(List<String> schemeIds, List<String> formats, CamExportOptions camOptions) {
+            this(schemeIds, formats, camOptions, TenantContext.currentTenantId());
+        }
+
+        public PreparedBatch {
+            tenantId = TenantContext.normalizeTenantId(tenantId);
+        }
+    }
 
     public PreparedBatch prepareBatch(BatchExportRequest request) {
         if (request == null || request.schemeIds() == null || request.schemeIds().isEmpty()) {
@@ -104,13 +114,17 @@ public class BatchExportService {
             return null;
         });
 
-        return new PreparedBatch(List.copyOf(uniqueIds), List.copyOf(uniqueFormats), opt);
+        return new PreparedBatch(List.copyOf(uniqueIds), List.copyOf(uniqueFormats), opt, TenantContext.currentTenantId());
     }
 
     public void streamZip(PreparedBatch batch, OutputStream outputStream) throws IOException {
+        Objects.requireNonNull(batch, "batch");
+        Objects.requireNonNull(outputStream, "outputStream");
         List<Map<String, Object>> manifestEntries = new ArrayList<>();
         Set<String> usedEntryNames = new HashSet<>();
 
+        String previousTenant = TenantContext.currentTenantId();
+        TenantContext.setCurrentTenantId(batch.tenantId());
         try (ZipOutputStream zos = new ZipOutputStream(outputStream, StandardCharsets.UTF_8)) {
             for (String schemeId : batch.schemeIds()) {
                 SchedulingScheme scheme = statePort.inRead(view -> view.findScheme(schemeId))
@@ -153,6 +167,8 @@ public class BatchExportService {
             zos.write(json.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest));
             zos.closeEntry();
             zos.finish();
+        } finally {
+            TenantContext.setCurrentTenantId(previousTenant);
         }
     }
 

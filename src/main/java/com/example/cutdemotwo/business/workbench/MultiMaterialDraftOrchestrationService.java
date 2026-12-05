@@ -16,6 +16,7 @@ import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
@@ -211,13 +212,17 @@ public class MultiMaterialDraftOrchestrationService {
             throw failure("INVALID_INPUT", "草案备注长度不能超过 500 字符", 400);
         }
 
+        String tenantId = TenantContext.currentTenantId();
         String cleanIdemKey = blankToNull(idempotencyKey);
         if (cleanIdemKey != null) {
-            return withIdempotencyLock(cleanIdemKey, () ->
-                    createMultiMaterialDraftsInternal(req, cleanTaskId, cleanModel, cleanNote, ttlSeconds, cleanIdemKey, actor)
+            String scopedIdemKey = tenantId + "\0" + cleanIdemKey;
+            return withIdempotencyLock(scopedIdemKey, () ->
+                    createMultiMaterialDraftsInternal(
+                            req, cleanTaskId, cleanModel, cleanNote, ttlSeconds, tenantId, cleanIdemKey, scopedIdemKey, actor
+                    )
             );
         }
-        return createMultiMaterialDraftsInternal(req, cleanTaskId, cleanModel, cleanNote, ttlSeconds, null, actor);
+        return createMultiMaterialDraftsInternal(req, cleanTaskId, cleanModel, cleanNote, ttlSeconds, tenantId, null, null, actor);
     }
 
     private MultiMaterialDraftBatchResponse createMultiMaterialDraftsInternal(
@@ -226,7 +231,9 @@ public class MultiMaterialDraftOrchestrationService {
             String cleanModel,
             String cleanNote,
             long ttlSeconds,
+            String tenantId,
             String cleanIdemKey,
+            String scopedIdemKey,
             String actor
     ) {
         boolean continueAcrossRolls = !Boolean.FALSE.equals(req.continueAcrossRolls());
@@ -234,7 +241,7 @@ public class MultiMaterialDraftOrchestrationService {
                 req, cleanTaskId, cleanModel, cleanNote, ttlSeconds, continueAcrossRolls
         );
         String batchGroupId = cleanIdemKey != null
-                ? deriveBatchGroupId(cleanIdemKey)
+                ? deriveBatchGroupId(tenantId, cleanIdemKey)
                 : ("MMB-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
         String keySeed = cleanIdemKey != null ? cleanIdemKey : batchGroupId;
 
@@ -248,7 +255,7 @@ public class MultiMaterialDraftOrchestrationService {
                                         d.batchIndex() != null ? d.batchIndex() : Integer.MAX_VALUE)
                                 .thenComparing(WorkbenchSchemeDraft::draftId))
                         .toList();
-                CachedIdempotentBatch cached = idempotencyCache.get(cleanIdemKey);
+                CachedIdempotentBatch cached = idempotencyCache.get(scopedIdemKey);
                 assertBatchIdempotencyMatch(cleanIdemKey, batchGroupId, requestFingerprint, existingDrafts, cached);
 
                 GlobalPlanningService.MultiMaterialPlanResult replayPlanResult;
@@ -262,7 +269,7 @@ public class MultiMaterialDraftOrchestrationService {
                             req.demands(), continueAcrossRolls, existingDrafts, optimizationService
                     );
                     replayWarnings = replayPlanResult.warnings();
-                    idempotencyCache.put(cleanIdemKey, new CachedIdempotentBatch(
+                    idempotencyCache.put(scopedIdemKey, new CachedIdempotentBatch(
                             batchGroupId, requestFingerprint, replayPlanResult, replayWarnings
                     ));
                 }
@@ -382,8 +389,8 @@ public class MultiMaterialDraftOrchestrationService {
         }
 
         List<WorkbenchSchemeDraft> drafts = workbenchDraftService.createBatchDrafts(batchGroupId, draftRequests);
-        if (cleanIdemKey != null) {
-            idempotencyCache.put(cleanIdemKey, new CachedIdempotentBatch(
+        if (scopedIdemKey != null) {
+            idempotencyCache.put(scopedIdemKey, new CachedIdempotentBatch(
                     batchGroupId, requestFingerprint, planResult, planResult.warnings()
             ));
         }
@@ -777,8 +784,12 @@ public class MultiMaterialDraftOrchestrationService {
         return combined.length() > 500 ? combined.substring(0, 500) : combined;
     }
 
-    private static String deriveBatchGroupId(String cleanIdemKey) {
-        return "MMB-" + sha256HexBytes(("mmb-group\0" + cleanIdemKey).getBytes(StandardCharsets.UTF_8))
+    private static String deriveBatchGroupId(String tenantId, String cleanIdemKey) {
+        String normalizedTenant = TenantContext.normalizeTenantId(tenantId);
+        String seed = TenantContext.DEFAULT_TENANT_ID.equals(normalizedTenant)
+                ? ("mmb-group\0" + cleanIdemKey)
+                : ("mmb-group\0" + normalizedTenant + "\0" + cleanIdemKey);
+        return "MMB-" + sha256HexBytes(seed.getBytes(StandardCharsets.UTF_8))
                 .substring(0, 12)
                 .toUpperCase(Locale.ROOT);
     }

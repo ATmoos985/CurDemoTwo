@@ -337,6 +337,75 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
     }
 
     @Override
+    public TenantRegistrationResult registerTenantAndOwner(
+            UserRecord user, TenantRecord tenant, TenantMembershipRecord membership
+    ) {
+        return writeAtomicTransaction(() -> {
+            TenantRegistrationResult result = delegate.registerTenantAndOwner(user, tenant, membership);
+            persistBatchLocked(
+                    PersistUnit.of(usersFile, delegate.snapshotUsers()),
+                    PersistUnit.of(tenantsFile, delegate.snapshotTenants()),
+                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
+            );
+            return result;
+        });
+    }
+
+    @Override
+    public TenantInviteAcceptanceResult acceptTenantInviteForExistingUser(
+            String inviteCode, String username, long nowEpochMs
+    ) {
+        return writeAtomicTransaction(() -> {
+            TenantInviteAcceptanceResult result = delegate.acceptTenantInviteForExistingUser(inviteCode, username, nowEpochMs);
+            persistBatchLocked(
+                    PersistUnit.of(invitesFile, delegate.snapshotInvites()),
+                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
+            );
+            return result;
+        });
+    }
+
+    @Override
+    public TenantInviteAcceptanceResult acceptTenantInviteForNewUser(
+            String inviteCode, String username, String displayName, String passwordHash, long nowEpochMs
+    ) {
+        return writeAtomicTransaction(() -> {
+            TenantInviteAcceptanceResult result = delegate.acceptTenantInviteForNewUser(
+                    inviteCode, username, displayName, passwordHash, nowEpochMs);
+            persistBatchLocked(
+                    PersistUnit.of(invitesFile, delegate.snapshotInvites()),
+                    PersistUnit.of(usersFile, delegate.snapshotUsers()),
+                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
+            );
+            return result;
+        });
+    }
+
+    @Override
+    public TenantRecord createTenantWithMembership(TenantRecord tenant, TenantMembershipRecord membership) {
+        return writeAtomicTransaction(() -> {
+            TenantRecord created = delegate.createTenantWithMembership(tenant, membership);
+            persistBatchLocked(
+                    PersistUnit.of(tenantsFile, delegate.snapshotTenants()),
+                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
+            );
+            return created;
+        });
+    }
+
+    @Override
+    public UserRecord createUserWithMembership(UserRecord user, TenantMembershipRecord membership) {
+        return writeAtomicTransaction(() -> {
+            UserRecord created = delegate.createUserWithMembership(user, membership);
+            persistBatchLocked(
+                    PersistUnit.of(usersFile, delegate.snapshotUsers()),
+                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
+            );
+            return created;
+        });
+    }
+
+    @Override
     public RefreshTokenRecord createRefreshToken(RefreshTokenRecord token) {
         return writeLocked(() -> {
             RefreshTokenRecord created = delegate.createRefreshToken(token);
@@ -413,6 +482,21 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         }
     }
 
+    private <T> T writeAtomicTransaction(Supplier<T> action) {
+        lock.writeLock().lock();
+        try {
+            InMemorySecurityCredentialStore.StoreSnapshot before = delegate.snapshotAll();
+            try {
+                return action.get();
+            } catch (RuntimeException | Error ex) {
+                delegate.loadSnapshot(before);
+                throw ex;
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
     private void loadAll() {
         lock.writeLock().lock();
         try {
@@ -427,7 +511,8 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
             List<TenantInviteRecord> loadedInvites = readArrayFile(invitesFile, TenantInviteRecord[].class);
             List<RefreshTokenRecord> loadedRefreshTokens = readArrayFile(refreshTokensFile, RefreshTokenRecord[].class);
 
-            boolean backfilledMemberships = backfillDefaultMemberships(loadedUsers, loadedMemberships);
+            boolean backfilledMemberships = !Files.exists(membershipsFile)
+                    && backfillDefaultMemberships(loadedUsers, loadedMemberships);
             delegate.loadSnapshot(new InMemorySecurityCredentialStore.StoreSnapshot(
                     loadedUsers,
                     loadedRevocations,
@@ -562,18 +647,100 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
     private void persistInvitesLocked() { writeAtomically(invitesFile, delegate.snapshotInvites()); }
     private void persistRefreshTokensLocked() { writeAtomically(refreshTokensFile, delegate.snapshotRefreshTokens()); }
 
-    private void writeAtomically(Path target, Object payload) {
+    private record PersistUnit(Path target, Object payload) {
+        static PersistUnit of(Path target, Object payload) {
+            return new PersistUnit(target, payload);
+        }
+    }
+
+    private void persistBatchLocked(PersistUnit... units) {
+        List<Path> stagedTemps = new ArrayList<>(units.length);
+        List<Path> targets = new ArrayList<>(units.length);
+        List<byte[]> backups = new ArrayList<>(units.length);
+        List<Boolean> existedBefore = new ArrayList<>(units.length);
+        int committedCount = 0;
         try {
             Files.createDirectories(directory);
-            Path tmp = Files.createTempFile(directory, target.getFileName().toString(), ".tmp");
-            Files.write(tmp, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(payload));
-            try {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException fallback) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            for (PersistUnit unit : units) {
+                Path tmp = Files.createTempFile(directory, unit.target().getFileName().toString(), ".tmp");
+                stagedTemps.add(tmp);
+                Files.write(tmp, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(unit.payload()));
+                boolean exists = Files.isRegularFile(unit.target());
+                existedBefore.add(exists);
+                backups.add(exists ? Files.readAllBytes(unit.target()) : null);
+                targets.add(unit.target());
             }
+            for (int i = 0; i < units.length; i++) {
+                moveReplacing(stagedTemps.get(i), targets.get(i));
+                committedCount++;
+            }
+        } catch (IOException | RuntimeException | Error error) {
+            for (int i = committedCount - 1; i >= 0; i--) {
+                try {
+                    if (existedBefore.get(i)) {
+                        writeAtomicallyBytes(targets.get(i), backups.get(i));
+                    } else {
+                        Files.deleteIfExists(targets.get(i));
+                    }
+                } catch (IOException ignored) {
+                    // best-effort rollback
+                }
+            }
+            for (Path tmp : stagedTemps) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // ignore temp cleanup failure
+                }
+            }
+            if (error instanceof IOException ioError) {
+                throw new UncheckedIOException("原子写入本地安全凭据目录失败：" + directory, ioError);
+            }
+            if (error instanceof RuntimeException re) throw re;
+            throw (Error) error;
+        }
+    }
+
+    private void writeAtomically(Path target, Object payload) {
+        Path tmp = null;
+        try {
+            Files.createDirectories(directory);
+            tmp = Files.createTempFile(directory, target.getFileName().toString(), ".tmp");
+            Files.write(tmp, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(payload));
+            moveReplacing(tmp, target);
+            tmp = null;
         } catch (IOException error) {
             throw new UncheckedIOException("写入本地安全凭据文件失败：" + target, error);
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // ignore temp cleanup failure
+                }
+            }
+        }
+    }
+
+    private void writeAtomicallyBytes(Path target, byte[] bytes) throws IOException {
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile(directory, target.getFileName().toString(), ".rollback.tmp");
+            Files.write(tmp, bytes);
+            moveReplacing(tmp, target);
+            tmp = null;
+        } finally {
+            if (tmp != null) {
+                Files.deleteIfExists(tmp);
+            }
+        }
+    }
+
+    private static void moveReplacing(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException fallback) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 }
