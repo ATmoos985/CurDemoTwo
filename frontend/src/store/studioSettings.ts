@@ -1,3 +1,4 @@
+import { scopeTenantStorageKey } from '../utils/authClient';
 import {
   DEFAULT_APPEARANCE,
   StudioAppearanceConfig,
@@ -462,22 +463,30 @@ function readNumber(raw: string | null, fallback: number, min: number, max: numb
   return Math.min(max, Math.max(min, n));
 }
 
+function readScopedItem(key: string): string | null {
+  return localStorage.getItem(scopeTenantStorageKey(key));
+}
+
+function writeScopedItem(key: string, value: string): void {
+  localStorage.setItem(scopeTenantStorageKey(key), value);
+}
+
 export function loadStudioSettings(): StudioSettings {
   try {
-    const rawPrefs = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    const rawCorner = localStorage.getItem('cam_origin') as StartCornerType | null;
-    const rawFirstStage = localStorage.getItem('cam_first_stage');
-    const rawRot = localStorage.getItem('cam_rot');
-    const rawDirMode = localStorage.getItem('cutplan.studio.defaultDirectionMode');
-    const rawWorkflowGuide = localStorage.getItem('cutplan.studio.showWorkflowGuide');
-    const rawFallback = localStorage.getItem('cutplan.studio.allowFallback');
-    const rawEnabledStrategies2D = localStorage.getItem('cutplan.studio.enabledStrategies2D');
-    const rawTicketCuts = localStorage.getItem('cutplan.studio.ticketShowCuts');
-    const rawPrefix = (localStorage.getItem('cutplan.studio.exportPrefix') || '').trim();
-    const rawTheme = localStorage.getItem('cutplan.studio.theme');
-    const rawAccent = localStorage.getItem('cutplan.studio.accentColor');
-    const rawDeveloperMode = localStorage.getItem('cutplan.studio.developerMode');
-    const rawExpandInventoryNav = localStorage.getItem('cutplan.studio.expandInventoryNav');
+    const rawPrefs = JSON.parse(readScopedItem(PREF_KEY) || '{}');
+    const rawCorner = readScopedItem('cam_origin') as StartCornerType | null;
+    const rawFirstStage = readScopedItem('cam_first_stage');
+    const rawRot = readScopedItem('cam_rot');
+    const rawDirMode = readScopedItem('cutplan.studio.defaultDirectionMode');
+    const rawWorkflowGuide = readScopedItem('cutplan.studio.showWorkflowGuide');
+    const rawFallback = readScopedItem('cutplan.studio.allowFallback');
+    const rawEnabledStrategies2D = readScopedItem('cutplan.studio.enabledStrategies2D');
+    const rawTicketCuts = readScopedItem('cutplan.studio.ticketShowCuts');
+    const rawPrefix = (readScopedItem('cutplan.studio.exportPrefix') || '').trim();
+    const rawTheme = readScopedItem('cutplan.studio.theme');
+    const rawAccent = readScopedItem('cutplan.studio.accentColor');
+    const rawDeveloperMode = readScopedItem('cutplan.studio.developerMode');
+    const rawExpandInventoryNav = readScopedItem('cutplan.studio.expandInventoryNav');
     const legacyTheme: StudioThemeMode = rawTheme === 'dark' ? 'dark' : 'light';
     const appearance = loadAppearance(legacyTheme);
 
@@ -516,15 +525,15 @@ export function loadStudioSettings(): StudioSettings {
           ? rawCorner
           : DEFAULT_STUDIO_SETTINGS.startCorner,
 
-      defectMarginMm: readNumber(localStorage.getItem('cam_margin'), DEFAULT_STUDIO_SETTINGS.defectMarginMm, 0, 200),
-      trimStartMm: readNumber(localStorage.getItem('cam_trim'), DEFAULT_STUDIO_SETTINGS.trimStartMm, 0, 1000),
-      pieceGapMm: readNumber(localStorage.getItem('cutplan.studio.pieceGapMm'), DEFAULT_STUDIO_SETTINGS.pieceGapMm, 0, 50),
+      defectMarginMm: readNumber(readScopedItem('cam_margin'), DEFAULT_STUDIO_SETTINGS.defectMarginMm, 0, 200),
+      trimStartMm: readNumber(readScopedItem('cam_trim'), DEFAULT_STUDIO_SETTINGS.trimStartMm, 0, 1000),
+      pieceGapMm: readNumber(readScopedItem('cutplan.studio.pieceGapMm'), DEFAULT_STUDIO_SETTINGS.pieceGapMm, 0, 50),
       firstStageOrientation:
         rawFirstStage === 'vertical' || rawFirstStage === 'horizontal'
           ? rawFirstStage
           : DEFAULT_STUDIO_SETTINGS.firstStageOrientation,
       rectProcessMode:
-        localStorage.getItem('cutplan.studio.rectProcessMode') === 'ORTHOGONAL'
+        readScopedItem('cutplan.studio.rectProcessMode') === 'ORTHOGONAL'
           ? 'ORTHOGONAL'
           : DEFAULT_STUDIO_SETTINGS.rectProcessMode,
       defaultAllowRotation:
@@ -544,9 +553,9 @@ export function loadStudioSettings(): StudioSettings {
           ? 'ROTATE_90'
           : DEFAULT_STUDIO_SETTINGS.defaultDirectionMode,
 
-      minRemnantWidthMm: readNumber(localStorage.getItem('cam_min_rem_w'), DEFAULT_STUDIO_SETTINGS.minRemnantWidthMm, 50, 2000),
-      minRemnantLengthMm: readNumber(localStorage.getItem('cam_min_rem_l'), DEFAULT_STUDIO_SETTINGS.minRemnantLengthMm, 50, 5000),
-      timeLimitSeconds: readNumber(localStorage.getItem('cam_timeout'), DEFAULT_STUDIO_SETTINGS.timeLimitSeconds, 1, 60),
+      minRemnantWidthMm: readNumber(readScopedItem('cam_min_rem_w'), DEFAULT_STUDIO_SETTINGS.minRemnantWidthMm, 50, 2000),
+      minRemnantLengthMm: readNumber(readScopedItem('cam_min_rem_l'), DEFAULT_STUDIO_SETTINGS.minRemnantLengthMm, 50, 5000),
+      timeLimitSeconds: readNumber(readScopedItem('cam_timeout'), DEFAULT_STUDIO_SETTINGS.timeLimitSeconds, 1, 60),
       allowFallback:
         rawFallback === '0'
           ? false
@@ -557,31 +566,31 @@ export function loadStudioSettings(): StudioSettings {
       ...loadConstraintPackSettings(),
 
       slitProfile:
-        localStorage.getItem('cutplan.slit.profile') === 'QUALITY'
+        readScopedItem('cutplan.slit.profile') === 'QUALITY'
           ? 'QUALITY'
           : DEFAULT_STUDIO_SETTINGS.slitProfile,
       slitEngine:
-        localStorage.getItem('cutplan.slit.engine') === 'highs-1d'
+        readScopedItem('cutplan.slit.engine') === 'highs-1d'
           ? 'highs-1d'
           : DEFAULT_STUDIO_SETTINGS.slitEngine,
-      slitRunBothProfiles: localStorage.getItem('cutplan.slit.runBothProfiles') === '1',
-      slitTimeLimitSeconds: readNumber(localStorage.getItem('cutplan.slit.timeLimitSeconds'), DEFAULT_STUDIO_SETTINGS.slitTimeLimitSeconds, 1, 180),
-      slitTopK: readNumber(localStorage.getItem('cutplan.slit.topK'), DEFAULT_STUDIO_SETTINGS.slitTopK, 0, 50),
-      slitMaxIterations: readNumber(localStorage.getItem('cutplan.slit.maxIterations'), DEFAULT_STUDIO_SETTINGS.slitMaxIterations, 1, 5000),
-      slitMaxPatterns: readNumber(localStorage.getItem('cutplan.slit.maxPatterns'), DEFAULT_STUDIO_SETTINGS.slitMaxPatterns, 1, 20000),
-      slitMaxDistinctWidths: readNumber(localStorage.getItem('cutplan.slit.maxDistinctWidths'), DEFAULT_STUDIO_SETTINGS.slitMaxDistinctWidths, 1, 20),
-      slitStageTimeLimitMs: readNumber(localStorage.getItem('cutplan.slit.stageTimeLimitMs'), DEFAULT_STUDIO_SETTINGS.slitStageTimeLimitMs, 1000, 600000),
-      slitUseOptimizedAssignment: localStorage.getItem('cutplan.slit.useOptimizedAssignment') !== '0',
-      slitUnderPenalty: readNumber(localStorage.getItem('cutplan.slit.underPenalty'), DEFAULT_STUDIO_SETTINGS.slitUnderPenalty, 0, 1e12),
-      slitSeqGroupAlpha: readNumber(localStorage.getItem('cutplan.slit.seqGroupAlpha'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupAlpha, 0, 1000),
-      slitSeqGroupBeta: readNumber(localStorage.getItem('cutplan.slit.seqGroupBeta'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupBeta, 0, 1000),
-      slitLnsEnabled: localStorage.getItem('cutplan.slit.lnsEnabled') === '1',
+      slitRunBothProfiles: readScopedItem('cutplan.slit.runBothProfiles') === '1',
+      slitTimeLimitSeconds: readNumber(readScopedItem('cutplan.slit.timeLimitSeconds'), DEFAULT_STUDIO_SETTINGS.slitTimeLimitSeconds, 1, 180),
+      slitTopK: readNumber(readScopedItem('cutplan.slit.topK'), DEFAULT_STUDIO_SETTINGS.slitTopK, 0, 50),
+      slitMaxIterations: readNumber(readScopedItem('cutplan.slit.maxIterations'), DEFAULT_STUDIO_SETTINGS.slitMaxIterations, 1, 5000),
+      slitMaxPatterns: readNumber(readScopedItem('cutplan.slit.maxPatterns'), DEFAULT_STUDIO_SETTINGS.slitMaxPatterns, 1, 20000),
+      slitMaxDistinctWidths: readNumber(readScopedItem('cutplan.slit.maxDistinctWidths'), DEFAULT_STUDIO_SETTINGS.slitMaxDistinctWidths, 1, 20),
+      slitStageTimeLimitMs: readNumber(readScopedItem('cutplan.slit.stageTimeLimitMs'), DEFAULT_STUDIO_SETTINGS.slitStageTimeLimitMs, 1000, 600000),
+      slitUseOptimizedAssignment: readScopedItem('cutplan.slit.useOptimizedAssignment') !== '0',
+      slitUnderPenalty: readNumber(readScopedItem('cutplan.slit.underPenalty'), DEFAULT_STUDIO_SETTINGS.slitUnderPenalty, 0, 1e12),
+      slitSeqGroupAlpha: readNumber(readScopedItem('cutplan.slit.seqGroupAlpha'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupAlpha, 0, 1000),
+      slitSeqGroupBeta: readNumber(readScopedItem('cutplan.slit.seqGroupBeta'), DEFAULT_STUDIO_SETTINGS.slitSeqGroupBeta, 0, 1000),
+      slitLnsEnabled: readScopedItem('cutplan.slit.lnsEnabled') === '1',
       slitKnifeSequenceMode:
-        localStorage.getItem('cutplan.slit.knifeSequenceMode') === 'LEGACY'
+        readScopedItem('cutplan.slit.knifeSequenceMode') === 'LEGACY'
           ? 'LEGACY'
           : DEFAULT_STUDIO_SETTINGS.slitKnifeSequenceMode,
       slitMaxOpenStacks: readNumber(
-        localStorage.getItem('cutplan.slit.maxOpenStacks'),
+        readScopedItem('cutplan.slit.maxOpenStacks'),
         DEFAULT_STUDIO_SETTINGS.slitMaxOpenStacks,
         0,
         500
@@ -589,10 +598,10 @@ export function loadStudioSettings(): StudioSettings {
 
       exportPrefix: rawPrefix || DEFAULT_STUDIO_SETTINGS.exportPrefix,
       ticketShowCuts: rawTicketCuts !== '0',
-      cncCutFeed: readNumber(localStorage.getItem('cutplan.studio.cncCutFeed'), DEFAULT_STUDIO_SETTINGS.cncCutFeed, 100, 60000),
-      cncRapidFeed: readNumber(localStorage.getItem('cutplan.studio.cncRapidFeed'), DEFAULT_STUDIO_SETTINGS.cncRapidFeed, 500, 100000),
-      cncPlungeDelay: readNumber(localStorage.getItem('cutplan.studio.cncPlungeDelay'), DEFAULT_STUDIO_SETTINGS.cncPlungeDelay, 0, 10000),
-      cncRetractDelay: readNumber(localStorage.getItem('cutplan.studio.cncRetractDelay'), DEFAULT_STUDIO_SETTINGS.cncRetractDelay, 0, 10000)
+      cncCutFeed: readNumber(readScopedItem('cutplan.studio.cncCutFeed'), DEFAULT_STUDIO_SETTINGS.cncCutFeed, 100, 60000),
+      cncRapidFeed: readNumber(readScopedItem('cutplan.studio.cncRapidFeed'), DEFAULT_STUDIO_SETTINGS.cncRapidFeed, 500, 100000),
+      cncPlungeDelay: readNumber(readScopedItem('cutplan.studio.cncPlungeDelay'), DEFAULT_STUDIO_SETTINGS.cncPlungeDelay, 0, 10000),
+      cncRetractDelay: readNumber(readScopedItem('cutplan.studio.cncRetractDelay'), DEFAULT_STUDIO_SETTINGS.cncRetractDelay, 0, 10000)
     };
   } catch {
     return {
@@ -780,8 +789,8 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
   applyAppearanceToDocument(sanitized.appearance, sanitized.accentColor);
 
   try {
-    const existingPrefs = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-    localStorage.setItem(
+    const existingPrefs = JSON.parse(readScopedItem(PREF_KEY) || '{}');
+    writeScopedItem(
       PREF_KEY,
       JSON.stringify({
         ...existingPrefs,
@@ -834,7 +843,7 @@ export function persistStudioSettings(next: StudioSettings): StudioSettings {
       ['cutplan.studio.cncRetractDelay', String(sanitized.cncRetractDelay)]
     ];
     for (const [k, v] of kvPairs) {
-      localStorage.setItem(k, v);
+      writeScopedItem(k, v);
     }
   } catch {}
 

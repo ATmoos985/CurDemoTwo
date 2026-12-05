@@ -1,3 +1,5 @@
+import { scopeTenantStorageKey } from '../utils/authClient';
+
 export type OverviewSceneId = 'textile' | 'sheet-metal' | 'roll-slitting';
 
 export interface OverviewSceneOption {
@@ -83,8 +85,8 @@ export interface OverviewSceneSettingsSlice {
 
 export function loadOverviewSceneSettings(): OverviewSceneSettingsSlice {
   try {
-    const rawVisible = localStorage.getItem(STORAGE_KEY_VISIBLE);
-    const rawDefault = localStorage.getItem(STORAGE_KEY_DEFAULT);
+    const rawVisible = localStorage.getItem(scopeTenantStorageKey(STORAGE_KEY_VISIBLE));
+    const rawDefault = localStorage.getItem(scopeTenantStorageKey(STORAGE_KEY_DEFAULT));
     let parsedVisible: unknown = null;
     if (rawVisible != null) {
       try {
@@ -128,8 +130,8 @@ export function persistOverviewSceneSettings(
     overviewVisibleScenes
   );
   try {
-    localStorage.setItem(STORAGE_KEY_VISIBLE, JSON.stringify(overviewVisibleScenes));
-    localStorage.setItem(STORAGE_KEY_DEFAULT, overviewDefaultScene);
+    localStorage.setItem(scopeTenantStorageKey(STORAGE_KEY_VISIBLE), JSON.stringify(overviewVisibleScenes));
+    localStorage.setItem(scopeTenantStorageKey(STORAGE_KEY_DEFAULT), overviewDefaultScene);
   } catch {
     // ignore storage quota errors
   }

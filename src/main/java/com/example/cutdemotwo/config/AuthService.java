@@ -46,21 +46,16 @@ public class AuthService {
     private static final long LOGIN_WINDOW_SECONDS = 900L;
     private static final long LOGIN_LOCK_SECONDS = 300L;
     private static final int MAX_LOGIN_LOCK_KEYS = 4096;
+    public static final long DEFAULT_REFRESH_TOKEN_TTL_DAYS = 14L;
 
-    private static final String DEFAULT_USERS = String.join(";",
-            "admin:admin123:ADMIN:超级管理员",
-            "planner:planner123:PLANNER:排程计划员",
-            "operator:operator123:OPERATOR:裁床操作员",
-            "inspector:inspector123:INSPECTOR:质检员",
-            "warehouse:warehouse123:WAREHOUSE:仓管员",
-            "demo:demo123:DEMO:演示专员"
-    );
     private static final byte[] JWT_HEADER_BYTES =
             "{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8);
     private static final String JWT_HEADER_B64 = Base64.getUrlEncoder().withoutPadding().encodeToString(JWT_HEADER_BYTES);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public record UserAccount(String username, String password, String role, String displayName) {}
+
+    public record TenantSummary(String id, String name, String role, String industryPackId, String planTier) {}
 
     public record LoginResult(
             String token,
@@ -72,7 +67,12 @@ public class AuthService {
             List<String> permissions,
             boolean superAdmin,
             String department,
-            boolean mustChangePassword
+            boolean mustChangePassword,
+            String tenantId,
+            String tenantName,
+            List<TenantSummary> tenants,
+            String refreshToken,
+            String refreshExpiresAt
     ) {
         public LoginResult(String token, String username, String displayName, String role, String expiresAt) {
             this(
@@ -89,9 +89,42 @@ public class AuthService {
             );
         }
 
+        public LoginResult(
+                String token,
+                String username,
+                String displayName,
+                String role,
+                String expiresAt,
+                List<String> roles,
+                List<String> permissions,
+                boolean superAdmin,
+                String department,
+                boolean mustChangePassword
+        ) {
+            this(
+                    token,
+                    username,
+                    displayName,
+                    role,
+                    expiresAt,
+                    roles,
+                    permissions,
+                    superAdmin,
+                    department,
+                    mustChangePassword,
+                    AuthContext.DEFAULT_TENANT_ID,
+                    TenantAuthServiceSupport.DEFAULT_TENANT_NAME,
+                    List.of(),
+                    null,
+                    null
+            );
+        }
+
         public LoginResult {
             roles = roles == null ? List.of() : List.copyOf(roles);
             permissions = permissions == null ? List.of() : List.copyOf(permissions);
+            tenantId = (tenantId == null || tenantId.isBlank()) ? AuthContext.DEFAULT_TENANT_ID : tenantId;
+            tenants = tenants == null ? List.of() : List.copyOf(tenants);
         }
     }
 
@@ -109,7 +142,10 @@ public class AuthService {
             boolean superAdmin,
             List<String> permissions,
             String department,
-            boolean mustChangePassword
+            boolean mustChangePassword,
+            String tenantId,
+            String tenantName,
+            List<TenantSummary> tenants
     ) {
         public MeResponse(boolean enabled, boolean authenticated, String username, String displayName, String role, List<String> roles) {
             this(
@@ -144,10 +180,38 @@ public class AuthService {
             );
         }
 
+        public MeResponse(
+                boolean enabled,
+                boolean authenticated,
+                String username,
+                String displayName,
+                String role,
+                List<String> roles,
+                String actorType,
+                String agentId,
+                List<String> scopes,
+                String expiresAt,
+                boolean superAdmin,
+                List<String> permissions,
+                String department,
+                boolean mustChangePassword
+        ) {
+            this(
+                    enabled, authenticated, username, displayName, role, roles,
+                    actorType, agentId, scopes, expiresAt,
+                    superAdmin, permissions, department, mustChangePassword,
+                    AuthContext.DEFAULT_TENANT_ID,
+                    TenantAuthServiceSupport.DEFAULT_TENANT_NAME,
+                    List.of()
+            );
+        }
+
         public MeResponse {
             roles = roles == null ? List.of() : List.copyOf(roles);
             scopes = scopes == null ? List.of() : List.copyOf(scopes);
             permissions = permissions == null ? List.of() : List.copyOf(permissions);
+            tenantId = (tenantId == null || tenantId.isBlank()) ? AuthContext.DEFAULT_TENANT_ID : tenantId;
+            tenants = tenants == null ? List.of() : List.copyOf(tenants);
         }
     }
 
@@ -158,8 +222,10 @@ public class AuthService {
     private final boolean enabled;
     private final byte[] secretBytes;
     private final long tokenTtlSeconds;
+    private final long refreshTokenTtlSeconds;
     private final SecurityCredentialStore credentialStore;
     private final Clock clock;
+    private final TenantAuthServiceSupport tenantSupport;
     private final ConcurrentHashMap<String, LoginAttemptState> loginAttempts = new ConcurrentHashMap<>();
 
     @Autowired
@@ -168,14 +234,15 @@ public class AuthService {
             @Value("${cutdemo.auth.secret:}") String secret,
             @Value("${cutdemo.auth.users:}") String usersConfig,
             @Value("${cutdemo.auth.token-ttl-hours:12}") long tokenTtlHours,
+            @Value("${cutdemo.auth.refresh-token-ttl-days:14}") long refreshTokenTtlDays,
             @Value("${cutdemo.auth.require-explicit-secret:false}") boolean requireExplicitSecret,
             SecurityCredentialStore credentialStore
     ) {
-        this(enabled, secret, usersConfig, tokenTtlHours, Clock.systemUTC(), credentialStore, requireExplicitSecret);
+        this(enabled, secret, usersConfig, tokenTtlHours, refreshTokenTtlDays, Clock.systemUTC(), credentialStore, requireExplicitSecret);
     }
 
     public AuthService(boolean enabled, String secret, String usersConfig, long tokenTtlHours, Clock clock) {
-        this(enabled, secret, usersConfig, tokenTtlHours, clock, new InMemorySecurityCredentialStore(), false);
+        this(enabled, secret, usersConfig, tokenTtlHours, DEFAULT_REFRESH_TOKEN_TTL_DAYS, clock, new InMemorySecurityCredentialStore(), false);
     }
 
     public AuthService(
@@ -186,7 +253,7 @@ public class AuthService {
             Clock clock,
             SecurityCredentialStore credentialStore
     ) {
-        this(enabled, secret, usersConfig, tokenTtlHours, clock, credentialStore, false);
+        this(enabled, secret, usersConfig, tokenTtlHours, DEFAULT_REFRESH_TOKEN_TTL_DAYS, clock, credentialStore, false);
     }
 
     public AuthService(
@@ -198,11 +265,26 @@ public class AuthService {
             SecurityCredentialStore credentialStore,
             boolean requireExplicitSecret
     ) {
+        this(enabled, secret, usersConfig, tokenTtlHours, DEFAULT_REFRESH_TOKEN_TTL_DAYS, clock, credentialStore, requireExplicitSecret);
+    }
+
+    public AuthService(
+            boolean enabled,
+            String secret,
+            String usersConfig,
+            long tokenTtlHours,
+            long refreshTokenTtlDays,
+            Clock clock,
+            SecurityCredentialStore credentialStore,
+            boolean requireExplicitSecret
+    ) {
         this.enabled = enabled;
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.credentialStore = credentialStore == null ? new InMemorySecurityCredentialStore() : credentialStore;
         long ttlHours = tokenTtlHours < 1 ? 12 : tokenTtlHours;
         this.tokenTtlSeconds = ttlHours * 3600L;
+        long refreshDays = refreshTokenTtlDays < 1 ? DEFAULT_REFRESH_TOKEN_TTL_DAYS : refreshTokenTtlDays;
+        this.refreshTokenTtlSeconds = refreshDays * 86400L;
         String trimmedSecret = secret == null ? "" : secret.trim();
         if (enabled && requireExplicitSecret && trimmedSecret.length() < MIN_EXPLICIT_SECRET_LENGTH) {
             throw new IllegalStateException(
@@ -219,7 +301,8 @@ public class AuthService {
         } else {
             this.secretBytes = trimmedSecret.getBytes(StandardCharsets.UTF_8);
         }
-        seedInitialUsersIfEmpty(usersConfig);
+        this.tenantSupport = new TenantAuthServiceSupport(this.credentialStore, this.clock, this.refreshTokenTtlSeconds, this);
+        this.tenantSupport.seedInitialUsersIfEmpty(usersConfig);
     }
 
     public boolean isEnabled() {
@@ -228,6 +311,10 @@ public class AuthService {
 
     public Clock getClock() {
         return clock;
+    }
+
+    public long getRefreshTokenTtlSeconds() {
+        return refreshTokenTtlSeconds;
     }
 
     public Optional<Long> checkLoginLockout(String username, String clientIp) {
@@ -293,25 +380,111 @@ public class AuthService {
             return Optional.empty();
         }
         Instant now = clock.instant();
-        Instant expiresAt = now.plusSeconds(tokenTtlSeconds);
+        Optional<TenantAuthServiceSupport.ResolvedTenantAuthority> authorityOpt = tenantSupport.resolvePrimaryAuthority(user);
+        if (authorityOpt.isEmpty()) {
+            return Optional.empty();
+        }
         try {
             credentialStore.touchUserLastLogin(user.username(), now.toEpochMilli());
         } catch (RuntimeException ex) {
             log.warn("更新用户最近登录时间失败（不影响登录签发）: username={}", user.username(), ex);
         }
-        String token = signUserToken(user, now.getEpochSecond(), expiresAt.getEpochSecond());
-        return Optional.of(new LoginResult(
+        TenantAuthServiceSupport.ResolvedTenantAuthority authority = authorityOpt.get();
+        TenantAuthModels.IssuedRefreshToken refresh = tenantSupport.issueRefreshToken(
+                user.username(), authority.tenantId(), user.tokenVersion());
+        return Optional.of(buildLoginResult(user, authority, refresh, tenantSupport.listUserTenants(user.username())));
+    }
+
+    public LoginResult registerTenantAndOwner(
+            String tenantName, String industryPackId, String username, String displayName, String password
+    ) {
+        return tenantSupport.registerTenantAndOwner(tenantName, industryPackId, username, displayName, password);
+    }
+
+    public TenantAuthModels.IssuedRefreshToken issueRefreshToken(String username, String tenantId, long tokenVersion) {
+        return tenantSupport.issueRefreshToken(username, tenantId, tokenVersion);
+    }
+
+    public Optional<LoginResult> refreshSession(String rawRefreshToken) {
+        return tenantSupport.refreshSession(rawRefreshToken);
+    }
+
+    public void revokeRefreshToken(String rawRefreshToken) {
+        tenantSupport.revokeRefreshToken(rawRefreshToken);
+    }
+
+    public LoginResult switchTenant(String username, String targetTenantId) {
+        return tenantSupport.switchTenant(username, targetTenantId);
+    }
+
+    public TenantAuthModels.TenantInviteCreated createTenantInvite(
+            String tenantId, String role, String invitedBy, String emailHint, long ttlHours
+    ) {
+        return tenantSupport.createTenantInvite(tenantId, role, invitedBy, emailHint, ttlHours);
+    }
+
+    public TenantAuthModels.TenantInvitePreview previewInvite(String inviteCode) {
+        return tenantSupport.previewInvite(inviteCode);
+    }
+
+    public LoginResult acceptTenantInvite(
+            String inviteCode, String authenticatedUsername, String newUsername, String displayName, String password
+    ) {
+        return tenantSupport.acceptTenantInvite(inviteCode, authenticatedUsername, newUsername, displayName, password);
+    }
+
+    public List<TenantSummary> listUserTenants(String username) {
+        return tenantSupport.listUserTenants(username);
+    }
+
+    public TenantAuthModels.TenantCurrentView getCurrentTenant(String tenantId, String username, String fallbackRole) {
+        return tenantSupport.getCurrentTenant(tenantId, username, fallbackRole);
+    }
+
+    public List<TenantAuthModels.TenantMemberView> listTenantMembers(String tenantId) {
+        return tenantSupport.listTenantMembers(tenantId);
+    }
+
+    public TenantAuthModels.CreateTenantResult createAdditionalTenant(
+            String username, String tenantName, String industryPackId
+    ) {
+        return tenantSupport.createAdditionalTenant(username, tenantName, industryPackId);
+    }
+
+    LoginResult buildLoginResult(
+            SecurityCredentialStore.UserRecord user,
+            TenantAuthServiceSupport.ResolvedTenantAuthority authority,
+            TenantAuthModels.IssuedRefreshToken refresh,
+            List<TenantSummary> tenants
+    ) {
+        Instant now = clock.instant();
+        Instant expiresAt = now.plusSeconds(tokenTtlSeconds);
+        String token = signUserToken(
+                user,
+                authority.tenantId(),
+                authority.role(),
+                authority.roles(),
+                authority.superAdmin(),
+                now.getEpochSecond(),
+                expiresAt.getEpochSecond()
+        );
+        return new LoginResult(
                 token,
                 user.username(),
                 user.displayName(),
-                user.role(),
+                authority.role(),
                 expiresAt.toString(),
-                user.roles(),
-                user.effectivePermissions(),
-                user.superAdmin(),
+                authority.roles(),
+                authority.permissions(),
+                authority.superAdmin(),
                 user.department(),
-                user.mustChangePassword()
-        ));
+                user.mustChangePassword(),
+                authority.tenantId(),
+                authority.tenantName(),
+                tenants,
+                refresh == null ? null : refresh.rawToken(),
+                refresh == null ? null : refresh.expiresAt()
+        );
     }
 
     public LoginResult issueGuestSession() {
@@ -323,6 +496,7 @@ public class AuthService {
         claims.put("name", GUEST_DISPLAY_NAME);
         claims.put("actorType", AuthContext.ACTOR_USER);
         claims.put("role", AuthContext.ROLE_DEMO);
+        claims.put("tid", AuthContext.DEFAULT_TENANT_ID);
         claims.put("guest", true);
         claims.put("ver", 1L);
         claims.put("iat", now.getEpochSecond());
@@ -337,7 +511,12 @@ public class AuthService {
                 List.of(AuthContext.PERM_READ_ONLY),
                 false,
                 null,
-                false
+                false,
+                AuthContext.DEFAULT_TENANT_ID,
+                tenantSupport.resolveTenantName(AuthContext.DEFAULT_TENANT_ID),
+                List.of(),
+                null,
+                null
         );
     }
 
@@ -405,6 +584,7 @@ public class AuthService {
             throw new IllegalArgumentException("当前密码不正确");
         }
         credentialStore.updatePassword(user.username(), PasswordHasher.hash(newPassword), false, clock.millis());
+        credentialStore.revokeAllRefreshTokensForUser(user.username(), clock.millis());
     }
 
     public MeResponse me(String authorizationHeader) {
@@ -413,7 +593,10 @@ public class AuthService {
                     false, false, "LOCAL", "本地免登模式",
                     AuthContext.ROLE_ADMIN, List.of(AuthContext.ROLE_ADMIN),
                     AuthContext.ACTOR_USER, null, List.of(), null,
-                    true, AuthContext.ALL_PERMISSIONS, null, false
+                    true, AuthContext.ALL_PERMISSIONS, null, false,
+                    AuthContext.DEFAULT_TENANT_ID,
+                    tenantSupport.resolveTenantName(AuthContext.DEFAULT_TENANT_ID),
+                    List.of(tenantSupport.defaultTenantSummary(AuthContext.ROLE_ADMIN))
             );
         }
         Optional<VerifiedClaims> verified = extractBearerToken(authorizationHeader).flatMap(this::verifyTokenWithExpiry);
@@ -421,23 +604,29 @@ public class AuthService {
             AuthContext.Principal p = verified.get().principal();
             String department = null;
             boolean mustChangePassword = false;
+            List<TenantSummary> tenants = List.of();
             if (!p.isAgent() && !GUEST_USERNAME.equals(p.username())) {
                 Optional<SecurityCredentialStore.UserRecord> userOpt = credentialStore.findUser(p.username());
                 if (userOpt.isPresent()) {
                     department = userOpt.get().department();
                     mustChangePassword = userOpt.get().mustChangePassword();
                 }
+                tenants = tenantSupport.listUserTenants(p.username());
             }
             return new MeResponse(
                     true, true, p.username(), p.displayName(), p.role(), p.roles(),
                     p.actorType(), p.agentId(), p.scopes(),
                     Instant.ofEpochSecond(verified.get().expiresAtEpochSec()).toString(),
-                    p.superAdmin(), p.permissions(), department, mustChangePassword
+                    p.superAdmin(), p.permissions(), department, mustChangePassword,
+                    p.tenantId(),
+                    tenantSupport.resolveTenantName(p.tenantId()),
+                    tenants
             );
         }
         return new MeResponse(
                 true, false, "", "", "", List.of(), "", null, List.of(), null,
-                false, List.of(), null, false
+                false, List.of(), null, false,
+                AuthContext.DEFAULT_TENANT_ID, null, List.of()
         );
     }
 
@@ -522,7 +711,8 @@ public class AuthService {
                     jti.isBlank() ? null : jti,
                     1L,
                     false,
-                    List.of(AuthContext.PERM_READ_ONLY)
+                    List.of(AuthContext.PERM_READ_ONLY),
+                    AuthContext.DEFAULT_TENANT_ID
             );
             return Optional.of(new VerifiedClaims(guestPrincipal, exp));
         }
@@ -534,19 +724,27 @@ public class AuthService {
         if (!user.enabled() || user.tokenVersion() != ver || !AuthContext.ALL_ROLES.contains(user.role())) {
             return Optional.empty();
         }
+        String rawTid = payload.path("tid").asString("");
+        Optional<TenantAuthServiceSupport.ResolvedTenantAuthority> authorityOpt =
+                tenantSupport.resolveAuthorityForTenant(user, rawTid, true);
+        if (authorityOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        TenantAuthServiceSupport.ResolvedTenantAuthority authority = authorityOpt.get();
         AuthContext.Principal principal = new AuthContext.Principal(
                 user.username(),
                 user.displayName(),
-                user.role(),
-                user.roles(),
+                authority.role(),
+                authority.roles(),
                 true,
                 AuthContext.ACTOR_USER,
                 null,
                 List.of(),
                 jti.isBlank() ? null : jti,
                 ver,
-                user.superAdmin(),
-                user.effectivePermissions()
+                authority.superAdmin(),
+                authority.permissions(),
+                authority.tenantId()
         );
         return Optional.of(new VerifiedClaims(principal, exp));
     }
@@ -590,15 +788,24 @@ public class AuthService {
         return Optional.of(new VerifiedClaims(principal, exp));
     }
 
-    private String signUserToken(SecurityCredentialStore.UserRecord user, long issuedAtEpochSec, long expiresAtEpochSec) {
+    private String signUserToken(
+            SecurityCredentialStore.UserRecord user,
+            String tenantId,
+            String effectiveRole,
+            List<String> effectiveRoles,
+            boolean effectiveSuperAdmin,
+            long issuedAtEpochSec,
+            long expiresAtEpochSec
+    ) {
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put("jti", UUID.randomUUID().toString());
         claims.put("sub", user.username());
         claims.put("name", user.displayName());
         claims.put("actorType", AuthContext.ACTOR_USER);
-        claims.put("role", user.role());
-        claims.put("roles", user.roles());
-        claims.put("superAdmin", user.superAdmin());
+        claims.put("role", effectiveRole);
+        claims.put("roles", effectiveRoles);
+        claims.put("superAdmin", effectiveSuperAdmin);
+        claims.put("tid", AuthContext.normalizeTenantId(tenantId));
         claims.put("ver", user.tokenVersion());
         claims.put("iat", issuedAtEpochSec);
         claims.put("exp", expiresAtEpochSec);
@@ -614,6 +821,7 @@ public class AuthService {
         claims.put("role", AuthContext.ROLE_AGENT);
         claims.put("agentId", agent.agentId());
         claims.put("scopes", agent.scopes());
+        claims.put("tid", AuthContext.DEFAULT_TENANT_ID);
         claims.put("ver", agent.tokenVersion());
         claims.put("iat", issuedAtEpochSec);
         claims.put("exp", expiresAtEpochSec);
@@ -636,73 +844,5 @@ public class AuthService {
         } catch (GeneralSecurityException error) {
             throw new IllegalStateException("HMAC-SHA256 签名初始化失败", error);
         }
-    }
-
-    private void seedInitialUsersIfEmpty(String usersConfig) {
-        long nowMs = clock.millis();
-        if (credentialStore.countUsers() > 0) {
-            if ((usersConfig == null || usersConfig.isBlank()) && credentialStore.findUser("demo").isEmpty()) {
-                credentialStore.createUserIfAbsent(new SecurityCredentialStore.UserRecord(
-                        "demo",
-                        "演示专员",
-                        AuthContext.ROLE_DEMO,
-                        PasswordHasher.hash("demo123"),
-                        true,
-                        1L,
-                        nowMs,
-                        nowMs,
-                        null,
-                        nowMs
-                ));
-            }
-            credentialStore.ensureSuperAdminFlag(SUPER_ADMIN_USERNAME, nowMs);
-            return;
-        }
-        for (UserAccount account : parseUsers(usersConfig)) {
-            boolean isSuper = SUPER_ADMIN_USERNAME.equals(account.username())
-                    && AuthContext.ROLE_ADMIN.equals(account.role());
-            credentialStore.createUserIfAbsent(new SecurityCredentialStore.UserRecord(
-                    account.username(),
-                    account.displayName(),
-                    account.role(),
-                    PasswordHasher.hash(account.password()),
-                    true,
-                    1L,
-                    nowMs,
-                    nowMs,
-                    null,
-                    nowMs,
-                    isSuper,
-                    List.of(account.role()),
-                    null,
-                    null,
-                    null,
-                    false
-            ));
-        }
-    }
-
-    private static List<UserAccount> parseUsers(String raw) {
-        String source = (raw == null || raw.isBlank()) ? DEFAULT_USERS : raw;
-        Map<String, UserAccount> map = new LinkedHashMap<>();
-        for (String entry : source.split("[;,\r\n]+")) {
-            String item = entry.trim();
-            if (item.isEmpty()) continue;
-            String[] parts = item.split(":", 4);
-            if (parts.length < 3) {
-                log.warn("忽略格式无效的认证用户配置项（需 username:password:role[:displayName]）");
-                continue;
-            }
-            String username = parts[0].trim();
-            String password = parts[1];
-            String role = parts[2].trim().toUpperCase(Locale.ROOT);
-            String displayName = parts.length >= 4 && !parts[3].trim().isEmpty() ? parts[3].trim() : username;
-            if (username.isEmpty() || password.isEmpty() || !AuthContext.ALL_ROLES.contains(role)) {
-                log.warn("忽略非法角色或空凭据的认证用户配置：username={}, role={}", username, role);
-                continue;
-            }
-            map.put(username, new UserAccount(username, password, role, displayName));
-        }
-        return List.copyOf(map.values());
     }
 }

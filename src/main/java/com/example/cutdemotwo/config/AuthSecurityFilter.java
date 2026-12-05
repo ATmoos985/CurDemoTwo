@@ -182,6 +182,10 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
                 : request;
 
         AuthContext.set(principal);
+        String effectiveTenantId = (principal != null && principal.tenantId() != null && !principal.tenantId().isBlank())
+                ? principal.tenantId()
+                : AuthContext.DEFAULT_TENANT_ID;
+        MDC.put("tenantId", effectiveTenantId);
         try {
             filterChain.doFilter(downstreamRequest, response);
         } catch (Throwable error) {
@@ -195,6 +199,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
             if (error instanceof RuntimeException re) throw re;
             throw new ServletException(error);
         } finally {
+            MDC.remove("tenantId");
             AuthContext.clear();
         }
     }
@@ -213,7 +218,11 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
             return true;
         }
         if ("/api/v2/auth/login".equals(path) || "/api/v2/auth/me".equals(path)
-                || ("POST".equals(method) && "/api/v2/auth/guest".equals(path))) {
+                || ("POST".equals(method) && "/api/v2/auth/guest".equals(path))
+                || ("POST".equals(method) && "/api/v2/auth/register".equals(path))
+                || ("POST".equals(method) && "/api/v2/auth/refresh".equals(path))
+                || ("GET".equals(method) && path.matches("^/api/v2/auth/invites/[^/]+$"))
+                || ("POST".equals(method) && path.matches("^/api/v2/auth/invites/[^/]+/accept$"))) {
             return true;
         }
         if ("/api/v2/integration-deliveries".equals(path) || path.startsWith("/api/v2/integration-deliveries/")) {
@@ -252,6 +261,16 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         }
         if (isAdminOnlySecurityPath(path)) {
             return principal.hasPermission(AuthContext.PERM_ADMIN_SECURITY);
+        }
+        if (isAuthenticatedUserTenantPath(method, path)) {
+            if (AuthService.GUEST_USERNAME.equals(principal.username())) {
+                return "GET".equals(method) || "HEAD".equals(method);
+            }
+            if ("POST".equals(method) && "/api/v2/tenants".equals(path) && principal.isPureDemo()) {
+                return false;
+            }
+            return principal.roles().stream().anyMatch(AuthContext.ALL_ROLES::contains)
+                    || AuthContext.ALL_ROLES.contains(principal.role());
         }
         if (principal.isPureDemo()) {
             if (isMyAgentsPath(path) || isMcpLocalPath(path)) {
@@ -353,7 +372,20 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         return lower.equals("/api/v2/users") || lower.startsWith("/api/v2/users/")
                 || lower.equals("/api/v2/permissions") || lower.startsWith("/api/v2/permissions/")
                 || lower.equals("/api/v2/agents") || lower.startsWith("/api/v2/agents/")
-                || lower.equals("/api/v2/audit-logs") || lower.startsWith("/api/v2/audit-logs/");
+                || lower.equals("/api/v2/audit-logs") || lower.startsWith("/api/v2/audit-logs/")
+                || lower.equals("/api/v2/tenants/members") || lower.startsWith("/api/v2/tenants/members/")
+                || lower.equals("/api/v2/tenants/invites") || lower.startsWith("/api/v2/tenants/invites/");
+    }
+
+    private static boolean isAuthenticatedUserTenantPath(String method, String path) {
+        if ("POST".equals(method) && ("/api/v2/auth/switch-tenant".equals(path) || "/api/v2/tenants".equals(path))) {
+            return true;
+        }
+        if (("GET".equals(method) || "HEAD".equals(method))
+                && ("/api/v2/tenants/current".equals(path) || "/api/v2/tenants/mine".equals(path))) {
+            return true;
+        }
+        return false;
     }
 
     private static boolean isMyAgentsPath(String path) {

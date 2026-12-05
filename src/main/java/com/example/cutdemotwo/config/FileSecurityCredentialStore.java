@@ -33,6 +33,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
     private final Map<String, UserRecord> users = new LinkedHashMap<>();
     private final Map<String, TokenRevocationRecord> revocations = new LinkedHashMap<>();
     private final Map<String, AgentRecord> agents = new LinkedHashMap<>();
+    private final FileTenantCredentialSupport tenantSupport;
 
     public FileSecurityCredentialStore(String directoryPath) {
         Objects.requireNonNull(directoryPath, "安全凭据目录不能为空");
@@ -41,6 +42,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         this.revocationsFile = this.directory.resolve("revocations.json");
         this.agentsFile = this.directory.resolve("agents.json");
         loadAll();
+        this.tenantSupport = new FileTenantCredentialSupport(this.directory, this.users.values());
     }
 
     @Override
@@ -314,6 +316,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         } finally {
             lock.writeLock().unlock();
         }
+        tenantSupport.deleteUserArtifacts(username);
     }
 
     @Override
@@ -514,6 +517,101 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         } finally {
             lock.writeLock().unlock();
         }
+    }
+
+    @Override
+    public Optional<TenantRecord> findTenant(String tenantId) {
+        return tenantSupport.findTenant(tenantId);
+    }
+
+    @Override
+    public List<TenantRecord> listTenants() {
+        return tenantSupport.listTenants();
+    }
+
+    @Override
+    public TenantRecord createTenant(TenantRecord tenant) {
+        return tenantSupport.createTenant(tenant);
+    }
+
+    @Override
+    public void createTenantIfAbsent(TenantRecord tenant) {
+        tenantSupport.createTenantIfAbsent(tenant);
+    }
+
+    @Override
+    public Optional<TenantMembershipRecord> findTenantMembership(String tenantId, String username) {
+        return tenantSupport.findTenantMembership(tenantId, username);
+    }
+
+    @Override
+    public List<TenantMembershipRecord> listUserMemberships(String username) {
+        return tenantSupport.listUserMemberships(username);
+    }
+
+    @Override
+    public List<TenantMembershipRecord> listTenantMemberships(String tenantId) {
+        return tenantSupport.listTenantMemberships(tenantId);
+    }
+
+    @Override
+    public TenantMembershipRecord upsertTenantMembership(TenantMembershipRecord membership) {
+        return tenantSupport.upsertTenantMembership(membership);
+    }
+
+    @Override
+    public void ensureTenantMembership(TenantMembershipRecord membership) {
+        tenantSupport.ensureTenantMembership(membership);
+    }
+
+    @Override
+    public TenantInviteRecord createTenantInvite(TenantInviteRecord invite) {
+        return tenantSupport.createTenantInvite(invite);
+    }
+
+    @Override
+    public Optional<TenantInviteRecord> findTenantInvite(String inviteCode) {
+        return tenantSupport.findTenantInvite(inviteCode);
+    }
+
+    @Override
+    public List<TenantInviteRecord> listTenantInvites(String tenantId) {
+        return tenantSupport.listTenantInvites(tenantId);
+    }
+
+    @Override
+    public TenantInviteRecord consumeTenantInvite(String inviteCode, String usedBy, long nowEpochMs) {
+        return tenantSupport.consumeTenantInvite(inviteCode, usedBy, nowEpochMs);
+    }
+
+    @Override
+    public RefreshTokenRecord createRefreshToken(RefreshTokenRecord token) {
+        return tenantSupport.createRefreshToken(token);
+    }
+
+    @Override
+    public Optional<RefreshTokenRecord> findRefreshToken(String tokenHash) {
+        return tenantSupport.findRefreshToken(tokenHash);
+    }
+
+    @Override
+    public RefreshRotationOutcome rotateRefreshToken(String oldTokenHash, RefreshTokenRecord replacement, long nowEpochMs) {
+        return tenantSupport.rotateRefreshToken(oldTokenHash, replacement, nowEpochMs);
+    }
+
+    @Override
+    public int revokeRefreshToken(String tokenHash, long revokedAt) {
+        return tenantSupport.revokeRefreshToken(tokenHash, revokedAt);
+    }
+
+    @Override
+    public int revokeAllRefreshTokensForUser(String username, long revokedAt) {
+        return tenantSupport.revokeAllRefreshTokensForUser(username, revokedAt);
+    }
+
+    @Override
+    public int purgeExpiredRefreshTokens(long nowEpochMs) {
+        return tenantSupport.purgeExpiredRefreshTokens(nowEpochMs);
     }
 
     private long countActiveAdminsLocked() {

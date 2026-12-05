@@ -1,3 +1,4 @@
+import { scopeTenantStorageKey } from '../../utils/authClient';
 import { isAlignedTo01Mm } from '../../utils/inventoryImportApi';
 
 export const DEFECT_TYPES: [string, string][] = [
@@ -18,7 +19,7 @@ export const ROLL_STATUS_LABEL: Record<string, [string, string]> = {
 
 export type RollFilterScope = 'ALL' | 'PENDING' | 'PASSED';
 
-export const draftKey = (id: string) => 'cutplan.app.inspection.' + id;
+export const draftKey = (id: string) => scopeTenantStorageKey('cutplan.app.inspection.' + id);
 export const SAVED_EVENT = 'cutplan:inspection-saved';
 
 export function withoutSubmitted(items: any[], submitted: any[]): any[] {

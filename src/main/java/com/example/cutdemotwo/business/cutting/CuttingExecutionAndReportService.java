@@ -37,11 +37,11 @@ import java.util.stream.Collectors;
  */
 final class CuttingExecutionAndReportService {
 
-    private final InventoryStateKernel kernel;
+    private final TenantKernelRegistry kernels;
     private final DoubleSupplier toleranceSupplier;
 
-    CuttingExecutionAndReportService(InventoryStateKernel kernel, DoubleSupplier toleranceSupplier) {
-        this.kernel = kernel;
+    CuttingExecutionAndReportService(TenantKernelRegistry kernels, DoubleSupplier toleranceSupplier) {
+        this.kernels = kernels;
         this.toleranceSupplier = toleranceSupplier;
     }
 
@@ -51,6 +51,7 @@ final class CuttingExecutionAndReportService {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{8,128}") || input == null || input.planId() == null
                 || input.station() == null || input.station().isBlank() || input.station().length() > 100)
             throw new IllegalArgumentException("请提供有效幂等键、方案和 1–100 字工位");
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate(() -> {
             for (var e : kernel.executions.values()) {
                 if (e.idempotencyKey().equals(key)) {
@@ -81,27 +82,30 @@ final class CuttingExecutionAndReportService {
     }
 
     List<Map<String, Object>> executionOrders(String taskId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> executionOrdersInternal(taskId));
     }
 
     List<Map<String, Object>> executionOrdersInternal(String taskId) {
+        InventoryStateKernel kernel = kernels.current();
         Collection<ExecutionOrder> source = (taskId != null && kernel.store.supportsHotColdLoading())
                 ? kernel.store.listTaskExecutions(taskId)
                 : kernel.executions.values();
         return source.stream().filter(e -> taskId == null || taskId.equals(e.taskId()))
                 .sorted(Comparator.comparingLong(ExecutionOrder::createdAt).thenComparing(ExecutionOrder::id))
-                .map(this::executionView).toList();
+                .map(e -> executionView(kernel, e)).toList();
     }
 
     Map<String, Object> executionOrder(String id) {
-        return kernel.read(() -> executionView(requiredExecution(id)));
+        InventoryStateKernel kernel = kernels.current();
+        return kernel.read(() -> executionView(kernel, requiredExecution(kernel, id)));
     }
 
-    private Map<String, Object> executionView(ExecutionOrder e) {
-        return CuttingExecutionProjectionHelper.buildExecutionView(e, kernel.currentOperationTime(), this::validateExecutionRelease);
+    private Map<String, Object> executionView(InventoryStateKernel kernel, ExecutionOrder e) {
+        return CuttingExecutionProjectionHelper.buildExecutionView(e, kernel.currentOperationTime(), exec -> validateExecutionRelease(kernel, exec));
     }
 
-    private ExecutionOrder requiredExecution(String id) {
+    private ExecutionOrder requiredExecution(InventoryStateKernel kernel, String id) {
         var e = kernel.findOrLoadExecution(id);
         if (e == null) throw new IllegalArgumentException("执行单不存在");
         return e;
@@ -115,8 +119,9 @@ final class CuttingExecutionAndReportService {
         if ("release".equals(action) ? command.reservationSeconds() < 1 || command.reservationSeconds() > 86400 : command.reservationSeconds() != 0)
             throw new IllegalArgumentException("下达预约时长须为 1–86400 秒，其他操作填 0");
         if ("cancel".equals(action) && command.reason().isBlank()) throw new IllegalArgumentException("取消须填写原因");
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate(() -> {
-            var e = requiredExecution(id);
+            var e = requiredExecution(kernel, id);
             for (var event : e.events()) {
                 if (event.operationId().equals(command.operationId())) {
                     if (!event.action().equals(action) || event.expectedVersion() != command.expectedVersion()
@@ -132,12 +137,12 @@ final class CuttingExecutionAndReportService {
             switch (action) {
                 case "release" -> {
                     if (!Set.of("DRAFT", "EXPIRED").contains(state)) throw new InventoryConflictException("只有待下达或预约已过期的执行单可以下达");
-                    validateExecutionRelease(e);
+                    validateExecutionRelease(kernel, e);
                     updated = e.transition("RELEASED", now + command.reservationSeconds() * 1000L, action, command, now);
                 }
                 case "start" -> {
                     if (!"RELEASED".equals(state)) throw new InventoryConflictException("执行单尚未下达、预约已过期或已开工");
-                    validateExecutionRelease(e);
+                    validateExecutionRelease(kernel, e);
                     updated = e.transition("RUNNING", null, action, command, now);
                 }
                 default -> {
@@ -151,7 +156,7 @@ final class CuttingExecutionAndReportService {
         });
     }
 
-    private void validateExecutionRelease(ExecutionOrder execution) {
+    private void validateExecutionRelease(InventoryStateKernel kernel, ExecutionOrder execution) {
         if (kernel.executions.values().stream().anyMatch(e -> !e.id().equals(execution.id()) && e.planId().equals(execution.planId()) && e.reserves(kernel.currentOperationTime())))
             throw new InventoryConflictException("同一方案已有其他有效执行单");
         var plan = kernel.findOrLoadPlan(execution.planId());
@@ -174,15 +179,16 @@ final class CuttingExecutionAndReportService {
     }
 
     Map<String, Object> reportExecution(String id, CutReport report) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("CUT_REPORT", report == null ? null : report.planId(), "UNAUTHENTICATED_LOCAL", () -> {
-            var e = requiredExecution(id);
+            var e = requiredExecution(kernel, id);
             if (report == null || !e.planId().equals(report.planId())) throw new IllegalArgumentException("报工方案与执行单不一致");
             if (!Set.of("RUNNING", "REPORTED").contains(e.state())) throw new InventoryConflictException("执行单尚未开工或已终止");
             return confirmPlanInternal(report);
         });
     }
 
-    private void validateExecutionReport(SolveRequest request, SolveResponse result, CutReport report) {
+    private void validateExecutionReport(InventoryStateKernel kernel, SolveRequest request, SolveResponse result, CutReport report) {
         boolean remnant = "remnant".equalsIgnoreCase(request.getFeedPortType());
         String matType = remnant ? "remnant" : "roll";
         String matId = remnant ? request.getSourceRemnantId() : request.getRollId();
@@ -209,14 +215,14 @@ final class CuttingExecutionAndReportService {
         }
     }
 
-    private void finishExecution(String planId, String state) {
+    private void finishExecution(InventoryStateKernel kernel, String planId, String state) {
         kernel.executions.replaceAll((id, e) -> e.planId().equals(planId) && Set.of("RUNNING", "REPORTED").contains(e.state())
                 ? e.transition(state, null, state.toLowerCase(),
                 new ExecutionOrder.Command("system-" + state.toLowerCase() + "-" + planId, e.version(), 0, "报工事务"),
                 kernel.currentOperationTime()) : e);
     }
 
-    private double skippedCoverage(String rollId, double from, double to) {
+    private double skippedCoverage(InventoryStateKernel kernel, String rollId, double from, double to) {
         double covered = 0;
         Collection<Map<String, Object>> source = kernel.store.supportsHotColdLoading()
                 ? kernel.store.findCutReportsByRollId(rollId) : kernel.receipts.values();
@@ -231,6 +237,7 @@ final class CuttingExecutionAndReportService {
     // ==================== 切割计划与调整 ====================
 
     void rememberPlan(CuttingPlan plan) {
+        InventoryStateKernel kernel = kernels.current();
         kernel.mutate(() -> {
             if (!Objects.equals(plan.baseline(), kernel.materialFingerprintInternal(plan.request())))
                 throw new IllegalArgumentException("求解期间材料或疵点已更新，请重新排料");
@@ -240,6 +247,7 @@ final class CuttingExecutionAndReportService {
     }
 
     CuttingPlan getPlan(String id) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             CuttingPlan plan = kernel.findOrLoadPlan(id);
             if (plan == null) throw new IllegalArgumentException("方案不存在");
@@ -248,6 +256,7 @@ final class CuttingExecutionAndReportService {
     }
 
     CuttingPlan rememberAdjustment(String parentId, String id, SolveResponse result) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate(() -> {
             CuttingPlan existing = kernel.findOrLoadPlan(id);
             if (existing != null) {
@@ -276,6 +285,7 @@ final class CuttingExecutionAndReportService {
     }
 
     List<CuttingPlan> taskPlans(String taskId, boolean summary) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             Collection<CuttingPlan> source = (taskId != null && kernel.store.supportsHotColdLoading())
                     ? kernel.store.listTaskPlans(taskId)
@@ -292,6 +302,7 @@ final class CuttingExecutionAndReportService {
     }
 
     Map<String, String> planChecks(String taskId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             CuttingTask task = kernel.findOrLoadTask(taskId);
             if (task == null) throw new IllegalArgumentException("切割任务不存在");
@@ -313,6 +324,7 @@ final class CuttingExecutionAndReportService {
     }
 
     CuttingPlan changePlanStatus(String id, boolean restore) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate(() -> {
             kernel.ensurePlanNotExecuting(id);
             CuttingPlan plan = kernel.findOrLoadPlan(id);
@@ -330,6 +342,7 @@ final class CuttingExecutionAndReportService {
     }
 
     Map<String, Object> planDetail(String id) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> CuttingExecutionProjectionHelper.buildPlanDetail(
                 getPlan(id), kernel.qualityProjection(kernel.findOrLoadReceipt(id))));
     }
@@ -338,6 +351,7 @@ final class CuttingExecutionAndReportService {
 
     Map<String, Object> confirmPlan(CutReport report) {
         if (report == null || report.planId() == null) throw new IllegalArgumentException("请先取得方案编号");
+        InventoryStateKernel kernel = kernels.current();
         Map<String, Object> existing = kernel.read(() -> kernel.findOrLoadReceipt(report.planId()));
         if (existing != null) {
             if ("REVERSED".equals(existing.get("status"))) throw new IllegalArgumentException("该报工已冲销，请重新排料");
@@ -361,6 +375,7 @@ final class CuttingExecutionAndReportService {
             Map<String, Map<String, Integer>> taskDemandQuantities,
             Map<Integer, SchedulingScheme.TaskDemandAllocation> pieceSources
     ) {
+        InventoryStateKernel kernel = kernels.current();
         Map<String, Object> receipt = kernel.findOrLoadReceipt(report.planId());
         if (receipt != null) {
             if ("REVERSED".equals(receipt.get("status"))) throw new IllegalArgumentException("该报工已冲销，请重新排料");
@@ -371,25 +386,27 @@ final class CuttingExecutionAndReportService {
         if (plan == null || !"PENDING".equals(plan.status())) throw new IllegalArgumentException("方案不存在或已取消，请重新排料");
         if (!Objects.equals(plan.baseline(), kernel.materialFingerprintInternal(plan.request())))
             throw new IllegalArgumentException("材料或疵点已更新，请重新装载并排料");
-        Map<String, Object> result = confirmInternal(plan.request(), plan.result(), report, pendingBatchPlans, taskDemandQuantities, pieceSources);
+        Map<String, Object> result = confirmInternal(kernel, plan.request(), plan.result(), report, pendingBatchPlans, taskDemandQuantities, pieceSources);
         kernel.plans.put(plan.id(), plan.withStatus("CONFIRMED"));
         return kernel.qualityProjection(result);
     }
 
     Map<String, Object> confirm(SolveRequest request, SolveResponse plan, CutReport report) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("CUT_REPORT", report.planId(), "UNAUTHENTICATED_LOCAL",
-                () -> confirmInternal(request, plan, report, Set.of(), null, null));
+                () -> confirmInternal(kernel, request, plan, report, Set.of(), null, null));
     }
 
     Map<String, Object> confirm(SolveRequest request, SolveResponse plan, CutReport report, String baseline) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("CUT_REPORT", report.planId(), "UNAUTHENTICATED_LOCAL", () -> {
             if (!Objects.equals(baseline, kernel.materialFingerprintInternal(request)))
                 throw new IllegalArgumentException("材料或疵点已更新，请重新装载并排料");
-            return confirmInternal(request, plan, report, Set.of(), null, null);
+            return confirmInternal(kernel, request, plan, report, Set.of(), null, null);
         });
     }
 
-    private void validateTaskReport(SolveRequest request, SolveResponse plan, ReportOutput result) {
+    private void validateTaskReport(InventoryStateKernel kernel, SolveRequest request, SolveResponse plan, ReportOutput result) {
         if (request.getTaskId() == null) return;
         CuttingTask task = kernel.findOrLoadTask(request.getTaskId());
         if (task == null || task.revision() != request.getTaskRevision()) throw new IllegalArgumentException("任务已更新，请重新载入需求");
@@ -415,7 +432,7 @@ final class CuttingExecutionAndReportService {
         }
     }
 
-    private Map<String, Object> confirmInternal(SolveRequest request, SolveResponse plan, CutReport report,
+    private Map<String, Object> confirmInternal(InventoryStateKernel kernel, SolveRequest request, SolveResponse plan, CutReport report,
                                                 Set<String> pendingBatchPlans,
                                                 Map<String, Map<String, Integer>> taskDemandQuantities,
                                                 Map<Integer, SchedulingScheme.TaskDemandAllocation> pieceSources) {
@@ -425,9 +442,9 @@ final class CuttingExecutionAndReportService {
             kernel.verifyReportReplay(old, report);
             return old;
         }
-        validateExecutionReport(request, plan, report);
+        validateExecutionReport(kernel, request, plan, report);
         ReportOutput output = ReportOutput.resolve(plan, report);
-        validateTaskReport(request, plan, output);
+        validateTaskReport(kernel, request, plan, output);
         boolean remnantFeed = "remnant".equalsIgnoreCase(request.getFeedPortType());
         MotherRollInfo roll = kernel.findOrLoadRoll(request.getRollId());
         RemnantStock parent = remnantFeed ? kernel.findOrLoadRemnant(request.getSourceRemnantId()) : null;
@@ -445,7 +462,7 @@ final class CuttingExecutionAndReportService {
         double used = remnantFeed ? 0 : roll.getUsedLength(), start0 = request.getWindowStartY();
         double skipped = remnantFeed ? 0 : Math.max(0, start0 - used);
         double consumed = remnantFeed ? 0 : start0 >= used - 0.001 ? skipped + len
-                : Math.max(0, len - skippedCoverage(request.getRollId(), start0, start0 + len));
+                : Math.max(0, len - skippedCoverage(kernel, request.getRollId(), start0, start0 + len));
         if (remnantFeed ? len != 0 : (!Double.isFinite(len) || len <= 0 || len > request.getRollL() || consumed > roll.getCurrentRemainingLength() + 0.001)) {
             throw new IllegalArgumentException("实切长度无效或超过母卷剩余长度");
         }
@@ -568,52 +585,15 @@ final class CuttingExecutionAndReportService {
             recoveredGeometry.add(Map.of("id", id, "sourceCandidateId", proposed.getId(), "x", proposed.getX(), "y", proposed.getY(),
                     "w", item.getW(), "l", item.getL(), "area", child.getArea(), "hasDefect", child.isHasDefect()));
         }
-        Map<String, Object> receipt = new LinkedHashMap<>();
-        receipt.put("planId", report.planId());
-        receipt.put("status", "CONFIRMED");
-        receipt.put("undo", undo);
-        receipt.put("taskId", request.getTaskId());
-        receipt.put("sourceRemnantId", request.getSourceRemnantId());
-        Map<String, Integer> quantities = new LinkedHashMap<>();
-        output.qualified().forEach(p -> quantities.merge(String.valueOf(p.getDemandId()), 1, Integer::sum));
-        receipt.put("demandQuantities", quantities);
-        if (taskDemandQuantities != null && !taskDemandQuantities.isEmpty()) {
-            receipt.put("taskDemandQuantities", taskDemandQuantities);
-        }
-        if (pieceSources != null && !pieceSources.isEmpty()) {
-            Map<String, Map<String, Object>> serializedSources = new LinkedHashMap<>();
-            pieceSources.forEach((pid, alloc) -> serializedSources.put(String.valueOf(pid),
-                    Map.of("taskId", alloc.taskId(), "lineId", alloc.lineId())));
-            receipt.put("pieceSources", serializedSources);
-        }
-        receipt.put("pieceResults", output.details());
-        receipt.put("rejectedPieceCount", output.rejected().size());
-        receipt.put("uncutPieceCount", output.uncut().size());
-        receipt.put("rejectedArea", output.rejectedArea());
-        receipt.put("rollId", request.getRollId());
-        receipt.put("windowStartY", request.getWindowStartY());
-        receipt.put("feedPortType", remnantFeed ? "remnant" : "roll");
-        receipt.put("actualCutLen", len);
-        receipt.put("remainingLength", roll == null ? null : roll.getCurrentRemainingLength());
-        receipt.put("finishedPieceCount", report.finishedPieceCount());
-        receipt.put("pieceArea", output.qualifiedArea());
-        receipt.put("usedArea", sourceArea);
-        receipt.put("processingArea", request.getRollW() * request.getRollL() / 1_000_000.0);
-        double recoveredArea = children.stream().mapToDouble(RemnantStock::getArea).sum();
-        receipt.put("remArea", recoveredArea);
-        receipt.put("wasteArea", Math.max(0, sourceArea - output.qualifiedArea() - recoveredArea));
-        receipt.put("utilization", sourceArea == 0 ? 0 : output.qualifiedArea() / sourceArea * 100);
-        List<RemnantStock> frozenChildren = children.stream()
-                .map(c -> kernel.json.convertValue(c, RemnantStock.class))
-                .toList();
-        receipt.put("derivedRemnants", frozenChildren);
-        receipt.put("recoveredGeometry", recoveredGeometry);
-        receipt.put("inventoryCountRevision", kernel.countRevision(remnantFeed ? "remnant" : "roll",
-                remnantFeed ? request.getSourceRemnantId() : request.getRollId()));
-        receipt.put("confirmedAt", LocalDateTime.now().toString());
-        receipt.put("reportContent", kernel.json.writeValueAsString(report));
+        Map<String, Object> receipt = CuttingExecutionProjectionHelper.buildCutReceipt(
+                report, request, output, undo, taskDemandQuantities, pieceSources,
+                remnantFeed, len, roll, sourceArea, children, recoveredGeometry,
+                kernel.countRevision(remnantFeed ? "remnant" : "roll",
+                        remnantFeed ? request.getSourceRemnantId() : request.getRollId()),
+                kernel.json
+        );
         kernel.receipts.put(report.planId(), receipt);
-        finishExecution(report.planId(), "REPORTED");
+        finishExecution(kernel, report.planId(), "REPORTED");
         return receipt;
     }
 
@@ -625,6 +605,7 @@ final class CuttingExecutionAndReportService {
     List<Map<String, Object>> reportBatch(List<CutReport> reports, boolean preview) {
         if (reports == null || reports.isEmpty() || reports.size() > 100)
             throw new IllegalArgumentException("请选择 1 至 100 个待报工工位");
+        InventoryStateKernel kernel = kernels.current();
         Supplier<List<Map<String, Object>>> command = () -> {
             Set<String> seen = new HashSet<>();
             Set<String> pendingBatchPlans = new HashSet<>();
@@ -658,6 +639,7 @@ final class CuttingExecutionAndReportService {
     Map<String, Object> reverseReport(String planId, String reason) {
         if (reason == null || reason.isBlank() || reason.length() > 500)
             throw new IllegalArgumentException("请填写 1 至 500 字的撤回原因");
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("REPORT_REVERSE", planId, "UNAUTHENTICATED_LOCAL", () -> {
             Map<String, Object> receipt = kernel.findOrLoadReceipt(planId);
             if (receipt == null) throw new IllegalArgumentException("报工记录不存在");
@@ -719,7 +701,7 @@ final class CuttingExecutionAndReportService {
             updatedReceipt.put("reversedAt", reversedAt);
             updatedReceipt.put("reversalReason", reason.trim());
             kernel.receipts.put(planId, updatedReceipt);
-            finishExecution(planId, "REVERSED");
+            finishExecution(kernel, planId, "REVERSED");
             CuttingPlan plan = kernel.findOrLoadPlan(planId);
             if (plan != null) kernel.plans.put(planId, plan.withStatus("REVERSED"));
             if (kernel.store.supportsHotColdLoading()) {
@@ -739,10 +721,12 @@ final class CuttingExecutionAndReportService {
     // ==================== 复检处置、受控撤销与聚合对账 ====================
 
     Map<String, Object> getReceipt(String planId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.qualityProjection(kernel.findOrLoadReceipt(planId)));
     }
 
     Map<String, Object> qualityReview(String planId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             var receipt = kernel.findOrLoadReceipt(planId);
             if (receipt == null) throw new IllegalArgumentException("报工记录不存在");
@@ -752,6 +736,7 @@ final class CuttingExecutionAndReportService {
 
     QualityDisposition disposeQuality(String planId, QualityDisposition.Command command) {
         QualityDispositionRules.validateCommand(command);
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("QUALITY_DISPOSITION", planId, "DECLARED:" + command.inspector(), () -> {
             var receipt = kernel.findOrLoadReceipt(planId);
             if (receipt == null) throw new IllegalArgumentException("报工记录不存在");
@@ -812,6 +797,7 @@ final class CuttingExecutionAndReportService {
         String reason = InventoryStateKernel.requireText(reasonInput, 500, "请填写 1–500 字撤销原因");
         String cleanReportId = reportId.trim();
         String cleanDispositionId = dispositionId.trim();
+        InventoryStateKernel kernel = kernels.current();
 
         Map<String, Object> result = kernel.mutate("QUALITY_DISPOSITION_REVOKE", cleanReportId, "DECLARED:" + operator, () -> {
             Map<String, Object> targetReceipt = kernel.findOrLoadReceipt(cleanReportId);
@@ -820,7 +806,7 @@ final class CuttingExecutionAndReportService {
                     if (ev.hasRevocation() && key.equals(ev.revocation().idempotencyKey())) {
                         if (cleanDispositionId.equals(ev.id())
                                 && operator.equals(ev.revocation().operator()) && reason.equals(ev.revocation().reason())) {
-                            return buildRevokeDispositionPayload(targetReceipt);
+                            return buildRevokeDispositionPayload(kernel, targetReceipt);
                         }
                         throw new InventoryConflictException("同一幂等键已用于其他复检处置撤销内容");
                     }
@@ -897,7 +883,7 @@ final class CuttingExecutionAndReportService {
             }
 
             if ("QUALIFIED".equals(target.originalOutcome())) {
-                validateTaskCapacityForDispositionRevoke(receipt, target);
+                validateTaskCapacityForDispositionRevoke(kernel, receipt, target);
             }
 
             QualityDisposition revoked = target.withRevocation(new QualityDisposition.Revocation(
@@ -912,29 +898,31 @@ final class CuttingExecutionAndReportService {
                 derived.setDefectDesc((InventoryStateKernel.blankToNull(derived.getDefectDesc()) != null ? derived.getDefectDesc() + " | " : "")
                         + "复检撤销作废(" + operator + "): " + reason);
             }
-            return buildRevokeDispositionPayload(updatedReceipt);
+            return buildRevokeDispositionPayload(kernel, updatedReceipt);
         });
 
         result.put("revision", kernel.revision);
         return result;
     }
 
-    private void validateTaskCapacityForDispositionRevoke(Map<String, Object> receipt, QualityDisposition target) {
+    private void validateTaskCapacityForDispositionRevoke(InventoryStateKernel kernel, Map<String, Object> receipt, QualityDisposition target) {
         CuttingExecutionProjectionHelper.validateTaskCapacityForDispositionRevoke(
                 receipt, target, kernel::findOrLoadTask, kernel::completedQuantitiesInternal);
     }
 
-    private Map<String, Object> buildRevokeDispositionPayload(Map<String, Object> receipt) {
+    private Map<String, Object> buildRevokeDispositionPayload(InventoryStateKernel kernel, Map<String, Object> receipt) {
         return CuttingExecutionProjectionHelper.buildRevokeDispositionPayload(
                 kernel.qualityProjection(receipt), receipt.get("taskId"),
                 kernel::findOrLoadTask, kernel::completedQuantitiesInternal);
     }
 
     List<Map<String, Object>> taskReports(String taskId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.taskReportsInternal(taskId));
     }
 
     Map<String, Integer> completedQuantities(String taskId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.completedQuantitiesInternal(taskId));
     }
 
@@ -942,6 +930,7 @@ final class CuttingExecutionAndReportService {
         if (limit < 1 || limit > 200 || offset < 0) {
             throw new IllegalArgumentException("分页参数无效：limit 需在 1–200 之间，offset 不得为负");
         }
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> ColdStateQueryBridge.buildReconciliationReportsPage(
                 kernel.json,
                 kernel.store,

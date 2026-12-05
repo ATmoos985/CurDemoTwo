@@ -1,4 +1,5 @@
 import type { ParsedRoute } from './routeUtils';
+import { scopeTenantStorageKey } from './authClient';
 
 export interface WorkspaceTabItem {
   id: string;
@@ -268,6 +269,10 @@ export function closeAllClosableTabs(tabs: WorkspaceTabItem[], demoOnly = false)
   return ensurePinnedFirst(pinnedOnly, demoOnly);
 }
 
+export function getWorkspaceTabsStorageKey(): string {
+  return scopeTenantStorageKey(WORKSPACE_TABS_STORAGE_KEY);
+}
+
 export function loadInitialWorkspaceTabs(
   initialRoute: ParsedRoute,
   isAdminVisible: boolean,
@@ -277,7 +282,7 @@ export function loadInitialWorkspaceTabs(
   let restored: WorkspaceTabItem[] = [getDefaultPinnedTab(demoOnly)];
   try {
     if (typeof sessionStorage !== 'undefined') {
-      const raw = sessionStorage.getItem(WORKSPACE_TABS_STORAGE_KEY);
+      const raw = sessionStorage.getItem(getWorkspaceTabsStorageKey());
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
@@ -302,7 +307,7 @@ export function loadInitialWorkspaceTabs(
 export function saveWorkspaceTabs(tabs: WorkspaceTabItem[]): void {
   try {
     if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(WORKSPACE_TABS_STORAGE_KEY, JSON.stringify(tabs));
+      sessionStorage.setItem(getWorkspaceTabsStorageKey(), JSON.stringify(tabs));
     }
   } catch {
     // 忽略隐私模式或存储配额异常

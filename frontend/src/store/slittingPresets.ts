@@ -1,3 +1,5 @@
+import { scopeTenantStorageKey } from '../utils/authClient';
+
 export type SlittingWidthMode = 'FLEXIBLE' | 'FIXED';
 
 export interface SlittingWidthPreset {
@@ -73,7 +75,7 @@ const SLITTING_PRESETS_KEY = 'cutplan.slitting.widthPresets.v1';
 
 export function loadSlittingPresets(): SlittingWidthPreset[] {
   try {
-    const raw = localStorage.getItem(SLITTING_PRESETS_KEY);
+    const raw = localStorage.getItem(scopeTenantStorageKey(SLITTING_PRESETS_KEY));
     if (!raw) return [...DEFAULT_SLITTING_PRESETS];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [...DEFAULT_SLITTING_PRESETS];
@@ -94,7 +96,7 @@ export function loadSlittingPresets(): SlittingWidthPreset[] {
 export function saveCustomSlittingPresets(allPresets: SlittingWidthPreset[]): SlittingWidthPreset[] {
   const custom = allPresets.filter((p) => !p.builtin);
   try {
-    localStorage.setItem(SLITTING_PRESETS_KEY, JSON.stringify(custom));
+    localStorage.setItem(scopeTenantStorageKey(SLITTING_PRESETS_KEY), JSON.stringify(custom));
   } catch {}
   return [...DEFAULT_SLITTING_PRESETS, ...custom];
 }

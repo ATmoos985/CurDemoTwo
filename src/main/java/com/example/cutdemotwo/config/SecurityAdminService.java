@@ -183,6 +183,15 @@ public class SecurityAdminService {
                 blankToNull(phone),
                 mustChangePassword
         ));
+        String targetTenant = AuthContext.tenantId();
+        store.ensureTenantMembership(new SecurityCredentialStore.TenantMembershipRecord(
+                targetTenant,
+                created.username(),
+                created.role(),
+                created.roles(),
+                created.customPermissions(),
+                nowMs
+        ));
         return toUserView(created);
     }
 
@@ -232,7 +241,7 @@ public class SecurityAdminService {
         }
         String nextDept = department != null ? blankToNull(department) : existing.department();
         String nextPhone = phone != null ? blankToNull(phone) : existing.phone();
-        return toUserView(store.updateUserGovernance(
+        SecurityCredentialStore.UserRecord updated = store.updateUserGovernance(
                 cleanUsername,
                 cleanDisplay,
                 cleanRole,
@@ -241,12 +250,27 @@ public class SecurityAdminService {
                 nextDept,
                 nextPhone,
                 clock.millis()
-        ));
+        );
+        if (store.findTenantMembership(AuthContext.DEFAULT_TENANT_ID, cleanUsername).isPresent()) {
+            store.upsertTenantMembership(new SecurityCredentialStore.TenantMembershipRecord(
+                    AuthContext.DEFAULT_TENANT_ID,
+                    updated.username(),
+                    updated.role(),
+                    updated.roles(),
+                    updated.customPermissions(),
+                    updated.createdAt()
+            ));
+        }
+        return toUserView(updated);
     }
 
     public UserAccountView updateUserStatus(String username, boolean enabled) {
         String cleanUsername = requireValidUsername(username);
-        return toUserView(store.updateUserStatus(cleanUsername, enabled, clock.millis()));
+        SecurityCredentialStore.UserRecord updated = store.updateUserStatus(cleanUsername, enabled, clock.millis());
+        if (!enabled) {
+            store.revokeAllRefreshTokensForUser(cleanUsername, clock.millis());
+        }
+        return toUserView(updated);
     }
 
     public long resetUserPassword(String username, String newPassword) {
@@ -261,12 +285,15 @@ public class SecurityAdminService {
         SecurityCredentialStore.UserRecord updated = store.updatePassword(
                 cleanUsername, PasswordHasher.hash(newPassword), mustChangePassword, clock.millis()
         );
+        store.revokeAllRefreshTokensForUser(cleanUsername, clock.millis());
         return updated.tokenVersion();
     }
 
     public UserAccountView forceLogoutUser(String username) {
         String cleanUsername = requireValidUsername(username);
-        return toUserView(store.bumpTokenVersion(cleanUsername, clock.millis()));
+        SecurityCredentialStore.UserRecord updated = store.bumpTokenVersion(cleanUsername, clock.millis());
+        store.revokeAllRefreshTokensForUser(cleanUsername, clock.millis());
+        return toUserView(updated);
     }
 
     public void deleteUser(String username, String actorUsername) {
@@ -441,9 +468,11 @@ public class SecurityAdminService {
     @Scheduled(fixedDelay = 3_600_000L, initialDelay = 300_000L)
     public void purgeExpiredTokenRevocations() {
         try {
-            int deleted = store.purgeExpiredRevocations(clock.millis());
-            if (deleted > 0) {
-                log.debug("已清理过期令牌吊销记录 {} 条", deleted);
+            long nowMs = clock.millis();
+            int deleted = store.purgeExpiredRevocations(nowMs);
+            int deletedRefresh = store.purgeExpiredRefreshTokens(nowMs);
+            if (deleted > 0 || deletedRefresh > 0) {
+                log.debug("已清理过期令牌吊销记录 {} 条、过期刷新令牌 {} 条", deleted, deletedRefresh);
             }
         } catch (RuntimeException ex) {
             log.warn("清理过期令牌吊销记录失败", ex);

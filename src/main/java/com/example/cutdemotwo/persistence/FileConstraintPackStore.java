@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,15 +50,24 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         }
     }
 
+    private Path resolveDirectory() {
+        String tenantId = TenantContext.currentTenantId();
+        if (TenantContext.DEFAULT_TENANT_ID.equals(tenantId)) {
+            return directory;
+        }
+        return directory.resolve("tenants").resolve(tenantId);
+    }
+
     @Override
     public List<ConstraintPackDescriptor> listAll() {
+        Path activeDir = resolveDirectory();
         rwLock.readLock().lock();
         try {
-            if (!Files.isDirectory(directory)) {
+            if (!Files.isDirectory(activeDir)) {
                 return List.of();
             }
             List<StoredCustomPack> records = new ArrayList<>();
-            try (Stream<Path> stream = Files.list(directory)) {
+            try (Stream<Path> stream = Files.list(activeDir)) {
                 List<Path> files = stream
                         .filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".json"))
                         .toList();
@@ -87,9 +97,10 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         if (packId == null || !packId.matches(VALID_PACK_ID_PATTERN)) {
             return Optional.empty();
         }
+        Path activeDir = resolveDirectory();
         rwLock.readLock().lock();
         try {
-            Path file = directory.resolve(packId + ".json");
+            Path file = activeDir.resolve(packId + ".json");
             if (!Files.exists(file)) {
                 return Optional.empty();
             }
@@ -113,10 +124,11 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         String cleanActor = (actor == null || actor.isBlank()) ? "LOCAL" : actor.trim();
         long now = System.currentTimeMillis();
 
+        Path activeDir = resolveDirectory();
         rwLock.writeLock().lock();
         try {
-            Files.createDirectories(directory);
-            Path target = directory.resolve(packId + ".json");
+            Files.createDirectories(activeDir);
+            Path target = activeDir.resolve(packId + ".json");
             StoredCustomPack existing = Files.exists(target) ? readRecord(target) : null;
             StoredCustomPack next = new StoredCustomPack(
                     normalized,
@@ -127,7 +139,7 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
             );
             Path temp = null;
             try {
-                temp = Files.createTempFile(directory, "pack-", ".tmp");
+                temp = Files.createTempFile(activeDir, "pack-", ".tmp");
                 Files.write(temp, json.writeValueAsBytes(next));
                 try (FileChannel out = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                     out.force(true);
@@ -154,9 +166,10 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         if (packId == null || !packId.matches(VALID_PACK_ID_PATTERN)) {
             return false;
         }
+        Path activeDir = resolveDirectory();
         rwLock.writeLock().lock();
         try {
-            Path target = directory.resolve(packId + ".json");
+            Path target = activeDir.resolve(packId + ".json");
             return Files.deleteIfExists(target);
         } catch (IOException error) {
             throw new IllegalStateException("删除自定义契约包失败: " + packId, error);

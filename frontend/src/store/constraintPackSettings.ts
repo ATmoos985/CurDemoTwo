@@ -1,5 +1,5 @@
 import { requestJSON } from '../lib/core/util.js';
-import { buildAuthHeaders, getAuthToken } from '../utils/authClient';
+import { buildAuthHeaders, getAuthToken, scopeTenantStorageKey } from '../utils/authClient';
 import {
   buildConstraintPackPayload,
   constraintPack,
@@ -210,7 +210,7 @@ export function normalizeDefectGradingSettings(raw: unknown): DefectGradingSetti
 
 function readJsonStorage(key: string): unknown {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(scopeTenantStorageKey(key));
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -219,11 +219,11 @@ function readJsonStorage(key: string): unknown {
 
 export function loadConstraintPackSettings(): ConstraintPackSettingsSlice {
   try {
-    const rawStag = localStorage.getItem(CONSTRAINT_PACK_STORAGE_KEYS.stagnationMs);
+    const rawStag = localStorage.getItem(scopeTenantStorageKey(CONSTRAINT_PACK_STORAGE_KEYS.stagnationMs));
     const stagnationMs = clampNumber(rawStag, 0, 60000, 0) ?? 0;
     return {
       constraintPackId: normalizeConstraintPackId(
-        localStorage.getItem(CONSTRAINT_PACK_STORAGE_KEYS.packId)
+        localStorage.getItem(scopeTenantStorageKey(CONSTRAINT_PACK_STORAGE_KEYS.packId))
       ),
       stagnationMs,
       constraintPackOverrides: normalizeConstraintPackOverrides(
@@ -264,18 +264,18 @@ export function persistConstraintPackSettings(
 ): ConstraintPackSettingsSlice {
   const sanitized = sanitizeConstraintPackSettings(input);
   try {
-    localStorage.setItem(CONSTRAINT_PACK_STORAGE_KEYS.packId, sanitized.constraintPackId);
-    localStorage.setItem(CONSTRAINT_PACK_STORAGE_KEYS.stagnationMs, String(sanitized.stagnationMs));
+    localStorage.setItem(scopeTenantStorageKey(CONSTRAINT_PACK_STORAGE_KEYS.packId), sanitized.constraintPackId);
+    localStorage.setItem(scopeTenantStorageKey(CONSTRAINT_PACK_STORAGE_KEYS.stagnationMs), String(sanitized.stagnationMs));
     localStorage.setItem(
-      CONSTRAINT_PACK_STORAGE_KEYS.overrides,
+      scopeTenantStorageKey(CONSTRAINT_PACK_STORAGE_KEYS.overrides),
       JSON.stringify(sanitized.constraintPackOverrides)
     );
     localStorage.setItem(
-      CONSTRAINT_PACK_STORAGE_KEYS.fabricCraftRule,
+      scopeTenantStorageKey(CONSTRAINT_PACK_STORAGE_KEYS.fabricCraftRule),
       JSON.stringify(sanitized.fabricCraftRule)
     );
     localStorage.setItem(
-      CONSTRAINT_PACK_STORAGE_KEYS.defectGrading,
+      scopeTenantStorageKey(CONSTRAINT_PACK_STORAGE_KEYS.defectGrading),
       JSON.stringify(sanitized.defectGrading)
     );
   } catch {}

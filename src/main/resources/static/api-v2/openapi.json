@@ -8970,6 +8970,412 @@
           }
         }
       }
+    },
+    "/api/v2/auth/register": {
+      "post": {
+        "summary": "SaaS 自助注册新企业/厂区工作区与初始管理员账号并签发访问令牌与刷新令牌",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "": "#/components/schemas/AuthRegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "注册成功并自动登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "企业名称、用户名或口令不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "用户名已存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/refresh": {
+      "post": {
+        "summary": "使用刷新令牌（请求体或 HttpOnly Cookie）轮转签发新访问令牌与新刷新令牌；检测到重放时全量吊销",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "": "#/components/schemas/AuthRefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "轮转成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "刷新令牌无效、已过期或已触发安全吊销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/switch-tenant": {
+      "post": {
+        "summary": "切换当前已登录用户的活动企业工作区并签发目标租户 JWT 与刷新令牌",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "": "#/components/schemas/AuthSwitchTenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "切换成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少或非法的 tenantId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "非目标工作区成员或不支持切换",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/invites/{inviteCode}": {
+      "get": {
+        "summary": "公开预览工作区邀请码对应的目标工作区、岗位角色与有效性",
+        "parameters": [
+          {
+            "name": "inviteCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "邀请预览信息（无效、过期或已使用时 valid=false）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/TenantInvitePreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/invites/{inviteCode}/accept": {
+      "post": {
+        "summary": "原子消费一次性邀请码加入目标工作区（支持已登录存量用户直接加入或新用户注册加入）",
+        "parameters": [
+          {
+            "name": "inviteCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "": "#/components/schemas/AcceptTenantInviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "加入成功并签发目标工作区会话",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/AuthLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "邀请码不存在或注册参数不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "邀请码已使用/已过期或用户名已存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tenants/current": {
+      "get": {
+        "summary": "查询当前活动企业工作区概览、角色、套餐等级与成员人数",
+        "responses": {
+          "200": {
+            "description": "当前工作区信息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/TenantCurrentView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tenants/mine": {
+      "get": {
+        "summary": "列出当前用户所属的全部活跃企业/厂区工作区",
+        "responses": {
+          "200": {
+            "description": "工作区列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "": "#/components/schemas/TenantSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或令牌失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tenants": {
+      "post": {
+        "summary": "已登录正式企业账号新建额外企业/厂区工作区并自动切换至新工作区",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "": "#/components/schemas/CreateTenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "新建并切换成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/CreateTenantResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "工作区名称或行业包参数不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "演示/游客或无权账号禁止新建工作区",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tenants/members": {
+      "get": {
+        "summary": "查询当前工作区成员列表（仅当前工作区管理员 ADMIN 可访问）",
+        "responses": {
+          "200": {
+            "description": "工作区成员列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "": "#/components/schemas/TenantMemberView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "非当前工作区管理员",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tenants/invites": {
+      "post": {
+        "summary": "为当前工作区签发一次性成员邀请码与邀请路径（仅当前工作区管理员 ADMIN 可访问）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "": "#/components/schemas/CreateTenantInviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "邀请签发成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/TenantInviteCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "角色或有效期参数不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "非当前工作区管理员",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13039,6 +13445,39 @@
               "string",
               "null"
             ]
+          },
+          "superAdmin": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "tenantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "": "#/components/schemas/TenantSummary"
+            }
           }
         }
       },
@@ -13093,6 +13532,58 @@
           },
           "expiresAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "superAdmin": {
+            "type": "boolean"
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "tenantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "": "#/components/schemas/TenantSummary"
+            }
+          },
+          "refreshToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refreshExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           }
         }
@@ -18869,6 +19360,347 @@
           },
           "pack": {
             "$ref": "#/components/schemas/ConstraintPack"
+          }
+        }
+      },
+      "TenantSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "industryPackId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planTier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AuthRegisterRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenantName",
+          "username",
+          "password"
+        ],
+        "properties": {
+          "tenantName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 128
+          },
+          "industryPackId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "username": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "password": {
+            "type": "string",
+            "minLength": 6
+          }
+        }
+      },
+      "AuthRefreshRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "refreshToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AuthSwitchTenantRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenantId"
+        ],
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          }
+        }
+      },
+      "TenantInvitePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "inviteCode",
+          "valid"
+        ],
+        "properties": {
+          "inviteCode": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "valid": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AcceptTenantInviteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TenantCurrentView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role",
+          "planTier",
+          "memberCount"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "industryPackId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planTier": {
+            "type": "string"
+          },
+          "memberCount": {
+            "type": "integer"
+          }
+        }
+      },
+      "CreateTenantRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 128
+          },
+          "industryPackId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          }
+        }
+      },
+      "CreateTenantResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenant",
+          "login"
+        ],
+        "properties": {
+          "tenant": {
+            "": "#/components/schemas/TenantSummary"
+          },
+          "login": {
+            "": "#/components/schemas/AuthLoginResponse"
+          }
+        }
+      },
+      "TenantMemberView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenantId",
+          "username",
+          "displayName",
+          "role",
+          "roles",
+          "enabled",
+          "joinedAt"
+        ],
+        "properties": {
+          "tenantId": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "joinedAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CreateTenantInviteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "PLANNER",
+              "OPERATOR",
+              "INSPECTOR",
+              "WAREHOUSE",
+              "DEMO"
+            ]
+          },
+          "emailHint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "ttlHours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 720
+          }
+        }
+      },
+      "TenantInviteCreated": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "inviteCode",
+          "tenantId",
+          "role",
+          "expiresAt",
+          "invitePath"
+        ],
+        "properties": {
+          "inviteCode": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "invitePath": {
+            "type": "string"
           }
         }
       }

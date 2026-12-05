@@ -6,6 +6,7 @@ import {
 import { ensureCw } from '../../lib/nesting/dxf-geometry.js';
 import { polygon, rectangle } from '../../lib/canvas/nesting-scene.js';
 import { LINEAR_SCENARIOS } from '../../lib/domain/linear-scenarios.js';
+import { scopeTenantStorageKey } from '../../utils/authClient';
 import type {
   ClusterTemplatePiece,
   DemandCluster,
@@ -23,7 +24,7 @@ export function finiteOr(val: unknown, fallback: number): number {
 
 export function loadSavedCustomClusters(): DemandCluster[] {
   try {
-    const raw = localStorage.getItem(CUSTOM_CLUSTERS_KEY);
+    const raw = localStorage.getItem(scopeTenantStorageKey(CUSTOM_CLUSTERS_KEY));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -33,7 +34,10 @@ export function loadSavedCustomClusters(): DemandCluster[] {
 
 export function saveCustomClusters(allClusters: DemandCluster[]): void {
   try {
-    localStorage.setItem(CUSTOM_CLUSTERS_KEY, JSON.stringify(allClusters.filter((c) => c.custom)));
+    localStorage.setItem(
+      scopeTenantStorageKey(CUSTOM_CLUSTERS_KEY),
+      JSON.stringify(allClusters.filter((c) => c.custom))
+    );
   } catch {}
 }
 

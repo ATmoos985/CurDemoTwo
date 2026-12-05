@@ -4,6 +4,8 @@
  * 系统明暗监听以及 localStorage / JSON 导入导出。
  */
 
+import { scopeTenantStorageKey } from '../utils/authClient';
+
 export type AppearanceMode = 'light' | 'dark' | 'system';
 export type ThemePresetId =
   | 'classic'
@@ -474,8 +476,8 @@ export function loadAppearance(legacyTheme?: 'light' | 'dark'): StudioAppearance
   try {
     const resolvedLegacy =
       legacyTheme ??
-      (localStorage.getItem('cutplan.studio.theme') === 'dark' ? 'dark' : 'light');
-    const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY);
+      (localStorage.getItem(scopeTenantStorageKey('cutplan.studio.theme')) === 'dark' ? 'dark' : 'light');
+    const raw = localStorage.getItem(scopeTenantStorageKey(APPEARANCE_STORAGE_KEY));
     if (!raw) {
       return { ...DEFAULT_APPEARANCE, mode: resolvedLegacy };
     }
@@ -492,8 +494,8 @@ export function loadAppearance(legacyTheme?: 'light' | 'dark'): StudioAppearance
 export function saveAppearance(cfg: StudioAppearanceConfig): StudioAppearanceConfig {
   const safe = normalizeAppearance(cfg);
   try {
-    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(safe));
-    localStorage.setItem('cutplan.studio.theme', resolveEffectiveTheme(safe.mode));
+    localStorage.setItem(scopeTenantStorageKey(APPEARANCE_STORAGE_KEY), JSON.stringify(safe));
+    localStorage.setItem(scopeTenantStorageKey('cutplan.studio.theme'), resolveEffectiveTheme(safe.mode));
   } catch {
     // 忽略隐私模式或配额异常
   }

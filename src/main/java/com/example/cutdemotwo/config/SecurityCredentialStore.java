@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.config;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -114,6 +115,108 @@ public interface SecurityCredentialStore {
         }
     }
 
+    record TenantRecord(
+            String id,
+            String name,
+            String industryPackId,
+            String planTier,
+            String status,
+            long createdAt,
+            long updatedAt
+    ) {
+        public TenantRecord {
+            id = AuthContext.normalizeTenantId(id);
+            planTier = (planTier == null || planTier.isBlank()) ? "FREE" : planTier.trim().toUpperCase(Locale.ROOT);
+            status = (status == null || status.isBlank()) ? "ACTIVE" : status.trim().toUpperCase(Locale.ROOT);
+            if (industryPackId != null && industryPackId.isBlank()) {
+                industryPackId = null;
+            }
+        }
+    }
+
+    record TenantMembershipRecord(
+            String tenantId,
+            String username,
+            String role,
+            List<String> roles,
+            List<String> customPermissions,
+            long joinedAt
+    ) {
+        public TenantMembershipRecord {
+            tenantId = AuthContext.normalizeTenantId(tenantId);
+            roles = AuthContext.normalizeRoles(role, roles);
+            if (customPermissions != null) {
+                customPermissions = List.copyOf(customPermissions);
+            }
+        }
+
+        public List<String> effectivePermissions(boolean superAdmin) {
+            return AuthContext.resolveEffectivePermissions(superAdmin, roles, customPermissions);
+        }
+    }
+
+    record TenantInviteRecord(
+            String inviteCode,
+            String tenantId,
+            String role,
+            String invitedBy,
+            String emailHint,
+            long expiresAt,
+            String usedBy,
+            Long usedAt,
+            long createdAt
+    ) {
+        public TenantInviteRecord {
+            tenantId = AuthContext.normalizeTenantId(tenantId);
+            if (emailHint != null && emailHint.isBlank()) {
+                emailHint = null;
+            }
+            if (usedBy != null && usedBy.isBlank()) {
+                usedBy = null;
+            }
+        }
+
+        public boolean isUsableAt(long nowEpochMs) {
+            return usedBy == null && usedAt == null && expiresAt > nowEpochMs;
+        }
+    }
+
+    record RefreshTokenRecord(
+            String tokenHash,
+            String jti,
+            String username,
+            String tenantId,
+            long tokenVersion,
+            long issuedAt,
+            long expiresAt,
+            Long revokedAt,
+            String replacedByHash
+    ) {
+        public RefreshTokenRecord {
+            tenantId = AuthContext.normalizeTenantId(tenantId);
+            if (replacedByHash != null && replacedByHash.isBlank()) {
+                replacedByHash = null;
+            }
+        }
+
+        public boolean isRevoked() {
+            return revokedAt != null;
+        }
+    }
+
+    enum RefreshRotationStatus {
+        ROTATED,
+        NOT_FOUND,
+        EXPIRED,
+        REPLAY_REVOKED
+    }
+
+    record RefreshRotationOutcome(
+            RefreshRotationStatus status,
+            RefreshTokenRecord previousToken,
+            RefreshTokenRecord replacementToken
+    ) {}
+
     long countUsers();
 
     Optional<UserRecord> findUser(String username);
@@ -183,4 +286,42 @@ public interface SecurityCredentialStore {
     AgentRecord revokeAgent(String agentId, long revokedAt);
 
     void touchAgentLastUsed(String agentId, long usedAt);
+
+    Optional<TenantRecord> findTenant(String tenantId);
+
+    List<TenantRecord> listTenants();
+
+    TenantRecord createTenant(TenantRecord tenant);
+
+    void createTenantIfAbsent(TenantRecord tenant);
+
+    Optional<TenantMembershipRecord> findTenantMembership(String tenantId, String username);
+
+    List<TenantMembershipRecord> listUserMemberships(String username);
+
+    List<TenantMembershipRecord> listTenantMemberships(String tenantId);
+
+    TenantMembershipRecord upsertTenantMembership(TenantMembershipRecord membership);
+
+    void ensureTenantMembership(TenantMembershipRecord membership);
+
+    TenantInviteRecord createTenantInvite(TenantInviteRecord invite);
+
+    Optional<TenantInviteRecord> findTenantInvite(String inviteCode);
+
+    List<TenantInviteRecord> listTenantInvites(String tenantId);
+
+    TenantInviteRecord consumeTenantInvite(String inviteCode, String usedBy, long nowEpochMs);
+
+    RefreshTokenRecord createRefreshToken(RefreshTokenRecord token);
+
+    Optional<RefreshTokenRecord> findRefreshToken(String tokenHash);
+
+    RefreshRotationOutcome rotateRefreshToken(String oldTokenHash, RefreshTokenRecord replacement, long nowEpochMs);
+
+    int revokeRefreshToken(String tokenHash, long revokedAt);
+
+    int revokeAllRefreshTokensForUser(String username, long revokedAt);
+
+    int purgeExpiredRefreshTokens(long nowEpochMs);
 }

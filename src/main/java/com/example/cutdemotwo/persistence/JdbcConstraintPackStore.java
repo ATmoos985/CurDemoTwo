@@ -2,6 +2,7 @@ package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,10 +42,12 @@ public final class JdbcConstraintPackStore implements ConstraintPackStore {
 
     @Override
     public List<ConstraintPackDescriptor> listAll() {
+        String tenantId = TenantContext.currentTenantId();
         return List.copyOf(jdbc.query(
                 "SELECT pack_id, name, description, supported_modes_json, pack_json "
-                        + "FROM custom_constraint_pack ORDER BY updated_at DESC, pack_id ASC",
-                (rs, idx) -> mapRow(rs)
+                        + "FROM custom_constraint_pack WHERE tenant_id=? ORDER BY updated_at DESC, pack_id ASC",
+                (rs, idx) -> mapRow(rs),
+                tenantId
         ));
     }
 
@@ -53,10 +56,12 @@ public final class JdbcConstraintPackStore implements ConstraintPackStore {
         if (packId == null || !packId.matches(FileConstraintPackStore.VALID_PACK_ID_PATTERN)) {
             return Optional.empty();
         }
+        String tenantId = TenantContext.currentTenantId();
         List<ConstraintPackDescriptor> rows = jdbc.query(
                 "SELECT pack_id, name, description, supported_modes_json, pack_json "
-                        + "FROM custom_constraint_pack WHERE pack_id=?",
+                        + "FROM custom_constraint_pack WHERE tenant_id=? AND pack_id=?",
                 (rs, idx) -> mapRow(rs),
+                tenantId,
                 packId
         );
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
@@ -69,6 +74,7 @@ public final class JdbcConstraintPackStore implements ConstraintPackStore {
         if (packId == null || !packId.matches(FileConstraintPackStore.VALID_PACK_ID_PATTERN)) {
             throw new IllegalArgumentException("自定义契约包标识不合法");
         }
+        String tenantId = TenantContext.currentTenantId();
         ConstraintPackDescriptor normalized = new ConstraintPackDescriptor(
                 packId, descriptor.name(), descriptor.description(), descriptor.supportedModes(),
                 descriptor.pack(), Boolean.FALSE
@@ -81,15 +87,15 @@ public final class JdbcConstraintPackStore implements ConstraintPackStore {
         return transaction.execute(status -> {
             int updated = jdbc.update(
                     "UPDATE custom_constraint_pack SET name=?, description=?, supported_modes_json=?, "
-                            + "pack_json=?, updated_by=?, updated_at=? WHERE pack_id=?",
+                            + "pack_json=?, updated_by=?, updated_at=? WHERE tenant_id=? AND pack_id=?",
                     normalized.name(), normalized.description(), modesJson, packJson,
-                    cleanActor, now, packId
+                    cleanActor, now, tenantId, packId
             );
             if (updated == 0) {
                 jdbc.update(
-                        "INSERT INTO custom_constraint_pack(pack_id, name, description, supported_modes_json, "
-                                + "pack_json, created_by, created_at, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                        packId, normalized.name(), normalized.description(), modesJson, packJson,
+                        "INSERT INTO custom_constraint_pack(tenant_id, pack_id, name, description, supported_modes_json, "
+                                + "pack_json, created_by, created_at, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        tenantId, packId, normalized.name(), normalized.description(), modesJson, packJson,
                         cleanActor, now, cleanActor, now
                 );
             }
@@ -102,8 +108,9 @@ public final class JdbcConstraintPackStore implements ConstraintPackStore {
         if (packId == null || !packId.matches(FileConstraintPackStore.VALID_PACK_ID_PATTERN)) {
             return false;
         }
+        String tenantId = TenantContext.currentTenantId();
         Integer deleted = transaction.execute(status ->
-                jdbc.update("DELETE FROM custom_constraint_pack WHERE pack_id=?", packId)
+                jdbc.update("DELETE FROM custom_constraint_pack WHERE tenant_id=? AND pack_id=?", tenantId, packId)
         );
         return deleted != null && deleted > 0;
     }

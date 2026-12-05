@@ -5,12 +5,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 请求级认证主体上下文（ThreadLocal）。
  * 由 {@link AuthSecurityFilter} 在进入过滤链前写入，并在 finally 中严格清理，避免线程复用串号。
  */
 public final class AuthContext {
+    public static final String DEFAULT_TENANT_ID = "default";
+    private static final Pattern VALID_TENANT_ID = Pattern.compile("^[a-z0-9][a-z0-9_-]{0,62}$");
+
     public static final String ROLE_ADMIN = "ADMIN";
     public static final String ROLE_PLANNER = "PLANNER";
     public static final String ROLE_OPERATOR = "OPERATOR";
@@ -60,12 +64,12 @@ public final class AuthContext {
 
     public static final Principal LOCAL_PRINCIPAL = new Principal(
             "LOCAL", "本地免登模式", ROLE_ADMIN, List.of(ROLE_ADMIN), false,
-            ACTOR_USER, null, List.of(), null, 0L, true, ALL_PERMISSIONS
+            ACTOR_USER, null, List.of(), null, 0L, true, ALL_PERMISSIONS, DEFAULT_TENANT_ID
     );
 
     public static final Principal MES_INTEGRATION_PRINCIPAL = new Principal(
             "mes-integration", "MES 集成系统", ROLE_ADMIN, List.of(ROLE_ADMIN), true,
-            ACTOR_USER, null, List.of(), null, 0L, true, ALL_PERMISSIONS
+            ACTOR_USER, null, List.of(), null, 0L, true, ALL_PERMISSIONS, DEFAULT_TENANT_ID
     );
 
     public record Principal(
@@ -80,7 +84,8 @@ public final class AuthContext {
             String jti,
             long tokenVersion,
             boolean superAdmin,
-            List<String> permissions
+            List<String> permissions,
+            String tenantId
     ) {
         public Principal(String username, String displayName, String role, List<String> roles, boolean authenticated) {
             this(username, displayName, role, roles, authenticated, ACTOR_USER, null, List.of(), null, 0L);
@@ -110,7 +115,39 @@ public final class AuthContext {
                     jti,
                     tokenVersion,
                     false,
-                    resolveDefaultPermissionsForPrincipal(actorType, role, roles)
+                    resolveDefaultPermissionsForPrincipal(actorType, role, roles),
+                    DEFAULT_TENANT_ID
+            );
+        }
+
+        public Principal(
+                String username,
+                String displayName,
+                String role,
+                List<String> roles,
+                boolean authenticated,
+                String actorType,
+                String agentId,
+                List<String> scopes,
+                String jti,
+                long tokenVersion,
+                boolean superAdmin,
+                List<String> permissions
+        ) {
+            this(
+                    username,
+                    displayName,
+                    role,
+                    roles,
+                    authenticated,
+                    actorType,
+                    agentId,
+                    scopes,
+                    jti,
+                    tokenVersion,
+                    superAdmin,
+                    permissions,
+                    DEFAULT_TENANT_ID
             );
         }
 
@@ -119,6 +156,7 @@ public final class AuthContext {
             actorType = (actorType == null || actorType.isBlank()) ? ACTOR_USER : actorType;
             scopes = scopes == null ? List.of() : List.copyOf(scopes);
             permissions = permissions == null ? List.of() : List.copyOf(permissions);
+            tenantId = normalizeTenantId(tenantId);
         }
 
         public boolean isAgent() {
@@ -300,9 +338,28 @@ public final class AuthContext {
         return principal == null ? null : principal.username();
     }
 
+    public static String normalizeTenantId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_TENANT_ID;
+        }
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_TENANT_ID.matcher(normalized).matches()) {
+            throw new IllegalArgumentException("非法的租户工作区标识：" + raw);
+        }
+        return normalized;
+    }
+
     public static String role() {
         Principal principal = HOLDER.get();
         return principal == null ? null : principal.role();
+    }
+
+    public static String tenantId() {
+        Principal principal = HOLDER.get();
+        if (principal == null || principal.tenantId() == null || principal.tenantId().isBlank()) {
+            return DEFAULT_TENANT_ID;
+        }
+        return principal.tenantId();
     }
 
     public static void clear() {

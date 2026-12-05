@@ -1,0 +1,309 @@
+/* ==========================================================================
+   SaaS Multi-Tenant Workspace Switcher, Onboarding Tabs & Invite Banner
+   严格复用 --cp-* / --ok / --warn / --err / --mono 变量，兼容明暗主题
+   ========================================================================== */
+
+.mp-workspace-wrap {
+  position: relative;
+  flex: none;
+}
+
+.mp-workspace-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px 0 8px;
+  border-radius: var(--cp-radius-sm, 6px);
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.mp-workspace-trigger:hover,
+.mp-workspace-trigger.is-open {
+  border-color: var(--cp-border-strong);
+  background: var(--cp-surface-hover);
+}
+
+.mp-workspace-trigger.is-open .mp-account-caret {
+  transform: rotate(180deg);
+}
+
+.mp-workspace-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cp-accent);
+  flex: none;
+}
+
+.mp-workspace-name {
+  max-width: 144px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.mp-workspace-tier {
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--cp-accent-border);
+  background: var(--cp-accent-soft);
+  color: var(--cp-accent-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.mp-workspace-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 304px;
+  border-radius: var(--cp-radius-ctrl, 8px);
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-surface);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  z-index: 66;
+  overflow: hidden;
+}
+
+.mp-workspace-popover-head {
+  padding: 10px 12px;
+  background: var(--cp-sidebar);
+  border-bottom: 1px solid var(--cp-divider);
+}
+
+.mp-workspace-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cp-ink);
+}
+
+.mp-workspace-head-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--cp-ink-3);
+}
+
+.mp-workspace-list {
+  padding: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mp-workspace-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cp-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.mp-workspace-item:hover:not([disabled]) {
+  background: var(--cp-surface-hover);
+  border-color: var(--cp-border);
+}
+
+.mp-workspace-item.is-active {
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
+}
+
+.mp-workspace-item-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mp-workspace-item-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-workspace-item-meta {
+  font-size: 10.5px;
+  color: var(--cp-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-workspace-item-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mp-workspace-check {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.mp-workspace-state {
+  font-size: 10.5px;
+  color: var(--cp-accent);
+}
+
+.mp-account-popover-tenant {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--cp-ink-2);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mp-account-popover-tenant strong {
+  color: var(--cp-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sec-login-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-subtle);
+}
+
+.sec-login-tab {
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cp-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.sec-login-tab:hover {
+  color: var(--cp-ink);
+}
+
+.sec-login-tab.is-active {
+  background: var(--cp-surface);
+  border-color: var(--cp-border-strong);
+  color: var(--cp-ink);
+}
+
+.sec-industry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sec-industry-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-subtle);
+  color: var(--cp-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.sec-industry-chip:hover {
+  border-color: var(--cp-border-strong);
+}
+
+.sec-industry-chip.is-active {
+  border-color: var(--cp-accent);
+  background: var(--cp-accent-soft);
+}
+
+.sec-industry-chip strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-ink);
+}
+
+.sec-industry-chip span {
+  font-size: 10.5px;
+  color: var(--cp-ink-3);
+}
+
+.sec-invite-banner {
+  border-left: 3px solid var(--cp-accent);
+  background: var(--cp-accent-soft);
+  padding: 10px 12px;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.sec-invite-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .mp-workspace-tier {
+    display: none;
+  }
+  .mp-workspace-name {
+    max-width: 100px;
+  }
+}
+
+@media (max-width: 720px) {
+  .sec-industry-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .mp-workspace-wrap,
+  .mp-workspace-popover {
+    display: none !important;
+  }
+}

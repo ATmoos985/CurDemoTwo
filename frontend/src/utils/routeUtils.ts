@@ -7,6 +7,7 @@ export interface ParsedRoute {
   draftIdQuery: string;
   appendQuery: string;
   redirectQuery: string;
+  inviteQuery?: string;
   rawKey: string;
   redirectTo?: string;
   openDrafts?: boolean;
@@ -63,6 +64,7 @@ export const WORKBENCH_DEFAULT_ROUTE: ParsedRoute = {
   draftIdQuery: '',
   appendQuery: '',
   redirectQuery: '',
+  inviteQuery: '',
   rawKey: 'workbench',
   openDrafts: false,
   rollId: null,
@@ -139,6 +141,7 @@ export function parseHashRoute(hash: string): ParsedRoute {
   const draftIdQuery = sp.get('draftId') || '';
   const appendQuery = sp.get('append') || '';
   const redirectQuery = sp.get('redirect') || '';
+  const inviteQuery = (sp.get('invite') || '').trim();
   const rollQuery = sp.get('roll') || '';
   const openDraftsRaw = (sp.get('openDrafts') || '').trim().toLowerCase();
   const openDrafts = openDraftsRaw === '1' || openDraftsRaw === 'true';
@@ -163,6 +166,7 @@ export function parseHashRoute(hash: string): ParsedRoute {
     draftIdQuery,
     appendQuery,
     redirectQuery,
+    inviteQuery,
     rawKey: clean || 'workbench',
     openDrafts,
     rollId,

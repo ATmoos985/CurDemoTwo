@@ -10,6 +10,7 @@ import './styles/theme-magpie-inventory.css';
 import './styles/theme-magpie-showcase.css';
 import './styles/theme-showcase-benchmark.css';
 import './styles/security-views.css';
+import './styles/tenant-workspace.css';
 import './styles/theme-ai-hub.css';
 import './styles/tokens-dark.css';
 import './styles/theme-magpie-settings.css';

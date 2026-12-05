@@ -19,9 +19,9 @@ import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.business.model.SolveRequest;
 import com.example.cutdemotwo.business.model.SolveResponse;
 import com.example.cutdemotwo.contracts.geometry.Defect;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import com.example.cutdemotwo.persistence.FileInventoryStore;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
-import com.example.cutdemotwo.persistence.InventorySnapshot;
 import com.example.cutdemotwo.persistence.InventoryStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,7 +47,7 @@ import java.util.function.Function;
 @Service
 public class RemnantService implements CuttingStatePort {
 
-    private final InventoryStateKernel kernel;
+    private final TenantKernelRegistry kernels;
     private final RollAndRemnantDomainService rollAndRemnantService;
     private final FactoryDocumentDomainService factoryDocumentService;
     private final CuttingTaskDomainService taskService;
@@ -71,7 +71,9 @@ public class RemnantService implements CuttingStatePort {
             @Autowired(required = false) InventoryTelemetryRecorder telemetry
     ) {
         this(store, seedDemo.isBlank() ? !store.shared() : Boolean.parseBoolean(seedDemo), telemetry);
-        if (seedDemo.isBlank() ? !store.shared() : Boolean.parseBoolean(seedDemo)) prepareOrderDemoInventory();
+        if (seedDemo.isBlank() ? !store.shared() : Boolean.parseBoolean(seedDemo)) {
+            TenantContext.runWithTenant(TenantContext.DEFAULT_TENANT_ID, this::prepareOrderDemoInventory);
+        }
     }
 
     public RemnantService(InventoryStore store, boolean seedDemo) {
@@ -79,19 +81,13 @@ public class RemnantService implements CuttingStatePort {
     }
 
     public RemnantService(InventoryStore store, boolean seedDemo, InventoryTelemetryRecorder telemetry) {
-        this.kernel = new InventoryStateKernel(store, telemetry);
-        this.rollAndRemnantService = new RollAndRemnantDomainService(kernel);
-        this.factoryDocumentService = new FactoryDocumentDomainService(kernel);
-        this.taskService = new CuttingTaskDomainService(kernel);
-        this.executionAndReportService = new CuttingExecutionAndReportService(kernel, () -> this.measurementToleranceMm);
-        if (store.supportsHotColdLoading()) {
-            var hot = store.loadHotSnapshot();
-            if (hot != null) kernel.restoreHot(hot);
-            else if (seedDemo) rollAndRemnantService.seedDefaultDemoData();
-        } else {
-            InventorySnapshot loaded = store.load();
-            if (loaded != null) kernel.restore(loaded);
-            else if (seedDemo) rollAndRemnantService.seedDefaultDemoData();
+        this.kernels = new TenantKernelRegistry(store, telemetry);
+        this.rollAndRemnantService = new RollAndRemnantDomainService(kernels);
+        this.factoryDocumentService = new FactoryDocumentDomainService(kernels);
+        this.taskService = new CuttingTaskDomainService(kernels);
+        this.executionAndReportService = new CuttingExecutionAndReportService(kernels, () -> this.measurementToleranceMm);
+        if (!kernels.isDefaultBootstrapped() && seedDemo) {
+            TenantContext.runWithTenant(TenantContext.DEFAULT_TENANT_ID, rollAndRemnantService::seedDefaultDemoData);
         }
     }
 
@@ -155,13 +151,15 @@ public class RemnantService implements CuttingStatePort {
 
     // ==================== 1. 内核健康、账本、对账与 Outbox ====================
 
-    public List<InventoryEvent> integrationEvents() { return kernel.integrationEvents(); }
+    public List<InventoryEvent> integrationEvents() { return kernels.current().integrationEvents(); }
 
     public long outboxCount() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading() ? kernel.outboxSize : kernel.outbox.size());
     }
 
     public Optional<String> outboxFirstEventId() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? (kernel.outboxStreamHeadId != null ? Optional.of(kernel.outboxStreamHeadId) : kernel.store.findOutboxFirstEventId())
                 : (kernel.outbox.isEmpty() ? Optional.empty() : Optional.of(kernel.outbox.get(0).id())));
@@ -169,6 +167,7 @@ public class RemnantService implements CuttingStatePort {
 
     public Optional<InventoryEvent> outboxBySequence(long sequence) {
         if (sequence < 1) return Optional.empty();
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             if (kernel.store.supportsHotColdLoading()) return kernel.store.findOutboxBySequence(sequence);
             int idx = (int) sequence - 1;
@@ -177,21 +176,22 @@ public class RemnantService implements CuttingStatePort {
     }
 
     public List<InventoryEvent> outboxPage(long after, int limit) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             if (kernel.store.supportsHotColdLoading()) return kernel.store.queryOutboxPage(after, limit);
             return kernel.outbox.stream().filter(e -> e.sequence() > after).limit(limit).toList();
         });
     }
 
-    public Map<String, Object> healthStatus() { return kernel.healthStatus(); }
+    public Map<String, Object> healthStatus() { return kernels.current().healthStatus(); }
 
-    public Map<String, Integer> hotPoolStats() { return kernel.hotPoolStats(); }
+    public Map<String, Integer> hotPoolStats() { return kernels.current().hotPoolStats(); }
 
     public Map<String, Object> inventoryLedger(String aggregateType, String aggregateId, long after, int limit) {
-        return kernel.inventoryLedger(aggregateType, aggregateId, after, limit);
+        return kernels.current().inventoryLedger(aggregateType, aggregateId, after, limit);
     }
 
-    public Map<String, Object> reconcileInventory() { return kernel.reconcileInventory(); }
+    public Map<String, Object> reconcileInventory() { return kernels.current().reconcileInventory(); }
 
     // ==================== 2. 母卷、验疵、演示数据与料头生命周期 ====================
 
@@ -327,7 +327,7 @@ public class RemnantService implements CuttingStatePort {
     public List<Map<String, Object>> taskSummaries() { return taskService.taskSummaries(); }
 
     public Map<String, Object> taskDetail(String id) {
-        return kernel.read(() -> taskService.buildTaskDetail(id, executionAndReportService.executionOrdersInternal(id)));
+        return kernels.current().read(() -> taskService.buildTaskDetail(id, executionAndReportService.executionOrdersInternal(id)));
     }
 
     public CuttingTask saveTask(CuttingTask input) { return taskService.saveTask(input); }
@@ -423,8 +423,9 @@ public class RemnantService implements CuttingStatePort {
 
     @Override
     public <T> T inRead(Function<CuttingStatePort.ReadView, T> query) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
-            TxContext tx = new TxContext(false);
+            TxContext tx = new TxContext(kernel, false);
             try {
                 return query.apply(tx);
             } finally {
@@ -435,8 +436,9 @@ public class RemnantService implements CuttingStatePort {
 
     @Override
     public <T> T inWrite(String eventType, String businessId, String actor, Function<CuttingStatePort.WriteTx, T> command) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate(eventType, businessId, actor, () -> {
-            TxContext tx = new TxContext(true);
+            TxContext tx = new TxContext(kernel, true);
             try {
                 return command.apply(tx);
             } finally {
@@ -453,15 +455,16 @@ public class RemnantService implements CuttingStatePort {
             Function<CuttingStatePort.ReadView, T> replay,
             Function<CuttingStatePort.WriteTx, T> command
     ) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate(eventType, businessId, actor, () -> {
-            TxContext readTx = new TxContext(false);
+            TxContext readTx = new TxContext(kernel, false);
             try {
                 return replay.apply(readTx);
             } finally {
                 readTx.close();
             }
         }, () -> {
-            TxContext tx = new TxContext(true);
+            TxContext tx = new TxContext(kernel, true);
             try {
                 return command.apply(tx);
             } finally {
@@ -472,24 +475,26 @@ public class RemnantService implements CuttingStatePort {
 
     @Override
     public List<DemandTemplate> listTemplatesIndependent() {
-        return kernel.listTemplatesIndependent();
+        return kernels.current().listTemplatesIndependent();
     }
 
     @Override
     public DemandTemplate saveTemplateIndependent(DemandTemplate template) {
-        return kernel.saveTemplateIndependent(template);
+        return kernels.current().saveTemplateIndependent(template);
     }
 
     @Override
     public boolean deleteTemplateIndependent(String id) {
-        return kernel.deleteTemplateIndependent(id);
+        return kernels.current().deleteTemplateIndependent(id);
     }
 
     private final class TxContext implements CuttingStatePort.WriteTx {
+        private final InventoryStateKernel kernel;
         private final boolean writable;
         private boolean active = true;
 
-        private TxContext(boolean writable) {
+        private TxContext(InventoryStateKernel kernel, boolean writable) {
+            this.kernel = kernel;
             this.writable = writable;
         }
 

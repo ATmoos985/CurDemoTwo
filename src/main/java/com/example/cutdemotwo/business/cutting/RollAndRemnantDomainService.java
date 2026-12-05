@@ -26,10 +26,10 @@ import java.util.Set;
  */
 final class RollAndRemnantDomainService {
 
-    private final InventoryStateKernel kernel;
+    private final TenantKernelRegistry kernels;
 
-    RollAndRemnantDomainService(InventoryStateKernel kernel) {
-        this.kernel = kernel;
+    RollAndRemnantDomainService(TenantKernelRegistry kernels) {
+        this.kernels = kernels;
     }
 
     // ==================== 演示库存初始化 ====================
@@ -37,6 +37,7 @@ final class RollAndRemnantDomainService {
     private record DemoMaterial(String fabricCode, String materialModel, double width, double sampleWidth, double sampleLength) {}
 
     Map<String, Integer> initializeDemoInventory() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("DEMO_RECEIPT", null, "SYSTEM_DEMO", () -> {
             if (!kernel.motherRolls.isEmpty() || !kernel.remnantPool.isEmpty() || !kernel.tasks.isEmpty()
                     || !kernel.plans.isEmpty() || !kernel.receipts.isEmpty() || !kernel.executions.isEmpty()
@@ -47,16 +48,16 @@ final class RollAndRemnantDomainService {
                     || !kernel.qualityReleases.isEmpty() || !kernel.inventoryReceipts.isEmpty() || !kernel.materialIssues.isEmpty()) {
                 throw new IllegalArgumentException("当前库已有业务数据，不能创建整套示例材料；请使用已有库存或单独准备演示库");
             }
-            initMotherRolls();
-            initSampleRemnants();
-            appendOrderDemoInventory(orderDemoMaterials());
+            initMotherRolls(kernel);
+            initSampleRemnants(kernel);
+            appendOrderDemoInventory(kernel, orderDemoMaterials(kernel));
             kernel.motherRolls.values().forEach(roll -> roll.setStorageLocation("示例材料（非实物）"));
             kernel.remnantPool.values().forEach(remnant -> remnant.setLocation("示例料头（非实物）"));
             return Map.of("rolls", kernel.motherRolls.size(), "remnants", kernel.remnantPool.size());
         });
     }
 
-    private DemoMaterial[] orderDemoMaterials() {
+    private DemoMaterial[] orderDemoMaterials(InventoryStateKernel kernel) {
         try (var input = new org.springframework.core.io.ClassPathResource("demo/order-materials.json").getInputStream()) {
             return kernel.json.readValue(input, DemoMaterial[].class);
         } catch (java.io.IOException error) {
@@ -65,11 +66,12 @@ final class RollAndRemnantDomainService {
     }
 
     Map<String, Integer> prepareOrderDemoInventory() {
-        var materials = orderDemoMaterials();
-        return kernel.mutate("DEMO_RECEIPT", null, "SYSTEM_DEMO", () -> appendOrderDemoInventory(materials));
+        InventoryStateKernel kernel = kernels.current();
+        var materials = orderDemoMaterials(kernel);
+        return kernel.mutate("DEMO_RECEIPT", null, "SYSTEM_DEMO", () -> appendOrderDemoInventory(kernel, materials));
     }
 
-    private Map<String, Integer> appendOrderDemoInventory(DemoMaterial[] materials) {
+    private Map<String, Integer> appendOrderDemoInventory(InventoryStateKernel kernel, DemoMaterial[] materials) {
         int rollsBefore = kernel.motherRolls.size(), remnantsBefore = kernel.remnantPool.size();
         var examples = new LinkedHashMap<String, double[]>();
         for (var material : materials) {
@@ -113,11 +115,12 @@ final class RollAndRemnantDomainService {
     }
 
     void seedDefaultDemoData() {
-        initMotherRolls();
-        initSampleRemnants();
+        InventoryStateKernel kernel = kernels.current();
+        initMotherRolls(kernel);
+        initSampleRemnants(kernel);
     }
 
-    private void initMotherRolls() {
+    private void initMotherRolls(InventoryStateKernel kernel) {
         MotherRollInfo roll1 = new MotherRollInfo("ROLL-2026-0920", "TC涤棉-B2026", "BAT-202609-A1",
                 "华联高新纺织印染有限公司", "65/35涤棉高密斜纹布", "藏青色 (PANTONE 19-4024)",
                 240.0, "65%涤纶, 35%精梳棉", 2000, 60000, "原料立库 R-01-A03");
@@ -228,7 +231,7 @@ final class RollAndRemnantDomainService {
         kernel.motherRolls.put(real893153.getRollId(), real893153);
     }
 
-    private void initSampleRemnants() {
+    private void initSampleRemnants(InventoryStateKernel kernel) {
         RemnantStock r1 = new RemnantStock("REM-202609-001", 2000, 1600, "库位 A-01-03", "TC涤棉-B2026",
                 "AVAILABLE", "ROLL-2026-0920", false, "完好可用短料 (Word 表1算例)");
         r1.setGeneration(1);
@@ -271,10 +274,11 @@ final class RollAndRemnantDomainService {
     // ==================== 母卷建档、重置、验疵、放行与报废 ====================
 
     boolean resetRoll(String rollId) {
-        return kernel.mutate("DEMO_RESET", rollId, "UNAUTHENTICATED_LOCAL", () -> resetRollInternal(rollId));
+        InventoryStateKernel kernel = kernels.current();
+        return kernel.mutate("DEMO_RESET", rollId, "UNAUTHENTICATED_LOCAL", () -> resetRollInternal(kernel, rollId));
     }
 
-    private boolean resetRollInternal(String rollId) {
+    private boolean resetRollInternal(InventoryStateKernel kernel, String rollId) {
         kernel.ensureMaterialNotReserved("roll", rollId, null);
         List<RemnantStock> derivedRemnants = kernel.store.supportsHotColdLoading()
                 ? kernel.store.listRemnantsBySourceRoll(rollId)
@@ -354,7 +358,8 @@ final class RollAndRemnantDomainService {
     }
 
     List<MotherRollInfo> getMotherRolls() {
-        return kernel.read(() -> attachRemnantStats(
+        InventoryStateKernel kernel = kernels.current();
+        return kernel.read(() -> attachRemnantStats(kernel,
                 kernel.store.supportsHotColdLoading()
                         ? kernel.store.listAllMotherRolls()
                         : new ArrayList<>(kernel.motherRolls.values())
@@ -362,22 +367,24 @@ final class RollAndRemnantDomainService {
     }
 
     List<MotherRollInfo> getActiveMotherRolls() {
-        return kernel.read(() -> attachRemnantStats(new ArrayList<>(kernel.motherRolls.values())));
+        InventoryStateKernel kernel = kernels.current();
+        return kernel.read(() -> attachRemnantStats(kernel, new ArrayList<>(kernel.motherRolls.values())));
     }
 
     List<MotherRollInfo> getMotherRollsPage(int limit, int offset) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             if (kernel.store.supportsHotColdLoading()) {
-                return attachRemnantStats(kernel.store.listMotherRollsPage(limit, offset));
+                return attachRemnantStats(kernel, kernel.store.listMotherRollsPage(limit, offset));
             }
-            List<MotherRollInfo> all = attachRemnantStats(new ArrayList<>(kernel.motherRolls.values()));
+            List<MotherRollInfo> all = attachRemnantStats(kernel, new ArrayList<>(kernel.motherRolls.values()));
             int from = Math.min(offset, all.size());
             int to = Math.min(from + limit, all.size());
             return List.copyOf(all.subList(from, to));
         });
     }
 
-    private List<MotherRollInfo> attachRemnantStats(List<MotherRollInfo> sourceRolls) {
+    private List<MotherRollInfo> attachRemnantStats(InventoryStateKernel kernel, List<MotherRollInfo> sourceRolls) {
         List<MotherRollInfo> list = new ArrayList<>(sourceRolls.size());
         if (kernel.store.supportsHotColdLoading()) {
             Map<String, List<RemnantStock>> byRoll = new HashMap<>();
@@ -402,15 +409,18 @@ final class RollAndRemnantDomainService {
     }
 
     MotherRollInfo getMotherRoll(String rollId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.getMotherRollInternal(rollId));
     }
 
     MotherRollInfo saveOrUpdateMotherRoll(MotherRollInfo roll) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("ROLL_RECEIPT_OR_UPDATE", roll == null ? null : roll.getRollId(), "UNAUTHENTICATED_LOCAL",
                 () -> saveOrUpdateMotherRollInternal(roll));
     }
 
     MotherRollInfo saveOrUpdateMotherRollInternal(MotherRollInfo roll) {
+        InventoryStateKernel kernel = kernels.current();
         if (roll == null || roll.getRollId() == null || roll.getRollId().trim().isEmpty()) {
             throw new IllegalArgumentException("母卷编号 (rollId) 不能为空！");
         }
@@ -498,10 +508,12 @@ final class RollAndRemnantDomainService {
     }
 
     Defect addDefectToRoll(String rollId, Defect defect) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("INSPECTION", rollId, "UNAUTHENTICATED_LOCAL", () -> addDefectToRollInternal(rollId, defect));
     }
 
     MotherRollInfo voidDefect(String rollId, int defectId, String reason) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("DEFECT_VOID", rollId, "UNAUTHENTICATED_LOCAL", () -> {
             MotherRollInfo roll = kernel.findOrLoadRoll(rollId);
             if (roll == null) throw new IllegalArgumentException("未找到母卷，请重新选择");
@@ -523,6 +535,7 @@ final class RollAndRemnantDomainService {
     }
 
     MotherRollInfo createInspectionRoll(MotherRollInfo input) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("ROLL_RECEIPT", input == null ? null : input.getRollId(), "UNAUTHENTICATED_LOCAL", () -> {
             if (input == null || input.getRollId() == null || input.getRollId().isBlank())
                 throw new IllegalArgumentException("请输入母卷编号");
@@ -542,6 +555,7 @@ final class RollAndRemnantDomainService {
     }
 
     MotherRollInfo saveInspection(String rollId, double inputWidth, double inputTotalLength, List<Defect> inputDefects) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("INSPECTION", rollId, "UNAUTHENTICATED_LOCAL", () -> {
             var roll = kernel.findOrLoadRoll(rollId);
             if (roll == null) throw new IllegalArgumentException("未找到母卷，请重新选择");
@@ -575,6 +589,7 @@ final class RollAndRemnantDomainService {
     }
 
     Defect addDefectToRollInternal(String rollId, Defect defect) {
+        InventoryStateKernel kernel = kernels.current();
         kernel.ensureMaterialNotReserved("roll", rollId, null);
         MotherRollInfo roll = kernel.findOrLoadRoll(rollId);
         if (roll == null) {
@@ -603,6 +618,7 @@ final class RollAndRemnantDomainService {
         String operator = InventoryStateKernel.requireText(operatorInput, 100, "请填写 1–100 字操作人");
         String reason = InventoryStateKernel.requireText(reasonInput, 500, "请填写 1–500 字报废原因");
         String targetRollId = rollId.trim();
+        InventoryStateKernel kernel = kernels.current();
 
         MotherRollInfo scrapped = kernel.mutate("ROLL_SCRAP", targetRollId, "DECLARED:" + operator, () -> {
             MotherRollInfo existing = kernel.motherRolls.values().stream()
@@ -653,6 +669,7 @@ final class RollAndRemnantDomainService {
         }
         String inspector = InventoryStateKernel.requireText(inspectorInput, 100, "请填写 1–100 字质检员姓名");
         String eventType = "PASSED".equals(status) ? "ROLL_INSPECTION_PASS" : "ROLL_INSPECTION_FAIL";
+        InventoryStateKernel kernel = kernels.current();
 
         MotherRollInfo updated = kernel.mutate(eventType, targetRollId, "DECLARED:" + inspector, () -> {
             MotherRollInfo roll = kernel.findOrLoadRoll(targetRollId);
@@ -679,10 +696,11 @@ final class RollAndRemnantDomainService {
     // ==================== 料头全生命周期 ====================
 
     boolean scrapRemnant(String id, String reason) {
-        return kernel.mutate("REMNANT_SCRAP", id, "UNAUTHENTICATED_LOCAL", () -> scrapRemnantInternal(id, reason));
+        InventoryStateKernel kernel = kernels.current();
+        return kernel.mutate("REMNANT_SCRAP", id, "UNAUTHENTICATED_LOCAL", () -> scrapRemnantInternal(kernel, id, reason));
     }
 
-    private boolean scrapRemnantInternal(String id, String reason) {
+    private boolean scrapRemnantInternal(InventoryStateKernel kernel, String id, String reason) {
         kernel.ensureMaterialNotReserved("remnant", id, null);
         RemnantStock item = kernel.findOrLoadRemnant(id);
         if (item == null) return false;
@@ -693,28 +711,33 @@ final class RollAndRemnantDomainService {
     }
 
     List<RemnantStock> getAvailableRemnants() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(kernel::getAvailableRemnantsInternal);
     }
 
     List<RemnantStock> getRemnantsByRollId(String rollId) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.getRemnantsByRollIdInternal(rollId));
     }
 
     List<RemnantStock> getAllRemnants() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? kernel.store.listAllRemnants()
                 : new ArrayList<>(kernel.remnantPool.values()));
     }
 
     List<RemnantStock> getActiveAndQuarantinedRemnants() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> new ArrayList<>(kernel.remnantPool.values()));
     }
 
     RemnantStock scanOrGetById(String id) {
-        return kernel.read(() -> scanOrGetByIdInternal(id));
+        InventoryStateKernel kernel = kernels.current();
+        return kernel.read(() -> scanOrGetByIdInternal(kernel, id));
     }
 
-    private RemnantStock scanOrGetByIdInternal(String id) {
+    private RemnantStock scanOrGetByIdInternal(InventoryStateKernel kernel, String id) {
         if (id == null) return null;
         String cleanId = id.trim();
         RemnantStock direct = kernel.remnantPool.get(cleanId);
@@ -731,6 +754,7 @@ final class RollAndRemnantDomainService {
     }
 
     List<RemnantStock> matchRemnants(String rollId, double pieceW, double pieceL, boolean allowRotation) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             List<RemnantStock> candidates = kernel.getRemnantsByRollIdInternal(rollId);
             List<RemnantStock> matched = new ArrayList<>();
@@ -748,11 +772,13 @@ final class RollAndRemnantDomainService {
     }
 
     RemnantStock registerRemnant(RemnantStock item) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("REMNANT_RECEIPT", item == null ? null : item.getId(), "UNAUTHENTICATED_LOCAL",
                 () -> registerRemnantInternal(item));
     }
 
     RemnantStock registerRemnantInternal(RemnantStock item) {
+        InventoryStateKernel kernel = kernels.current();
         if (item == null || !Double.isFinite(item.getWidth()) || !Double.isFinite(item.getLength()) ||
                 item.getWidth() <= 0 || item.getLength() <= 0) throw new IllegalArgumentException("料头宽长必须大于零");
         if (item.getId() == null || item.getId().trim().isEmpty()) {
@@ -773,6 +799,7 @@ final class RollAndRemnantDomainService {
     }
 
     RemnantStock autoRegisterCutRemnant(String rollId, String parentRemnantId, double w, double l, boolean hasDefect, String desc) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("REMNANT_RECEIPT", rollId, "UNAUTHENTICATED_LOCAL", () -> {
             String dateStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMM"));
             String newId = "REM-" + dateStr + "-" + String.format("%03d", kernel.remnantSeq.incrementAndGet());
@@ -792,6 +819,7 @@ final class RollAndRemnantDomainService {
     }
 
     boolean consumeRemnant(String id) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("REMNANT_ISSUE", id, "UNAUTHENTICATED_LOCAL", () -> {
             kernel.ensureMaterialNotReserved("remnant", id, null);
             if (id == null) return false;
@@ -808,6 +836,7 @@ final class RollAndRemnantDomainService {
     }
 
     boolean updateStatus(String id, String status) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("REMNANT_STATUS_ADJUSTMENT", id, "UNAUTHENTICATED_LOCAL", () -> {
             kernel.ensureMaterialNotReserved("remnant", id, null);
             if (id == null) return false;

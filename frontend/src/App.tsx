@@ -1,7 +1,12 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { CuttingWorkbenchPage } from './pages/CuttingWorkbenchPage';
 import { SettingsModal } from './components/SettingsModal';
-import { SettingsTabId, applyThemeToDocument, loadStudioSettings } from './store/studioSettings';
+import {
+  SettingsTabId,
+  applyAppearanceToDocument,
+  applyThemeToDocument,
+  loadStudioSettings
+} from './store/studioSettings';
 import { requestJSON, toast } from './lib/core/util.js';
 import { useStudioSettingsStore, useWorkspaceNavBadges } from './store/selectors';
 import {
@@ -10,7 +15,9 @@ import {
   fetchAuthMe,
   installAuthFetchInterceptor,
   logoutServer,
-  roleDisplayName
+  roleDisplayName,
+  setActiveTenantId,
+  toAuthSessionFromLogin
 } from './utils/authClient';
 import {
   ParsedRoute,
@@ -20,6 +27,7 @@ import {
 } from './utils/routeUtils';
 import { NavCategory, buildNavCategories, getNavItemIconByPage } from './components/navCategories';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
+import { WorkspaceSwitcher } from './components/WorkspaceSwitcher';
 import { AccountMenuDrawer } from './components/AccountMenuDrawer';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { isDemoShowcaseSession } from './utils/rbacPermissions';
@@ -338,6 +346,9 @@ export const App: React.FC = () => {
         if (!location.hash.startsWith('#/login')) {
           window.location.replace(buildLoginHash(location.hash));
         }
+      },
+      onSessionRefreshed: (refreshed) => {
+        setAuth((prev) => toAuthSessionFromLogin(refreshed, prev));
       }
     });
     fetchAuthMe().then((session) => {
@@ -348,6 +359,9 @@ export const App: React.FC = () => {
           window.location.replace(buildLoginHash(location.hash));
         }
       } else {
+        const reloaded = loadStudioSettings();
+        updateStudioSettings(reloaded);
+        applyAppearanceToDocument(reloaded.appearance, reloaded.accentColor);
         refreshHealth();
       }
     });
@@ -373,11 +387,29 @@ export const App: React.FC = () => {
     setAuth(session);
   };
 
+  const syncTenantLocalPreferences = (session: AuthSession) => {
+    setActiveTenantId(session.isGuest ? 'default' : session.tenantId || 'default');
+    const reloaded = loadStudioSettings();
+    updateStudioSettings(reloaded);
+    applyAppearanceToDocument(reloaded.appearance, reloaded.accentColor);
+    const contentRoute =
+      isSettingsLikePage(route.page) || route.page === 'profile' ? lastContentRoute : route;
+    setWorkspaceTabs(
+      loadInitialWorkspaceTabs(
+        contentRoute,
+        canAccessAdminSecurity(session),
+        location.hash,
+        isDemoShowcaseSession(session)
+      )
+    );
+  };
+
   const handleAuthenticated = (session: AuthSession) => {
     const demoSession = isDemoShowcaseSession(session);
     setAuth(session);
     setAuthLoaded(true);
     setAuthNotice('');
+    syncTenantLocalPreferences(session);
     setAuthReloadKey((k) => k + 1);
     if (demoSession) {
       setSettingsOpen(false);
@@ -394,6 +426,17 @@ export const App: React.FC = () => {
     );
   };
 
+  const handleTenantSwitched = (
+    nextSession: AuthSession,
+    summary: { tenantId: string; tenantName: string }
+  ) => {
+    setAuth(nextSession);
+    syncTenantLocalPreferences(nextSession);
+    setAuthReloadKey((k) => k + 1);
+    refreshHealth();
+    toast(`已切换至工作区：${summary.tenantName}`);
+  };
+
   const handleLogout = async () => {
     const wasGuest = Boolean(auth.isGuest);
     await logoutServer();
@@ -408,7 +451,10 @@ export const App: React.FC = () => {
         actorType: 'USER',
         agentId: null,
         scopes: [],
-        isGuest: false
+        isGuest: false,
+        tenantId: 'default',
+        tenantName: undefined,
+        tenants: undefined
       }));
     }
     setAuthNotice(
@@ -609,6 +655,7 @@ export const App: React.FC = () => {
           auth={auth}
           sessionNotice={authNotice}
           redirectHash={route.redirectQuery}
+          inviteCode={route.inviteQuery}
           onAuthenticated={handleAuthenticated}
         />
       </Suspense>
@@ -819,6 +866,14 @@ export const App: React.FC = () => {
             onCloseAll={handleCloseAllTabs}
             renderIcon={getNavItemIconByPage}
           />
+          {!isDemoMode &&
+            (auth.enabled || (Array.isArray(auth.tenants) && auth.tenants.length > 1) || auth.authenticated) && (
+              <WorkspaceSwitcher
+                auth={auth}
+                onTenantSwitched={handleTenantSwitched}
+                onTenantsUpdated={(tenants) => setAuth((prev) => ({ ...prev, tenants }))}
+              />
+            )}
           {!isDemoMode && studioSettings.developerMode && (
             <button
               type="button"

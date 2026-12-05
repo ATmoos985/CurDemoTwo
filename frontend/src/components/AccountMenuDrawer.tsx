@@ -335,6 +335,12 @@ export const AccountMenuDrawer: React.FC<AccountMenuDrawerProps> = ({
                   @{auth.username || 'LOCAL'} · {roleText}
                   {isAgent ? ' · AI AGENT' : ''}
                 </div>
+                {auth.enabled && auth.authenticated && !isGuest && (auth.tenantName || auth.tenantId) && (
+                  <div className="mp-account-popover-tenant">
+                    <span>工作区：</span>
+                    <strong>{auth.tenantName || auth.tenantId}</strong>
+                  </div>
+                )}
                 {auth.enabled && auth.authenticated && !isGuest && (
                   <div className="mp-account-popover-exp num">令牌有效至 {formattedExpiry}</div>
                 )}

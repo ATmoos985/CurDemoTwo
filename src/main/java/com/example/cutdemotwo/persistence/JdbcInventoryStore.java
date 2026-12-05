@@ -4,10 +4,10 @@ import com.example.cutdemotwo.business.model.CuttingPlan;
 import com.example.cutdemotwo.business.model.CuttingTask;
 import com.example.cutdemotwo.business.model.DemandTemplate;
 import com.example.cutdemotwo.business.model.ExecutionOrder;
+import com.example.cutdemotwo.business.model.InventoryBatchImportDocument;
 import com.example.cutdemotwo.business.model.InventoryCount;
 import com.example.cutdemotwo.business.model.InventoryEvent;
 import com.example.cutdemotwo.business.model.InventoryLedgerEntry;
-import com.example.cutdemotwo.business.model.InventoryBatchImportDocument;
 import com.example.cutdemotwo.business.model.InventoryReceiptDocument;
 import com.example.cutdemotwo.business.model.InventoryTransfer;
 import com.example.cutdemotwo.business.model.MaterialIssueDocument;
@@ -15,6 +15,7 @@ import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.QualityReleaseDocument;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,7 +27,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** A revision CAS and all changed aggregate rows commit in the same database transaction. */
+/** A revision CAS and all changed aggregate rows commit in the same database transaction, scoped by tenant_id. */
 public class JdbcInventoryStore implements InventoryStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
@@ -56,8 +57,7 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public boolean supportsHotColdLoading() { return true; }
 
     @Override public Long currentRevision() {
-        List<Long> rows = jdbc.query("SELECT revision FROM cutdemo_revision WHERE id = 1", (rs, idx) -> rs.getLong(1));
-        return rows.isEmpty() ? 0L : rows.get(0);
+        return JdbcTenantRevisionSupport.queryCurrentRevision(jdbc, TenantContext.currentTenantId());
     }
 
     @Override public String healthCheckError() {
@@ -72,28 +72,30 @@ public class JdbcInventoryStore implements InventoryStore {
     @Override public boolean supportsIndependentTemplates() { return true; }
 
     @Override public List<DemandTemplate> loadTemplates() {
-        return readOnlyTransaction.execute(status -> rows("demand_template", DemandTemplate.class));
+        String tenantId = TenantContext.currentTenantId();
+        return readOnlyTransaction.execute(status -> rows("demand_template", DemandTemplate.class, tenantId));
     }
 
     @Override public void upsertTemplate(DemandTemplate template) {
         Objects.requireNonNull(template, "需求模板不能为空");
+        String tenantId = TenantContext.currentTenantId();
         String serialized = json.writeValueAsString(template);
         transaction.executeWithoutResult(status -> {
             lockTemplateWrites();
             int updated = jdbc.update(
-                    "UPDATE demand_template SET dimension = ?, material_model = ?, data_json = ? WHERE id = ?",
-                    template.dimension(), template.materialModel(), serialized, template.id());
+                    "UPDATE demand_template SET dimension = ?, material_model = ?, data_json = ? WHERE tenant_id = ? AND id = ?",
+                    template.dimension(), template.materialModel(), serialized, tenantId, template.id());
             if (updated == 0) {
                 Long nextOrder = jdbc.queryForObject(
-                        "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM demand_template", Long.class);
+                        "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM demand_template WHERE tenant_id = ?", Long.class, tenantId);
                 try {
                     jdbc.update(
-                            "INSERT INTO demand_template (sort_order, dimension, material_model, data_json, id) VALUES (?, ?, ?, ?, ?)",
-                            nextOrder == null ? 0L : nextOrder, template.dimension(), template.materialModel(), serialized, template.id());
+                            "INSERT INTO demand_template (tenant_id, sort_order, dimension, material_model, data_json, id) VALUES (?, ?, ?, ?, ?, ?)",
+                            tenantId, nextOrder == null ? 0L : nextOrder, template.dimension(), template.materialModel(), serialized, template.id());
                 } catch (org.springframework.dao.DuplicateKeyException dup) {
                     jdbc.update(
-                            "UPDATE demand_template SET dimension = ?, material_model = ?, data_json = ? WHERE id = ?",
-                            template.dimension(), template.materialModel(), serialized, template.id());
+                            "UPDATE demand_template SET dimension = ?, material_model = ?, data_json = ? WHERE tenant_id = ? AND id = ?",
+                            template.dimension(), template.materialModel(), serialized, tenantId, template.id());
                 }
             }
         });
@@ -101,9 +103,10 @@ public class JdbcInventoryStore implements InventoryStore {
 
     @Override public boolean deleteTemplate(String id) {
         if (id == null || id.isBlank()) return false;
+        String tenantId = TenantContext.currentTenantId();
         Integer deleted = transaction.execute(status -> {
             lockTemplateWrites();
-            return jdbc.update("DELETE FROM demand_template WHERE id = ?", id.trim());
+            return jdbc.update("DELETE FROM demand_template WHERE tenant_id = ? AND id = ?", tenantId, id.trim());
         });
         return deleted != null && deleted > 0;
     }
@@ -118,190 +121,198 @@ public class JdbcInventoryStore implements InventoryStore {
     }
 
     @Override public InventorySnapshot load() {
+        String tenantId = TenantContext.currentTenantId();
         return readOnlyTransaction.execute(status -> {
-            Map<String, Object> meta = jdbc.queryForMap("SELECT revision, remnant_seq, defect_seq FROM cutdemo_revision WHERE id = 1");
-            long revision = ((Number) meta.get("revision")).longValue();
-            if (revision == 0) return null;
-            List<MotherRollInfo> rolls = rows("mother_roll", MotherRollInfo.class);
-            List<RemnantStock> remnants = rows("remnant_stock", RemnantStock.class);
+            JdbcTenantRevisionSupport.RevisionRow meta = JdbcTenantRevisionSupport.queryRevisionRow(jdbc, tenantId);
+            if (meta.revision() == 0) return null;
+            List<MotherRollInfo> rolls = rows("mother_roll", MotherRollInfo.class, tenantId);
+            List<RemnantStock> remnants = rows("remnant_stock", RemnantStock.class, tenantId);
             Map<String, CuttingTask> tasks = new LinkedHashMap<>();
-            rows("cutting_task", CuttingTask.class).forEach(t -> tasks.put(t.id(), t));
+            rows("cutting_task", CuttingTask.class, tenantId).forEach(t -> tasks.put(t.id(), t));
             Map<String, CuttingPlan> plans = new LinkedHashMap<>();
-            rows("cutting_plan", CuttingPlan.class).forEach(p -> plans.put(p.id(), p));
+            rows("cutting_plan", CuttingPlan.class, tenantId).forEach(p -> plans.put(p.id(), p));
             Map<String, Map<String, Object>> receipts = new LinkedHashMap<>();
-            jdbc.query("SELECT id, data_json FROM cut_report ORDER BY sort_order", rs -> {
+            jdbc.query("SELECT id, data_json FROM cut_report WHERE tenant_id = ? ORDER BY sort_order", rs -> {
                 receipts.put(rs.getString("id"), json.readValue(rs.getString("data_json"), new TypeReference<Map<String, Object>>() {}));
-            });
+            }, tenantId);
             Map<String, ExecutionOrder> executions = new LinkedHashMap<>();
-            rows("execution_order", ExecutionOrder.class).forEach(e -> executions.put(e.id(), e));
+            rows("execution_order", ExecutionOrder.class, tenantId).forEach(e -> executions.put(e.id(), e));
             Map<String, DemandTemplate> templates = new LinkedHashMap<>();
-            rows("demand_template", DemandTemplate.class).forEach(t -> templates.put(t.id(), t));
+            rows("demand_template", DemandTemplate.class, tenantId).forEach(t -> templates.put(t.id(), t));
             Map<String, SchedulingScheme> schemes = new LinkedHashMap<>();
-            rows("scheduling_scheme", SchedulingScheme.class).forEach(s -> schemes.put(s.id(), s));
-            return new InventorySnapshot(rolls, remnants, receipts, ((Number) meta.get("remnant_seq")).intValue(),
-                    ((Number) meta.get("defect_seq")).intValue(), tasks, plans, revision, executions, ledger(), transfers(),
-                    outbox(), counts(), templates, schemes, qualityReleases(), inventoryReceipts(), materialIssues(), batchImports());
+            rows("scheduling_scheme", SchedulingScheme.class, tenantId).forEach(s -> schemes.put(s.id(), s));
+            return new InventorySnapshot(rolls, remnants, receipts, meta.remnantSeq(), meta.defectSeq(), tasks, plans,
+                    meta.revision(), executions, ledger(tenantId), transfers(tenantId), outbox(tenantId), counts(tenantId),
+                    templates, schemes, qualityReleases(tenantId), inventoryReceipts(tenantId), materialIssues(tenantId),
+                    batchImports(tenantId));
         });
     }
 
-    private Map<String, InventoryBatchImportDocument> batchImports() {
+    private Map<String, InventoryBatchImportDocument> batchImports(String tenantId) {
         var result = new LinkedHashMap<String, InventoryBatchImportDocument>();
-        jdbc.query("SELECT id,data_json FROM inventory_batch_import ORDER BY inventory_revision,id", rs -> {
+        jdbc.query("SELECT id,data_json FROM inventory_batch_import WHERE tenant_id = ? ORDER BY inventory_revision,id", rs -> {
             result.put(rs.getString(1), json.readValue(rs.getString(2), InventoryBatchImportDocument.class));
-        });
+        }, tenantId);
         return result;
     }
 
-    private Map<String, QualityReleaseDocument> qualityReleases() {
+    private Map<String, QualityReleaseDocument> qualityReleases(String tenantId) {
         var result = new LinkedHashMap<String, QualityReleaseDocument>();
-        jdbc.query("SELECT id,data_json FROM quality_release_document ORDER BY inventory_revision,id", rs -> {
+        jdbc.query("SELECT id,data_json FROM quality_release_document WHERE tenant_id = ? ORDER BY inventory_revision,id", rs -> {
             result.put(rs.getString(1), json.readValue(rs.getString(2), QualityReleaseDocument.class));
-        });
+        }, tenantId);
         return result;
     }
 
-    private Map<String, InventoryReceiptDocument> inventoryReceipts() {
+    private Map<String, InventoryReceiptDocument> inventoryReceipts(String tenantId) {
         var result = new LinkedHashMap<String, InventoryReceiptDocument>();
-        jdbc.query("SELECT id,data_json FROM inventory_receipt_document ORDER BY inventory_revision,id", rs -> {
+        jdbc.query("SELECT id,data_json FROM inventory_receipt_document WHERE tenant_id = ? ORDER BY inventory_revision,id", rs -> {
             result.put(rs.getString(1), json.readValue(rs.getString(2), InventoryReceiptDocument.class));
-        });
+        }, tenantId);
         return result;
     }
 
-    private Map<String, MaterialIssueDocument> materialIssues() {
+    private Map<String, MaterialIssueDocument> materialIssues(String tenantId) {
         var result = new LinkedHashMap<String, MaterialIssueDocument>();
-        jdbc.query("SELECT id,data_json FROM material_issue_document ORDER BY inventory_revision,id", rs -> {
+        jdbc.query("SELECT id,data_json FROM material_issue_document WHERE tenant_id = ? ORDER BY inventory_revision,id", rs -> {
             result.put(rs.getString(1), json.readValue(rs.getString(2), MaterialIssueDocument.class));
-        });
+        }, tenantId);
         return result;
     }
 
-    private Map<String, InventoryCount> counts() {
+    private Map<String, InventoryCount> counts(String tenantId) {
         var result = new LinkedHashMap<String, InventoryCount>();
-        jdbc.query("SELECT id,data_json FROM inventory_count ORDER BY inventory_revision,id", rs -> {
+        jdbc.query("SELECT id,data_json FROM inventory_count WHERE tenant_id = ? ORDER BY inventory_revision,id", rs -> {
             result.put(rs.getString(1), json.readValue(rs.getString(2), InventoryCount.class));
-        });
+        }, tenantId);
         return result;
     }
 
-    private List<InventoryEvent> outbox() {
-        return jdbc.query("SELECT data_json FROM inventory_outbox ORDER BY event_sequence",
-                (rs, index) -> json.readValue(rs.getString(1), InventoryEvent.class));
+    private List<InventoryEvent> outbox(String tenantId) {
+        return jdbc.query("SELECT data_json FROM inventory_outbox WHERE tenant_id = ? ORDER BY event_sequence",
+                (rs, index) -> json.readValue(rs.getString(1), InventoryEvent.class), tenantId);
     }
 
-    private Map<String, InventoryTransfer> transfers() {
+    private Map<String, InventoryTransfer> transfers(String tenantId) {
         var result = new LinkedHashMap<String, InventoryTransfer>();
-        jdbc.query("SELECT id,data_json FROM inventory_transfer ORDER BY inventory_revision,id", rs -> {
+        jdbc.query("SELECT id,data_json FROM inventory_transfer WHERE tenant_id = ? ORDER BY inventory_revision,id", rs -> {
             result.put(rs.getString(1), json.readValue(rs.getString(2), InventoryTransfer.class));
-        });
+        }, tenantId);
         return result;
     }
 
-    private List<InventoryLedgerEntry> ledger() {
-        return jdbc.query("SELECT data_json FROM inventory_ledger ORDER BY entry_sequence",
-                (rs, index) -> json.readValue(rs.getString(1), InventoryLedgerEntry.class));
+    private List<InventoryLedgerEntry> ledger(String tenantId) {
+        return jdbc.query("SELECT data_json FROM inventory_ledger WHERE tenant_id = ? ORDER BY entry_sequence",
+                (rs, index) -> json.readValue(rs.getString(1), InventoryLedgerEntry.class), tenantId);
     }
 
-    private <T> List<T> rows(String table, Class<T> type) {
-        return jdbc.query("SELECT data_json FROM " + table + " ORDER BY sort_order", (rs, index) -> json.readValue(rs.getString(1), type));
+    private <T> List<T> rows(String table, Class<T> type, String tenantId) {
+        return jdbc.query("SELECT data_json FROM " + table + " WHERE tenant_id = ? ORDER BY sort_order",
+                (rs, index) -> json.readValue(rs.getString(1), type), tenantId);
     }
 
     @Override public long save(InventorySnapshot snapshot) {
+        String tenantId = TenantContext.currentTenantId();
         return Objects.requireNonNull(transaction.execute(status -> {
             boolean importTemplates = snapshot.revision() == 0 && snapshot.templates() != null && !snapshot.templates().isEmpty();
             if (importTemplates) lockTemplateWrites();
-            int changed = jdbc.update("UPDATE cutdemo_revision SET revision = revision + 1, remnant_seq = ?, defect_seq = ? WHERE id = 1 AND revision = ?",
-                    snapshot.remnantSeq(), snapshot.defectSeq(), snapshot.revision());
+            int changed = JdbcTenantRevisionSupport.compareAndIncrementRevision(
+                    jdbc, tenantId, snapshot.remnantSeq(), snapshot.defectSeq(), snapshot.revision());
             if (changed != 1) throw new InventoryConflictException();
-            sync("mother_roll", List.of("material_model", "remaining_mm", "used_mm", "scrap_idempotency_key"), snapshot.rolls(), MotherRollInfo::getRollId,
+            sync(tenantId, "mother_roll", List.of("material_model", "remaining_mm", "used_mm", "scrap_idempotency_key"),
+                    snapshot.rolls(), MotherRollInfo::getRollId,
                     r -> Arrays.asList(r.getRollModel(), r.getCurrentRemainingLength(), r.getUsedLength(), r.getScrapIdempotencyKey()));
-            sync("remnant_stock", List.of("source_roll_id", "parent_remnant_id", "status", "width_mm", "length_mm"), snapshot.remnants(), RemnantStock::getId,
+            sync(tenantId, "remnant_stock", List.of("source_roll_id", "parent_remnant_id", "status", "width_mm", "length_mm"),
+                    snapshot.remnants(), RemnantStock::getId,
                     r -> Arrays.asList(r.getSourceRollId(), r.getParentRemnantId(), r.getStatus(), r.getWidth(), r.getLength()));
-            sync("cutting_task", List.of("revision", "material_model", "external_ref", "replenish_idempotency_key"), values(snapshot.tasks()), CuttingTask::id,
+            sync(tenantId, "cutting_task", List.of("revision", "material_model", "external_ref", "replenish_idempotency_key"),
+                    values(snapshot.tasks()), CuttingTask::id,
                     t -> Arrays.asList(t.revision(), t.materialModel(), t.externalRef(), t.replenishIdempotencyKey()));
-            sync("cutting_plan", List.of("task_id", "status"), values(snapshot.plans()), CuttingPlan::id,
+            sync(tenantId, "cutting_plan", List.of("task_id", "status"), values(snapshot.plans()), CuttingPlan::id,
                     p -> Arrays.asList(p.request().getTaskId(), p.status()));
-            sync("cut_report", List.of("task_id", "roll_id", "source_remnant_id", "status"), values(snapshot.receipts()), r -> r.get("planId").toString(),
+            sync(tenantId, "cut_report", List.of("task_id", "roll_id", "source_remnant_id", "status"),
+                    values(snapshot.receipts()), r -> r.get("planId").toString(),
                     r -> Arrays.asList(r.get("taskId"), r.get("rollId"), r.get("sourceRemnantId"), r.getOrDefault("status", "CONFIRMED")));
             for (var receipt : values(snapshot.receipts())) {
                 coldQueries.maintainCutReportLinks(receipt.get("planId").toString(), receipt);
             }
-            sync("execution_order", List.of("idempotency_key", "plan_id", "task_id", "material_type", "material_id", "state", "version", "expires_at"),
+            coldQueries.pruneOrphanedCutReportLinks();
+            sync(tenantId, "execution_order", List.of("idempotency_key", "plan_id", "task_id", "material_type", "material_id", "state", "version", "expires_at"),
                     values(snapshot.executions()), ExecutionOrder::id,
                     e -> Arrays.asList(e.idempotencyKey(), e.planId(), e.taskId(), e.materialType(), e.materialId(), e.state(), e.version(), e.expiresAt()));
             if (importTemplates) {
-                sync("demand_template", List.of("dimension", "material_model"),
+                sync(tenantId, "demand_template", List.of("dimension", "material_model"),
                         values(snapshot.templates()), DemandTemplate::id,
                         t -> Arrays.asList(t.dimension(), t.materialModel()));
             }
-            sync("scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension", "idempotency_key", "mes_receipt_no"),
+            sync(tenantId, "scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension", "idempotency_key", "mes_receipt_no"),
                     values(snapshot.schemes()), SchedulingScheme::id,
                     s -> Arrays.asList(s.taskId(), s.rollId(), s.state(), s.dimension(), s.idempotencyKey(), s.mesReceiptNo()));
             for (var scheme : values(snapshot.schemes())) {
                 coldQueries.maintainSchemeLinks(scheme.id(), scheme);
             }
             coldQueries.pruneOrphanedSchemeLinks();
-            var posted = transfers();
+            var posted = transfers(tenantId);
             InventoryTransfer.requireAppendOnly(posted, snapshot.transfers());
             for (var document : snapshot.transfers().values()) {
                 if (!posted.containsKey(document.id())) {
-                    jdbc.update("INSERT INTO inventory_transfer (id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?)",
-                            document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                    jdbc.update("INSERT INTO inventory_transfer (tenant_id,id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?)",
+                            tenantId, document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
                     coldQueries.maintainTransferLinks(document);
                 }
             }
-            var counted = counts();
+            var counted = counts(tenantId);
             InventoryCount.requireAppendOnly(counted, snapshot.counts());
             for (var document : snapshot.counts().values()) {
                 if (!counted.containsKey(document.id())) {
-                    jdbc.update("INSERT INTO inventory_count (id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?)",
-                            document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                    jdbc.update("INSERT INTO inventory_count (tenant_id,id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?)",
+                            tenantId, document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
                     coldQueries.maintainCountLinks(document);
                 }
             }
-            var released = qualityReleases();
+            var released = qualityReleases(tenantId);
             QualityReleaseDocument.requireAppendOnly(released, snapshot.qualityReleases());
             for (var document : snapshot.qualityReleases().values()) {
                 if (!released.containsKey(document.id()))
-                    jdbc.update("INSERT INTO quality_release_document (id,idempotency_key,remnant_id,decision,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?)",
-                            document.id(), document.idempotencyKey(), document.remnantId(), document.decision(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                    jdbc.update("INSERT INTO quality_release_document (tenant_id,id,idempotency_key,remnant_id,decision,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
+                            tenantId, document.id(), document.idempotencyKey(), document.remnantId(), document.decision(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
             }
-            var invReceipts = inventoryReceipts();
+            var invReceipts = inventoryReceipts(tenantId);
             InventoryReceiptDocument.requireAppendOnly(invReceipts, snapshot.inventoryReceipts());
             for (var document : snapshot.inventoryReceipts().values()) {
                 if (!invReceipts.containsKey(document.id())) {
-                    jdbc.update("INSERT INTO inventory_receipt_document (id,idempotency_key,supplier_name,delivery_note_no,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?)",
-                            document.id(), document.idempotencyKey(), document.supplierName(), document.deliveryNoteNo(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                    jdbc.update("INSERT INTO inventory_receipt_document (tenant_id,id,idempotency_key,supplier_name,delivery_note_no,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
+                            tenantId, document.id(), document.idempotencyKey(), document.supplierName(), document.deliveryNoteNo(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
                     coldQueries.maintainReceiptLinks(document);
                 }
             }
-            var matIssues = materialIssues();
+            var matIssues = materialIssues(tenantId);
             MaterialIssueDocument.requireAppendOnly(matIssues, snapshot.materialIssues());
             for (var document : snapshot.materialIssues().values()) {
                 if (!matIssues.containsKey(document.id()))
-                    jdbc.update("INSERT INTO material_issue_document (id,idempotency_key,direction,roll_id,machine_id,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
-                            document.id(), document.idempotencyKey(), document.direction(), document.rollId(), document.machineId(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                    jdbc.update("INSERT INTO material_issue_document (tenant_id,id,idempotency_key,direction,roll_id,machine_id,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?,?)",
+                            tenantId, document.id(), document.idempotencyKey(), document.direction(), document.rollId(), document.machineId(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
             }
-            var existingBatchImports = batchImports();
+            var existingBatchImports = batchImports(tenantId);
             InventoryBatchImportDocument.requireAppendOnly(existingBatchImports, snapshot.batchImports());
             for (var document : snapshot.batchImports().values()) {
                 if (!existingBatchImports.containsKey(document.id())) {
-                    jdbc.update("INSERT INTO inventory_batch_import (id,import_type,idempotency_key,request_hash,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?)",
-                            document.id(), document.importType(), document.idempotencyKey(), document.requestHash(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                    jdbc.update("INSERT INTO inventory_batch_import (tenant_id,id,import_type,idempotency_key,request_hash,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
+                            tenantId, document.id(), document.importType(), document.idempotencyKey(), document.requestHash(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
                 }
             }
-            var previous = ledger();
+            var previous = ledger(tenantId);
             InventoryLedgerEntry.requireAppendOnly(previous, snapshot.ledger());
             for (var entry : snapshot.ledger().subList(previous.size(), snapshot.ledger().size())) {
-                jdbc.update("INSERT INTO inventory_ledger (id,entry_sequence,transaction_id,event_type,aggregate_type,aggregate_id,occurred_at,data_json) VALUES (?,?,?,?,?,?,?,?)",
-                        entry.id(), entry.sequence(), entry.transactionId(), entry.eventType(), entry.aggregateType(), entry.aggregateId(),
+                jdbc.update("INSERT INTO inventory_ledger (tenant_id,id,entry_sequence,transaction_id,event_type,aggregate_type,aggregate_id,occurred_at,data_json) VALUES (?,?,?,?,?,?,?,?,?)",
+                        tenantId, entry.id(), entry.sequence(), entry.transactionId(), entry.eventType(), entry.aggregateType(), entry.aggregateId(),
                         entry.occurredAt(), json.writeValueAsString(entry));
             }
-            var events = outbox();
+            var events = outbox(tenantId);
             InventoryEvent.requireAppendOnly(events, snapshot.outbox());
             for (var event : snapshot.outbox().subList(events.size(), snapshot.outbox().size()))
-                jdbc.update("INSERT INTO inventory_outbox (id,event_sequence,inventory_revision,data_json) VALUES (?,?,?,?)",
-                        event.id(), event.sequence(), event.inventoryRevision(), json.writeValueAsString(event));
+                jdbc.update("INSERT INTO inventory_outbox (tenant_id,id,event_sequence,inventory_revision,data_json) VALUES (?,?,?,?,?)",
+                        tenantId, event.id(), event.sequence(), event.inventoryRevision(), json.writeValueAsString(event));
             return snapshot.revision() + 1;
         }));
     }
@@ -312,25 +323,25 @@ public class JdbcInventoryStore implements InventoryStore {
         if (delta == null || delta.expectedRevision() == 0) {
             return save(fullSnapshotSupplier.get());
         }
+        String tenantId = TenantContext.currentTenantId();
         return Objects.requireNonNull(transaction.execute(status -> {
-            int changed = jdbc.update(
-                    "UPDATE cutdemo_revision SET revision = revision + 1, remnant_seq = ?, defect_seq = ? WHERE id = 1 AND revision = ?",
-                    delta.remnantSeq(), delta.defectSeq(), delta.expectedRevision());
+            int changed = JdbcTenantRevisionSupport.compareAndIncrementRevision(
+                    jdbc, tenantId, delta.remnantSeq(), delta.defectSeq(), delta.expectedRevision());
             if (changed != 1) throw new InventoryConflictException();
 
-            applyTableDelta("mother_roll", List.of("material_model", "remaining_mm", "used_mm", "scrap_idempotency_key"),
+            applyTableDelta(tenantId, "mother_roll", List.of("material_model", "remaining_mm", "used_mm", "scrap_idempotency_key"),
                     delta.upsertedRolls(), delta.deletedRollIds(),
                     r -> Arrays.asList(r.getRollModel(), r.getCurrentRemainingLength(), r.getUsedLength(), r.getScrapIdempotencyKey()));
-            applyTableDelta("remnant_stock", List.of("source_roll_id", "parent_remnant_id", "status", "width_mm", "length_mm"),
+            applyTableDelta(tenantId, "remnant_stock", List.of("source_roll_id", "parent_remnant_id", "status", "width_mm", "length_mm"),
                     delta.upsertedRemnants(), delta.deletedRemnantIds(),
                     r -> Arrays.asList(r.getSourceRollId(), r.getParentRemnantId(), r.getStatus(), r.getWidth(), r.getLength()));
-            applyTableDelta("cutting_task", List.of("revision", "material_model", "external_ref", "replenish_idempotency_key"),
+            applyTableDelta(tenantId, "cutting_task", List.of("revision", "material_model", "external_ref", "replenish_idempotency_key"),
                     delta.upsertedTasks(), delta.deletedTaskIds(),
                     t -> Arrays.asList(t.revision(), t.materialModel(), t.externalRef(), t.replenishIdempotencyKey()));
-            applyTableDelta("cutting_plan", List.of("task_id", "status"),
+            applyTableDelta(tenantId, "cutting_plan", List.of("task_id", "status"),
                     delta.upsertedPlans(), delta.deletedPlanIds(),
                     p -> Arrays.asList(p.request().getTaskId(), p.status()));
-            applyTableDelta("cut_report", List.of("task_id", "roll_id", "source_remnant_id", "status"),
+            applyTableDelta(tenantId, "cut_report", List.of("task_id", "roll_id", "source_remnant_id", "status"),
                     delta.upsertedReceipts(), delta.deletedReceiptIds(),
                     r -> Arrays.asList(r.get("taskId"), r.get("rollId"), r.get("sourceRemnantId"), r.getOrDefault("status", "CONFIRMED")));
             if (delta.upsertedReceipts() != null) {
@@ -340,13 +351,13 @@ public class JdbcInventoryStore implements InventoryStore {
             }
             if (delta.deletedReceiptIds() != null) {
                 for (String deletedId : delta.deletedReceiptIds()) {
-                    jdbc.update("DELETE FROM cut_report_task_link WHERE report_id = ?", deletedId);
+                    jdbc.update("DELETE FROM cut_report_task_link WHERE tenant_id = ? AND report_id = ?", tenantId, deletedId);
                 }
             }
-            applyTableDelta("execution_order", List.of("idempotency_key", "plan_id", "task_id", "material_type", "material_id", "state", "version", "expires_at"),
+            applyTableDelta(tenantId, "execution_order", List.of("idempotency_key", "plan_id", "task_id", "material_type", "material_id", "state", "version", "expires_at"),
                     delta.upsertedExecutions(), delta.deletedExecutionIds(),
                     e -> Arrays.asList(e.idempotencyKey(), e.planId(), e.taskId(), e.materialType(), e.materialId(), e.state(), e.version(), e.expiresAt()));
-            applyTableDelta("scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension", "idempotency_key", "mes_receipt_no"),
+            applyTableDelta(tenantId, "scheduling_scheme", List.of("task_id", "roll_id", "state", "dimension", "idempotency_key", "mes_receipt_no"),
                     delta.upsertedSchemes(), delta.deletedSchemeIds(),
                     s -> Arrays.asList(s.taskId(), s.rollId(), s.state(), s.dimension(), s.idempotencyKey(), s.mesReceiptNo()));
             if (delta.upsertedSchemes() != null) {
@@ -361,35 +372,36 @@ public class JdbcInventoryStore implements InventoryStore {
             }
 
             for (var document : delta.appendedTransfers()) {
-                jdbc.update("INSERT INTO inventory_transfer (id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?)",
-                        document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                jdbc.update("INSERT INTO inventory_transfer (tenant_id,id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?)",
+                        tenantId, document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
                 coldQueries.maintainTransferLinks(document);
             }
             for (var document : delta.appendedCounts()) {
-                jdbc.update("INSERT INTO inventory_count (id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?)",
-                        document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                jdbc.update("INSERT INTO inventory_count (tenant_id,id,idempotency_key,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?)",
+                        tenantId, document.id(), document.idempotencyKey(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
                 coldQueries.maintainCountLinks(document);
             }
             for (var document : delta.appendedQualityReleases()) {
-                jdbc.update("INSERT INTO quality_release_document (id,idempotency_key,remnant_id,decision,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?)",
-                        document.id(), document.idempotencyKey(), document.remnantId(), document.decision(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                jdbc.update("INSERT INTO quality_release_document (tenant_id,id,idempotency_key,remnant_id,decision,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
+                        tenantId, document.id(), document.idempotencyKey(), document.remnantId(), document.decision(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
             }
             for (var document : delta.appendedInventoryReceipts()) {
-                jdbc.update("INSERT INTO inventory_receipt_document (id,idempotency_key,supplier_name,delivery_note_no,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?)",
-                        document.id(), document.idempotencyKey(), document.supplierName(), document.deliveryNoteNo(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                jdbc.update("INSERT INTO inventory_receipt_document (tenant_id,id,idempotency_key,supplier_name,delivery_note_no,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
+                        tenantId, document.id(), document.idempotencyKey(), document.supplierName(), document.deliveryNoteNo(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
                 coldQueries.maintainReceiptLinks(document);
             }
             for (var document : delta.appendedMaterialIssues()) {
-                jdbc.update("INSERT INTO material_issue_document (id,idempotency_key,direction,roll_id,machine_id,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
-                        document.id(), document.idempotencyKey(), document.direction(), document.rollId(), document.machineId(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                jdbc.update("INSERT INTO material_issue_document (tenant_id,id,idempotency_key,direction,roll_id,machine_id,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?,?)",
+                        tenantId, document.id(), document.idempotencyKey(), document.direction(), document.rollId(), document.machineId(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
             }
             for (var document : delta.appendedBatchImports()) {
-                jdbc.update("INSERT INTO inventory_batch_import (id,import_type,idempotency_key,request_hash,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?)",
-                        document.id(), document.importType(), document.idempotencyKey(), document.requestHash(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
+                jdbc.update("INSERT INTO inventory_batch_import (tenant_id,id,import_type,idempotency_key,request_hash,posted_at,inventory_revision,data_json) VALUES (?,?,?,?,?,?,?,?)",
+                        tenantId, document.id(), document.importType(), document.idempotencyKey(), document.requestHash(), document.postedAt(), document.inventoryRevision(), json.writeValueAsString(document));
             }
 
             if (!delta.appendedLedger().isEmpty()) {
-                Long maxSeq = jdbc.queryForObject("SELECT COALESCE(MAX(entry_sequence), 0) FROM inventory_ledger", Long.class);
+                Long maxSeq = jdbc.queryForObject(
+                        "SELECT COALESCE(MAX(entry_sequence), 0) FROM inventory_ledger WHERE tenant_id = ?", Long.class, tenantId);
                 long expectedSeq = maxSeq == null ? 0L : maxSeq;
                 if (expectedSeq != delta.priorLedgerSize()) {
                     throw new IllegalStateException("库存账本尾序号不一致，拒绝增量记账");
@@ -398,14 +410,15 @@ public class JdbcInventoryStore implements InventoryStore {
                     if (entry.sequence() != ++expectedSeq) {
                         throw new IllegalStateException("库存账本新增条目序号不连续");
                     }
-                    jdbc.update("INSERT INTO inventory_ledger (id,entry_sequence,transaction_id,event_type,aggregate_type,aggregate_id,occurred_at,data_json) VALUES (?,?,?,?,?,?,?,?)",
-                            entry.id(), entry.sequence(), entry.transactionId(), entry.eventType(), entry.aggregateType(), entry.aggregateId(),
+                    jdbc.update("INSERT INTO inventory_ledger (tenant_id,id,entry_sequence,transaction_id,event_type,aggregate_type,aggregate_id,occurred_at,data_json) VALUES (?,?,?,?,?,?,?,?,?)",
+                            tenantId, entry.id(), entry.sequence(), entry.transactionId(), entry.eventType(), entry.aggregateType(), entry.aggregateId(),
                             entry.occurredAt(), json.writeValueAsString(entry));
                 }
             }
 
             if (!delta.appendedOutbox().isEmpty()) {
-                Long maxSeq = jdbc.queryForObject("SELECT COALESCE(MAX(event_sequence), 0) FROM inventory_outbox", Long.class);
+                Long maxSeq = jdbc.queryForObject(
+                        "SELECT COALESCE(MAX(event_sequence), 0) FROM inventory_outbox WHERE tenant_id = ?", Long.class, tenantId);
                 long expectedSeq = maxSeq == null ? 0L : maxSeq;
                 if (expectedSeq != delta.priorOutboxSize()) {
                     throw new IllegalStateException("集成事件尾序号不一致，拒绝增量写入");
@@ -416,8 +429,8 @@ public class JdbcInventoryStore implements InventoryStore {
                                 || "MIGRATION_OPENING".equals(e.eventType()))) {
                         throw new IllegalStateException("集成事件身份、序号或事务范围无效");
                     }
-                    jdbc.update("INSERT INTO inventory_outbox (id,event_sequence,inventory_revision,data_json) VALUES (?,?,?,?)",
-                            event.id(), event.sequence(), event.inventoryRevision(), json.writeValueAsString(event));
+                    jdbc.update("INSERT INTO inventory_outbox (tenant_id,id,event_sequence,inventory_revision,data_json) VALUES (?,?,?,?,?)",
+                            tenantId, event.id(), event.sequence(), event.inventoryRevision(), json.writeValueAsString(event));
                 }
             }
             return delta.expectedRevision() + 1;
@@ -425,7 +438,7 @@ public class JdbcInventoryStore implements InventoryStore {
     }
 
     private <T> void applyTableDelta(
-            String table, List<String> columns, List<InventoryDelta.IndexedItem<T>> upserts,
+            String tenantId, String table, List<String> columns, List<InventoryDelta.IndexedItem<T>> upserts,
             List<String> deletedIds, Function<T, List<Object>> fields
     ) {
         if ((upserts == null || upserts.isEmpty()) && (deletedIds == null || deletedIds.isEmpty())) {
@@ -433,7 +446,7 @@ public class JdbcInventoryStore implements InventoryStore {
         }
         if (deletedIds != null) {
             for (String removed : deletedIds) {
-                jdbc.update("DELETE FROM " + table + " WHERE id = ?", removed);
+                jdbc.update("DELETE FROM " + table + " WHERE tenant_id = ? AND id = ?", tenantId, removed);
             }
         }
         if (upserts == null || upserts.isEmpty()) {
@@ -442,14 +455,17 @@ public class JdbcInventoryStore implements InventoryStore {
         List<String> allColumns = new ArrayList<>(List.of("sort_order"));
         allColumns.addAll(columns);
         allColumns.add("data_json");
-        String update = "UPDATE " + table + " SET " + String.join(", ", allColumns.stream().map(c -> c + " = ?").toList()) + " WHERE id = ?";
-        String insert = "INSERT INTO " + table + " (" + String.join(", ", allColumns) + ", id) VALUES (" + String.join(", ", Collections.nCopies(allColumns.size() + 1, "?")) + ")";
+        String update = "UPDATE " + table + " SET " + String.join(", ", allColumns.stream().map(c -> c + " = ?").toList())
+                + " WHERE tenant_id = ? AND id = ?";
+        String insert = "INSERT INTO " + table + " (" + String.join(", ", allColumns) + ", tenant_id, id) VALUES ("
+                + String.join(", ", Collections.nCopies(allColumns.size() + 2, "?")) + ")";
         for (InventoryDelta.IndexedItem<T> item : upserts) {
             String serialized = json.writeValueAsString(item.value());
             List<Object> args = new ArrayList<>();
             args.add(item.sortOrder());
             args.addAll(fields.apply(item.value()));
             args.add(serialized);
+            args.add(tenantId);
             args.add(item.id());
             int updated = jdbc.update(update, args.toArray());
             if (updated == 0) {
@@ -458,24 +474,32 @@ public class JdbcInventoryStore implements InventoryStore {
         }
     }
 
-    private <T> void sync(String table, List<String> columns, Collection<T> items, Function<T, String> key, Function<T, List<Object>> fields) {
+    private <T> void sync(
+            String tenantId, String table, List<String> columns, Collection<T> items,
+            Function<T, String> key, Function<T, List<Object>> fields
+    ) {
         Map<String, String> existing = new HashMap<>();
         Map<String, Long> order = new HashMap<>();
-        jdbc.query("SELECT id, sort_order, data_json FROM " + table, rs -> {
+        jdbc.query("SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ?", rs -> {
             existing.put(rs.getString(1), rs.getString(3)); order.put(rs.getString(1), rs.getLong(2));
-        });
+        }, tenantId);
         List<String> allColumns = new ArrayList<>(List.of("sort_order")); allColumns.addAll(columns); allColumns.add("data_json");
-        String update = "UPDATE " + table + " SET " + String.join(", ", allColumns.stream().map(c -> c + " = ?").toList()) + " WHERE id = ?";
-        String insert = "INSERT INTO " + table + " (" + String.join(", ", allColumns) + ", id) VALUES (" + String.join(", ", Collections.nCopies(allColumns.size() + 1, "?")) + ")";
+        String update = "UPDATE " + table + " SET " + String.join(", ", allColumns.stream().map(c -> c + " = ?").toList())
+                + " WHERE tenant_id = ? AND id = ?";
+        String insert = "INSERT INTO " + table + " (" + String.join(", ", allColumns) + ", tenant_id, id) VALUES ("
+                + String.join(", ", Collections.nCopies(allColumns.size() + 2, "?")) + ")";
         long index = 0;
         for (T item : items) {
             String id = key.apply(item); String serialized = json.writeValueAsString(item);
             String previous = existing.remove(id);
             if (serialized.equals(previous) && Objects.equals(order.get(id), index)) { index++; continue; }
-            List<Object> args = new ArrayList<>(); args.add(index++); args.addAll(fields.apply(item)); args.add(serialized); args.add(id);
+            List<Object> args = new ArrayList<>();
+            args.add(index++); args.addAll(fields.apply(item)); args.add(serialized); args.add(tenantId); args.add(id);
             jdbc.update(previous == null ? insert : update, args.toArray());
         }
-        for (String removed : existing.keySet()) jdbc.update("DELETE FROM " + table + " WHERE id = ?", removed);
+        for (String removed : existing.keySet()) {
+            jdbc.update("DELETE FROM " + table + " WHERE tenant_id = ? AND id = ?", tenantId, removed);
+        }
     }
 
     // ==================== 热冷按需分页/点查/流式端口实现 ====================

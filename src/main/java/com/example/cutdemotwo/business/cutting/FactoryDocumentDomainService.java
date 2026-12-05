@@ -30,10 +30,10 @@ import java.util.UUID;
  */
 final class FactoryDocumentDomainService {
 
-    private final InventoryStateKernel kernel;
+    private final TenantKernelRegistry kernels;
 
-    FactoryDocumentDomainService(InventoryStateKernel kernel) {
-        this.kernel = kernel;
+    FactoryDocumentDomainService(TenantKernelRegistry kernels) {
+        this.kernels = kernels;
     }
 
     record ReceiptRollLineInput(
@@ -54,24 +54,25 @@ final class FactoryDocumentDomainService {
     // ==================== 移库单 ====================
 
     Map<String, Object> transferOptions() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             var materials = new ArrayList<Map<String, Object>>();
             for (var roll : kernel.motherRolls.values())
-                materials.add(transferOption("roll", roll.getRollId(), roll.getStorageLocation(), roll.getRollModel()));
+                materials.add(transferOption(kernel, "roll", roll.getRollId(), roll.getStorageLocation(), roll.getRollModel()));
             for (var remnant : kernel.remnantPool.values())
-                materials.add(transferOption("remnant", remnant.getId(), remnant.getLocation(), remnant.getMaterialBatch()));
+                materials.add(transferOption(kernel, "remnant", remnant.getId(), remnant.getLocation(), remnant.getMaterialBatch()));
             materials.sort(Comparator.comparing(row -> row.get("type") + "/" + row.get("id")));
             return Map.of("revision", kernel.revision, "materials", materials);
         });
     }
 
-    private Map<String, Object> transferOption(String type, String id, String location, String model) {
-        String reason = transferBlock(type, id);
+    private Map<String, Object> transferOption(InventoryStateKernel kernel, String type, String id, String location, String model) {
+        String reason = transferBlock(kernel, type, id);
         return Map.of("type", type, "id", id, "location", Objects.toString(location, ""), "materialModel", Objects.toString(model, ""),
                 "allowed", reason.isEmpty(), "reason", reason);
     }
 
-    private String transferBlock(String type, String id) {
+    private String transferBlock(InventoryStateKernel kernel, String type, String id) {
         if ("roll".equals(type)) {
             var roll = kernel.findOrLoadRoll(id);
             if (roll == null) return "母卷不存在";
@@ -94,6 +95,7 @@ final class FactoryDocumentDomainService {
     }
 
     List<InventoryTransfer> inventoryTransfers(int limit, int offset) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? kernel.store.listTransfers(limit, offset)
                 : kernel.transfers.values().stream()
@@ -109,6 +111,7 @@ final class FactoryDocumentDomainService {
                 || command.materials() == null || command.materials().isEmpty() || command.materials().size() > 100)
             throw new IllegalArgumentException("请填写有效库存版本、目标库位、移库原因、经办人和 1–100 项材料");
         String documentId = UUID.randomUUID().toString();
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("INVENTORY_TRANSFER", documentId, "DECLARED:" + command.operator(), () -> {
             InventoryTransfer previous = kernel.transfers.values().stream()
                     .filter(t -> t.idempotencyKey().equals(key)).findFirst()
@@ -125,7 +128,7 @@ final class FactoryDocumentDomainService {
                 if (material == null || material.id() == null || material.id().isBlank() || material.type() == null)
                     throw new IllegalArgumentException("材料类型和编号不能为空");
                 if (!identities.add(material.type() + "/" + material.id())) throw new IllegalArgumentException("同一材料不能重复移库");
-                String blocked = transferBlock(material.type(), material.id());
+                String blocked = transferBlock(kernel, material.type(), material.id());
                 if (!blocked.isEmpty()) throw new InventoryConflictException(material.id() + "：" + blocked);
                 String old = "roll".equals(material.type())
                         ? kernel.findOrLoadRoll(material.id()).getStorageLocation()
@@ -150,6 +153,7 @@ final class FactoryDocumentDomainService {
     }
 
     List<InventoryCount> inventoryCounts(int limit, int offset) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? kernel.store.listCounts(limit, offset)
                 : kernel.counts.values().stream()
@@ -157,7 +161,7 @@ final class FactoryDocumentDomainService {
                 .skip(offset).limit(limit).toList());
     }
 
-    private String countBlock(String type, String id) {
+    private String countBlock(InventoryStateKernel kernel, String type, String id) {
         if ("roll".equals(type)) {
             var r = kernel.findOrLoadRoll(id);
             if (r == null) return "母卷不存在";
@@ -175,20 +179,21 @@ final class FactoryDocumentDomainService {
     }
 
     Map<String, Object> countOptions() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             var materials = new ArrayList<Map<String, Object>>();
             for (var r : kernel.motherRolls.values())
-                materials.add(countOption("roll", r.getRollId(), r.getWidth(), r.getCurrentRemainingLength(),
+                materials.add(countOption(kernel, "roll", r.getRollId(), r.getWidth(), r.getCurrentRemainingLength(),
                         r.getInspectionStatus(), r.getStorageLocation(), r.getRollModel()));
             for (var r : kernel.remnantPool.values())
-                materials.add(countOption("remnant", r.getId(), r.getWidth(), r.getLength(), r.getStatus(), r.getLocation(), r.getMaterialBatch()));
+                materials.add(countOption(kernel, "remnant", r.getId(), r.getWidth(), r.getLength(), r.getStatus(), r.getLocation(), r.getMaterialBatch()));
             materials.sort(Comparator.comparing(row -> row.get("type") + "/" + row.get("id")));
             return Map.of("revision", kernel.revision, "materials", materials);
         });
     }
 
-    private Map<String, Object> countOption(String type, String id, double width, double length, String status, String location, String model) {
-        String reason = countBlock(type, id);
+    private Map<String, Object> countOption(InventoryStateKernel kernel, String type, String id, double width, double length, String status, String location, String model) {
+        String reason = countBlock(kernel, type, id);
         return Map.of("type", type, "id", id, "width", width, "length", length, "status", Objects.toString(status, ""),
                 "location", Objects.toString(location, ""), "materialModel", Objects.toString(model, ""), "allowed", reason.isEmpty(), "reason", reason);
     }
@@ -200,6 +205,7 @@ final class FactoryDocumentDomainService {
                 || command.materials() == null || command.materials().isEmpty() || command.materials().size() > 100)
             throw new IllegalArgumentException("请填写有效版本、原因、经办人和 1–100 项实测材料");
         String id = UUID.randomUUID().toString();
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("INVENTORY_COUNT", id, "DECLARED:" + command.operator(), () -> {
             InventoryCount previous = kernel.counts.values().stream()
                     .filter(c -> c.idempotencyKey().equals(key)).findFirst()
@@ -218,7 +224,7 @@ final class FactoryDocumentDomainService {
                 if (observation == null || observation.type() == null || !Set.of("roll", "remnant").contains(observation.type())
                         || observation.id() == null || observation.id().isBlank()
                         || !identities.add(observation.type() + "/" + observation.id())) throw new IllegalArgumentException("材料身份缺失或重复");
-                String blocked = countBlock(observation.type(), observation.id());
+                String blocked = countBlock(kernel, observation.type(), observation.id());
                 if (!blocked.isEmpty()) throw new InventoryConflictException(observation.id() + "：" + blocked);
                 double w = observation.width(), l = observation.length();
                 if (!Double.isFinite(w) || !Double.isFinite(l) || w <= 0 || w > 1e9 || l < 0 || l > 1e9
@@ -281,6 +287,7 @@ final class FactoryDocumentDomainService {
     }
 
     List<QualityReleaseDocument> listQualityReleases(int limit, int offset) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? kernel.store.listQualityReleases(limit, offset)
                 : kernel.qualityReleases.values().stream()
@@ -301,6 +308,7 @@ final class FactoryDocumentDomainService {
         String reason = InventoryStateKernel.requireText(reasonInput, 500, "请填写 1–500 字放行或报废原因");
         String targetRemnantId = remnantId.trim();
         String docId = "QREL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        InventoryStateKernel kernel = kernels.current();
 
         QualityReleaseDocument doc = kernel.mutate("QUALITY_RELEASE", docId, "DECLARED:" + inspector, () -> {
             QualityReleaseDocument prev = kernel.qualityReleases.values().stream()
@@ -358,6 +366,7 @@ final class FactoryDocumentDomainService {
     }
 
     List<InventoryReceiptDocument> listInventoryReceipts(int limit, int offset) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? kernel.store.listInventoryReceipts(limit, offset)
                 : kernel.inventoryReceipts.values().stream()
@@ -423,6 +432,7 @@ final class FactoryDocumentDomainService {
         }
 
         String docId = "RCV-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        InventoryStateKernel kernel = kernels.current();
         InventoryReceiptDocument doc = kernel.mutate("RECEIPT_IN", docId, "DECLARED:" + operator, () -> {
             InventoryReceiptDocument prev = kernel.inventoryReceipts.values().stream()
                     .filter(r -> r.idempotencyKey().equals(key)).findFirst()
@@ -531,6 +541,7 @@ final class FactoryDocumentDomainService {
     }
 
     List<MaterialIssueDocument> listMaterialIssues(int limit, int offset) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? kernel.store.listMaterialIssues(limit, offset)
                 : kernel.materialIssues.values().stream()
@@ -572,6 +583,7 @@ final class FactoryDocumentDomainService {
         String eventType = MaterialIssueDocument.DIRECTION_ISSUE.equals(direction) ? "MATERIAL_ISSUE" : "MATERIAL_RETURN";
         String docId = (MaterialIssueDocument.DIRECTION_ISSUE.equals(direction) ? "ISS-" : "RET-")
                 + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        InventoryStateKernel kernel = kernels.current();
 
         MaterialIssueDocument doc = kernel.mutate(eventType, docId, "DECLARED:" + operator, () -> {
             MaterialIssueDocument prev = kernel.materialIssues.values().stream()

@@ -26,15 +26,16 @@ import java.util.UUID;
  */
 final class CuttingTaskDomainService {
 
-    private final InventoryStateKernel kernel;
+    private final TenantKernelRegistry kernels;
 
-    CuttingTaskDomainService(InventoryStateKernel kernel) {
-        this.kernel = kernel;
+    CuttingTaskDomainService(TenantKernelRegistry kernels) {
+        this.kernels = kernels;
     }
 
     record DetachedRecommendation(long revision, List<RemnantStock> stocks) {}
 
     List<Defect> materialDefects(SolveRequest request) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             boolean remnant = "remnant".equalsIgnoreCase(request.getFeedPortType());
             List<Defect> source = remnant
@@ -47,10 +48,12 @@ final class CuttingTaskDomainService {
     }
 
     String materialFingerprint(SolveRequest request) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.materialFingerprintInternal(request));
     }
 
     CuttingTask getTask(String id) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             CuttingTask task = kernel.findOrLoadTask(id);
             if (task == null) throw new IllegalArgumentException("切割任务不存在");
@@ -59,12 +62,14 @@ final class CuttingTaskDomainService {
     }
 
     List<CuttingTask> listTasks() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> kernel.store.supportsHotColdLoading()
                 ? kernel.store.listAllTasks()
                 : new ArrayList<>(kernel.tasks.values()));
     }
 
     List<Map<String, Object>> taskSummaries() {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             List<CuttingTask> allTasks = kernel.store.supportsHotColdLoading()
                     ? kernel.store.listAllTasks()
@@ -137,6 +142,7 @@ final class CuttingTaskDomainService {
     }
 
     Map<String, Object> buildTaskDetail(String id, List<Map<String, Object>> executionViews) {
+        InventoryStateKernel kernel = kernels.current();
         CuttingTask task = kernel.findOrLoadTask(id);
         if (task == null) throw new IllegalArgumentException("切割任务不存在");
         return Map.of(
@@ -149,11 +155,13 @@ final class CuttingTaskDomainService {
     }
 
     CuttingTask saveTask(CuttingTask input) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.mutate("DEMAND_ADJUSTMENT", input == null ? null : input.id(), "UNAUTHENTICATED_LOCAL",
                 () -> saveTaskInternal(input, null));
     }
 
     CuttingTask saveTaskInternal(CuttingTask input, String exceptSchemeId) {
+        InventoryStateKernel kernel = kernels.current();
         if (input == null || input.name() == null || input.name().isBlank() || input.materialModel() == null ||
                 input.materialModel().isBlank() || input.demands() == null || input.demands().isEmpty() || input.demands().size() > 200)
             throw new IllegalArgumentException("请填写任务名称、材料型号和 1 至 200 项需求");
@@ -243,6 +251,7 @@ final class CuttingTaskDomainService {
     }
 
     void prepareTaskSolve(SolveRequest request) {
+        InventoryStateKernel kernel = kernels.current();
         kernel.read(() -> {
             kernel.prepareTaskSolveInternal(request);
             return null;
@@ -250,10 +259,11 @@ final class CuttingTaskDomainService {
     }
 
     List<Map<String, Object>> materialCandidates(SolveRequest request) {
-        return kernel.read(() -> materialCandidatesInternal(request));
+        InventoryStateKernel kernel = kernels.current();
+        return kernel.read(() -> materialCandidatesInternal(kernel, request));
     }
 
-    private List<Map<String, Object>> materialCandidatesInternal(SolveRequest request) {
+    private List<Map<String, Object>> materialCandidatesInternal(InventoryStateKernel kernel, SolveRequest request) {
         if (request == null || request.getRollModel() == null || request.getDemands() == null)
             throw new IllegalArgumentException("请先填写材料型号和需求");
         CuttingTask task = request.getTaskId() != null ? kernel.findOrLoadTask(request.getTaskId()) : null;
@@ -276,6 +286,7 @@ final class CuttingTaskDomainService {
     }
 
     DetachedRecommendation recommendationSnapshot(SolveRequest request, Map<String, Integer> completedBaseline) {
+        InventoryStateKernel kernel = kernels.current();
         return kernel.read(() -> {
             if (request.getTaskId() != null) {
                 var task = kernel.findOrLoadTask(request.getTaskId());
@@ -283,7 +294,7 @@ final class CuttingTaskDomainService {
                         || !kernel.completedQuantitiesInternal(task.id()).equals(completedBaseline))
                     throw new InventoryConflictException("任务版本或已报工数量已变化，请重新打开任务后匹配料头");
             }
-            var stocks = materialCandidatesInternal(request).stream().filter(c -> "remnant".equals(c.get("type")))
+            var stocks = materialCandidatesInternal(kernel, request).stream().filter(c -> "remnant".equals(c.get("type")))
                     .map(c -> kernel.remnantPool.get(c.get("id")))
                     .sorted(Comparator.comparingDouble(RemnantStock::getArea).thenComparing(RemnantStock::getId))
                     .map(RemnantStock::deepCopy).toList();
@@ -292,6 +303,7 @@ final class CuttingTaskDomainService {
     }
 
     void verifyRecommendationRevision(long expected) {
+        InventoryStateKernel kernel = kernels.current();
         kernel.read(() -> {
             if (kernel.revision != expected) throw new InventoryConflictException("试排期间库存或任务已变化，请刷新库存后重新计算推荐");
             return null;

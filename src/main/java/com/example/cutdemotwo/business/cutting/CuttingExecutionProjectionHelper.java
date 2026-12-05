@@ -1,11 +1,19 @@
 package com.example.cutdemotwo.business.cutting;
 
+import com.example.cutdemotwo.business.model.CutReport;
 import com.example.cutdemotwo.business.model.CuttingPlan;
 import com.example.cutdemotwo.business.model.CuttingTask;
 import com.example.cutdemotwo.business.model.ExecutionOrder;
+import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.QualityDisposition;
+import com.example.cutdemotwo.business.model.RemnantStock;
+import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.business.model.SolveRequest;
 import com.example.cutdemotwo.business.model.SolveResponse;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.LocalDateTime;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -154,5 +162,67 @@ final class CuttingExecutionProjectionHelper {
         }
         out.put("task", taskView);
         return out;
+    }
+
+    static Map<String, Object> buildCutReceipt(
+            CutReport report,
+            SolveRequest request,
+            ReportOutput output,
+            Map<String, Object> undo,
+            Map<String, Map<String, Integer>> taskDemandQuantities,
+            Map<Integer, SchedulingScheme.TaskDemandAllocation> pieceSources,
+            boolean remnantFeed,
+            double len,
+            MotherRollInfo roll,
+            double sourceArea,
+            List<RemnantStock> children,
+            List<Map<String, Object>> recoveredGeometry,
+            long inventoryCountRevision,
+            ObjectMapper json
+    ) {
+        Map<String, Object> receipt = new LinkedHashMap<>();
+        receipt.put("planId", report.planId());
+        receipt.put("status", "CONFIRMED");
+        receipt.put("undo", undo);
+        receipt.put("taskId", request.getTaskId());
+        receipt.put("sourceRemnantId", request.getSourceRemnantId());
+        Map<String, Integer> quantities = new LinkedHashMap<>();
+        output.qualified().forEach(p -> quantities.merge(String.valueOf(p.getDemandId()), 1, Integer::sum));
+        receipt.put("demandQuantities", quantities);
+        if (taskDemandQuantities != null && !taskDemandQuantities.isEmpty()) {
+            receipt.put("taskDemandQuantities", taskDemandQuantities);
+        }
+        if (pieceSources != null && !pieceSources.isEmpty()) {
+            Map<String, Map<String, Object>> serializedSources = new LinkedHashMap<>();
+            pieceSources.forEach((pid, alloc) -> serializedSources.put(String.valueOf(pid),
+                    Map.of("taskId", alloc.taskId(), "lineId", alloc.lineId())));
+            receipt.put("pieceSources", serializedSources);
+        }
+        receipt.put("pieceResults", output.details());
+        receipt.put("rejectedPieceCount", output.rejected().size());
+        receipt.put("uncutPieceCount", output.uncut().size());
+        receipt.put("rejectedArea", output.rejectedArea());
+        receipt.put("rollId", request.getRollId());
+        receipt.put("windowStartY", request.getWindowStartY());
+        receipt.put("feedPortType", remnantFeed ? "remnant" : "roll");
+        receipt.put("actualCutLen", len);
+        receipt.put("remainingLength", roll == null ? null : roll.getCurrentRemainingLength());
+        receipt.put("finishedPieceCount", report.finishedPieceCount());
+        receipt.put("pieceArea", output.qualifiedArea());
+        receipt.put("usedArea", sourceArea);
+        receipt.put("processingArea", request.getRollW() * request.getRollL() / 1_000_000.0);
+        double recoveredArea = children.stream().mapToDouble(RemnantStock::getArea).sum();
+        receipt.put("remArea", recoveredArea);
+        receipt.put("wasteArea", Math.max(0, sourceArea - output.qualifiedArea() - recoveredArea));
+        receipt.put("utilization", sourceArea == 0 ? 0 : output.qualifiedArea() / sourceArea * 100);
+        List<RemnantStock> frozenChildren = children.stream()
+                .map(c -> json.convertValue(c, RemnantStock.class))
+                .toList();
+        receipt.put("derivedRemnants", frozenChildren);
+        receipt.put("recoveredGeometry", recoveredGeometry);
+        receipt.put("inventoryCountRevision", inventoryCountRevision);
+        receipt.put("confirmedAt", LocalDateTime.now().toString());
+        receipt.put("reportContent", json.writeValueAsString(report));
+        return receipt;
     }
 }
