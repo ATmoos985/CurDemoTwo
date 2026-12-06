@@ -440,4 +440,41 @@ class CutKernelDaemonPoolTests {
             }
         }
     }
+
+    @Test
+    void idleSlotExceedingTtlIsEvictedAndDestroyed() throws Exception {
+        Path guillotineExe = resolveExe("cutkernel_guillotine", "cutkernel_guillotine.exe");
+        Assumptions.assumeTrue(Files.isRegularFile(guillotineExe) && Files.isExecutable(guillotineExe),
+                "跳过空闲 TTL 回收测试：缺少 cutkernel_guillotine");
+
+        long shortTtlNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(120L);
+        try (CutKernelDaemonPool pool = new CutKernelDaemonPool(
+                com.example.cutdemotwo.algorithm.api.SolverTelemetryRecorder.NOOP, 4_000L, shortTtlNanos)) {
+            CutKernelGuillotineEngine engine = new CutKernelGuillotineEngine(
+                    new com.example.cutdemotwo.algorithm.toolpath.ToolpathOptimizerService(),
+                    new com.example.cutdemotwo.algorithm.toolpath.CutBoundaryCompletionService(),
+                    pool
+            );
+            ReflectionTestUtils.setField(engine, "solverPath", guillotineExe.toString());
+
+            NestingProblem prob = sampleGuillotineProblem();
+            EngineResult r1 = engine.solve(prob);
+            assertTrue(r1.isSuccess(), r1.getMessage());
+            long firstPid = pool.lastSlotPid(CutKernelDaemonPool.KernelKind.GUILLOTINE);
+            assertTrue(firstPid > 0L);
+            assertEquals(1, pool.liveSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE));
+
+            Thread.sleep(200L);
+            assertEquals(0, pool.liveSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE),
+                    "超过 idleTtlNanos 的空闲槽位应被自动回收销毁");
+            assertFalse(ProcessHandle.of(firstPid).map(ProcessHandle::isAlive).orElse(false),
+                    "被 TTL 回收的旧常驻子进程必须彻底退出");
+
+            EngineResult r2 = engine.solve(prob);
+            assertTrue(r2.isSuccess(), r2.getMessage());
+            long secondPid = pool.lastSlotPid(CutKernelDaemonPool.KernelKind.GUILLOTINE);
+            assertNotEquals(firstPid, secondPid, "回收后再次求解应重建新子进程");
+            assertEquals(2L, pool.createdCount(CutKernelDaemonPool.KernelKind.GUILLOTINE));
+        }
+    }
 }

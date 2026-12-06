@@ -37,13 +37,14 @@ class SlittingSequenceGroupTests {
             assertEquals(1, res.sequenceGroupSummary().smallCarGroups());
         }
 
-        HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine();
-        if (highs.isAvailable()) {
-            SlittingResult res = highs.solve(problem);
-            SlittingValidation.validateResult(problem, res);
-            assertNotNull(res.sequenceGroupSummary());
-            assertEquals(res.patterns().size(), res.sequenceGroupSummary().totalSequenceGroups());
-            assertEquals(2, res.sequenceGroupSummary().distinctOrderCount());
+        try (HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine()) {
+            if (highs.isAvailable()) {
+                SlittingResult res = highs.solve(problem);
+                SlittingValidation.validateResult(problem, res);
+                assertNotNull(res.sequenceGroupSummary());
+                assertEquals(res.patterns().size(), res.sequenceGroupSummary().totalSequenceGroups());
+                assertEquals(2, res.sequenceGroupSummary().distinctOrderCount());
+            }
         }
     }
 
@@ -77,14 +78,15 @@ class SlittingSequenceGroupTests {
             SlittingValidation.validateResult(multiOrderProblem, decoded);
         }
 
-        HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine();
-        if (highs.isAvailable()) {
-            SlittingResult res = highs.solve(multiOrderProblem);
-            SlittingValidation.validateResult(multiOrderProblem, res);
-            assertNotNull(res.sequenceGroupSummary());
-            assertEquals(1, res.patterns().size());
-            assertEquals(2, res.sequenceGroupSummary().totalSequenceGroups());
-            assertEquals(2, res.sequenceGroupSummary().distinctOrderCount());
+        try (HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine()) {
+            if (highs.isAvailable()) {
+                SlittingResult res = highs.solve(multiOrderProblem);
+                SlittingValidation.validateResult(multiOrderProblem, res);
+                assertNotNull(res.sequenceGroupSummary());
+                assertEquals(1, res.patterns().size());
+                assertEquals(2, res.sequenceGroupSummary().totalSequenceGroups());
+                assertEquals(2, res.sequenceGroupSummary().distinctOrderCount());
+            }
         }
     }
 

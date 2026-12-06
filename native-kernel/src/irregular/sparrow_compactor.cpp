@@ -97,6 +97,7 @@ struct SparrowState {
             const auto& pj = ps[j];
             if (!box.intersects(pj.collBbox, 0)) return;
             const auto& oriB = ctx.itemTypes[pj.typeIdx].orientations[pj.oriIdx];
+            if (cdeBoundingDisjoint(ori.cdeProxy, x64, y64, oriB.cdeProxy, pj.x64, pj.y64)) return;
             int64_t px = 0, py = 0;
             double pen = pairCollisionPenalty(ctx, ori, x64, y64, oriB, pj.x64, pj.y64,
                                               needPush ? &px : nullptr, needPush ? &py : nullptr);
@@ -548,9 +549,11 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
     double shrinkStep = (bestSol.placements.size() > 60) ? 0.018 : 0.032;
     int fails = 0;
     int resetCycles = 0;
-    const int maxCycles = (!ctx.isStripMode && bestSol.placements.size() <= 30) ? 2 : 4;
+    const int maxCycles = ctx.isStripMode ? 16 : (bestSol.placements.size() <= 30 ? 2 : 4);
+    bool markedPass = false;
     while (!ctx.shouldStopAt(exploreDeadline)) {
         syncSharedBest(sharedBest, bestSol);
+        if (isSheetRefinementStagnated(ctx, sharedBest)) break;
         int64_t baseLen = bestSol.usedLength64;
         int64_t delta = std::max<int64_t>(80, static_cast<int64_t>(std::llround(baseLen * shrinkStep)));
         int64_t targetLen = std::max<int64_t>(100, baseLen - delta);
@@ -569,6 +572,10 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
                 continue;
             }
         }
+        if (!markedPass && sharedBest) {
+            markedPass = true;
+            sharedBest->completedRefineRounds.fetch_add(1, std::memory_order_relaxed);
+        }
         ++fails;
         shrinkStep = std::max(0.004, shrinkStep * 0.72);
         if (fails >= 6) {
@@ -583,6 +590,7 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
     double compStep = 0.012;
     while (!ctx.shouldStopAt(deadline)) {
         syncSharedBest(sharedBest, bestSol);
+        if (isSheetRefinementStagnated(ctx, sharedBest)) break;
         int64_t baseLen = bestSol.usedLength64;
         int64_t delta = std::max<int64_t>(30, static_cast<int64_t>(std::llround(baseLen * compStep)));
         int64_t targetLen = std::max<int64_t>(100, baseLen - delta);

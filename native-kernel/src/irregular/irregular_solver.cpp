@@ -160,6 +160,7 @@ IrregularResponse solvePrepared(PreparedContext& ctx, NfpCache& nfp, cutkernel::
                 size_t nThr = (ctx.isStripMode || (!laserModel.active && bestSol.complete)) ? targetParallel : std::min<size_t>(targetParallel, stripSeeds.size());
                 SharedBestStrip sharedBest;
                 sharedBest.bestLen64.store(bestSol.usedLength64, std::memory_order_relaxed);
+                sharedBest.lastImproveEpochMs.store(nowSteadyMs(), std::memory_order_relaxed);
                 sharedBest.sol = bestSol;
                 std::atomic<int64_t> parExplored{0};
                 std::vector<std::thread> threads;

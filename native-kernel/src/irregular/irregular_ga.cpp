@@ -263,7 +263,9 @@ int64_t gaEngineLoop(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 
         std::sort(pop.begin(), pop.end(), [](const GaInd& a, const GaInd& b) { return a.fitness < b.fitness; });
         stagnantGens = improvedGen ? 0 : (stagnantGens + 1);
-        if (bestSol.complete && ((!ctx.isStripMode && ctx.totalRequested <= 20) || stagnantGens >= (ctx.isStripMode ? 12 : 5))) break;
+        if (bestSol.complete && ((!ctx.isStripMode && ctx.totalRequested <= 20)
+                || (!ctx.isStripMode && !laserActive && stagnantGens >= 2 && (!stripSeedsOut || stripSeedsOut->size() >= 2))
+                || stagnantGens >= (ctx.isStripMode ? 12 : 5))) break;
 
         std::vector<GaInd> nextPop;
         nextPop.reserve(pop.size());
@@ -369,7 +371,7 @@ void runZeroOrientationStripWorker(const PreparedContext& ctx, const NfpCache& n
             lastPromotedZeroLen = zBest.usedLength64;
             promoteZeroSol(zBest);
             zeroNoImprove = 0;
-        } else if (!sliceChg && ++zeroNoImprove >= 4) {
+        } else if (!sliceChg && ++zeroNoImprove >= 10) {
             break;
         }
         ++sliceIdx;

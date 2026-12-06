@@ -27,154 +27,157 @@ class HighsSlittingSolverEngineTests {
 
     @Test
     void smallScenariosAndMultiGroupOrderConservation() {
-        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
-        assertEquals("highs-1d", engine.getEngineType());
-        assertTrue(engine.isAvailable(), "本机应具备原生 HiGHS 或 Python+SciPy HiGHS 环境");
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
+            assertEquals("highs-1d", engine.getEngineType());
+            assertTrue(engine.isAvailable(), "本机应具备原生 HiGHS 或 Python+SciPy HiGHS 环境");
 
-        List<Map.Entry<String, SlittingProblem>> smallCases = List.of(
-                Map.entry("film", new SlittingProblem(
-                        "1", "mm", 4600, 100, 100, 4200, 4400, 10, 30, "QUALITY",
-                        List.of(
-                                order("客户甲", 1250, 6_000_000L, 18, "单面处理"),
-                                order("客户乙", 1520, 6_000_000L, 14, "单面处理"),
-                                order("客户丙", 1630, 6_000_000L, 10, "单面处理"),
-                                order("客户丁", 1380, 6_000_000L, 12, "单面处理")
-                        ), 30)),
-                Map.entry("curtain", new SlittingProblem(
-                        "1", "mm", 2800, 20, 20, 2660, 2760, 10, 30, "QUALITY",
-                        List.of(
-                                order("A 户型", 900, 50_000L, 20, "涂层"),
-                                order("B 户型", 1200, 50_000L, 16, "涂层"),
-                                order("C 户型", 1500, 50_000L, 12, "涂层"),
-                                order("D 户型", 600, 50_000L, 30, "涂层")
-                        ), 30)),
-                Map.entry("board", new SlittingProblem(
-                        "1", "mm", 1220, 5, 5, 1180, 1210, 5, 30, "QUALITY",
-                        List.of(
-                                order("抽屉侧条", 280, 2440L, 30, "三聚氰胺"),
-                                order("隔板条", 420, 2440L, 20, "三聚氰胺"),
-                                order("门框条", 560, 2440L, 14, "三聚氰胺"),
-                                order("踢脚条", 350, 2440L, 24, "三聚氰胺")
-                        ), 30))
-        );
+            List<Map.Entry<String, SlittingProblem>> smallCases = List.of(
+                    Map.entry("film", new SlittingProblem(
+                            "1", "mm", 4600, 100, 100, 4200, 4400, 10, 30, "QUALITY",
+                            List.of(
+                                    order("客户甲", 1250, 6_000_000L, 18, "单面处理"),
+                                    order("客户乙", 1520, 6_000_000L, 14, "单面处理"),
+                                    order("客户丙", 1630, 6_000_000L, 10, "单面处理"),
+                                    order("客户丁", 1380, 6_000_000L, 12, "单面处理")
+                            ), 30)),
+                    Map.entry("curtain", new SlittingProblem(
+                            "1", "mm", 2800, 20, 20, 2660, 2760, 10, 30, "QUALITY",
+                            List.of(
+                                    order("A 户型", 900, 50_000L, 20, "涂层"),
+                                    order("B 户型", 1200, 50_000L, 16, "涂层"),
+                                    order("C 户型", 1500, 50_000L, 12, "涂层"),
+                                    order("D 户型", 600, 50_000L, 30, "涂层")
+                            ), 30)),
+                    Map.entry("board", new SlittingProblem(
+                            "1", "mm", 1220, 5, 5, 1180, 1210, 5, 30, "QUALITY",
+                            List.of(
+                                    order("抽屉侧条", 280, 2440L, 30, "三聚氰胺"),
+                                    order("隔板条", 420, 2440L, 20, "三聚氰胺"),
+                                    order("门框条", 560, 2440L, 14, "三聚氰胺"),
+                                    order("踢脚条", 350, 2440L, 24, "三聚氰胺")
+                            ), 30))
+            );
 
-        System.out.println("\n=== HiGHS Small Scenarios ===");
-        for (var entry : smallCases) {
-            var outcome = engine.solveWithDiagnostics(entry.getValue());
-            SlittingResult res = outcome.result();
-            var diag = outcome.diagnostics();
-            assertValidContract(entry.getValue(), res);
-            assertEquals(0, res.totalOverproduced(), entry.getKey() + " 应优先零超产");
-            assertTrue(diag.l1RollsOptimalProven(), entry.getKey() + " 应证出 L1 车数最优");
-            assertTrue(diag.l2PatternsOptimalProven(), entry.getKey() + " 小算例通道 A 应证出 L2 组数最优");
-            printSummary(entry.getKey(), res, diag);
-        }
+            System.out.println("\n=== HiGHS Small Scenarios ===");
+            for (var entry : smallCases) {
+                var outcome = engine.solveWithDiagnostics(entry.getValue());
+                SlittingResult res = outcome.result();
+                var diag = outcome.diagnostics();
+                assertValidContract(entry.getValue(), res);
+                assertEquals(0, res.totalOverproduced(), entry.getKey() + " 应优先零超产");
+                assertTrue(diag.l1RollsOptimalProven(), entry.getKey() + " 应证出 L1 车数最优");
+                assertTrue(diag.l2PatternsOptimalProven(), entry.getKey() + " 小算例通道 A 应证出 L2 组数最优");
+                printSummary(entry.getKey(), res, diag);
+            }
 
-        // 多长度 + 多表面处理自动分组与订单守恒测试
-        SlittingProblem multiGroup = new SlittingProblem(
-                "1", "mm", 2800, 20, 20, 2660, 2760, 10, 0, "QUALITY",
-                List.of(
-                        order("G1-A", 900, 50_000L, 6, "涂层"),
-                        order("G1-B", 900, 50_000L, 6, "涂层"),
-                        order("G2-A", 1200, 60_000L, 4, "涂层"),
-                        order("G2-B", 1500, 60_000L, 4, "涂层"),
-                        order("G3-A", 1350, 50_000L, 8, "素色")
-                ), 30);
-        var mgOutcome = engine.solveWithDiagnostics(multiGroup);
-        assertValidContract(multiGroup, mgOutcome.result());
-        assertEquals(0, mgOutcome.result().totalOverproduced());
-        assertTrue(mgOutcome.diagnostics().l1RollsOptimalProven());
-        assertTrue(mgOutcome.diagnostics().l2PatternsOptimalProven());
-        assertEquals(5, mgOutcome.result().fulfillment().size());
-        for (var f : mgOutcome.result().fulfillment()) {
-            assertEquals(f.requested(), f.produced());
-            assertEquals(0, f.missing());
+            // 多长度 + 多表面处理自动分组与订单守恒测试
+            SlittingProblem multiGroup = new SlittingProblem(
+                    "1", "mm", 2800, 20, 20, 2660, 2760, 10, 0, "QUALITY",
+                    List.of(
+                            order("G1-A", 900, 50_000L, 6, "涂层"),
+                            order("G1-B", 900, 50_000L, 6, "涂层"),
+                            order("G2-A", 1200, 60_000L, 4, "涂层"),
+                            order("G2-B", 1500, 60_000L, 4, "涂层"),
+                            order("G3-A", 1350, 50_000L, 8, "素色")
+                    ), 30);
+            var mgOutcome = engine.solveWithDiagnostics(multiGroup);
+            assertValidContract(multiGroup, mgOutcome.result());
+            assertEquals(0, mgOutcome.result().totalOverproduced());
+            assertTrue(mgOutcome.diagnostics().l1RollsOptimalProven());
+            assertTrue(mgOutcome.diagnostics().l2PatternsOptimalProven());
+            assertEquals(5, mgOutcome.result().fulfillment().size());
+            for (var f : mgOutcome.result().fulfillment()) {
+                assertEquals(f.requested(), f.produced());
+                assertEquals(0, f.missing());
+            }
         }
     }
 
     @Test
     void t1017ProvesGlobalAbsoluteOptimality150Rolls9Patterns() {
-        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
-        SlittingProblem problem = new SlittingProblem(
-                "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
-                SlittingQualityBenchmarkTest.t1017Orders(), 60);
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
+            SlittingProblem problem = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
+                    SlittingQualityBenchmarkTest.t1017Orders(), 60);
 
-        var run1 = engine.solveWithDiagnostics(problem);
-        var run2 = engine.solveWithDiagnostics(problem);
-        SlittingResult res = run1.result();
-        var diag = run1.diagnostics();
+            var run1 = engine.solveWithDiagnostics(problem);
+            var run2 = engine.solveWithDiagnostics(problem);
+            SlittingResult res = run1.result();
+            var diag = run1.diagnostics();
 
-        assertValidContract(problem, res);
-        int cars = totalCars(res);
-        int pats = res.patterns().size();
-        printSummary("T10-17", res, diag);
+            assertValidContract(problem, res);
+            int cars = totalCars(res);
+            int pats = res.patterns().size();
+            printSummary("T10-17", res, diag);
 
-        assertEquals(150, cars, "T10-17 必须求得全球最优 150 车");
-        assertEquals(0, res.totalOverproduced(), "T10-17 必须零超产");
-        assertEquals("HS_SPR_V4", diag.channel());
-        assertEquals(150, diag.rollsLowerBound());
-        assertTrue(diag.l1RollsOptimalProven(), "T10-17 必须证出 L1 车数全局最优");
-        var sg = res.sequenceGroupSummary();
-        assertNotNull(sg);
-        assertTrue(sg.totalSequenceGroups() <= 13, "T10-17 序号组应 <= 13，实际=" + sg.totalSequenceGroups());
-        assertTrue(sg.oddCarGroups() <= 2, "T10-17 奇数车序号组应 <= 2，实际=" + sg.oddCarGroups());
-        assertEquals(0, sg.oneCarGroups(), "T10-17 不应产生 1 车序号组");
-        assertEquals(0, sg.smallCarGroups(), "T10-17 不应产生 <4 车碎组");
-        assertEquals(res, run2.result(), "T10-17 连续两次求解必须 100% 确定一致");
+            assertEquals(150, cars, "T10-17 必须求得全球最优 150 车");
+            assertEquals(0, res.totalOverproduced(), "T10-17 必须零超产");
+            assertEquals("HS_SPR_V4", diag.channel());
+            assertEquals(150, diag.rollsLowerBound());
+            assertTrue(diag.l1RollsOptimalProven(), "T10-17 必须证出 L1 车数全局最优");
+            var sg = res.sequenceGroupSummary();
+            assertNotNull(sg);
+            assertTrue(sg.totalSequenceGroups() <= 13, "T10-17 序号组应 <= 13，实际=" + sg.totalSequenceGroups());
+            assertTrue(sg.oddCarGroups() <= 2, "T10-17 奇数车序号组应 <= 2，实际=" + sg.oddCarGroups());
+            assertEquals(0, sg.oneCarGroups(), "T10-17 不应产生 1 车序号组");
+            assertEquals(0, sg.smallCarGroups(), "T10-17 不应产生 <4 车碎组");
+            assertEquals(res, run2.result(), "T10-17 连续两次求解必须 100% 确定一致");
+        }
     }
 
     @Test
     void largeScaleChannelBBenchmarkAndDeterminism() {
-        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
-        System.out.println("\n=== HiGHS Channel B Large-Scale Benchmark ===");
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
+            System.out.println("\n=== HiGHS Channel B Large-Scale Benchmark ===");
 
-        // 1. T29-50 (maxD=4): 目标 696 车 / <= 25 组（力争 24 组）
-        SlittingProblem p50 = new SlittingProblem(
-                "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
-                SlittingQualityBenchmarkTest.t2950Orders(), 60,
-                null, null, null, 4, null, null, null, null, null, null);
-        var r50a = engine.solveWithDiagnostics(p50);
-        var r50b = engine.solveWithDiagnostics(p50);
-        assertValidContract(p50, r50a.result());
-        printSummary("T29-50(d4)", r50a.result(), r50a.diagnostics());
-        assertEquals(696, totalCars(r50a.result()), "T29-50 必须达到 696 车");
-        assertEquals(0, r50a.result().totalOverproduced());
-        assertTrue(r50a.diagnostics().l1RollsOptimalProven(), "T29-50 必须证出 L1=696 全局最优");
-        assertTrue(r50a.result().patterns().size() <= 25,
-                "T29-50 组数应 <= 25，实际=" + r50a.result().patterns().size());
-        assertEquals(r50a.result(), r50b.result(), "T29-50 连续两次求解必须 100% 确定一致");
+            // 1. T29-50 (maxD=4): 目标 696 车 / <= 25 组（力争 24 组）
+            SlittingProblem p50 = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
+                    SlittingQualityBenchmarkTest.t2950Orders(), 60,
+                    null, null, null, 4, null, null, null, null, null, null);
+            var r50a = engine.solveWithDiagnostics(p50);
+            var r50b = engine.solveWithDiagnostics(p50);
+            assertValidContract(p50, r50a.result());
+            printSummary("T29-50(d4)", r50a.result(), r50a.diagnostics());
+            assertEquals(696, totalCars(r50a.result()), "T29-50 必须达到 696 车");
+            assertEquals(0, r50a.result().totalOverproduced());
+            assertTrue(r50a.diagnostics().l1RollsOptimalProven(), "T29-50 必须证出 L1=696 全局最优");
+            assertTrue(r50a.result().patterns().size() <= 25,
+                    "T29-50 组数应 <= 25，实际=" + r50a.result().patterns().size());
+            assertEquals(r50a.result(), r50b.result(), "T29-50 连续两次求解必须 100% 确定一致");
 
-        // 2. T29-85 (maxD=4): 目标 585 车 / <= 36 组（力争 35 组）
-        SlittingProblem p85d4 = new SlittingProblem(
-                "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
-                SlittingQualityBenchmarkTest.t2985Orders(), 60,
-                null, null, null, 4, null, null, null, null, null, null);
-        var r85d4a = engine.solveWithDiagnostics(p85d4);
-        var r85d4b = engine.solveWithDiagnostics(p85d4);
-        assertValidContract(p85d4, r85d4a.result());
-        printSummary("T29-85(d4)", r85d4a.result(), r85d4a.diagnostics());
-        assertEquals(585, totalCars(r85d4a.result()), "T29-85(d4) 必须达到 585 车");
-        assertEquals(0, r85d4a.result().totalOverproduced());
-        assertTrue(r85d4a.diagnostics().l1RollsOptimalProven(), "T29-85(d4) 必须证出 L1=585 全局最优");
-        assertTrue(r85d4a.result().patterns().size() <= 36,
-                "T29-85(d4) 组数应 <= 36，实际=" + r85d4a.result().patterns().size());
-        assertEquals(r85d4a.result(), r85d4b.result(), "T29-85(d4) 连续两次求解必须 100% 确定一致");
+            // 2. T29-85 (maxD=4): 目标 585 车 / <= 36 组（力争 35 组）
+            SlittingProblem p85d4 = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
+                    SlittingQualityBenchmarkTest.t2985Orders(), 60,
+                    null, null, null, 4, null, null, null, null, null, null);
+            var r85d4a = engine.solveWithDiagnostics(p85d4);
+            var r85d4b = engine.solveWithDiagnostics(p85d4);
+            assertValidContract(p85d4, r85d4a.result());
+            printSummary("T29-85(d4)", r85d4a.result(), r85d4a.diagnostics());
+            assertEquals(585, totalCars(r85d4a.result()), "T29-85(d4) 必须达到 585 车");
+            assertEquals(0, r85d4a.result().totalOverproduced());
+            assertTrue(r85d4a.diagnostics().l1RollsOptimalProven(), "T29-85(d4) 必须证出 L1=585 全局最优");
+            assertTrue(r85d4a.result().patterns().size() <= 36,
+                    "T29-85(d4) 组数应 <= 36，实际=" + r85d4a.result().patterns().size());
+            assertEquals(r85d4a.result(), r85d4b.result(), "T29-85(d4) 连续两次求解必须 100% 确定一致");
 
-        // 3. T29-85 (maxD=5): 目标 585 车 / <= 33 组（力争 32 组）
-        SlittingProblem p85d5 = new SlittingProblem(
-                "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
-                SlittingQualityBenchmarkTest.t2985Orders(), 60,
-                null, null, null, 5, null, null, null, null, null, null);
-        var r85d5a = engine.solveWithDiagnostics(p85d5);
-        var r85d5b = engine.solveWithDiagnostics(p85d5);
-        assertValidContract(p85d5, r85d5a.result());
-        printSummary("T29-85(d5)", r85d5a.result(), r85d5a.diagnostics());
-        assertEquals(585, totalCars(r85d5a.result()), "T29-85(d5) 必须达到 585 车");
-        assertEquals(0, r85d5a.result().totalOverproduced());
-        assertTrue(r85d5a.diagnostics().l1RollsOptimalProven(), "T29-85(d5) 必须证出 L1=585 全局最优");
-        assertTrue(r85d5a.result().patterns().size() <= 33,
-                "T29-85(d5) 组数应 <= 33，实际=" + r85d5a.result().patterns().size());
-        assertEquals(r85d5a.result(), r85d5b.result(), "T29-85(d5) 连续两次求解必须 100% 确定一致");
+            // 3. T29-85 (maxD=5): 目标 585 车 / <= 33 组（力争 32 组）
+            SlittingProblem p85d5 = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 0, "QUALITY",
+                    SlittingQualityBenchmarkTest.t2985Orders(), 60,
+                    null, null, null, 5, null, null, null, null, null, null);
+            var r85d5a = engine.solveWithDiagnostics(p85d5);
+            var r85d5b = engine.solveWithDiagnostics(p85d5);
+            assertValidContract(p85d5, r85d5a.result());
+            printSummary("T29-85(d5)", r85d5a.result(), r85d5a.diagnostics());
+            assertEquals(585, totalCars(r85d5a.result()), "T29-85(d5) 必须达到 585 车");
+            assertEquals(0, r85d5a.result().totalOverproduced());
+            assertTrue(r85d5a.diagnostics().l1RollsOptimalProven(), "T29-85(d5) 必须证出 L1=585 全局最优");
+            assertTrue(r85d5a.result().patterns().size() <= 33,
+                    "T29-85(d5) 组数应 <= 33，实际=" + r85d5a.result().patterns().size());
+            assertEquals(r85d5a.result(), r85d5b.result(), "T29-85(d5) 连续两次求解必须 100% 确定一致");
+        }
     }
 
     @Test
@@ -185,27 +188,28 @@ class HighsSlittingSolverEngineTests {
                 missing.toString(), missing.toString(), missing.toString(), missing).isEmpty());
 
         // 不可用配置（无原生二进制且禁用 Python）-> isAvailable() == false
-        HighsProcessBridge unavailableBridge = new HighsProcessBridge(missing.toString(), null, false);
-        assertFalse(unavailableBridge.isAvailable());
-        assertEquals(HighsProcessBridge.Backend.UNAVAILABLE, unavailableBridge.detectBackend());
-        HighsSlittingSolverEngine unavailableEngine = new HighsSlittingSolverEngine(unavailableBridge);
-        assertFalse(unavailableEngine.isAvailable());
-        SlittingProblem simple = new SlittingProblem(
-                "1", "mm", 1200, 10, 10, 1000, 1180, 10, 0, "FAST",
-                List.of(order("O1", 500, 3000L, 2, "素色"), order("O2", 600, 3000L, 2, "素色")), 10);
-        assertThrows(IllegalStateException.class, () -> unavailableEngine.solve(simple));
+        try (HighsProcessBridge unavailableBridge = new HighsProcessBridge(missing.toString(), null, false);
+             HighsSlittingSolverEngine unavailableEngine = new HighsSlittingSolverEngine(unavailableBridge);
+             HighsProcessBridge fallbackBridge = new HighsProcessBridge(missing.toString(), null, true)) {
+            assertFalse(unavailableBridge.isAvailable());
+            assertEquals(HighsProcessBridge.Backend.UNAVAILABLE, unavailableBridge.detectBackend());
+            assertFalse(unavailableEngine.isAvailable());
+            SlittingProblem simple = new SlittingProblem(
+                    "1", "mm", 1200, 10, 10, 1000, 1180, 10, 0, "FAST",
+                    List.of(order("O1", 500, 3000L, 2, "素色"), order("O2", 600, 3000L, 2, "素色")), 10);
+            assertThrows(IllegalStateException.class, () -> unavailableEngine.solve(simple));
 
-        // 显式指定了不存在的原生路径时不得穿透回退到默认路径，无 Python+SciPy 时应优雅降级为 UNAVAILABLE
-        assertTrue(unavailableBridge.resolveNativeBinary().isEmpty());
-        HighsProcessBridge fallbackBridge = new HighsProcessBridge(missing.toString(), null, true);
-        assertTrue(fallbackBridge.resolveNativeBinary().isEmpty());
-        boolean hasSciPy = fallbackBridge.resolvePythonExecutable().isPresent();
-        if (hasSciPy) {
-            assertEquals(HighsProcessBridge.Backend.SCIPY_HIGHS, fallbackBridge.detectBackend());
-            assertTrue(fallbackBridge.isAvailable());
-        } else {
-            assertEquals(HighsProcessBridge.Backend.UNAVAILABLE, fallbackBridge.detectBackend());
-            assertFalse(fallbackBridge.isAvailable());
+            // 显式指定了不存在的原生路径时不得穿透回退到默认路径，无 Python+SciPy 时应优雅降级为 UNAVAILABLE
+            assertTrue(unavailableBridge.resolveNativeBinary().isEmpty());
+            assertTrue(fallbackBridge.resolveNativeBinary().isEmpty());
+            boolean hasSciPy = fallbackBridge.resolvePythonExecutable().isPresent();
+            if (hasSciPy) {
+                assertEquals(HighsProcessBridge.Backend.SCIPY_HIGHS, fallbackBridge.detectBackend());
+                assertTrue(fallbackBridge.isAvailable());
+            } else {
+                assertEquals(HighsProcessBridge.Backend.UNAVAILABLE, fallbackBridge.detectBackend());
+                assertFalse(fallbackBridge.isAvailable());
+            }
         }
 
         // 2. 原生命令行参数构造校验（MIP 选项通过 --options_file 传递，不直接传非法 CLI 参数）
@@ -509,21 +513,22 @@ class HighsSlittingSolverEngineTests {
 
     @Test
     void largeScaleFastProfileNativeCompletesWithoutTimeout() {
-        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
-        assertTrue(engine.isAvailable());
-        SlittingProblem problem = new SlittingProblem(
-                "1", "mm", 4600, 100, 100, 4200, 4400, 10, 30, "FAST",
-                SlittingQualityBenchmarkTest.t2985Orders(), 20);
-        var outcome = engine.solveWithDiagnostics(problem);
-        SlittingResult res = outcome.result();
-        var diag = outcome.diagnostics();
-        assertValidContract(problem, res);
-        assertFalse(res.patterns().isEmpty());
-        assertTrue(res.totalOverproduced() <= 30, "超产应控制在 totalOverCap=30 以内，实际=" + res.totalOverproduced());
-        if ("highs-native".equals(engine.detectedBackend())) {
-            assertEquals("highs-native", diag.backend(), "原生 HiGHS 应直接通过通道 B 完成 FAST 大规模求解，不应超时或降级");
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
+            assertTrue(engine.isAvailable());
+            SlittingProblem problem = new SlittingProblem(
+                    "1", "mm", 4600, 100, 100, 4200, 4400, 10, 30, "FAST",
+                    SlittingQualityBenchmarkTest.t2985Orders(), 20);
+            var outcome = engine.solveWithDiagnostics(problem);
+            SlittingResult res = outcome.result();
+            var diag = outcome.diagnostics();
+            assertValidContract(problem, res);
+            assertFalse(res.patterns().isEmpty());
+            assertTrue(res.totalOverproduced() <= 30, "超产应控制在 totalOverCap=30 以内，实际=" + res.totalOverproduced());
+            if ("highs-native".equals(engine.detectedBackend())) {
+                assertEquals("highs-native", diag.backend(), "原生 HiGHS 应直接通过通道 B 完成 FAST 大规模求解，不应超时或降级");
+            }
+            printSummary("T29-85-FAST", res, diag);
         }
-        printSummary("T29-85-FAST", res, diag);
     }
 
     private static SlittingProblem.Order order(String id, int widthMm, long lengthMm, int qty, String surface) {

@@ -98,7 +98,12 @@ struct DynamicPlacementGrid {
         gy = std::clamp(static_cast<int>(std::llround(std::sqrt(static_cast<double>(n) / aspect))), 8, 40);
         cellW = std::max<int64_t>(100, (spanX + gx - 1) / gx);
         cellH = std::max<int64_t>(100, (spanY + gy - 1) / gy);
-        cells.assign(static_cast<size_t>(gx * gy), {});
+        size_t totalCells = static_cast<size_t>(gx * gy);
+        if (cells.size() == totalCells) {
+            for (auto& cell : cells) cell.clear();
+        } else {
+            cells.assign(totalCells, {});
+        }
         spans.resize(n);
         mark.assign(n, 0);
         stamp = 1;

@@ -312,24 +312,14 @@ final class HighsProcessBridge implements AutoCloseable {
         }
     }
 
-    private static final int MAX_ACTIVE_WORKERS = 2;
-
     private final String explicitHighsPath;
     private final String explicitPythonPath;
     private final boolean allowPythonFallback;
     private final BackendMode explicitBackendMode;
     private final Path projectRoot;
-    private final long idleTtlNanos;
-    private final Semaphore workerPermits = new Semaphore(MAX_ACTIVE_WORKERS, true);
-    private final ConcurrentLinkedDeque<WarmWorker> idleWorkers = new ConcurrentLinkedDeque<>();
-    private final Set<WarmWorker> activeWorkers = ConcurrentHashMap.newKeySet();
+    private final boolean enableInProcessLp;
     private final AtomicBoolean closed = new AtomicBoolean(false);
-    private final AtomicInteger readerThreadSeq = new AtomicInteger(0);
-    private final ExecutorService readExecutor = Executors.newCachedThreadPool(r -> {
-        Thread t = new Thread(r, "highs-warm-reader-" + readerThreadSeq.incrementAndGet());
-        t.setDaemon(true);
-        return t;
-    });
+    private final HighsWarmWorkerPool warmWorkerPool;
     private final Thread shutdownHook;
     private final Object pythonProbeLock = new Object();
     private final Predicate<String> pythonProbe;
@@ -357,25 +347,38 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     static HighsProcessBridge forRangeProbe() {
-        return new HighsProcessBridge(null, null, true, null, null, Long.MAX_VALUE);
+        return new HighsProcessBridge(null, null, true, null, null, Long.MAX_VALUE,
+                cmd -> HighsBackendLocator.probePythonSciPy(cmd, PROBE_TIMEOUT_MS), true);
     }
 
     private HighsProcessBridge(String explicitHighsPath, String explicitPythonPath, boolean allowPythonFallback,
             BackendMode explicitBackendMode, Path projectRoot, long idleTtlNanos) {
         this(explicitHighsPath, explicitPythonPath, allowPythonFallback, explicitBackendMode, projectRoot,
-                idleTtlNanos, cmd -> HighsBackendLocator.probePythonSciPy(cmd, PROBE_TIMEOUT_MS));
+                idleTtlNanos, cmd -> HighsBackendLocator.probePythonSciPy(cmd, PROBE_TIMEOUT_MS), false);
     }
 
     HighsProcessBridge(String explicitHighsPath, String explicitPythonPath, boolean allowPythonFallback,
             BackendMode explicitBackendMode, Path projectRoot, long idleTtlNanos, Predicate<String> pythonProbe) {
-        this.idleTtlNanos = idleTtlNanos;
+        this(explicitHighsPath, explicitPythonPath, allowPythonFallback, explicitBackendMode, projectRoot,
+                idleTtlNanos, pythonProbe, false);
+    }
+
+    HighsProcessBridge(String explicitHighsPath, String explicitPythonPath, boolean allowPythonFallback,
+            BackendMode explicitBackendMode, Path projectRoot, long idleTtlNanos, Predicate<String> pythonProbe,
+            boolean enableInProcessLp) {
+        this.warmWorkerPool = new HighsWarmWorkerPool(idleTtlNanos, this.closed);
         this.explicitHighsPath = explicitHighsPath;
         this.explicitPythonPath = explicitPythonPath;
         this.allowPythonFallback = allowPythonFallback;
         this.explicitBackendMode = explicitBackendMode;
         this.projectRoot = (projectRoot == null ? Path.of("") : projectRoot).toAbsolutePath().normalize();
+        this.enableInProcessLp = enableInProcessLp;
         this.pythonProbe = Objects.requireNonNull(pythonProbe, "pythonProbe");
         this.shutdownHook = registerShutdownCleanup(this);
+    }
+
+    boolean isInProcessLpEnabled() {
+        return enableInProcessLp;
     }
 
     private static Thread registerShutdownCleanup(HighsProcessBridge bridge) {
@@ -407,8 +410,7 @@ final class HighsProcessBridge implements AutoCloseable {
                 // JVM already shutting down
             }
         }
-        evictAllWorkers();
-        readExecutor.shutdownNow();
+        warmWorkerPool.closeAll();
     }
 
     static BackendMode resolveBackendMode(String sysProp, String envVal) {
@@ -648,7 +650,30 @@ final class HighsProcessBridge implements AutoCloseable {
         return solveGeneric(request, deadlineNanos, false);
     }
 
+    private boolean canUseInProcessLpWithoutPythonProbe(BackendMode mode) {
+        if (!enableInProcessLp || mode != BackendMode.AUTO || !HighsInProcessSolver.isAvailable()) {
+            return false;
+        }
+        if (HighsBackendLocator.isNonBlank(explicitHighsPath)) {
+            return false;
+        }
+        String sysPath = System.getProperty(PROP_HIGHS_PATH);
+        String envPath = System.getenv(ENV_HIGHS_PATH);
+        if (HighsBackendLocator.isNonBlank(sysPath) || HighsBackendLocator.isNonBlank(envPath)) {
+            return false;
+        }
+        return HighsBackendLocator.resolvePathIfExecutable(Path.of(DEFAULT_UNIX_HIGHS_PATH)).isEmpty();
+    }
+
     NativeSolution solveGeneric(GenericSolveRequest request, long deadlineNanos, boolean pricing) {
+        BackendMode mode = effectiveBackendMode();
+        if (canUseInProcessLpWithoutPythonProbe(mode) && HighsInProcessSolver.canHandleGeneric(request)) {
+            try {
+                return HighsInProcessSolver.solveGeneric(request, deadlineNanos);
+            } catch (RuntimeException ex) {
+                log.debug("In-process LP fast path fell back to HiGHS bridge: {}", ex.getMessage());
+            }
+        }
         Backend backend = detectBackend();
         if (backend == Backend.NATIVE_HIGHS) {
             return solveGenericNative(request, deadlineNanos, pricing);
@@ -664,13 +689,22 @@ final class HighsProcessBridge implements AutoCloseable {
         }, respBytes -> SlittingInternalJson.readGenericHighsResponse(respBytes, request.numVars()), "SciPy HiGHS 通用求解失败");
     }
 
-    /** 同一稀疏矩阵下的多目标 LP 批量求解（单次 IPC 往返 + Python 侧总截止时间检查）。 */
+    /** 同一稀疏矩阵下的多目标 LP 批量求解（幅宽探测专用桥接器优先进程内热启复用，其余走单次 IPC 往返）。 */
     List<NativeSolution> solveLpBatch(List<GenericSolveRequest> requests, long deadlineNanos) {
         if (requests == null || requests.isEmpty()) {
             return List.of();
         }
         if (requests.size() == 1) {
             return List.of(solveGeneric(requests.get(0), deadlineNanos, false));
+        }
+        BackendMode mode = effectiveBackendMode();
+        if (canUseInProcessLpWithoutPythonProbe(mode)
+                && requests.stream().noneMatch(GenericSolveRequest::mip)) {
+            try {
+                return HighsInProcessSolver.solveLpBatch(requests, deadlineNanos);
+            } catch (RuntimeException ex) {
+                log.debug("In-process batch LP fast path fell back to HiGHS bridge: {}", ex.getMessage());
+            }
         }
         Backend backend = detectBackend();
         if (backend == Backend.NATIVE_HIGHS) {
@@ -692,21 +726,11 @@ final class HighsProcessBridge implements AutoCloseable {
                 "SciPy HiGHS 批量 LP 求解失败");
     }
 
-    @FunctionalInterface
-    private interface WarmPayloadBuilder {
-        byte[] build(long remAfterAcquireMs) throws IOException;
-    }
-
-    @FunctionalInterface
-    private interface WarmResponseParser<T> {
-        T parse(byte[] respBytes) throws IOException;
-    }
-
     private <T> T executeWithWarmWorker(
             long deadlineNanos,
             String tempPrefix,
-            WarmPayloadBuilder payloadBuilder,
-            WarmResponseParser<T> respParser,
+            HighsWarmWorkerPool.PayloadBuilder payloadBuilder,
+            HighsWarmWorkerPool.ResponseParser<T> respParser,
             String failurePrefix
     ) {
         if (closed.get()) {
@@ -714,73 +738,7 @@ final class HighsProcessBridge implements AutoCloseable {
         }
         String pythonCmd = resolvePythonExecutable()
                 .orElseThrow(() -> new IllegalStateException("未检测到可用的 Python + SciPy(HiGHS) 运行环境"));
-        ComputationCancellation.check();
-        long remWaitMs = remainingMillis(deadlineNanos);
-        boolean acquired;
-        try {
-            acquired = workerPermits.tryAcquire(remWaitMs, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new CancellationException("计算收到停止请求");
-        }
-        if (!acquired) {
-            throw new ComputationTimeout();
-        }
-        Path reqDir = null;
-        WarmWorker worker = null;
-        boolean healthy = false;
-        try {
-            ComputationCancellation.check();
-            if (closed.get()) {
-                throw new IllegalStateException("HiGHS 桥接器已关闭");
-            }
-            worker = acquireWarmWorker(pythonCmd, deadlineNanos);
-            long remAfterAcquireMs = remainingMillis(deadlineNanos);
-            byte[] reqBytes = payloadBuilder.build(remAfterAcquireMs);
-
-            if (reqBytes.length <= INLINE_IPC_LIMIT_BYTES) {
-                worker.writer.write("INLINE ");
-                worker.writer.write(new String(reqBytes, StandardCharsets.UTF_8));
-                worker.writer.write('\n');
-                worker.writer.flush();
-
-                String ack = awaitLineWithDeadline(worker.reader, deadlineNanos);
-                if (ack != null && ack.startsWith("INLINE_OK ")) {
-                    worker.lastUsedNanos = System.nanoTime();
-                    T result = respParser.parse(ack.substring(10).getBytes(StandardCharsets.UTF_8));
-                    healthy = true;
-                    return result;
-                }
-                if (!"INLINE_TOO_LARGE".equals(ack)) {
-                    String errTail = HighsMpsCodec.readTail(worker.logFile);
-                    throw new IllegalStateException(failurePrefix + " ack=" + ack + ", log=" + errTail);
-                }
-            }
-
-            reqDir = Files.createTempDirectory(tempPrefix);
-            Path reqFile = reqDir.resolve("request.json");
-            Path respFile = reqDir.resolve("response.json");
-            Files.write(reqFile, reqBytes);
-
-            worker.writer.write(reqFile.toAbsolutePath() + "\t" + respFile.toAbsolutePath() + "\n");
-            worker.writer.flush();
-
-            String ack = awaitLineWithDeadline(worker.reader, deadlineNanos);
-            if (!"OK".equals(ack) || !Files.isRegularFile(respFile)) {
-                String errTail = HighsMpsCodec.readTail(worker.logFile);
-                throw new IllegalStateException(failurePrefix + " ack=" + ack + ", log=" + errTail);
-            }
-            worker.lastUsedNanos = System.nanoTime();
-            T result = respParser.parse(Files.readAllBytes(respFile));
-            healthy = true;
-            return result;
-        } catch (IOException error) {
-            throw new IllegalStateException("SciPy HiGHS 温热桥接进程通信失败", error);
-        } finally {
-            deleteTempDirWithRetry(reqDir);
-            releaseWarmWorker(worker, healthy);
-            workerPermits.release();
-        }
+        return warmWorkerPool.execute(pythonCmd, deadlineNanos, tempPrefix, payloadBuilder, respParser, failurePrefix);
     }
 
     private NativeSolution solveGenericNative(GenericSolveRequest request, long deadlineNanos, boolean pricing) {
@@ -834,117 +792,6 @@ final class HighsProcessBridge implements AutoCloseable {
             throw new IllegalStateException("原生 HiGHS 通用调用或读写失败", error);
         } finally {
             deleteTempDirWithRetry(dir);
-        }
-    }
-
-    private WarmWorker acquireWarmWorker(String pythonCmd, long deadlineNanos) throws IOException {
-        long now = System.nanoTime();
-        WarmWorker idle;
-        while ((idle = idleWorkers.pollFirst()) != null) {
-            if (idle.isAliveAndFresh(now, idleTtlNanos)) {
-                activeWorkers.add(idle);
-                return idle;
-            }
-            idle.destroyQuietly(false);
-        }
-        WarmWorker spawned = spawnWarmWorker(pythonCmd, deadlineNanos);
-        activeWorkers.add(spawned);
-        return spawned;
-    }
-
-    private void releaseWarmWorker(WarmWorker worker, boolean healthy) {
-        if (worker == null) {
-            return;
-        }
-        activeWorkers.remove(worker);
-        if (!healthy || closed.get() || !worker.isAliveAndFresh(System.nanoTime(), idleTtlNanos)
-                || idleWorkers.size() >= MAX_ACTIVE_WORKERS) {
-            worker.destroyQuietly(!healthy);
-            return;
-        }
-        idleWorkers.offerFirst(worker);
-        if (closed.get()) {
-            WarmWorker drained;
-            while ((drained = idleWorkers.pollFirst()) != null) {
-                drained.destroyQuietly(false);
-            }
-        }
-    }
-
-    private WarmWorker spawnWarmWorker(String pythonCmd, long deadlineNanos) throws IOException {
-        Path dir = Files.createTempDirectory("cutdemo-highs-warm-");
-        Path script = dir.resolve("highs_worker.py");
-        Path errLog = dir.resolve("worker.err.log");
-        Files.writeString(script, HighsSciPyScript.WORKER_SCRIPT, StandardCharsets.UTF_8);
-
-        ProcessBuilder pb = new ProcessBuilder(pythonCmd, "-u", script.toString(), "--warm");
-        if (dir.getParent() != null) {
-            pb.directory(dir.getParent().toFile());
-        }
-        pb.redirectError(errLog.toFile());
-
-        Process proc = pb.start();
-        BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(proc.getOutputStream(), StandardCharsets.UTF_8));
-        BufferedReader reader = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8));
-        WarmWorker candidate = new WarmWorker(proc, dir, errLog, writer, reader);
-
-        long readyDeadline = Math.min(deadlineNanos, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WARM_READY_TIMEOUT_MS));
-        try {
-            String readyLine = awaitLineWithDeadline(reader, readyDeadline);
-            if (!"READY".equals(readyLine)) {
-                String tail = HighsMpsCodec.readTail(errLog);
-                candidate.destroyQuietly(true);
-                throw new IllegalStateException("SciPy HiGHS 温热进程握手失败: " + readyLine + ", log=" + tail);
-            }
-            if (closed.get()) {
-                candidate.destroyQuietly(true);
-                throw new IllegalStateException("HiGHS 桥接器已关闭");
-            }
-            return candidate;
-        } catch (RuntimeException ex) {
-            candidate.destroyQuietly(true);
-            throw ex;
-        }
-    }
-
-    private void evictAllWorkers() {
-        WarmWorker idle;
-        while ((idle = idleWorkers.pollFirst()) != null) {
-            idle.destroyQuietly(false);
-        }
-        for (WarmWorker active : List.copyOf(activeWorkers)) {
-            active.destroyQuietly(true);
-        }
-        activeWorkers.clear();
-    }
-
-    private String awaitLineWithDeadline(BufferedReader reader, long deadlineNanos) {
-        ComputationCancellation.check();
-        if (System.nanoTime() >= deadlineNanos) {
-            throw new ComputationTimeout();
-        }
-        Future<String> future = readExecutor.submit(reader::readLine);
-        try {
-            while (true) {
-                ComputationCancellation.check();
-                long remNanos = deadlineNanos - System.nanoTime();
-                if (remNanos <= 0L) {
-                    future.cancel(true);
-                    throw new ComputationTimeout();
-                }
-                long waitMs = Math.min(50L, Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remNanos)));
-                try {
-                    return future.get(waitMs, TimeUnit.MILLISECONDS);
-                } catch (TimeoutException ignored) {
-                    // continue polling cancellation and deadline
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            future.cancel(true);
-            throw new CancellationException("计算收到停止请求");
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("读取 HiGHS Worker 输出失败", e.getCause());
         }
     }
 

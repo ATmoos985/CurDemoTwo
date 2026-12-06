@@ -56,6 +56,11 @@ public final class SlittingWidthRangeProber implements SlittingRangeProbe, AutoC
     /** Called once at service startup, outside the interactive request budget. */
     public void warmUp() {
         try {
+            if (highs.isInProcessLpEnabled()
+                    && highs.effectiveBackendMode() == HighsProcessBridge.BackendMode.AUTO
+                    && HighsInProcessSolver.isAvailable()) {
+                return;
+            }
             if (highs.detectBackend() != HighsProcessBridge.Backend.SCIPY_HIGHS) return;
             var model = new HsSprSubSolver.LpModel(1, 1, new double[]{1}, new double[]{0},
                     new double[]{1}, new HsSprSubSolver.RowSense[]{HsSprSubSolver.RowSense.EQ},

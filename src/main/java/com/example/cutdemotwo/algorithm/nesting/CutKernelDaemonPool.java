@@ -60,6 +60,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
     private static final long READY_HANDSHAKE_WAIT_MS = 4_000L;
     private static final long GRACEFUL_SHUTDOWN_WAIT_MS = 350L;
     private static final long FORCE_KILL_WAIT_MS = 1_500L;
+    private static final long DEFAULT_IDLE_TTL_NANOS = TimeUnit.MINUTES.toNanos(5L);
     private static final int MAX_STDERR_CHARS = 4096;
     private static final Object EOF_SENTINEL = new Object();
 
@@ -156,6 +157,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
         final StringBuilder stderrTail = new StringBuilder();
         final AtomicBoolean closed = new AtomicBoolean(false);
         final AtomicInteger completedRequests = new AtomicInteger(0);
+        volatile long lastUsedNanos;
         final Thread stdoutThread;
         final Thread stderrThread;
 
@@ -164,6 +166,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
             this.executablePath = executablePath;
             this.memoryLimitMb = memoryLimitMb;
             this.process = process;
+            this.lastUsedNanos = System.nanoTime();
             this.stdin = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
             this.stdoutThread = new Thread(this::pumpStdout, "ck-daemon-out-" + kind.name().toLowerCase(Locale.ROOT) + "-" + seq);
             this.stdoutThread.setDaemon(true);
@@ -179,6 +182,10 @@ public class CutKernelDaemonPool implements AutoCloseable {
 
         boolean isHealthy() {
             return !closed.get() && process.isAlive();
+        }
+
+        boolean isExpired(long nowNanos, long ttlNanos) {
+            return ttlNanos > 0L && (nowNanos - lastUsedNanos) >= ttlNanos;
         }
 
         String stderrSummary() {
@@ -227,6 +234,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
     private final CopyOnWriteArrayList<Thread> prewarmThreads = new CopyOnWriteArrayList<>();
     private final SolverTelemetryRecorder telemetry;
     private final long readyHandshakeWaitMs;
+    private final long idleTtlNanos;
     private final boolean delegatesThreeArgToTwoArgOverride;
 
     public CutKernelDaemonPool() {
@@ -239,12 +247,17 @@ public class CutKernelDaemonPool implements AutoCloseable {
     }
 
     public CutKernelDaemonPool(SolverTelemetryRecorder telemetry) {
-        this(telemetry, READY_HANDSHAKE_WAIT_MS);
+        this(telemetry, READY_HANDSHAKE_WAIT_MS, DEFAULT_IDLE_TTL_NANOS);
     }
 
     CutKernelDaemonPool(SolverTelemetryRecorder telemetry, long readyHandshakeWaitMs) {
+        this(telemetry, readyHandshakeWaitMs, DEFAULT_IDLE_TTL_NANOS);
+    }
+
+    CutKernelDaemonPool(SolverTelemetryRecorder telemetry, long readyHandshakeWaitMs, long idleTtlNanos) {
         this.telemetry = telemetry == null ? SolverTelemetryRecorder.NOOP : telemetry;
         this.readyHandshakeWaitMs = Math.max(100L, readyHandshakeWaitMs);
+        this.idleTtlNanos = Math.max(0L, idleTtlNanos);
         this.delegatesThreeArgToTwoArgOverride = computeDelegatesThreeArgToTwoArgOverride(getClass());
         LIVE_POOLS.add(new WeakReference<>(this));
         this.telemetry.registerDaemonPoolGauges("guillotine",
@@ -359,6 +372,7 @@ public class CutKernelDaemonPool implements AutoCloseable {
                     request.streamIncumbents()
             );
             String responseJson = sendAndAwaitResponse(slot, effectiveRequest, listener);
+            slot.lastUsedNanos = System.nanoTime();
             boolean reused = slot.completedRequests.getAndIncrement() > 0;
             if (reused) {
                 pool.reuseCount.incrementAndGet();
@@ -396,8 +410,23 @@ public class CutKernelDaemonPool implements AutoCloseable {
     /** 获取某类内核当前池中仍存活的子进程数量（供单测与监控核验）。 */
     public int liveSlotCount(KernelKind kind) {
         KindPool pool = poolFor(kind);
+        evictExpiredIdleSlots(pool);
         pool.liveSlots.removeIf(slot -> !slot.isHealthy());
         return pool.liveSlots.size();
+    }
+
+    private void evictExpiredIdleSlots(KindPool pool) {
+        if (idleTtlNanos <= 0L) {
+            return;
+        }
+        long now = System.nanoTime();
+        for (DaemonSlot slot : pool.idleSlots) {
+            if (!slot.isHealthy() || slot.isExpired(now, idleTtlNanos)) {
+                if (pool.idleSlots.remove(slot)) {
+                    destroySlot(pool, slot);
+                }
+            }
+        }
     }
 
     /** 获取某类内核当前处于空闲队列中的槽位数量。 */
@@ -524,12 +553,15 @@ public class CutKernelDaemonPool implements AutoCloseable {
             String executablePath,
             int memoryLimitMb
     ) throws DaemonFallbackException {
+        long now = System.nanoTime();
         while (true) {
             DaemonSlot candidate = pool.idleSlots.poll();
             if (candidate == null) {
                 break;
             }
-            if (candidate.isHealthy() && candidate.matches(executablePath, memoryLimitMb)) {
+            if (candidate.isHealthy()
+                    && !candidate.isExpired(now, idleTtlNanos)
+                    && candidate.matches(executablePath, memoryLimitMb)) {
                 pool.lastPid.set(candidate.process.pid());
                 return candidate;
             }

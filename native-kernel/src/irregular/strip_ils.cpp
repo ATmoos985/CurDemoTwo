@@ -160,10 +160,12 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
         }
     const bool alt0180 = (!has90or270 && has180);
     int noImprove = 0;
-    const int maxNoImprove = (!ctx.isStripMode && ctx.totalRequested <= 20) ? 12 : (ctx.isStripMode ? 40 : 24);
+    const int maxNoImprove = (!ctx.isStripMode && ctx.totalRequested <= 20) ? 12 : (ctx.isStripMode ? 140 : 24);
     int64_t bestObservedLen = bestSol.usedLength64;
     for (int iter = 0; !ctx.shouldStopAt(deadline); ++iter) {
+        if (iter == 1 && sharedBest) sharedBest->completedRefineRounds.fetch_add(1, std::memory_order_relaxed);
         syncSharedBest(sharedBest, bestSol);
+        if (isSheetRefinementStagnated(ctx, sharedBest)) break;
         if (bestSol.usedLength64 < bestObservedLen) {
             bestObservedLen = bestSol.usedLength64;
             noImprove = 0;
@@ -305,6 +307,7 @@ void publishSharedBest(SharedBestStrip* sharedBest, const SolutionState& candSol
     if (candSol.usedLength64 < sharedBest->sol.usedLength64) {
         sharedBest->sol = candSol;
         sharedBest->bestLen64.store(candSol.usedLength64, std::memory_order_relaxed);
+        sharedBest->lastImproveEpochMs.store(nowSteadyMs(), std::memory_order_relaxed);
     }
 }
 

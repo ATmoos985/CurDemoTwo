@@ -251,6 +251,10 @@ Clipper2Lib::Paths64 computeOuterNfpPaths(const Clipper2Lib::Path64& polyA,
                                           const std::vector<ConvexPoly>& convB);
 Clipper2Lib::Paths64 computeConvexIfp(const Clipper2Lib::Path64& convexContainer,
                                       const Clipper2Lib::Path64& polyB, const IRect& bboxB);
+Clipper2Lib::Paths64 computeHoleIfpPaths(const Clipper2Lib::Path64& holeCCW,
+                                         const Clipper2Lib::Path64& partOuter,
+                                         const std::vector<ConvexPoly>& partConvex,
+                                         const IRect& partBbox);
 double satConvexOverlapScore(const ConvexPoly& a, int64_t ax, int64_t ay,
                              const ConvexPoly& b, int64_t bx, int64_t by,
                              int64_t* outPushX = nullptr, int64_t* outPushY = nullptr);
@@ -533,8 +537,24 @@ bool tryResolveOverlapGls(const PreparedContext& ctx, std::vector<PlacementState
 struct SharedBestStrip {
     std::mutex mtx;
     std::atomic<int64_t> bestLen64{0};
+    std::atomic<int64_t> lastImproveEpochMs{0};
+    std::atomic<int> completedRefineRounds{0};
     SolutionState sol;
 };
+
+inline int64_t nowSteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+inline bool isSheetRefinementStagnated(const PreparedContext& ctx, const SharedBestStrip* sharedBest) {
+    if (ctx.isStripMode || !sharedBest) return false;
+    if (sharedBest->completedRefineRounds.load(std::memory_order_relaxed) < 1) return false;
+    int64_t lastMs = sharedBest->lastImproveEpochMs.load(std::memory_order_relaxed);
+    if (lastMs <= 0) return false;
+    int64_t windowMs = (ctx.totalRequested <= 20) ? 550 : 950;
+    return (nowSteadyMs() - lastMs) >= windowMs;
+}
 
 bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bestSol,
                      std::chrono::steady_clock::time_point deadline,

@@ -32,7 +32,7 @@ public class SlittingEngineAutoConfiguration {
                         "未发现 SlittingSolverProvider 实现，请检查 META-INF/services 配置"));
     }
 
-    @Bean(initMethod = "warmUp", destroyMethod = "close")
+    @Bean(destroyMethod = "close")
     public SlittingRangeProbe slittingRangeProbe() {
         return ServiceLoader.load(SlittingRangeProbe.class).findFirst().orElseThrow();
     }
@@ -52,6 +52,7 @@ public class SlittingEngineAutoConfiguration {
     @Bean
     public ApplicationRunner slittingWorkerPrewarmer(
             List<ISlittingSolverEngine> slittingEngines,
+            @Autowired(required = false) SlittingRangeProbe rangeProbe,
             @Autowired(required = false) NestingSolver nestingSolver,
             @Value("${cutdemo.slitting.prewarm:true}") boolean prewarm,
             @Value("${cutkernel.daemon.prewarm:true}") boolean nativePrewarm) {
@@ -59,6 +60,16 @@ public class SlittingEngineAutoConfiguration {
             if (prewarm) {
                 for (ISlittingSolverEngine engine : slittingEngines) {
                     engine.warmUpAsync();
+                }
+                if (rangeProbe != null) {
+                    Thread probeWarmup = new Thread(() -> {
+                        try {
+                            rangeProbe.warmUp();
+                        } catch (RuntimeException ignored) {
+                        }
+                    }, "slitting-range-probe-warmup");
+                    probeWarmup.setDaemon(true);
+                    probeWarmup.start();
                 }
             }
             if (nativePrewarm && nestingSolver != null) {

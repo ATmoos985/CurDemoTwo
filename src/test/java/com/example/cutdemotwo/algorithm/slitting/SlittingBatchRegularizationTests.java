@@ -18,7 +18,7 @@ class SlittingBatchRegularizationTests {
 
     @Test
     void t2985d5ZeroOverEvenAndEvenHalfspaceMeetStrictQualityTargets() {
-        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
         assertTrue(engine.isAvailable(), "本机应具备可用 HiGHS 后端");
 
         // 0. 默认 OFF 基线（零退化基准）
@@ -116,11 +116,12 @@ class SlittingBatchRegularizationTests {
         assertTrue(totalCars(res2) <= 589, "模式 2 总车数应 <= 589，实际=" + totalCars(res2));
         assertTrue(res2.patterns().size() <= 31, "模式 2 刀组数应 <= 31，实际=" + res2.patterns().size());
         assertTrue(res2.totalOverproduced() <= 20, "模式 2 总超产不得超出上限 20");
+        }
     }
 
     @Test
     void fourSafeFallbackScenariosAlwaysReturnValidFeasibleSolution() {
-        HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine();
+        try (HighsSlittingSolverEngine engine = new HighsSlittingSolverEngine()) {
         assertTrue(engine.isAvailable());
 
         // 回退 1：小单保护（理论车数 < 2 * minReps）
@@ -182,6 +183,7 @@ class SlittingBatchRegularizationTests {
         assertNotNull(physRes.batchRegularization());
         assertTrue(physRes.batchRegularization().fallbackTriggered(), "物理刀架硬约束应安全回退标准约束求解");
         assertEquals("OFF", physRes.batchRegularization().appliedMode());
+        }
     }
 
     @Test
@@ -315,15 +317,16 @@ class SlittingBatchRegularizationTests {
                 null, null, null, 5, null, null, null, null, null, null)
                 .withBatchRegularization(SlittingProblem.BATCH_REG_ZERO_OVER_EVEN, 4, 0);
 
-        HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine();
-        if (highs.isAvailable()) {
-            SlittingResult highsRes = highs.solve(fastWithReg);
-            SlittingValidation.validateResult(fastWithReg, highsRes);
-            assertNotNull(highsRes.batchRegularization());
-            assertTrue(highsRes.batchRegularization().fallbackTriggered());
-            assertEquals("OFF", highsRes.batchRegularization().appliedMode());
-            assertTrue(highsRes.batchRegularization().fallbackReason() != null
-                    && highsRes.batchRegularization().fallbackReason().contains("快捷预览"));
+        try (HighsSlittingSolverEngine highs = new HighsSlittingSolverEngine()) {
+            if (highs.isAvailable()) {
+                SlittingResult highsRes = highs.solve(fastWithReg);
+                SlittingValidation.validateResult(fastWithReg, highsRes);
+                assertNotNull(highsRes.batchRegularization());
+                assertTrue(highsRes.batchRegularization().fallbackTriggered());
+                assertEquals("OFF", highsRes.batchRegularization().appliedMode());
+                assertTrue(highsRes.batchRegularization().fallbackReason() != null
+                        && highsRes.batchRegularization().fallbackReason().contains("快捷预览"));
+            }
         }
 
         try (LinearSlittingSolverEngine ortools = new LinearSlittingSolverEngine()) {

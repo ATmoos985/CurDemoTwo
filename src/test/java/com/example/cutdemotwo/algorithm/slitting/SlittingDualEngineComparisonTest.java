@@ -25,8 +25,8 @@ class SlittingDualEngineComparisonTest {
     void compareOrToolsV2AgainstHighsAcrossIndustrialBenchmarks() {
         List<CaseSpec> cases = buildCases();
 
-        try (var ortools = new LinearSlittingSolverEngine()) {
-            var highs = new HighsSlittingSolverEngine();
+        try (var ortools = new LinearSlittingSolverEngine();
+             var highs = new HighsSlittingSolverEngine()) {
             assertTrue(ortools.isAvailable(), "ortools-1d 必须可用");
             assertTrue(highs.isAvailable(), "highs-1d 在测试环境必须可用");
 

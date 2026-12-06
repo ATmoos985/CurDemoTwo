@@ -63,9 +63,11 @@ add_library(cutkernel_irregular_lib STATIC
     src/irregular/geometry_ops.cpp
     src/irregular/cde_proxy.cpp
     src/irregular/nfp_engine.cpp
+    src/irregular/nfp_cache.cpp
     src/irregular/gls_compactor.cpp
     src/irregular/sparrow_compactor.cpp
     src/irregular/strip_compactor.cpp
+    src/irregular/strip_polish.cpp
     src/irregular/strip_ils.cpp
     src/irregular/strip_tiling.cpp
     src/irregular/irregular_refine.cpp
