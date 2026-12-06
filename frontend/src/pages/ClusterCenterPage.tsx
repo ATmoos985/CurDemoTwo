@@ -7,6 +7,7 @@ import {
   ParsedDxfResult
 } from '../components/DxfImportWizardModal';
 import { SegmentedControl, CodeBadge, SegmentedOption } from '../components/ui/MagpiePrimitives';
+import { SearchInput } from '../components/ui/PagePrimitives';
 import { NumberInput } from '../components/ui/NumberInput';
 import { AuthSession } from '../utils/authClient';
 import { requestJSON, toast } from '../lib/core/util.js';
@@ -345,35 +346,12 @@ export const ClusterCenterPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
         <DemandPermissionBanner auth={auth} actionSummary="将模板生成待排订单或增删纸样模板" />
 
         <div className="mp-filter-toolbar">
-          <div className="mp-search-wrap">
-            <span className="mp-search-ico" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="14" height="14">
-                <circle
-                  cx="7.2"
-                  cy="7.2"
-                  r="4.6"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                />
-                <path
-                  d="m10.8 10.8 2.8 2.8"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            <input
-              type="search"
-              className="mp-search-input"
-              aria-label="搜索需求模板"
-              placeholder="筛选模板名称、编号、物料品号或部件"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          <SearchInput
+            ariaLabel="搜索需求模板"
+            placeholder="筛选模板名称、编号、物料品号或部件"
+            value={search}
+            onChange={setSearch}
+          />
 
           <span className="mp-toolbar-count num">
             显示 {filtered.length} / {clusters.length}

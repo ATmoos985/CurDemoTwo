@@ -18,13 +18,14 @@ import com.example.cutdemotwo.business.model.QualityReleaseDocument;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.business.model.SolveRequest;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.geometry.Defect;
 import com.example.cutdemotwo.persistence.HotColdModels;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
 import com.example.cutdemotwo.persistence.InventoryDelta;
 import com.example.cutdemotwo.persistence.InventorySnapshot;
 import com.example.cutdemotwo.persistence.InventoryStore;
-import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,7 +47,7 @@ final class InventoryStateKernel {
     final AtomicInteger defectSeq = new AtomicInteger(20);
     final Map<String, Map<String, Object>> receipts = new LinkedHashMap<>();
     final Map<String, CuttingTask> tasks = new LinkedHashMap<>();
-    final ObjectMapper json = new ObjectMapper();
+    final JsonMapper json = JsonMapperSupport.DEFAULT;
     final InventoryStore store;
     final Map<String, CuttingPlan> plans = new LinkedHashMap<>();
     final Map<String, ExecutionOrder> executions = new LinkedHashMap<>();
@@ -225,102 +226,60 @@ final class InventoryStateKernel {
 
     // ==================== 按需冷数据回源（写事务内自动挂载 TxBackup 防误删） ====================
 
-    MotherRollInfo findOrLoadRoll(String rollId) {
-        if (rollId == null) return null;
-        MotherRollInfo hot = motherRolls.get(rollId);
+    private <T> T findOrLoadEntity(
+            String id,
+            Map<String, T> hotMap,
+            java.util.function.Function<String, Optional<HotColdModels.OrderedEntry<T>>> loader,
+            StateKernelHotColdSupport.TableSortIndex sort,
+            Map<String, T> backupMap,
+            java.util.function.UnaryOperator<T> copyForBackup
+    ) {
+        if (id == null) return null;
+        T hot = hotMap.get(id);
         if (hot != null || !store.supportsHotColdLoading()) return hot;
-        var found = store.findMotherRoll(rollId).orElse(null);
+        var found = loader.apply(id).orElse(null);
         if (found == null) return null;
         if (activeWriteBackup != null) {
-            rollSort.seedExistingOrder(found.id(), found.sortOrder());
-            activeWriteBackup.rolls().put(found.id(), found.value().deepCopy());
-            motherRolls.put(found.id(), found.value());
+            sort.seedExistingOrder(found.id(), found.sortOrder());
+            backupMap.put(found.id(), copyForBackup.apply(found.value()));
+            hotMap.put(found.id(), found.value());
         }
         return found.value();
+    }
+
+    MotherRollInfo findOrLoadRoll(String rollId) {
+        return findOrLoadEntity(rollId, motherRolls, store::findMotherRoll, rollSort,
+                activeWriteBackup == null ? null : activeWriteBackup.rolls(), MotherRollInfo::deepCopy);
     }
 
     RemnantStock findOrLoadRemnant(String remnantId) {
-        if (remnantId == null) return null;
-        RemnantStock hot = remnantPool.get(remnantId);
-        if (hot != null || !store.supportsHotColdLoading()) return hot;
-        var found = store.findRemnant(remnantId).orElse(null);
-        if (found == null) return null;
-        if (activeWriteBackup != null) {
-            remnantSort.seedExistingOrder(found.id(), found.sortOrder());
-            activeWriteBackup.remnants().put(found.id(), found.value().deepCopy());
-            remnantPool.put(found.id(), found.value());
-        }
-        return found.value();
+        return findOrLoadEntity(remnantId, remnantPool, store::findRemnant, remnantSort,
+                activeWriteBackup == null ? null : activeWriteBackup.remnants(), RemnantStock::deepCopy);
     }
 
     CuttingTask findOrLoadTask(String taskId) {
-        if (taskId == null) return null;
-        CuttingTask hot = tasks.get(taskId);
-        if (hot != null || !store.supportsHotColdLoading()) return hot;
-        var found = store.findCuttingTask(taskId).orElse(null);
-        if (found == null) return null;
-        if (activeWriteBackup != null) {
-            taskSort.seedExistingOrder(found.id(), found.sortOrder());
-            activeWriteBackup.tasks().put(found.id(), found.value());
-            tasks.put(found.id(), found.value());
-        }
-        return found.value();
+        return findOrLoadEntity(taskId, tasks, store::findCuttingTask, taskSort,
+                activeWriteBackup == null ? null : activeWriteBackup.tasks(), java.util.function.UnaryOperator.identity());
     }
 
     CuttingPlan findOrLoadPlan(String planId) {
-        if (planId == null) return null;
-        CuttingPlan hot = plans.get(planId);
-        if (hot != null || !store.supportsHotColdLoading()) return hot;
-        var found = store.findCuttingPlan(planId).orElse(null);
-        if (found == null) return null;
-        if (activeWriteBackup != null) {
-            planSort.seedExistingOrder(found.id(), found.sortOrder());
-            activeWriteBackup.plans().put(found.id(), found.value());
-            plans.put(found.id(), found.value());
-        }
-        return found.value();
+        return findOrLoadEntity(planId, plans, store::findCuttingPlan, planSort,
+                activeWriteBackup == null ? null : activeWriteBackup.plans(), java.util.function.UnaryOperator.identity());
     }
 
     ExecutionOrder findOrLoadExecution(String execId) {
-        if (execId == null) return null;
-        ExecutionOrder hot = executions.get(execId);
-        if (hot != null || !store.supportsHotColdLoading()) return hot;
-        var found = store.findExecutionOrder(execId).orElse(null);
-        if (found == null) return null;
-        if (activeWriteBackup != null) {
-            executionSort.seedExistingOrder(found.id(), found.sortOrder());
-            activeWriteBackup.executions().put(found.id(), found.value());
-            executions.put(found.id(), found.value());
-        }
-        return found.value();
+        return findOrLoadEntity(execId, executions, store::findExecutionOrder, executionSort,
+                activeWriteBackup == null ? null : activeWriteBackup.executions(), java.util.function.UnaryOperator.identity());
     }
 
     SchedulingScheme findOrLoadScheme(String schemeId) {
-        if (schemeId == null) return null;
-        SchedulingScheme hot = schemes.get(schemeId);
-        if (hot != null || !store.supportsHotColdLoading()) return hot;
-        var found = store.findSchedulingScheme(schemeId).orElse(null);
-        if (found == null) return null;
-        if (activeWriteBackup != null) {
-            schemeSort.seedExistingOrder(found.id(), found.sortOrder());
-            activeWriteBackup.schemes().put(found.id(), found.value());
-            schemes.put(found.id(), found.value());
-        }
-        return found.value();
+        return findOrLoadEntity(schemeId, schemes, store::findSchedulingScheme, schemeSort,
+                activeWriteBackup == null ? null : activeWriteBackup.schemes(), java.util.function.UnaryOperator.identity());
     }
 
     Map<String, Object> findOrLoadReceipt(String planId) {
-        if (planId == null) return null;
-        Map<String, Object> hot = receipts.get(planId);
-        if (hot != null || !store.supportsHotColdLoading()) return hot;
-        var found = store.findCutReport(planId).orElse(null);
-        if (found == null) return null;
-        if (activeWriteBackup != null) {
-            receiptSort.seedExistingOrder(found.id(), found.sortOrder());
-            activeWriteBackup.receipts().put(found.id(), found.value());
-            receipts.put(found.id(), found.value());
-        }
-        return found.value();
+        return findOrLoadEntity(planId, receipts, store::findCutReport, receiptSort,
+                activeWriteBackup == null ? null : activeWriteBackup.receipts(), java.util.function.UnaryOperator.identity());
     }
 
     private static <T> List<InventoryDelta.IndexedItem<T>> diffUpserts(

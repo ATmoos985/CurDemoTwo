@@ -8,6 +8,7 @@ import type {
   SlittingOrderLine
 } from '../../store/studioTypes';
 import type { SlittingProfile, SlittingWidthMode } from '../../store/studioSettings';
+import { getStudioStoreState } from '../../store/selectors';
 import {
   clearWorkbenchDraft,
   loadWorkbenchDraft,
@@ -35,16 +36,16 @@ export interface UseWorkbenchLocalDraftParams {
   scenario1D: Scenario1DType;
   slitMaterialMode: 'VIRTUAL_ROLL' | 'STOCK_ROLL';
   slitWidthMode: SlittingWidthMode;
-  slitProfile: SlittingProfile;
+  slitProfile?: SlittingProfile;
   slitMotherWidthMm: number;
   slitLeftTrimMm: number;
   slitRightTrimMm: number;
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
-  slitWidthStepMm: number;
+  slitWidthStepMm?: number;
   slitSoftMinWidthMm?: number | null;
   slitMaxTailRolls?: number;
-  slitOverCap: number;
+  slitOverCap?: number;
   slitFixedLengthMm: number;
   slitAvoidDefects: boolean;
   slitRollId: string | null;
@@ -123,6 +124,7 @@ export function useWorkbenchLocalDraft(params: UseWorkbenchLocalDraftParams) {
   useEffect(() => {
     if (!allowAutoSaveRef.current) return;
     const timer = window.setTimeout(() => {
+      const st = getStudioStoreState();
       saveWorkbenchDraft(activeDraftTaskKey, {
         activeDimension,
         scenario2D,
@@ -142,14 +144,16 @@ export function useWorkbenchLocalDraft(params: UseWorkbenchLocalDraftParams) {
         scenario1D,
         slitMaterialMode,
         slitWidthMode,
-        slitProfile,
+        slitProfile: slitProfile ?? st.slitProfile,
         slitMotherWidthMm,
         slitLeftTrimMm,
         slitRightTrimMm,
         slitMinWidthMm,
         slitMaxWidthMm,
-        slitWidthStepMm, slitSoftMinWidthMm, slitMaxTailRolls,
-        slitOverCap,
+        slitWidthStepMm: slitWidthStepMm ?? st.slitWidthStepMm,
+        slitSoftMinWidthMm: slitSoftMinWidthMm !== undefined ? slitSoftMinWidthMm : st.slitSoftMinWidthMm,
+        slitMaxTailRolls: slitMaxTailRolls ?? st.slitMaxTailRolls,
+        slitOverCap: slitOverCap ?? st.slitOverCap,
         slitFixedLengthMm,
         slitAvoidDefects,
         slitRollId,

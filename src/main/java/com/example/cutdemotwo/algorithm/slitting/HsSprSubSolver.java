@@ -1,5 +1,8 @@
 package com.example.cutdemotwo.algorithm.slitting;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * {@code HS-SPR v4} 序号组优化器共享稀疏规划求解器抽象接口（零 Spring/业务依赖）。
  * <p>
@@ -63,6 +66,14 @@ interface HsSprSubSolver {
     }
 
     LpResult solveLp(LpModel model, long deadlineNanos);
+
+    default List<LpResult> solveLpBatch(List<LpModel> models, long deadlineNanos) {
+        List<LpResult> out = new ArrayList<>(models.size());
+        for (LpModel m : models) {
+            out.add(solveLp(m, deadlineNanos));
+        }
+        return out;
+    }
 
     MipResult solveMip(MipModel model, long deadlineNanos);
 }

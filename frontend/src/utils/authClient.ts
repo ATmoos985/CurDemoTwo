@@ -95,10 +95,6 @@ let activeAuthUsername: string | null = null;
 let activeTenantId: string = DEFAULT_TENANT_ID;
 let authContextEpoch: number = 0;
 
-export function getAuthContextEpoch(): number {
-  return authContextEpoch;
-}
-
 export function normalizeTenantId(raw?: string | null): string {
   const clean = String(raw || '').trim().toLowerCase();
   if (!clean || clean === DEFAULT_TENANT_ID) {
@@ -843,20 +839,6 @@ export async function loginAsGuest(fetchImpl: FetchFn = globalThis.fetch): Promi
   };
 }
 
-export function logoutAuth(): void {
-  authContextEpoch += 1;
-  inflightRefreshPromise = null;
-  setActiveAuthUsername(null);
-  setActiveTenantId(DEFAULT_TENANT_ID);
-  setLocalGuestMode(false);
-  clearAuthToken();
-  clearRefreshToken();
-}
-
-/**
- * 向服务端请求吊销当前 Bearer 令牌（写入 sys_token_revocation）并清理本地持久化令牌。
- * 即使网络超时或令牌已失效，本地存储仍会被安全清除。
- */
 export async function logoutServer(fetchImpl: FetchFn = globalThis.fetch): Promise<void> {
   const token = getAuthToken();
   try {

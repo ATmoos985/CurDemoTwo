@@ -4,6 +4,7 @@ import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import com.example.cutdemotwo.business.cutting.ConstraintPackCatalogService;
 import com.example.cutdemotwo.business.cutting.ConstraintPackCatalogService.UpsertConstraintPackRequest;
 import com.example.cutdemotwo.config.AuthContext;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.nesting.EngineCapabilities;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
@@ -12,8 +13,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.util.List;
@@ -25,9 +24,6 @@ import java.util.Map;
 public class NestingController {
     private final NestingSolver solvers;
     private final ConstraintPackCatalogService packCatalogService;
-    private final JsonMapper json = JsonMapper.builder()
-            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT).build();
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(NestingController.class);
 
     @Autowired
@@ -89,7 +85,7 @@ public class NestingController {
     @PostMapping(value = "/solve", consumes = "application/json")
     public ResponseEntity<NestingResult> solve(@RequestBody String body) {
         NestingProblem problem;
-        try { problem = json.readValue(body, NestingProblem.class); }
+        try { problem = JsonMapperSupport.STRICT_NO_FLOAT_TO_INT.readValue(body, NestingProblem.class); }
         catch (RuntimeException invalid) {
             log.warn("反序列化 NestingProblem 失败: {}", invalid.getMessage());
             return ResponseEntity.badRequest().body(NestingResult.failure("INVALID_INPUT", "输入格式无效、存在未知字段或字段类型错误", null, 0));

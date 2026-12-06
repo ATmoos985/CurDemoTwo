@@ -3,9 +3,9 @@ package com.example.cutdemotwo.business.exports;
 import com.example.cutdemotwo.business.cutting.CuttingStatePort;
 import com.example.cutdemotwo.business.cutting.RemnantService;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -36,7 +36,6 @@ public class BatchExportService {
     private final CamExportService camExportService;
     private final SlittingExportService slittingExportService;
     private final ProductionReportService productionReportService;
-    private final ObjectMapper json = new ObjectMapper();
 
     public BatchExportService(
             RemnantService remnantService,
@@ -164,7 +163,7 @@ public class BatchExportService {
             manifest.put("files", manifestEntries);
             ZipEntry manifestEntry = new ZipEntry("manifest.json");
             zos.putNextEntry(manifestEntry);
-            zos.write(json.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest));
+            zos.write(JsonMapperSupport.PRETTY.writeValueAsBytes(manifest));
             zos.closeEntry();
             zos.finish();
         } finally {

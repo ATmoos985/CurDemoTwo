@@ -301,4 +301,70 @@ describe('手调脏状态标记与校验重建闭环', () => {
       expect(grainBlocked.reason).toContain('顺纹锁定');
     }
   });
+
+  it('大件数网格空间预过滤 (>=16件) 精确拦截重叠与间距不足且放行合法空位', () => {
+    const placedPieces = Array.from({ length: 64 }, (_, idx) => {
+      const col = idx % 8;
+      const row = Math.floor(idx / 8);
+      return {
+        index: idx,
+        name: `P-${idx}`,
+        x: col * 200,
+        y: row * 200,
+        width: 150,
+        height: 150
+      };
+    });
+    // 合法空隙（仅落在间隙边界外不重叠）
+    const ok = validateRollPlacement({
+      shape: { type: 'RECTANGLE', width: 40, height: 40 },
+      w: 40,
+      h: 40,
+      localX: 155,
+      localY: 155,
+      ignorePieceIndex: -1,
+      rollWidthMm: 2000,
+      rollLengthMm: 2000,
+      trimStartMm: 0,
+      pieceGapMm: 2,
+      defects: [],
+      placedPieces
+    });
+    expect(ok.ok).toBe(true);
+
+    // 间距不足（gap=10 时侵占 P-9 的 10mm 安全区）
+    const gapErr = validateRollPlacement({
+      shape: { type: 'RECTANGLE', width: 40, height: 40 },
+      w: 40,
+      h: 40,
+      localX: 155,
+      localY: 155,
+      ignorePieceIndex: -1,
+      rollWidthMm: 2000,
+      rollLengthMm: 2000,
+      trimStartMm: 0,
+      pieceGapMm: 10,
+      defects: [],
+      placedPieces
+    });
+    expect(gapErr.ok).toBe(false);
+    expect(gapErr.reason).toContain('P-0');
+
+    // ignorePieceIndex 放行自身
+    const selfOk = validateRollPlacement({
+      shape: { type: 'RECTANGLE', width: 150, height: 150 },
+      w: 150,
+      h: 150,
+      localX: 400,
+      localY: 400,
+      ignorePieceIndex: 18,
+      rollWidthMm: 2000,
+      rollLengthMm: 2000,
+      trimStartMm: 0,
+      pieceGapMm: 5,
+      defects: [],
+      placedPieces
+    });
+    expect(selfOk.ok).toBe(true);
+  });
 });

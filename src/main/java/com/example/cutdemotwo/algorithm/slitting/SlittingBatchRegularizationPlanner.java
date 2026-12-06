@@ -3,6 +3,7 @@ package com.example.cutdemotwo.algorithm.slitting;
 import com.example.cutdemotwo.algorithm.ComputationCancellation;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingResult;
+import com.example.cutdemotwo.contracts.slitting.SlittingValidation;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -505,5 +506,148 @@ public final class SlittingBatchRegularizationPlanner {
         }
         if (totalArea <= 0L || maxWidthMm <= 0) return 0;
         return (int) ((totalArea + maxWidthMm - 1L) / maxWidthMm);
+    }
+
+    /** 共享已求解工艺组载体（供 {@code highs-1d} 与 {@code ortools-1d} 联合组装验证结果）。 */
+    record AssembledGroup(
+            long lengthMm,
+            String surfaceTreatment,
+            List<SlittingProblem.Order> orders,
+            List<PatternUsage> patterns,
+            List<SlittingResult.Pattern> explicitPatterns
+    ) {}
+
+    /** 双引擎共享的确定性订单分配、换刀 TSP 排序、重编号及 {@link SlittingValidation} 独立验真入口。 */
+    static SlittingResult assembleVerifiedResult(
+            SlittingProblem problem,
+            List<AssembledGroup> solvedGroups,
+            String engineType,
+            String engineVersion,
+            int totalOrigRollsLb,
+            String appliedRegMode,
+            boolean anyRegFallback,
+            String firstRegFallbackReason
+    ) {
+        Map<String, Integer> remainingByOrderId = new LinkedHashMap<>();
+        Map<String, Integer> producedByOrderId = new LinkedHashMap<>();
+        for (SlittingProblem.Order o : problem.orders()) {
+            remainingByOrderId.put(o.id(), o.quantity());
+            producedByOrderId.put(o.id(), 0);
+        }
+
+        List<SlittingResult.Pattern> rawPatterns = new ArrayList<>();
+        long pieceArea = 0L;
+        long motherArea = 0L;
+        long usableArea = 0L;
+        int motherWidth = problem.motherWidthMm();
+        int usableWidth = motherWidth - problem.leftTrimMm() - problem.rightTrimMm();
+
+        for (AssembledGroup sg : solvedGroups) {
+            if (sg.explicitPatterns() != null && !sg.explicitPatterns().isEmpty()) {
+                for (SlittingResult.Pattern epPat : sg.explicitPatterns()) {
+                    int reps = epPat.repetitions();
+                    if (reps <= 0) continue;
+                    rawPatterns.add(epPat);
+                    for (SlittingResult.Allocation alloc : epPat.allocations()) {
+                        producedByOrderId.merge(alloc.orderId(), alloc.quantity(), Math::addExact);
+                        remainingByOrderId.computeIfPresent(alloc.orderId(), (k, rem) -> Math.max(0, rem - alloc.quantity()));
+                    }
+                    long repeatedLength = Math.multiplyExact(epPat.lengthMm(), reps);
+                    pieceArea = Math.addExact(pieceArea, Math.multiplyExact((long) epPat.patternWidthMm(), repeatedLength));
+                    motherArea = Math.addExact(motherArea, Math.multiplyExact((long) motherWidth, repeatedLength));
+                    usableArea = Math.addExact(usableArea, Math.multiplyExact((long) usableWidth, repeatedLength));
+                }
+                continue;
+            }
+            Map<Integer, List<SlittingProblem.Order>> ordersByWidth = new LinkedHashMap<>();
+            for (SlittingProblem.Order o : sg.orders()) {
+                ordersByWidth.computeIfAbsent(o.widthMm(), k -> new ArrayList<>()).add(o);
+            }
+            for (PatternUsage pu : sg.patterns()) {
+                int reps = pu.repetitions();
+                if (reps <= 0) continue;
+                List<SlittingResult.Station> stations = new ArrayList<>(pu.stationWidths().length);
+                Map<String, Integer> allocations = new LinkedHashMap<>();
+                for (int i = 0; i < pu.stationWidths().length; i++) {
+                    int w = pu.stationWidths()[i];
+                    int cnt = pu.stationCounts()[i];
+                    stations.add(new SlittingResult.Station(w, cnt));
+                    int toAssign = Math.multiplyExact(cnt, reps);
+                    List<SlittingProblem.Order> bucket = ordersByWidth.get(w);
+                    for (SlittingProblem.Order o : bucket) {
+                        if (toAssign <= 0) break;
+                        int rem = remainingByOrderId.getOrDefault(o.id(), 0);
+                        if (rem > 0) {
+                            int give = Math.min(rem, toAssign);
+                            allocations.merge(o.id(), give, Math::addExact);
+                            producedByOrderId.merge(o.id(), give, Math::addExact);
+                            remainingByOrderId.put(o.id(), rem - give);
+                            toAssign -= give;
+                        }
+                    }
+                    if (toAssign > 0) {
+                        SlittingProblem.Order target = bucket.get(0);
+                        allocations.merge(target.id(), toAssign, Math::addExact);
+                        producedByOrderId.merge(target.id(), toAssign, Math::addExact);
+                    }
+                }
+                List<SlittingResult.Allocation> allocList = allocations.entrySet().stream()
+                        .map(e -> new SlittingResult.Allocation(e.getKey(), e.getValue()))
+                        .toList();
+                rawPatterns.add(new SlittingResult.Pattern(
+                        "PAT-" + (rawPatterns.size() + 1),
+                        pu.rollWidthMm(),
+                        pu.pieceWidthMm(),
+                        sg.lengthMm(),
+                        sg.surfaceTreatment(),
+                        reps,
+                        stations,
+                        allocList
+                ));
+                long repeatedLength = Math.multiplyExact(sg.lengthMm(), reps);
+                pieceArea = Math.addExact(pieceArea, Math.multiplyExact((long) pu.pieceWidthMm(), repeatedLength));
+                motherArea = Math.addExact(motherArea, Math.multiplyExact((long) motherWidth, repeatedLength));
+                usableArea = Math.addExact(usableArea, Math.multiplyExact((long) usableWidth, repeatedLength));
+            }
+        }
+
+        var knifeOptimized = KnifeSetupSequenceOptimizer.optimizeForProblem(problem, rawPatterns);
+        List<SlittingResult.Pattern> orderedPatterns =
+                ConstrainedSlittingSolver.renumberPatterns(knifeOptimized.orderedPatterns());
+        List<SlittingResult.Fulfillment> fulfillment = problem.orders().stream().map(o -> {
+            int produced = producedByOrderId.getOrDefault(o.id(), 0);
+            return new SlittingResult.Fulfillment(
+                    o.id(), o.quantity(), produced,
+                    Math.max(0, o.quantity() - produced),
+                    Math.max(0, produced - o.quantity())
+            );
+        }).toList();
+        int totalOver = fulfillment.stream().mapToInt(SlittingResult.Fulfillment::overproduced).sum();
+
+        SlittingResult.BatchRegularizationSummary regSummary = buildSummary(
+                problem, appliedRegMode, orderedPatterns, totalOrigRollsLb, anyRegFallback, firstRegFallbackReason);
+        SlittingResult.SequenceGroupSummary seqSummary = SlittingSequenceGroupSupport.computeSummary(
+                problem, orderedPatterns, fulfillment);
+
+        SlittingResult result = new SlittingResult(
+                "1",
+                "mm",
+                engineType,
+                engineVersion,
+                orderedPatterns.isEmpty() ? "NO_SOLUTION_FOUND" : "FEASIBLE",
+                false,
+                orderedPatterns,
+                fulfillment,
+                pieceArea,
+                motherArea,
+                usableArea,
+                totalOver,
+                knifeOptimized.estimatedKnifeChanges(),
+                knifeOptimized.knifeChangesSaved(),
+                regSummary,
+                seqSummary
+        ).withKnifeSequenceSummary(knifeOptimized.knifeSequenceSummary());
+        SlittingValidation.validateResult(problem, result);
+        return result;
     }
 }

@@ -1,5 +1,6 @@
 package changyang.cut.apsmodule.generator.NewSolver.mip;
 
+import com.google.ortools.linearsolver.MPConstraint;
 import com.google.ortools.linearsolver.MPSolver;
 import com.google.ortools.linearsolver.MPVariable;
 import changyang.cut.apsmodule.generator.NewSolver.config.OrToolsNativeLoader;
@@ -192,5 +193,55 @@ final class LegacyPatternMipSupport {
 
     static int ceilToStep(int value, int step) {
         return ((value + step - 1) / step) * step;
+    }
+
+    static void addDemandConstraints(
+            MPSolver solver,
+            List<PatternCandidate> patterns,
+            Map<Integer, Integer> demands,
+            List<MPVariable> xVars,
+            Map<Integer, MPVariable> underVars,
+            Map<Integer, MPVariable> overVars) {
+        for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
+            int width = demandEntry.getKey();
+            int demand = demandEntry.getValue();
+            MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
+            for (int i = 0; i < patterns.size(); i++) {
+                int count = patterns.get(i).getPattern().getOrDefault(width, 0);
+                if (count > 0) {
+                    constraint.setCoefficient(xVars.get(i), count);
+                }
+            }
+            if (underVars != null) {
+                MPVariable u = underVars.get(width);
+                if (u != null) constraint.setCoefficient(u, 1);
+            }
+            if (overVars != null) {
+                MPVariable o = overVars.get(width);
+                if (o != null) constraint.setCoefficient(o, -1);
+            }
+        }
+    }
+
+    static void applyWarmHint(
+            MPSolver solver,
+            List<PatternCandidate> patterns,
+            List<MPVariable> xVars,
+            Map<PatternCandidate, Integer> warmStart) {
+        if (warmStart == null || warmStart.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> warmBySig = new LinkedHashMap<>();
+        for (Map.Entry<PatternCandidate, Integer> entry : warmStart.entrySet()) {
+            if (entry.getValue() != null && entry.getValue() > 0) {
+                warmBySig.merge(entry.getKey().signature(), entry.getValue(), Integer::sum);
+            }
+        }
+        MPVariable[] hintVars = xVars.toArray(new MPVariable[0]);
+        double[] hintValues = new double[hintVars.length];
+        for (int i = 0; i < patterns.size(); i++) {
+            hintValues[i] = warmBySig.getOrDefault(patterns.get(i).signature(), 0);
+        }
+        solver.setHint(hintVars, hintValues);
     }
 }

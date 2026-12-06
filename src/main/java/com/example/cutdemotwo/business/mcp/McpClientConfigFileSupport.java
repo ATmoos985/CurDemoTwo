@@ -1,5 +1,6 @@
 package com.example.cutdemotwo.business.mcp;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,9 +28,7 @@ import java.util.regex.Pattern;
  */
 public final class McpClientConfigFileSupport {
     public static final String SERVER_KEY = "cutting";
-    private static final JsonMapper JSON = JsonMapper.builder()
-            .enable(SerializationFeature.INDENT_OUTPUT)
-            .build();
+    private static final JsonMapper JSON = JsonMapperSupport.PRETTY;
     private static final Pattern TOML_SECTION_HEADER = Pattern.compile("^\\s*\\[([^\\]]+)\\]\\s*(?:#.*)?$");
     private static final Pattern TOML_KV = Pattern.compile("^\\s*([A-Za-z0-9_\"'.-]+)\\s*=\\s*(.+?)\\s*$");
 

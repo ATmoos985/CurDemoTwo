@@ -243,24 +243,19 @@ export const ShowcaseKernelBenchmarkPanel: React.FC<ShowcaseKernelBenchmarkPanel
         </div>
 
         <div className="mp-kb-kpi-strip num">
-          <div className="mp-kb-kpi-cell">
-            <small>已实测对标套件</small>
-            <strong>
-              {summary.completedCount} / {summary.totalCount} 组
-            </strong>
-          </div>
-          <div className="mp-kb-kpi-cell">
-            <small>风车非通切 vs 直刀净增益</small>
-            <strong>{summary.pinwheelText}</strong>
-          </div>
-          <div className="mp-kb-kpi-cell">
-            <small>200 件非通切混排速度</small>
-            <strong>{summary.mix200Text}</strong>
-          </div>
-          <div className="mp-kb-kpi-cell">
-            <small>一维换刀与开放栈实测压降</small>
-            <strong>{summary.slittingText}</strong>
-          </div>
+          {(
+            [
+              ['已实测对标套件', `${summary.completedCount} / ${summary.totalCount} 组`],
+              ['风车非通切 vs 直刀净增益', summary.pinwheelText],
+              ['200 件非通切混排速度', summary.mix200Text],
+              ['一维换刀与开放栈实测压降', summary.slittingText]
+            ] as const
+          ).map(([label, val]) => (
+            <div key={label} className="mp-kb-kpi-cell">
+              <small>{label}</small>
+              <strong>{val}</strong>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -328,61 +323,40 @@ export const ShowcaseKernelBenchmarkPanel: React.FC<ShowcaseKernelBenchmarkPanel
                             </tr>
                           </thead>
                           <tbody>
-                            <tr className="is-primary">
-                              <td>{suite.primaryLabel}</td>
-                              <td>
-                                {suite.domain === '1d-slitting'
-                                  ? `${state.primary.estimatedKnifeChanges ?? '—'} 次 / ${
-                                      state.primary.maxOpenStacks ?? '—'
-                                    } 栈`
-                                  : `${state.primary.placedCount} / ${state.primary.requestedCount}`}
-                              </td>
-                              <td>
-                                {state.primary.utilizationPct != null
-                                  ? `${fmtN(state.primary.utilizationPct, 2)}%`
-                                  : '—'}
-                              </td>
-                              <td>{formatTiming(state.primary)}</td>
-                            </tr>
-                            <tr>
-                              <td>{suite.baselineLabel || '对照基线'}</td>
-                              <td>
-                                {suite.domain === '1d-slitting'
-                                  ? `${state.baseline.estimatedKnifeChanges ?? '—'} 次 / ${
-                                      state.primary.baselineMaxOpenStacks ?? '—'
-                                    } 栈`
-                                  : `${state.baseline.placedCount} / ${state.baseline.requestedCount}`}
-                              </td>
-                              <td>
-                                {state.baseline.utilizationPct != null
-                                  ? `${fmtN(state.baseline.utilizationPct, 2)}%`
-                                  : '—'}
-                              </td>
-                              <td>{formatTiming(state.baseline)}</td>
-                            </tr>
+                            {(
+                              [
+                                [suite.primaryLabel, state.primary, 'is-primary', state.primary.maxOpenStacks],
+                                [suite.baselineLabel || '对照基线', state.baseline, '', state.primary.baselineMaxOpenStacks]
+                              ] as const
+                            ).map(([label, snap, rowCls, openStacks]) => (
+                              <tr key={label} className={rowCls}>
+                                <td>{label}</td>
+                                <td>
+                                  {suite.domain === '1d-slitting'
+                                    ? `${snap.estimatedKnifeChanges ?? '—'} 次 / ${openStacks ?? '—'} 栈`
+                                    : `${snap.placedCount} / ${snap.requestedCount}`}
+                                </td>
+                                <td>{snap.utilizationPct != null ? `${fmtN(snap.utilizationPct, 2)}%` : '—'}</td>
+                                <td>{formatTiming(snap)}</td>
+                              </tr>
+                            ))}
                           </tbody>
                         </table>
                       </div>
                     ) : (
                       <div className="mp-kb-throughput-row num">
-                        <div className="mp-kb-throughput-cell">
-                          <small>排入 / 需求</small>
-                          <strong>
-                            {state.primary.placedCount} / {state.primary.requestedCount} 件
-                          </strong>
-                        </div>
-                        <div className="mp-kb-throughput-cell">
-                          <small>实测面积利用率</small>
-                          <strong>
-                            {state.primary.utilizationPct != null
-                              ? `${fmtN(state.primary.utilizationPct, 2)}%`
-                              : '—'}
-                          </strong>
-                        </div>
-                        <div className="mp-kb-throughput-cell">
-                          <small>内核实测耗时</small>
-                          <strong>{formatTiming(state.primary)}</strong>
-                        </div>
+                        {(
+                          [
+                            ['排入 / 需求', `${state.primary.placedCount} / ${state.primary.requestedCount} 件`],
+                            ['实测面积利用率', state.primary.utilizationPct != null ? `${fmtN(state.primary.utilizationPct, 2)}%` : '—'],
+                            ['内核实测耗时', formatTiming(state.primary)]
+                          ] as const
+                        ).map(([label, val]) => (
+                          <div key={label} className="mp-kb-throughput-cell">
+                            <small>{label}</small>
+                            <strong>{val}</strong>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </>

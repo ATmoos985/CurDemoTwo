@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useDemandPoolStore } from '../store/selectors';
 import type { DemandFamilySummary } from '../store/studioTypes';
 import { CodeBadge } from '../components/ui/MagpiePrimitives';
-import { ModalDialog } from '../components/ModalDialog';
+import { ActionModal, DataTable, FilterSelect, SearchInput } from '../components/ui/PagePrimitives';
 import { AuthSession } from '../utils/authClient';
 import { requestJSON, toast, fmtN, shortId } from '../lib/core/util.js';
 import { canWriteDemandPlan } from './demand/demandCreateTypes';
@@ -301,84 +301,62 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
 
         <div className="dl-card">
           <div className="dl-toolbar">
-            <div className="mp-search-wrap">
-              <span className="mp-search-ico" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="14" height="14">
-                  <circle
-                    cx="7.2"
-                    cy="7.2"
-                    r="4.6"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                  />
-                  <path
-                    d="m10.8 10.8 2.8 2.8"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </span>
-              <input
-                type="search"
-                className="mp-search-input"
-                aria-label="搜索需求族"
-                placeholder="筛选订单名称、品号、客户、缸号或工单号"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
+            <SearchInput
+              ariaLabel="搜索需求族"
+              placeholder="筛选订单名称、品号、客户、缸号或工单号"
+              value={search}
+              onChange={setSearch}
+            />
 
-            <select
+            <FilterSelect
               className="dl-select"
-              aria-label="按维度筛选"
+              ariaLabel="按维度筛选"
               value={dimFilter}
-              onChange={(e) => setDimFilter(e.target.value)}
-            >
-              <option value="ALL">全部维度</option>
-              <option value="RECT_2D">二维矩形</option>
-              <option value="CONTOUR_2D">二维异形</option>
-              <option value="SLITTING_1D">一维分条</option>
-            </select>
-
-            <select
+              onChange={setDimFilter}
+              options={[
+                { value: 'ALL', label: '全部维度' },
+                { value: 'RECT_2D', label: '二维矩形' },
+                { value: 'CONTOUR_2D', label: '二维异形' },
+                { value: 'SLITTING_1D', label: '一维分条' }
+              ]}
+            />
+            <FilterSelect
               className="dl-select"
-              aria-label="按状态筛选"
+              ariaLabel="按状态筛选"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="ALL">全部状态</option>
-              <option value="OPEN_ONLY">有待排余量</option>
-              <option value="OPEN">待排程</option>
-              <option value="PARTIAL_PLANNED">部分已排</option>
-              <option value="FULLY_PLANNED">已排待切</option>
-              <option value="COMPLETED">已齐套完结</option>
-            </select>
-
-            <select
+              onChange={setStatusFilter}
+              options={[
+                { value: 'ALL', label: '全部状态' },
+                { value: 'OPEN_ONLY', label: '有待排余量' },
+                { value: 'OPEN', label: '待排程' },
+                { value: 'PARTIAL_PLANNED', label: '部分已排' },
+                { value: 'FULLY_PLANNED', label: '已排待切' },
+                { value: 'COMPLETED', label: '已齐套完结' }
+              ]}
+            />
+            <FilterSelect
               className="dl-select"
-              aria-label="按优先级筛选"
+              ariaLabel="按优先级筛选"
               value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-            >
-              <option value="ALL">全部优先级</option>
-              <option value="URGENT">加急 (URGENT)</option>
-              <option value="HIGH">高优 (HIGH)</option>
-              <option value="NORMAL">普通 (NORMAL)</option>
-            </select>
-
-            <select
+              onChange={setPriorityFilter}
+              options={[
+                { value: 'ALL', label: '全部优先级' },
+                { value: 'URGENT', label: '加急 (URGENT)' },
+                { value: 'HIGH', label: '高优 (HIGH)' },
+                { value: 'NORMAL', label: '普通 (NORMAL)' }
+              ]}
+            />
+            <FilterSelect
               className="dl-select"
-              aria-label="排序方式"
+              ariaLabel="排序方式"
               value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as SortMode)}
-            >
-              <option value="DEFAULT">默认排序</option>
-              <option value="PRIORITY_DESC">优先级高 → 低</option>
-              <option value="DUE_ASC">交期最近优先</option>
-            </select>
+              onChange={(v) => setSortMode(v as SortMode)}
+              options={[
+                { value: 'DEFAULT', label: '默认排序' },
+                { value: 'PRIORITY_DESC', label: '优先级高 → 低' },
+                { value: 'DUE_ASC', label: '交期最近优先' }
+              ]}
+            />
 
             <div className="dl-toolbar-right">
               <span className="mp-toolbar-count num">
@@ -670,74 +648,78 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
                                     )}
                                   </div>
                                 </div>
-                                <table className="t">
-                                  <thead>
-                                    <tr>
-                                      <th>行号</th>
-                                      <th>规格 / 裁片名称</th>
-                                      <th>几何形态</th>
-                                      <th className="r">宽 × 长 mm</th>
-                                      <th>方向规则</th>
-                                      <th className="r">总需求</th>
-                                      <th className="r">已排预占</th>
-                                      <th className="r">实切合格</th>
-                                      <th className="r">剩余待排</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {fam.lines.map((ln) => (
-                                      <tr key={ln.id}>
-                                        <td className="num">#{ln.id}</td>
-                                        <td style={{ fontWeight: 600 }}>
+                                <DataTable<ExtendedDemandFamily['lines'][number]>
+                                  rows={fam.lines}
+                                  rowKey={(ln) => ln.id}
+                                  columns={[
+                                    { key: 'id', header: '行号', className: 'num', render: (ln) => `#${ln.id}` },
+                                    {
+                                      key: 'name',
+                                      header: '规格 / 裁片名称',
+                                      render: (ln) => (
+                                        <span style={{ fontWeight: 600 }}>
                                           {ln.name}
-                                          {ln.sizeLabel && (
-                                            <span className="tag" style={{ marginLeft: 6 }}>
-                                              {ln.sizeLabel}
-                                            </span>
-                                          )}
-                                        </td>
-                                        <td>
-                                          {fam.dimension === 'SLITTING_1D'
-                                            ? '一维定长卷条'
-                                            : ln.shape?.type === 'POLYGON'
-                                            ? `异形轮廓 (${ln.shape.vertices?.length || 0}顶点)`
-                                            : '标准矩形'}
-                                        </td>
-                                        <td className="r num">
-                                          {fmtN(ln.width, 1)} × {fmtN(ln.length, 1)}
-                                        </td>
-                                        <td>
-                                          {fam.dimension === 'SLITTING_1D'
-                                            ? '纵向开条'
-                                            : ln.allowRotation
-                                            ? '允许 90°'
-                                            : ln.allowHalfTurn
-                                            ? '允许 180° 倒顺'
-                                            : '严格 0° 经向'}
-                                        </td>
-                                        <td className="r num">{ln.orderedQty}</td>
-                                        <td
-                                          className="r num"
-                                          style={{ color: 'var(--cp-accent-ink)' }}
-                                        >
-                                          {ln.plannedQty}
-                                        </td>
-                                        <td className="r num" style={{ color: '#059669' }}>
-                                          {ln.completedQty}
-                                        </td>
-                                        <td
-                                          className="r num"
-                                          style={{
-                                            fontWeight: 600,
-                                            color: ln.openQty > 0 ? '#b45309' : 'var(--cp-ink-3)'
-                                          }}
-                                        >
+                                          {ln.sizeLabel && <span className="tag" style={{ marginLeft: 6 }}>{ln.sizeLabel}</span>}
+                                        </span>
+                                      )
+                                    },
+                                    {
+                                      key: 'geo',
+                                      header: '几何形态',
+                                      render: (ln) =>
+                                        fam.dimension === 'SLITTING_1D'
+                                          ? '一维定长卷条'
+                                          : ln.shape?.type === 'POLYGON'
+                                          ? `异形轮廓 (${ln.shape.vertices?.length || 0}顶点)`
+                                          : '标准矩形'
+                                    },
+                                    {
+                                      key: 'size',
+                                      header: '宽 × 长 mm',
+                                      headerClassName: 'r',
+                                      className: 'r num',
+                                      render: (ln) => `${fmtN(ln.width, 1)} × ${fmtN(ln.length, 1)}`
+                                    },
+                                    {
+                                      key: 'dir',
+                                      header: '方向规则',
+                                      render: (ln) =>
+                                        fam.dimension === 'SLITTING_1D'
+                                          ? '纵向开条'
+                                          : ln.allowRotation
+                                          ? '允许 90°'
+                                          : ln.allowHalfTurn
+                                          ? '允许 180° 倒顺'
+                                          : '严格 0° 经向'
+                                    },
+                                    { key: 'ord', header: '总需求', headerClassName: 'r', className: 'r num', render: (ln) => ln.orderedQty },
+                                    {
+                                      key: 'plan',
+                                      header: '已排预占',
+                                      headerClassName: 'r',
+                                      className: 'r num',
+                                      render: (ln) => <span style={{ color: 'var(--cp-accent-ink)' }}>{ln.plannedQty}</span>
+                                    },
+                                    {
+                                      key: 'done',
+                                      header: '实切合格',
+                                      headerClassName: 'r',
+                                      className: 'r num',
+                                      render: (ln) => <span style={{ color: '#059669' }}>{ln.completedQty}</span>
+                                    },
+                                    {
+                                      key: 'open',
+                                      header: '剩余待排',
+                                      headerClassName: 'r',
+                                      className: 'r num',
+                                      render: (ln) => (
+                                        <span style={{ fontWeight: 600, color: ln.openQty > 0 ? '#b45309' : 'var(--cp-ink-3)' }}>
                                           {ln.openQty}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
+                                        </span>
+                                      )
+                                    }
+                                  ]}
+                                />
                               </div>
                             </td>
                           </tr>
@@ -752,15 +734,18 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
         </div>
       </div>
 
-      <ModalDialog
+      <ActionModal
         open={Boolean(editingFamily)}
         title={`编辑需求族生产属性 · ${editingFamily?.name || ''}`}
-        onClose={() => {
-          if (!editSaving) setEditingFamily(null);
-        }}
+        onClose={() => setEditingFamily(null)}
+        onSubmit={handleSaveEditFamily}
         maxWidth={640}
+        busy={editSaving}
+        submitLabel="保存属性更改"
+        busyLabel="保存中…"
+        submitDisabled={!canWrite}
       >
-        <form onSubmit={handleSaveEditFamily} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="dc-field">
             <label htmlFor="dl-edit-name">
               需求族名称 <small>* 必填</small>
@@ -782,22 +767,8 @@ export const DemandLibraryPage: React.FC<{ auth?: AuthSession }> = ({ auth }) =>
             disabled={!canWrite || editSaving}
             strictBatchHint="工作台选错缸号母卷将前置拦截"
           />
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-            <button
-              type="button"
-              className="btn"
-              disabled={editSaving}
-              onClick={() => setEditingFamily(null)}
-            >
-              取消
-            </button>
-            <button type="submit" className="btn pri" disabled={!canWrite || editSaving}>
-              {editSaving ? '保存中…' : '保存属性更改'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        </div>
+      </ActionModal>
     </div>
   );
 };

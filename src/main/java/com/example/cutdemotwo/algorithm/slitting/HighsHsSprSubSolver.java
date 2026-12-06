@@ -1,5 +1,7 @@
 package com.example.cutdemotwo.algorithm.slitting;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -26,15 +28,8 @@ final class HighsHsSprSubSolver implements HsSprSubSolver {
         return solveLp(model, deadlineNanos, true);
     }
 
-    private LpResult solveLp(LpModel model, long deadlineNanos, boolean pricing) {
-        long remMs = remainingBudgetMs(deadlineNanos);
-        if (remMs <= 80L) {
-            return new LpResult(false, false, Double.NaN, new double[model.numVars()]);
-        }
-        long ipcMarginMs = Math.min(350L, Math.max(60L, remMs / 6));
-        long solverMs = Math.max(40L, Math.min(15_000L, remMs - ipcMarginMs));
-        double sec = Math.max(0.05, solverMs / 1000.0);
-        HighsProcessBridge.GenericSolveRequest req = new HighsProcessBridge.GenericSolveRequest(
+    private HighsProcessBridge.GenericSolveRequest toLpRequest(LpModel model, double sec) {
+        return new HighsProcessBridge.GenericSolveRequest(
                 false,
                 model.numVars(),
                 model.numRows(),
@@ -50,10 +45,53 @@ final class HighsHsSprSubSolver implements HsSprSubSolver {
                 0,
                 sec
         );
+    }
+
+    private LpResult solveLp(LpModel model, long deadlineNanos, boolean pricing) {
+        long remMs = remainingBudgetMs(deadlineNanos);
+        if (remMs <= 80L) {
+            return new LpResult(false, false, Double.NaN, new double[model.numVars()]);
+        }
+        long ipcMarginMs = Math.min(350L, Math.max(60L, remMs / 6));
+        long solverMs = Math.max(40L, Math.min(15_000L, remMs - ipcMarginMs));
+        double sec = Math.max(0.05, solverMs / 1000.0);
+        HighsProcessBridge.GenericSolveRequest req = toLpRequest(model, sec);
         lpCalls++;
         HighsProcessBridge.NativeSolution sol = pricing
                 ? bridge.solveGeneric(req, deadlineNanos, true) : bridge.solveGeneric(req, deadlineNanos);
         return new LpResult(sol.optimal(), sol.feasible(), sol.objective(), sol.values());
+    }
+
+    @Override
+    public List<LpResult> solveLpBatch(List<LpModel> models, long deadlineNanos) {
+        if (models == null || models.isEmpty()) {
+            return List.of();
+        }
+        if (models.size() == 1) {
+            return List.of(solveLp(models.get(0), deadlineNanos));
+        }
+        long remMs = remainingBudgetMs(deadlineNanos);
+        if (remMs <= 80L) {
+            List<LpResult> out = new ArrayList<>(models.size());
+            for (LpModel m : models) {
+                out.add(new LpResult(false, false, Double.NaN, new double[m.numVars()]));
+            }
+            return out;
+        }
+        long ipcMarginMs = Math.min(350L, Math.max(60L, remMs / 6));
+        long solverMs = Math.max(40L, Math.min(15_000L, remMs - ipcMarginMs));
+        double sec = Math.max(0.05, solverMs / 1000.0);
+        List<HighsProcessBridge.GenericSolveRequest> reqs = new ArrayList<>(models.size());
+        for (LpModel m : models) {
+            reqs.add(toLpRequest(m, sec));
+        }
+        lpCalls += models.size();
+        List<HighsProcessBridge.NativeSolution> sols = bridge.solveLpBatch(reqs, deadlineNanos);
+        List<LpResult> out = new ArrayList<>(sols.size());
+        for (HighsProcessBridge.NativeSolution sol : sols) {
+            out.add(new LpResult(sol.optimal(), sol.feasible(), sol.objective(), sol.values()));
+        }
+        return out;
     }
 
     @Override

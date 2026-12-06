@@ -67,6 +67,21 @@ export const PREVIEW_SUMMARY_SCHEMA = object({
   utilizationPct: { type: ['number', 'null'] }
 });
 
+export const PREVIEW_DIMENSION_PROPS = {
+  previewWidthPx: { type: 'integer', minimum: 320, maximum: 2000, default: 800 },
+  previewHeightPx: { type: 'integer', minimum: 200, maximum: 1600, default: 420 }
+};
+
+export const CONSTRAINT_PACK_PROPS = () => ({
+  constraintPackId: {
+    type: 'string',
+    minLength: 1,
+    maxLength: 64,
+    description: '可选行业契约包标识（内置或自定义，可通过 list_constraint_packs 查询）'
+  },
+  constraintPack: ref('ConstraintPack')
+});
+
 export const OPERATIONS_GUIDE_MARKDOWN = `# 搭切排产 MCP 现场操作手册（v2 · 25 工具）
 
 ## 1. 单位与坐标系铁律

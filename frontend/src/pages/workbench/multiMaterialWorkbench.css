@@ -1,17 +1,5 @@
-/* ==========================================================================
-   Multi-Material Joint Planning inside Cutting Workbench (Magpie Light + Dark)
-   ========================================================================== */
-
-.studio-2d-page.wb-v2 .wb-multi-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
-}
-
+.studio-2d-page.wb-v2 .wb-multi-controls { gap: 8px; flex-wrap: nowrap; }
 .studio-2d-page.wb-v2 .wb-multi-check {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   font-size: 12px;
   color: var(--cp-ink, #18181b);
@@ -19,7 +7,6 @@
   white-space: nowrap;
   user-select: none;
 }
-
 .studio-2d-page.wb-v2 .wb-multi-check input[type="checkbox"] {
   width: 14px;
   height: 14px;
@@ -27,38 +14,10 @@
   accent-color: var(--cp-accent, #5b61f6);
   cursor: pointer;
 }
-
-/* Compact candidate roll picker popover (mirrors .craft-disclosure) */
-.studio-2d-page.wb-v2 .wb-multi-roll-picker {
-  position: relative;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-panel {
-  min-width: 316px;
-  max-width: 380px;
-  padding: 9px 10px;
-  gap: 7px;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--cp-ink-2, #52525b);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-head-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
+.studio-2d-page.wb-v2 .wb-multi-roll-panel { min-width: 316px; max-width: 380px; padding: 9px 10px; gap: 7px; }
+.studio-2d-page.wb-v2 .wb-multi-roll-head { gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--cp-ink-2, #52525b); }
+.studio-2d-page.wb-v2 .wb-multi-roll-head-actions { gap: 4px; }
 .studio-2d-page.wb-v2 .wb-multi-guard-chips {
-  display: flex;
-  flex-wrap: wrap;
   gap: 4px;
   padding: 5px 7px;
   border-radius: 6px;
@@ -67,17 +26,7 @@
   font-size: 11px;
   color: var(--cp-ink-2, #52525b);
 }
-
-.studio-2d-page.wb-v2 .wb-multi-roll-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 224px;
-  overflow-y: auto;
-  padding-right: 2px;
-  scrollbar-width: thin;
-}
-
+.studio-2d-page.wb-v2 .wb-multi-roll-list { gap: 4px; max-height: 224px; overflow-y: auto; padding-right: 2px; scrollbar-width: thin; }
 .studio-2d-page.wb-v2 .wb-multi-roll-opt {
   display: flex;
   align-items: flex-start;
@@ -89,140 +38,35 @@
   cursor: pointer;
   transition: background-color var(--cp-dur-micro) ease, border-color var(--cp-dur-micro) ease;
 }
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt:hover:not(.is-disabled) {
-  background: var(--cp-surface-hover);
-  border-color: var(--cp-accent-border);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt.is-checked {
-  background: var(--cp-accent-soft);
-  border-color: var(--cp-accent);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt.is-disabled {
-  opacity: 0.52;
-  cursor: not-allowed;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt input[type="checkbox"] {
-  margin: 2px 0 0;
-  accent-color: var(--cp-accent);
-  flex: none;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--cp-ink);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt-top b {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-opt-sub {
-  font-size: 11px;
-  color: var(--cp-ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-roll-empty {
-  padding: 10px 8px;
-  font-size: 11.5px;
-  color: var(--cp-ink-3);
-  text-align: center;
-}
-
-/* Right panel: Multi-Material Compact Summary Card */
+.studio-2d-page.wb-v2 .wb-multi-roll-opt:hover:not(.is-disabled) { background: var(--cp-surface-hover); border-color: var(--cp-accent-border); }
+.studio-2d-page.wb-v2 .wb-multi-roll-opt.is-checked { background: var(--cp-accent-soft); border-color: var(--cp-accent); }
+.studio-2d-page.wb-v2 .wb-multi-roll-opt.is-disabled { opacity: 0.52; cursor: not-allowed; }
+.studio-2d-page.wb-v2 .wb-multi-roll-opt input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--cp-accent); flex: none; }
+.studio-2d-page.wb-v2 .wb-multi-roll-opt-body { gap: 2px; }
+.studio-2d-page.wb-v2 .wb-multi-roll-opt-top { gap: 5px; }
+.studio-2d-page.wb-v2 .wb-multi-roll-opt-top b { font-weight: 600; white-space: nowrap; }
+.studio-2d-page.wb-v2 .wb-multi-roll-empty { padding: 10px 8px; text-align: center; }
 .studio-2d-page.wb-v2 .wb-multi-summary-card {
   padding: 9px 10px;
   border-radius: var(--cp-radius-ctrl);
   background: var(--cp-surface-subtle);
   border: 1px solid var(--cp-accent-border);
-  display: flex;
-  flex-direction: column;
   gap: 8px;
 }
-
-.studio-2d-page.wb-v2 .wb-multi-summary-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--cp-ink);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-}
-
+.studio-2d-page.wb-v2 .wb-multi-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .studio-2d-page.wb-v2 .wb-multi-kpi {
   padding: 6px 7px;
   border-radius: var(--cp-radius-sm);
   background: var(--cp-surface);
   border: 1px solid var(--cp-border);
-  display: flex;
-  flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
-
-.studio-2d-page.wb-v2 .wb-multi-kpi.is-save {
-  background: var(--ok-bg);
-  border-color: color-mix(in srgb, var(--ok) 34%, transparent);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-kpi small {
-  font-size: 10.5px;
-  color: var(--cp-ink-3);
-  white-space: nowrap;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-kpi b {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--cp-ink);
-  white-space: nowrap;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-kpi.is-save b {
-  color: var(--ok);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-kpi em {
-  font-style: normal;
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--cp-ink-3);
-  margin-left: 2px;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-summary-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--cp-ink-2);
-}
-
+.studio-2d-page.wb-v2 .wb-multi-kpi.is-save { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 34%, transparent); }
+.studio-2d-page.wb-v2 .wb-multi-kpi small { font-size: 10.5px; color: var(--cp-ink-3); white-space: nowrap; }
+.studio-2d-page.wb-v2 .wb-multi-kpi b { font-size: 13.5px; font-weight: 700; color: var(--cp-ink); white-space: nowrap; }
+.studio-2d-page.wb-v2 .wb-multi-kpi.is-save b { color: var(--ok); }
+.studio-2d-page.wb-v2 .wb-multi-kpi em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--cp-ink-3); margin-left: 2px; }
 .studio-2d-page.wb-v2 .wb-multi-warn-list {
   margin: 0;
   padding: 5px 8px 5px 18px;
@@ -233,160 +77,39 @@
   font-size: 11px;
   line-height: 1.45;
 }
-
-/* Right panel: Clickable Multi-Material Relay & Roll Scheme List */
-.studio-2d-page.wb-v2 .wb-multi-scheme-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
+.studio-2d-page.wb-v2 .wb-multi-scheme-list { gap: 5px; }
 .studio-2d-page.wb-v2 .wb-multi-scheme-item {
   width: 100%;
   text-align: left;
   padding: 7px 9px;
   border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border);
   background: var(--cp-surface);
   color: var(--cp-ink);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
   gap: 4px;
   transition: background-color var(--cp-dur-micro) ease, border-color var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
-
-.studio-2d-page.wb-v2 .wb-multi-scheme-item:hover {
-  background: var(--cp-surface-hover);
-  border-color: var(--cp-border-strong);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-scheme-item.on {
-  background: var(--cp-accent-soft);
-  border-color: var(--cp-accent);
-  box-shadow: 0 0 0 1px var(--cp-accent-ring);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-scheme-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-scheme-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--cp-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-scheme-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--cp-ink-2);
-}
-
-.studio-2d-page.wb-v2 .wb-multi-scheme-sub {
-  font-size: 10.5px;
-  color: var(--cp-ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+.studio-2d-page.wb-v2 .wb-multi-scheme-item:hover { background: var(--cp-surface-hover); border-color: var(--cp-border-strong); }
+.studio-2d-page.wb-v2 .wb-multi-scheme-item.on { background: var(--cp-accent-soft); border-color: var(--cp-accent); box-shadow: 0 0 0 1px var(--cp-accent-ring); }
+.studio-2d-page.wb-v2 .wb-multi-scheme-top { gap: 5px; min-width: 0; }
+.studio-2d-page.wb-v2 .wb-multi-scheme-name { font-size: 12px; }
 .studio-2d-page.wb-v2 .wb-multi-hint-card {
   padding: 9px 10px;
   border-radius: var(--cp-radius-ctrl);
   background: var(--cp-surface-subtle);
   border: 1px solid var(--cp-border);
-  display: flex;
-  flex-direction: column;
   gap: 5px;
-  font-size: 11.5px;
-  color: var(--cp-ink-2);
 }
-
-.studio-2d-page.wb-v2 .wb-multi-hint-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.studio-2d-page.wb-v2 .wb-multi-hint-row b {
-  color: var(--cp-ink);
-  font-weight: 600;
-}
-
-/* ---------- Dark Theme Overrides ([data-theme="dark"]) ---------- */
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-check {
-  color: var(--cp-ink);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-guard-chips {
-  background: var(--cp-sidebar);
-  border-color: var(--cp-border);
-  color: var(--cp-ink-2);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-roll-opt {
-  background: var(--cp-surface-hover);
-  border-color: var(--cp-border);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-roll-opt:hover:not(.is-disabled) {
-  background: color-mix(in srgb, var(--cp-surface-hover) 86%, var(--cp-ink));
-  border-color: var(--cp-accent-border);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-roll-opt.is-checked {
-  background: var(--cp-accent-soft);
-  border-color: var(--cp-accent);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-summary-card,
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-hint-card {
-  background: var(--cp-surface-subtle);
-  border-color: var(--cp-accent-border);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-kpi,
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-scheme-item {
-  background: var(--cp-surface-hover);
-  border-color: var(--cp-border);
-  color: var(--cp-ink-2);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-kpi.is-save {
-  background: var(--ok-bg);
-  border-color: color-mix(in srgb, var(--ok) 38%, transparent);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-kpi.is-save b {
-  color: var(--ok);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-scheme-item:hover {
-  background: color-mix(in srgb, var(--cp-surface-hover) 86%, var(--cp-ink));
-  border-color: var(--cp-border-strong);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-scheme-item.on {
-  background: var(--cp-accent-soft);
-  border-color: var(--cp-accent);
-  box-shadow: 0 0 0 1px var(--cp-accent-ring);
-}
-
-:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-warn-list {
-  background: var(--warn-bg);
-  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-  color: var(--warn);
-}
+.studio-2d-page.wb-v2 .wb-multi-hint-row { gap: 6px; }
+.studio-2d-page.wb-v2 .wb-multi-hint-row b { color: var(--cp-ink); font-weight: 600; }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-check { color: var(--cp-ink); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-guard-chips { background: var(--cp-sidebar); border-color: var(--cp-border); color: var(--cp-ink-2); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-roll-opt { background: var(--cp-surface-hover); border-color: var(--cp-border); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-roll-opt:hover:not(.is-disabled) { background: color-mix(in srgb, var(--cp-surface-hover) 86%, var(--cp-ink)); border-color: var(--cp-accent-border); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-roll-opt.is-checked { background: var(--cp-accent-soft); border-color: var(--cp-accent); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-summary-card, :root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-hint-card { background: var(--cp-surface-subtle); border-color: var(--cp-accent-border); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-kpi, :root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-scheme-item { background: var(--cp-surface-hover); border-color: var(--cp-border); color: var(--cp-ink-2); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-kpi.is-save { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 38%, transparent); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-kpi.is-save b { color: var(--ok); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-scheme-item:hover { background: color-mix(in srgb, var(--cp-surface-hover) 86%, var(--cp-ink)); border-color: var(--cp-border-strong); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-scheme-item.on { background: var(--cp-accent-soft); border-color: var(--cp-accent); box-shadow: 0 0 0 1px var(--cp-accent-ring); }
+:root[data-theme="dark"] .studio-2d-page.wb-v2 .wb-multi-warn-list { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }

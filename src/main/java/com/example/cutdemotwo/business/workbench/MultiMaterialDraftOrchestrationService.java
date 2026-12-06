@@ -13,7 +13,7 @@ import com.example.cutdemotwo.contracts.jobs.WorkbenchJobSource;
 import com.example.cutdemotwo.business.cutting.ConstraintPackCatalogService;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
-import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
@@ -22,20 +22,15 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
 
 /**
  * 多料头接力 + 多母卷连续接力批量草案编排服务（纯规划，绝不锁定或扣减实物库存）：
@@ -53,8 +48,8 @@ public class MultiMaterialDraftOrchestrationService {
     private final OptimizationService optimizationService;
     private final WorkbenchDraftService workbenchDraftService;
     private final ConstraintPackCatalogService packCatalogService;
-    private final JsonMapper jsonMapper = JsonMapper.builder().build();
-    private final ConcurrentHashMap<String, IdempotencyLockEntry> idempotencyLocks = new ConcurrentHashMap<>();
+    private final JsonMapper jsonMapper = JsonMapperSupport.DEFAULT;
+    private final WorkbenchSupport.KeyedLockMap idempotencyLocks = new WorkbenchSupport.KeyedLockMap();
     private final Map<String, CachedIdempotentBatch> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(64, 0.75f, true) {
                 @Override
@@ -63,11 +58,6 @@ public class MultiMaterialDraftOrchestrationService {
                 }
             }
     );
-
-    private static final class IdempotencyLockEntry {
-        final ReentrantLock lock = new ReentrantLock();
-        int refs = 0;
-    }
 
     private record CachedIdempotentBatch(
             String batchGroupId,
@@ -216,7 +206,7 @@ public class MultiMaterialDraftOrchestrationService {
         String cleanIdemKey = blankToNull(idempotencyKey);
         if (cleanIdemKey != null) {
             String scopedIdemKey = tenantId + "\0" + cleanIdemKey;
-            return withIdempotencyLock(scopedIdemKey, () ->
+            return idempotencyLocks.withLock(scopedIdemKey, () ->
                     createMultiMaterialDraftsInternal(
                             req, cleanTaskId, cleanModel, cleanNote, ttlSeconds, tenantId, cleanIdemKey, scopedIdemKey, actor
                     )
@@ -289,7 +279,7 @@ public class MultiMaterialDraftOrchestrationService {
 
         GlobalPlanningService.MultiMaterialPlanRequest planRequest = buildPlanRequest(
                 req, cleanTaskId, cleanModel, continueAcrossRolls,
-                resolveConstraintPack(req.constraintPackId(), req.constraintPack())
+                WorkbenchSupport.resolveConstraintPack(packCatalogService, req.constraintPackId(), req.constraintPack())
         );
 
         GlobalPlanningService.MultiMaterialPlanResult planResult;
@@ -429,27 +419,6 @@ public class MultiMaterialDraftOrchestrationService {
         );
     }
 
-    private ConstraintPack resolveConstraintPack(String packId, ConstraintPack inlinePack) {
-        try {
-            if (packCatalogService != null) {
-                return packCatalogService.resolvePack(packId, inlinePack);
-            }
-            if (inlinePack != null) {
-                ConstraintPack.validatePrimitives(inlinePack);
-                return inlinePack;
-            }
-            if (packId == null || packId.isBlank() || "none".equalsIgnoreCase(packId.trim())) {
-                return null;
-            }
-            String cleanId = packId.trim();
-            return ConstraintPackDescriptor.findStandardById(cleanId)
-                    .map(ConstraintPackDescriptor::pack)
-                    .orElseThrow(() -> new IllegalArgumentException("未找到指定的行业契约包: " + cleanId));
-        } catch (RuntimeException invalid) {
-            throw failure("INVALID_INPUT", invalid.getMessage(), 400);
-        }
-    }
-
     private void assertBatchIdempotencyMatch(
             String cleanIdemKey,
             String batchGroupId,
@@ -497,30 +466,7 @@ public class MultiMaterialDraftOrchestrationService {
                 blankToNull(req.constraintPackId()),
                 req.constraintPack()
         );
-        return sha256HexBytes(jsonMapper.writeValueAsBytes(canonical));
-    }
-
-    private <T> T withIdempotencyLock(String cleanIdemKey, Supplier<T> action) {
-        IdempotencyLockEntry entry = idempotencyLocks.compute(cleanIdemKey, (k, existing) -> {
-            IdempotencyLockEntry target = existing == null ? new IdempotencyLockEntry() : existing;
-            target.refs++;
-            return target;
-        });
-        entry.lock.lock();
-        try {
-            return action.get();
-        } finally {
-            entry.lock.unlock();
-            idempotencyLocks.computeIfPresent(cleanIdemKey, (k, existing) -> {
-                if (existing == entry) {
-                    existing.refs--;
-                    if (existing.refs <= 0) {
-                        return null;
-                    }
-                }
-                return existing;
-            });
-        }
+        return WorkbenchSupport.sha256HexBytes(jsonMapper.writeValueAsBytes(canonical));
     }
 
     private ContextSnapshot loadContextSnapshot(String taskId, MultiMaterialDraftBatchRequest req) {
@@ -662,32 +608,11 @@ public class MultiMaterialDraftOrchestrationService {
             }
         }
 
-        List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
-        if (defects != null && !defects.isEmpty()) {
-            // 与 WorkbenchPlanOrchestrator / DefectWindowSupport 对齐：料头原始缺陷必须外扩安全边距 margin
-            List<Defect> normalizedDefects = DefectWindowSupport.sliceForWindow(defects, 0.0, matL, matW);
-            for (Defect d : normalizedDefects) {
-                if (d == null) continue;
-                double x0 = Math.max(0.0, round1(d.getX()));
-                double y0 = Math.max(0.0, round1(d.getY()));
-                double x1 = Math.min(matW, round1(d.getX() + d.getW()));
-                double y1 = Math.min(matL, round1(d.getY() + d.getH()));
-                double ew = round1(x1 - x0);
-                double eh = round1(y1 - y0);
-                if (ew >= 0.1 && eh >= 0.1 && x0 < matW && y0 < matL) {
-                    if (isContour && exclusions.size() >= 128) break;
-                    exclusions.add(new NestingProblem.Exclusion(
-                            exclusions.size() + 1,
-                            x0,
-                            y0,
-                            NestingProblem.Shape.rectangle(ew, eh),
-                            0.0,
-                            d.getSeverity(),
-                            d.getAvoidanceStrategy()
-                    ));
-                }
-            }
-        }
+        List<Defect> normalizedDefects = (defects != null && !defects.isEmpty())
+                ? DefectWindowSupport.sliceForWindow(defects, 0.0, matL, matW)
+                : List.of();
+        List<NestingProblem.Exclusion> exclusions = WorkbenchSupport.buildDefectExclusions(
+                normalizedDefects, matW, matL, matW, matL, isContour ? 128 : 0, true);
 
         NestingProblem.Material material = new NestingProblem.Material(
                 materialId,
@@ -789,7 +714,7 @@ public class MultiMaterialDraftOrchestrationService {
         String seed = TenantContext.DEFAULT_TENANT_ID.equals(normalizedTenant)
                 ? ("mmb-group\0" + cleanIdemKey)
                 : ("mmb-group\0" + normalizedTenant + "\0" + cleanIdemKey);
-        return "MMB-" + sha256HexBytes(seed.getBytes(StandardCharsets.UTF_8))
+        return "MMB-" + WorkbenchSupport.sha256HexBytes(seed.getBytes(StandardCharsets.UTF_8))
                 .substring(0, 12)
                 .toUpperCase(Locale.ROOT);
     }
@@ -802,30 +727,19 @@ public class MultiMaterialDraftOrchestrationService {
     }
 
     private static String buildSegmentKey(String keySeed, int segmentSeq, String materialId) {
-        return "mmb-" + sha256HexBytes(("mmb\0" + keySeed + "\0" + segmentSeq + "\0" + materialId).getBytes(StandardCharsets.UTF_8))
+        return "mmb-" + WorkbenchSupport.sha256HexBytes(("mmb\0" + keySeed + "\0" + segmentSeq + "\0" + materialId).getBytes(StandardCharsets.UTF_8))
                 .substring(0, 24);
     }
 
-    private static String sha256HexBytes(byte[] bytes) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
-            return HexFormat.of().formatHex(digest);
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-    }
-
     private static double round1(double v) {
-        if (!Double.isFinite(v)) return 0.0;
-        double q = Math.rint(v * 10.0) / 10.0;
-        return q == 0.0 ? 0.0 : q;
+        return WorkbenchSupport.round1(v);
     }
 
     private static String blankToNull(String s) {
-        return (s == null || s.isBlank()) ? null : s.trim();
+        return WorkbenchSupport.blankToNull(s);
     }
 
     private static OptimizationFailure failure(String code, String message, int status) {
-        return new OptimizationFailure(code, message, status, false);
+        return WorkbenchSupport.failure(code, message, status);
     }
 }

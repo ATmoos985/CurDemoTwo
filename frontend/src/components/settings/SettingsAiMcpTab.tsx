@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '../../lib/core/util.js';
 import type { AuthSession } from '../../utils/authClient';
+import { runBusyTask } from '../../utils/asyncActions';
+import { copyToClipboard } from '../../utils/domHooks';
+import { generateSecretHex } from '../../utils/format';
 import {
   MCP_HOST_PRESETS,
   McpClientKind,
@@ -44,18 +47,6 @@ const CLOUD_CLIENT_OPTIONS: { id: McpCloudClientKind; label: string }[] = [
   { id: 'cursor', label: 'Cursor' },
   { id: 'claude', label: 'Claude Desktop' }
 ];
-
-function generateSecretHex(byteLen = 16): string {
-  const bytes = new Uint8Array(byteLen);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 function toCatalogClientKind(id: LocalMcpClientId): McpClientKind {
   return id === 'claude-desktop' ? 'claude' : id;
@@ -143,121 +134,95 @@ export const SettingsAiMcpTab: React.FC<SettingsAiMcpTabProps> = ({
     setFlags({ ...preset.flags });
   };
 
-  const handleConnect = async (client: LocalMcpClientStatus) => {
+  const runClientOp = async (
+    client: LocalMcpClientStatus,
+    failPrefix: string,
+    op: () => Promise<{ title: string; detail?: string; toastMsg: string }>
+  ) => {
     if (busyClientId || !status?.localConnectAvailable) return;
     setBusyClientId(client.id);
     setLastActionNotice(null);
     try {
+      const out = await op();
+      setLastActionNotice({ kind: 'ok', title: out.title, detail: out.detail });
+      toast(out.toastMsg);
+      await loadStatus();
+    } catch (err: any) {
+      const msg = err?.message || `${failPrefix} ${client.label} 失败`;
+      setLastActionNotice({ kind: 'err', title: msg });
+      toast(msg, true);
+    } finally {
+      setBusyClientId(null);
+    }
+  };
+
+  const handleConnect = (client: LocalMcpClientStatus) =>
+    runClientOp(client, '连接', async () => {
       const res = await connectLocalMcpClient({
-        clientId: client.id,
-        flags,
-        autoIssueToken: true,
-        apiUrl: status.apiOrigin,
-        preserveExistingTokenWhenBlank: true
+        clientId: client.id, flags, autoIssueToken: true,
+        apiUrl: status!.apiOrigin, preserveExistingTokenWhenBlank: true
       });
-      const detailParts = [res.restartHint];
-      if (res.issuedAgent) {
-        detailParts.push(`已自动签发并写入受限 Agent 凭证 ${res.issuedAgent.agentId}`);
-      }
-      if (res.backupPath) {
-        detailParts.push(`已备份原配置：${res.backupPath}`);
-      }
-      setLastActionNotice({
-        kind: 'ok',
-        title: res.message,
-        detail: detailParts.join(' · ')
-      });
-      toast(`已连接 ${client.label}`);
-      await loadStatus();
-    } catch (err: any) {
-      const msg = err?.message || `连接 ${client.label} 失败`;
-      setLastActionNotice({ kind: 'err', title: msg });
-      toast(msg, true);
-    } finally {
-      setBusyClientId(null);
-    }
-  };
+      const detailParts = [
+        res.restartHint,
+        res.issuedAgent ? `已自动签发并写入受限 Agent 凭证 ${res.issuedAgent.agentId}` : '',
+        res.backupPath ? `已备份原配置：${res.backupPath}` : '',
+      ].filter(Boolean);
+      return { title: res.message, detail: detailParts.join(' · '), toastMsg: `已连接 ${client.label}` };
+    });
 
-  const handleDisconnect = async (client: LocalMcpClientStatus) => {
-    if (busyClientId || !status?.localConnectAvailable) return;
-    setBusyClientId(client.id);
-    setLastActionNotice(null);
-    try {
+  const handleDisconnect = (client: LocalMcpClientStatus) =>
+    runClientOp(client, '断开', async () => {
       const res = await disconnectLocalMcpClient(client.id);
-      setLastActionNotice({
-        kind: 'ok',
+      return {
         title: res.message,
-        detail: res.backupPath ? `已备份原配置：${res.backupPath}` : undefined
-      });
-      toast(`已断开 ${client.label}`);
-      await loadStatus();
-    } catch (err: any) {
-      const msg = err?.message || `断开 ${client.label} 失败`;
-      setLastActionNotice({ kind: 'err', title: msg });
-      toast(msg, true);
-    } finally {
-      setBusyClientId(null);
-    }
-  };
-
-  const handleProbe = async () => {
-    if (probing || !status?.localConnectAvailable) return;
-    setProbing(true);
-    try {
-      const res = await probeLocalMcpAdapter({
-        flags,
-        apiUrl: status.apiOrigin
-      });
-      setProbeResult(res);
-      toast(res.message, !res.ok);
-    } catch (err: any) {
-      const msg = err?.message || 'MCP 握手探测失败';
-      setProbeResult({
-        ok: false,
-        nodeVersion: status?.nodeVersion ?? null,
-        toolCount: 0,
-        sampleTools: [],
-        elapsedMs: 0,
-        message: msg
-      });
-      toast(msg, true);
-    } finally {
-      setProbing(false);
-    }
-  };
-
-  const handleCopyText = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(`已复制${label}`);
-    } catch {
-      toast(`复制失败，请手动选中复制${label}`, true);
-    }
-  };
-
-  const handleIssueCloudAgentToken = async () => {
-    if (issuingCloudToken || !canManageAi) return;
-    setIssuingCloudToken(true);
-    try {
-      const scopes = ['PLAN_COMPUTE'];
-      if (flags.businessRead) scopes.push('DEMAND_READ', 'INVENTORY_READ');
-      if (flags.allowDraftScheme) scopes.push('DRAFT_WRITE');
-      if (flags.allowDemandWrite) scopes.push('DEMAND_WRITE');
-      const payload = {
-        name: `云端MCP-${cloudClient}`,
-        scopes,
-        description: '设置页云端 Streamable HTTP 接入签发',
-        ttlHours: 720
+        detail: res.backupPath ? `已备份原配置：${res.backupPath}` : undefined,
+        toastMsg: `已断开 ${client.label}`,
       };
-      const res = canAdminAi ? await issueAgent(payload) : await issueMyAgent(payload);
-      setCloudAgentToken(res.token);
-      setRevealCloudTokens(true);
-      toast(`已签发 ${res.agent.agentId}`);
-    } catch (err: any) {
-      toast(err?.message || '签发 Agent 令牌失败', true);
-    } finally {
-      setIssuingCloudToken(false);
-    }
+    });
+
+  const handleProbe = () => {
+    if (probing || !status?.localConnectAvailable) return;
+    void runBusyTask(
+      setProbing,
+      async () => {
+        const res = await probeLocalMcpAdapter({ flags, apiUrl: status.apiOrigin });
+        setProbeResult(res);
+        toast(res.message, !res.ok);
+      },
+      (msg) => {
+        setProbeResult({ ok: false, nodeVersion: status?.nodeVersion ?? null, toolCount: 0, sampleTools: [], elapsedMs: 0, message: msg });
+        toast(msg, true);
+      },
+      'MCP 握手探测失败'
+    );
+  };
+
+  const handleCopyText = (text: string, label: string) =>
+    copyToClipboard(text, `已复制${label}`, toast, `复制失败，请手动选中复制${label}`);
+
+  const handleIssueCloudAgentToken = () => {
+    if (issuingCloudToken || !canManageAi) return;
+    void runBusyTask(
+      setIssuingCloudToken,
+      async () => {
+        const scopes = ['PLAN_COMPUTE'];
+        if (flags.businessRead) scopes.push('DEMAND_READ', 'INVENTORY_READ');
+        if (flags.allowDraftScheme) scopes.push('DRAFT_WRITE');
+        if (flags.allowDemandWrite) scopes.push('DEMAND_WRITE');
+        const payload = {
+          name: `云端MCP-${cloudClient}`,
+          scopes,
+          description: '设置页云端 Streamable HTTP 接入签发',
+          ttlHours: 720
+        };
+        const res = canAdminAi ? await issueAgent(payload) : await issueMyAgent(payload);
+        setCloudAgentToken(res.token);
+        setRevealCloudTokens(true);
+        toast(`已签发 ${res.agent.agentId}`);
+      },
+      (msg) => toast(msg, true),
+      '签发 Agent 令牌失败'
+    );
   };
 
   const cloudGenerated = useMemo(

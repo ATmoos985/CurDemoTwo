@@ -547,6 +547,8 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
     // Phase 1: Exploration (65% budget) — adaptive strip-length shrink + continuous separation
     double shrinkStep = (bestSol.placements.size() > 60) ? 0.018 : 0.032;
     int fails = 0;
+    int resetCycles = 0;
+    const int maxCycles = (!ctx.isStripMode && bestSol.placements.size() <= 30) ? 2 : 4;
     while (!ctx.shouldStopAt(exploreDeadline)) {
         syncSharedBest(sharedBest, bestSol);
         int64_t baseLen = bestSol.usedLength64;
@@ -562,6 +564,7 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
             if (tryAdoptCandidate(ctx, laser, st.ps, bestSol, sharedBest, exploreDeadline)) {
                 anyImproved = true;
                 fails = 0;
+                resetCycles = 0;
                 shrinkStep = std::min(0.045, shrinkStep * 1.15);
                 continue;
             }
@@ -570,6 +573,7 @@ bool sparrowOptimizeStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionSta
         shrinkStep = std::max(0.004, shrinkStep * 0.72);
         if (fails >= 6) {
             fails = 0;
+            if (++resetCycles >= maxCycles) break;
             shrinkStep = (bestSol.placements.size() > 60) ? 0.015 : 0.025;
         }
     }

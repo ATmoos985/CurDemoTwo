@@ -350,21 +350,27 @@ void runZeroOrientationStripWorker(const PreparedContext& ctx, const NfpCache& n
     if (zSeeds.empty() && zBest.complete) zSeeds.push_back(zBest);
 
     int sliceIdx = 0;
+    int zeroNoImprove = 0;
     while (!ctx.shouldStopAt(refineDeadline) && zBest.complete) {
         auto sliceEnd = std::min(refineDeadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(300));
         zeroCtx.deadline = sliceEnd;
+        bool sliceChg = false;
         if ((sliceIdx % 2) == 0) {
-            glsCompactStrip(zeroCtx, zeroNfp, zBest, sliceEnd, 919201ULL + sliceIdx * 101ULL, nullptr, nullptr);
+            sliceChg = glsCompactStrip(zeroCtx, zeroNfp, zBest, sliceEnd, 919201ULL + sliceIdx * 101ULL, nullptr, nullptr);
         } else {
             SolutionState ilsSol = (zSeeds.size() > 1 && sliceIdx == 1) ? zSeeds[1] : zBest;
             bool zChg = stripOrderIls(zeroCtx, zeroNfp, ilsSol, sliceEnd, 919301ULL + sliceIdx * 101ULL, nullptr, nullptr);
             if (zChg && ilsSol.usedLength64 < zBest.usedLength64 && validateSolutionExact(zeroCtx, ilsSol.placements)) {
                 zBest = std::move(ilsSol);
+                sliceChg = true;
             }
         }
         if (sliceIdx == 0 || zBest.usedLength64 < lastPromotedZeroLen) {
             lastPromotedZeroLen = zBest.usedLength64;
             promoteZeroSol(zBest);
+            zeroNoImprove = 0;
+        } else if (!sliceChg && ++zeroNoImprove >= 4) {
+            break;
         }
         ++sliceIdx;
     }

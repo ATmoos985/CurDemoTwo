@@ -90,6 +90,7 @@ int64_t computeMaxPv(const std::vector<PlacedAction>& actions) {
 
 struct SharedBeamState {
     std::mutex mtx;
+    double bestNoSoftEffArea{0.0};
     std::atomic<int64_t> bestNoSoftArea{0};
     std::atomic<int64_t> bestNoSoftMaxV{std::numeric_limits<int64_t>::max()};
     std::atomic<int64_t> bestNoSoftUsedLen{std::numeric_limits<int64_t>::max()};
@@ -98,8 +99,9 @@ struct SharedBeamState {
     std::atomic<bool> optimalStop{false};
     SearchOutcome& bestOutcome;
 
-    explicit SharedBeamState(SearchOutcome& out) : bestOutcome(out) {
+    explicit SharedBeamState(const ProblemContext& ctx, SearchOutcome& out) : bestOutcome(out) {
         if (out.hasSolution && out.bestSoftHits == 0) {
+            bestNoSoftEffArea = out.bestEffectiveArea;
             bestNoSoftArea.store(out.bestArea, std::memory_order_relaxed);
             if (out.bestArea >= 0) {
                 bestNoSoftMaxV.store(computeMaxPv(out.bestActions), std::memory_order_relaxed);
@@ -107,7 +109,27 @@ struct SharedBeamState {
                     bestNoSoftUsedLen.store(out.bestUsedV, std::memory_order_relaxed);
                 }
             }
+            int64_t spanAxis = ctx.transposed ? ctx.V : ctx.U;
+            if (out.bestArea == ctx.totalDemandArea && out.bestPlacedCount == ctx.totalDemandPieces &&
+                (!ctx.req.continuesAfterRegion || (out.bestUsedV > 0 && spanAxis > 0 && out.bestUsedV * spanAxis <= ctx.totalDemandArea))) {
+                optimalStop.store(true, std::memory_order_relaxed);
+            }
         }
+    }
+
+    struct ProgressSnapshot {
+        int64_t area;
+        double effectiveArea;
+        int64_t usedLen;
+    };
+
+    ProgressSnapshot snapshotNoSoftProgress() {
+        std::lock_guard<std::mutex> lk(mtx);
+        return {
+            bestNoSoftArea.load(std::memory_order_relaxed),
+            bestNoSoftEffArea,
+            bestNoSoftUsedLen.load(std::memory_order_relaxed)
+        };
     }
 
     void updateMaxBeamWidth(int w) {
@@ -140,11 +162,15 @@ struct SharedBeamState {
             committed = true;
 
             if (mv.softHits == 0) {
+                bestNoSoftEffArea = effArea;
                 bestNoSoftArea.store(mv.itemArea, std::memory_order_relaxed);
+                if (exactUsedV > 0) {
+                    bestNoSoftUsedLen.store(exactUsedV, std::memory_order_relaxed);
+                }
                 if (mv.itemArea == ctx.totalDemandArea) {
                     bestNoSoftMaxV.store(computeMaxPv(bestOutcome.bestActions), std::memory_order_relaxed);
-                    bestNoSoftUsedLen.store(exactUsedV, std::memory_order_relaxed);
-                    if (!ctx.req.continuesAfterRegion) {
+                    int64_t spanAxis = ctx.transposed ? ctx.V : ctx.U;
+                    if (!ctx.req.continuesAfterRegion || (exactUsedV > 0 && spanAxis > 0 && exactUsedV * spanAxis <= ctx.totalDemandArea)) {
                         optimalStop.store(true, std::memory_order_relaxed);
                     }
                 }
@@ -181,6 +207,10 @@ void runBeamWorker(const ProblemContext& ctx,
     FlatHashSet dedupSet;
 
     int round = 0;
+    int stagnantMaxBeamRounds = 0;
+    SharedBeamState::ProgressSnapshot lastSeen = shared.snapshotNoSoftProgress();
+    const int minGuideRounds = (4 + nThreads - 1) / nThreads;
+    const int stagnantThreshold = std::max(2, minGuideRounds);
     int beamWidth = (nThreads > 1 && ctx.totalDemandPieces < 200) ? 4 : 1;
     beamWidth = std::min(beamWidth, maxBeam);
 
@@ -277,6 +307,19 @@ void runBeamWorker(const ProblemContext& ctx,
         if (!ctx.timeUp()) {
             shared.updateMaxBeamWidth(beamWidth);
         }
+        if (beamWidth >= maxBeam) {
+            SharedBeamState::ProgressSnapshot cur = shared.snapshotNoSoftProgress();
+            if (cur.area > lastSeen.area ||
+                cur.effectiveArea > lastSeen.effectiveArea + 1e-3 ||
+                (cur.area == lastSeen.area && cur.usedLen < lastSeen.usedLen)) {
+                lastSeen = cur;
+                stagnantMaxBeamRounds = 0;
+            } else if (++stagnantMaxBeamRounds >= stagnantThreshold &&
+                       round + 1 >= minGuideRounds &&
+                       cur.area > 0) {
+                break;
+            }
+        }
         ++round;
         if (beamWidth < maxBeam) {
             beamWidth = std::min(maxBeam, beamWidth * 2);
@@ -326,7 +369,10 @@ void runIterativeBeamSearch(const ProblemContext& ctx, SearchOutcome& bestOutcom
         maxBeam = 512;
     }
 
-    SharedBeamState shared(bestOutcome);
+    SharedBeamState shared(ctx, bestOutcome);
+    if (shared.optimalStop.load(std::memory_order_relaxed)) {
+        return;
+    }
     int threadCap = (ctx.numTypes >= 500) ? 4 : 6;
     int nThreads = std::min(threadCap, resolveGuillotineThreads(ctx.req.threads));
 

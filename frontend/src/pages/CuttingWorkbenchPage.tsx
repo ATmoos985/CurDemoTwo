@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getStudioStoreState, useCuttingWorkbenchStore } from '../store/selectors';
+import {
+  getStudioStoreState,
+  useWorkbenchActions,
+  useWorkbenchLocalDraft1DParams,
+  useWorkbenchPageShellState
+} from '../store/selectors';
 import type { StudioSettings } from '../store/studioSettings';
 import { resolveEffectiveConstraintPack } from '../store/constraintPackSettings';
 import type { BoardTrimEdgesMm, WorkbenchBoardHandle } from '../components/canvas/canvasTypes';
@@ -77,7 +82,9 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
   initialRollId,
   initialDim
 }) => {
-  const s = useCuttingWorkbenchStore();
+  const s = useWorkbenchPageShellState();
+  const draft1D = useWorkbenchLocalDraft1DParams();
+  const a = useWorkbenchActions();
   const extSettings = s.settings as StudioSettings & {
     showWorkflowGuide?: boolean;
     enabledStrategies2D?: string[];
@@ -97,7 +104,6 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
   }, [extSettings.enabledStrategies2D, s.selectedStrategies2D]);
 
   const [demandSourceTab, setDemandSourceTab] = useState<'POOL' | 'TEMPLATE'>('TEMPLATE');
-  const [activeClusterQuickId, setActiveClusterQuickId] = useState('DXF_1226');
   const [overviewModalOpen, setOverviewModalOpen] = useState(false);
   const [overviewTab, setOverviewTab] = useState<'progress' | 'edit'>('progress');
 
@@ -149,15 +155,17 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     materialModel2D: s.materialModel2D, activeDemands2D: s.activeDemands2D,
     schemes2D: s.schemes2D, activeSchemeId2D: s.activeSchemeId2D,
     scenario1D: s.scenario1D, slitMaterialMode: s.slitMaterialMode,
-    slitWidthMode: s.slitWidthMode, slitProfile: s.slitProfile,
+    slitWidthMode: s.slitWidthMode,
     slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
     slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm,
-    slitMaxWidthMm: s.slitMaxWidthMm, slitWidthStepMm: s.slitWidthStepMm,
-    slitSoftMinWidthMm: s.slitSoftMinWidthMm, slitMaxTailRolls: s.slitMaxTailRolls,
-    slitOverCap: s.slitOverCap, slitFixedLengthMm: s.slitFixedLengthMm,
+    slitMaxWidthMm: s.slitMaxWidthMm,
+    slitProfile: draft1D.slitProfile, slitWidthStepMm: draft1D.slitWidthStepMm,
+    slitSoftMinWidthMm: draft1D.slitSoftMinWidthMm, slitMaxTailRolls: draft1D.slitMaxTailRolls,
+    slitOverCap: draft1D.slitOverCap,
+    slitFixedLengthMm: s.slitFixedLengthMm,
     slitAvoidDefects: s.slitAvoidDefects, slitRollId: s.slitRollId,
     slitMaterialModel: s.slitMaterialModel, slitOrders: s.slitOrders,
-    restoreWorkbenchDraft: s.restoreWorkbenchDraft
+    restoreWorkbenchDraft: a.restoreWorkbenchDraft
   });
 
   const {
@@ -168,13 +176,13 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
   } = useWorkbenchDataAndDeeplink({
     taskId, resultId, draftId, activeDimension: s.activeDimension,
     loadedTaskId: s.loadedTaskId, slitLoadedTaskId: s.slitLoadedTaskId,
-    activeScheme2D, activeScheme1D, syncTemplatesFromServer: s.syncTemplatesFromServer,
-    syncDemandFamilyProgress: s.syncDemandFamilyProgress,
-    loadDemandFamilyIntoWorkbench: s.loadDemandFamilyIntoWorkbench,
-    setActiveDimension: s.setActiveDimension, setCanvasSpec: s.setCanvasSpec,
-    setActiveDemands2D: s.setActiveDemands2D, setSchemes2D: s.setSchemes2D,
-    setSlitSpec: s.setSlitSpec, setSlitSchemes: s.setSlitSchemes,
-    setActiveSlitScheme: s.setActiveSlitScheme,
+    activeScheme2D, activeScheme1D, syncTemplatesFromServer: a.syncTemplatesFromServer,
+    syncDemandFamilyProgress: a.syncDemandFamilyProgress,
+    loadDemandFamilyIntoWorkbench: a.loadDemandFamilyIntoWorkbench,
+    setActiveDimension: a.setActiveDimension, setCanvasSpec: a.setCanvasSpec,
+    setActiveDemands2D: a.setActiveDemands2D, setSchemes2D: a.setSchemes2D,
+    setSlitSpec: a.setSlitSpec, setSlitSchemes: a.setSlitSchemes,
+    setActiveSlitScheme: a.setActiveSlitScheme,
     getSchemes2D: () => getStudioStoreState().schemes2D,
     getSlitSchemes: () => getStudioStoreState().slitSchemes,
     onDeeplinkHydratedDraft: markDraftHydratedClean,
@@ -312,25 +320,18 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     multiMaxRemnants: s.multiMaxRemnants, multiCandidateRollIds: s.multiCandidateRollIds,
     loadedTaskId: s.loadedTaskId, loadedTaskName: s.loadedTaskName || '',
     loadedExternalRef: s.loadedExternalRef || '', currentRoll2D, currentRemnant2D, activeScheme2D,
-    setStrategyRuns2D: s.setStrategyRuns2D, addSchemes2D: s.addSchemes2D, setSchemes2D: s.setSchemes2D,
-    setMultiMaterialSummary: s.setMultiMaterialSummary, markSchemeDispatched: s.markSchemeDispatched,
+    setStrategyRuns2D: a.setStrategyRuns2D, addSchemes2D: a.addSchemes2D, setSchemes2D: a.setSchemes2D,
+    setMultiMaterialSummary: a.setMultiMaterialSummary, markSchemeDispatched: a.markSchemeDispatched,
     slitOrders: s.slitOrders, slitMaterialMode: s.slitMaterialMode, slitWidthMode: s.slitWidthMode,
-    slitProfile: s.slitProfile, slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
+    slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
     slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm, slitMaxWidthMm: s.slitMaxWidthMm,
-    slitSoftMinWidthMm: s.slitSoftMinWidthMm, slitMaxTailRolls: s.slitMaxTailRolls,
-    slitWidthStepMm: s.slitWidthStepMm, slitOverCap: s.slitOverCap, slitMaxKnives: s.slitMaxKnives,
-    slitMinBladeSpacingMm: s.slitMinBladeSpacingMm, slitKerfMm: s.slitKerfMm,
-    slitForbiddenNarrowEdgeMinMm: s.slitForbiddenNarrowEdgeMinMm,
-    slitForbiddenNarrowEdgeMaxMm: s.slitForbiddenNarrowEdgeMaxMm,
-    slitBatchRegularizationMode: s.slitBatchRegularizationMode,
-    slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern, slitMaxExtraRolls: s.slitMaxExtraRolls,
     slitFixedLengthMm: s.slitFixedLengthMm, slitAvoidDefects: s.slitAvoidDefects,
     slitMaterialModel: s.slitMaterialModel, slitLoadedTaskId: s.slitLoadedTaskId,
     slitLoadedTaskName: s.slitLoadedTaskName, scenario1D: s.scenario1D, currentRoll1D, activeScheme1D,
-    setSlitSchemes: s.setSlitSchemes, markSlitSchemeDispatched: s.markSlitSchemeDispatched,
+    setSlitSchemes: a.setSlitSchemes, markSlitSchemeDispatched: a.markSlitSchemeDispatched,
     settings: s.settings, batchGuardWarning, reloadReferenceData,
-    syncDemandFamilyProgress: s.syncDemandFamilyProgress,
-    syncMergedDemandFamiliesProgress: s.syncMergedDemandFamiliesProgress,
+    syncDemandFamilyProgress: a.syncDemandFamilyProgress,
+    syncMergedDemandFamiliesProgress: a.syncMergedDemandFamiliesProgress,
     onDraftConfirmed: (confirmedDraftId, schemeId) => {
       draftInbox.refreshDraftInbox({ silent: true }).catch(() => {});
       setExternalPlanBanner((prev) =>
@@ -376,7 +377,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     trimEdgesMm: activeTrimEdgesMm2D, enforceWoodGrain: enforceWoodGrain2D,
     activeConstraintPack: activeConstraintPack2D,
     windowDefects2D, settings: s.settings,
-    removeScheme2D: s.removeScheme2D, setSelectedPieceIndex, setSelectedLeftoverId,
+    removeScheme2D: a.removeScheme2D, setSelectedPieceIndex, setSelectedLeftoverId,
     setLastConfirmSummary: solver.setLastConfirmSummary
   });
 
@@ -386,21 +387,21 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     pieceGapMm: s.pieceGapMm, defectMarginMm: s.settings.defectMarginMm, loadedTaskId: s.loadedTaskId,
     materialModel2D: s.materialModel2D, activePoolFamily, multiPreferRemnants: s.multiPreferRemnants,
     multiMaxRemnants: s.multiMaxRemnants, multiCandidateRollIds: s.multiCandidateRollIds,
-    clearSchemes2D: s.clearSchemes2D, setLastConfirmSummary: solver.setLastConfirmSummary,
-    setCanvasSpec: s.setCanvasSpec, setSlitSchemes: s.setSlitSchemes, setSlitSpec: s.setSlitSpec,
-    loadDemandFamilyIntoWorkbench: s.loadDemandFamilyIntoWorkbench,
-    loadClusterInto2D: s.loadClusterInto2D, loadClusterInto1D: s.loadClusterInto1D,
+    clearSchemes2D: a.clearSchemes2D, setLastConfirmSummary: solver.setLastConfirmSummary,
+    setCanvasSpec: a.setCanvasSpec, setSlitSchemes: a.setSlitSchemes, setSlitSpec: a.setSlitSpec,
+    loadDemandFamilyIntoWorkbench: a.loadDemandFamilyIntoWorkbench,
+    loadClusterInto2D: a.loadClusterInto2D, loadClusterInto1D: a.loadClusterInto1D,
     triggerMultiMaterialDraftBatch: draftInbox.triggerMultiMaterialDraftBatch
   });
 
-  const filteredClusters = s.clusters.filter((c) => c.dimension === s.activeDimension);
-  const quickCluster = filteredClusters.find((c) => c.id === activeClusterQuickId) || filteredClusters[0];
-  const quickCounts =
-    (quickCluster && s.clusterSelections[quickCluster.id]) || quickCluster?.defaultSizeCounts || {};
-  const filteredPoolFamilies = poolFamilies.filter((f) =>
-    is2D ? f.dimension !== 'SLITTING_1D' : f.dimension === 'SLITTING_1D'
+  const filteredPoolFamilies = useMemo(
+    () => poolFamilies.filter((f) => (is2D ? f.dimension !== 'SLITTING_1D' : f.dimension === 'SLITTING_1D')),
+    [poolFamilies, is2D]
   );
-  const totalRolls1D = s.slitOrders.reduce((sum, o) => sum + (Number(o.quantity) || 0), 0);
+  const totalRolls1D = useMemo(
+    () => s.slitOrders.reduce((sum, o) => sum + (Number(o.quantity) || 0), 0),
+    [s.slitOrders]
+  );
   const demandRowsView = useMemo(
     () =>
       computeDemandRowsView({
@@ -473,10 +474,10 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     draftInboxOpen: draftInbox.drawerOpen,
     hasPendingConfirm: Boolean(guards.pendingConfirm),
     openDraftInboxDrawer: draftInbox.openDrawer,
-    setActiveDimension: s.setActiveDimension,
-    setCanvasSpec: s.setCanvasSpec,
-    setSlitSpec: s.setSlitSpec,
-    applyDirectionMode2D: s.applyDirectionMode2D,
+    setActiveDimension: a.setActiveDimension,
+    setCanvasSpec: a.setCanvasSpec,
+    setSlitSpec: a.setSlitSpec,
+    applyDirectionMode2D: a.applyDirectionMode2D,
     setDemandSourceTab,
     leftPaneRef,
     rightPaneRef,
@@ -489,8 +490,8 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
   const handleExpandRightPane = useCallback(() => setRightCollapsed(false), []);
   const handleCollapseRightPane = useCallback(() => setRightCollapsed(true), []);
   const handleToggleVertical = useCallback(
-    () => s.updateStudioSettings({ ...s.settings, vertical: !s.settings.vertical }),
-    [s.updateStudioSettings, s.settings]
+    () => a.updateStudioSettings({ ...s.settings, vertical: !s.settings.vertical }),
+    [a.updateStudioSettings, s.settings]
   );
   const handleToggleFilterLinkedOrdersOnly = useCallback(
     () => setFilterLinkedOrdersOnly((v) => !v),
@@ -509,11 +510,11 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     setOverviewModalOpen(true);
   }, []);
   const handleAddBlankDemand = useCallback(() => {
-    if (is2D) s.addBlankDemand2D();
-    else s.addSlitOrder();
+    if (is2D) a.addBlankDemand2D();
+    else a.addSlitOrder();
     setOverviewTab('edit');
     setOverviewModalOpen(true);
-  }, [is2D, s.addBlankDemand2D, s.addSlitOrder]);
+  }, [is2D, a.addBlankDemand2D, a.addSlitOrder]);
   const handleQuickExportExcel1D = useCallback(
     () => exportExcel1D(activeScheme1D),
     [activeScheme1D]
@@ -523,15 +524,15 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
     [activeScheme2D, s.settings, windowDefects2D]
   );
   const handleExportMultiMaterialCsv = useCallback(
-    () => exportMultiMaterialCsv(s.multiMaterialSummary?.rawResponse),
-    [s.multiMaterialSummary]
+    () => exportMultiMaterialCsv(getStudioStoreState().multiMaterialSummary?.rawResponse),
+    []
   );
   const handleContinueAfterConfirm = useCallback(() => {
     solver.setLastConfirmSummary(null);
-    if (is2D) s.clearSchemes2D();
-    else s.setSlitSchemes([]);
+    if (is2D) a.clearSchemes2D();
+    else a.setSlitSchemes([]);
     toast('已切回待排状态，可核对参数后继续排剩余需求');
-  }, [solver.setLastConfirmSummary, is2D, s.clearSchemes2D, s.setSlitSchemes]);
+  }, [solver.setLastConfirmSummary, is2D, a.clearSchemes2D, a.setSlitSchemes]);
   const handleFocusMaterialStep = useCallback(() => handleSelectWorkflowStep(2), [handleSelectWorkflowStep]);
   const handleFocusDemandStep = useCallback(() => handleSelectWorkflowStep(1), [handleSelectWorkflowStep]);
   const handleClearPendingConfirm = useCallback(() => guards.setPendingConfirm(null), [guards.setPendingConfirm]);
@@ -546,8 +547,8 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
       is2D={is2D}
       activeScheme2D={activeScheme2D}
       activeScheme1D={activeScheme1D}
-      setCanvasSpec={s.setCanvasSpec}
-      setSlitSpec={s.setSlitSpec}
+      setCanvasSpec={a.setCanvasSpec}
+      setSlitSpec={a.setSlitSpec}
       externalPlanLoading={externalPlanLoading}
       externalPlanError={externalPlanError}
       setExternalPlanError={setExternalPlanError}
@@ -565,17 +566,17 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
       pendingConfirm={guards.pendingConfirm}
       onClearPendingConfirm={handleClearPendingConfirm}
       topBarProps={{
-        is2D, setActiveDimension: s.setActiveDimension, showWorkflowGuide, currentStage, stageHintText,
+        is2D, setActiveDimension: a.setActiveDimension, showWorkflowGuide, currentStage, stageHintText,
         onSelectWorkflowStep: handleSelectWorkflowStep, leftPaneRef, rightPaneRef, stripRef, materialControlRef,
         isCanvasFocused, onToggleFocusCanvas: handleToggleFocusCanvas,
         pendingDraftCount: draftInbox.pendingCount, onOpenDraftInbox: draftInbox.openDrawer,
         canvasMode: s.canvasMode, scenario2D: s.scenario2D, multiWidthsText2D: s.multiWidthsText2D,
-        setMultiWidthsText2D: s.setMultiWidthsText2D, canvasWidthMm: s.canvasWidthMm,
+        setMultiWidthsText2D: a.setMultiWidthsText2D, canvasWidthMm: s.canvasWidthMm,
         canvasLengthMm: s.canvasLengthMm, effectiveWindowStartY, pieceGapMm: s.pieceGapMm,
         trimStartMm: s.trimStartMm, activeDemands2D: s.activeDemands2D,
         defaultDirectionMode: s.settings.defaultDirectionMode,
         onApplyDirectionMode2D: handleApplyDirectionMode2D,
-        setCanvasSpec: s.setCanvasSpec,
+        setCanvasSpec: a.setCanvasSpec,
         onRequestChangeMaterial2D: guards.handleRequestChangeMaterial2D,
         onSuggestFeedWindow: guards.handleSuggestFeedWindow, passedRolls, availableRemnants,
         currentRoll2D, currentRemnant2D, multiPreferRemnants: s.multiPreferRemnants,
@@ -584,16 +585,15 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         slitMotherWidthMm: s.slitMotherWidthMm, slitFixedLengthMm: s.slitFixedLengthMm,
         slitLeftTrimMm: s.slitLeftTrimMm, slitRightTrimMm: s.slitRightTrimMm,
         slitWidthMode: s.slitWidthMode, slitMinWidthMm: s.slitMinWidthMm, slitMaxWidthMm: s.slitMaxWidthMm,
-        currentRoll1D, setSlitSpec: s.setSlitSpec, onRequestChangeMaterial1D: guards.handleRequestChangeMaterial1D
+        currentRoll1D, setSlitSpec: a.setSlitSpec, onRequestChangeMaterial1D: guards.handleRequestChangeMaterial1D
       }}
       sidebarProps={{
         leftPaneRef, collapsed: leftCollapsed, onCollapse: handleCollapseLeftPane, is2D,
-        demandSourceTab, setDemandSourceTab, filteredPoolFamilies, filteredClusters,
+        demandSourceTab, setDemandSourceTab, filteredPoolFamilies,
         loadedTaskId: s.loadedTaskId, loadedTaskName: s.loadedTaskName,
         slitLoadedTaskId: s.slitLoadedTaskId, slitLoadedTaskName: s.slitLoadedTaskName,
         loadDemandFamilyIntoWorkbench: guards.handleGuardedLoadFamily,
         onClearConfirmSummary: handleClearConfirmSummary,
-        quickCluster, quickCounts, setActiveClusterQuickId, setClusterCount: s.setClusterCount,
         loadClusterInto2D: guards.handleGuardedLoadCluster2D,
         loadClusterInto1D: guards.handleGuardedLoadCluster1D, overviewStats, demandRowsView,
         activeHighlightKey,
@@ -625,8 +625,8 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         startCorner: s.settings.startCorner, showDimensions, setShowDimensions, showPath, setShowPath,
         selectedPieceIndex, setSelectedPieceIndex, selectedLeftoverId, setSelectedLeftoverId,
         activeScheme2D, schemes2D: s.schemes2D, bestUtil2D,
-        setActiveScheme2D: s.setActiveScheme2D, removeScheme2D: s.removeScheme2D,
-        clearSchemes2D: s.clearSchemes2D, effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm,
+        setActiveScheme2D: a.setActiveScheme2D, removeScheme2D: a.removeScheme2D,
+        clearSchemes2D: a.clearSchemes2D, effectiveRollTitle, effectiveRollWidthMm, effectiveRollLengthMm,
         trimStartMm: effectiveTrimStartMm, trimEdgesMm: activeTrimEdgesMm2D, pieceGapMm: s.pieceGapMm, windowDefects2D,
         boardStagingDemands, boardPlacedPieces, boardLeftovers, boardCuts,
         activeHighlightKey,
@@ -645,7 +645,7 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         onRemovePlacedPiece: boardEdit.handleRemovePlacedPiece, onDiscardLeftover: boardEdit.handleDiscardLeftover,
         validatingLayout: boardEdit.validatingLayout,
         onValidateAndRebuildLayout: boardEdit.handleValidateAndRebuildLayout,
-        slitSchemes: s.slitSchemes, activeScheme1D, setActiveSlitScheme: s.setActiveSlitScheme,
+        slitSchemes: s.slitSchemes, activeScheme1D, setActiveSlitScheme: a.setActiveSlitScheme,
         solveElapsedMs: solver.solveElapsedMs, slitMaterialMode: s.slitMaterialMode,
         slitMotherWidthMm: s.slitMotherWidthMm, slitFixedLengthMm: s.slitFixedLengthMm,
         currentRoll1D, slitOrders: s.slitOrders, totalRolls1D, defectSchedules1D,
@@ -654,8 +654,8 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
       rightProps={{
         getProbeRequest: solver.getProbeRequest,
         auth, rightPaneRef, collapsed: rightCollapsed, onCollapse: handleCollapseRightPane, is2D,
-        schemes2D: s.schemes2D, activeScheme2D, activeScheme1D, setActiveScheme2D: s.setActiveScheme2D,
-        strategyRuns2D: s.strategyRuns2D, runningSolve: solver.runningSolve,
+        schemes2D: s.schemes2D, activeScheme2D, activeScheme1D, setActiveScheme2D: a.setActiveScheme2D,
+        runningSolve: solver.runningSolve,
         solveElapsedMs: solver.solveElapsedMs, confirmingScheme: solver.confirmingScheme,
         validatingLayout: boardEdit.validatingLayout, lastConfirmSummary: solver.lastConfirmSummary,
         onContinueAfterConfirm: handleContinueAfterConfirm,
@@ -669,22 +669,16 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         onStopSolve: solver.handleStopSolve, onRunSolve2D: solver.handleRunSolve2D,
         onRunSolve1D: solver.handleRunSolve1D, canvasMode: s.canvasMode,
         multiPreferRemnants: s.multiPreferRemnants, multiMaxRemnants: s.multiMaxRemnants,
-        multiCandidateRollCount: s.multiCandidateRollIds.length, multiMaterialSummary: s.multiMaterialSummary,
-        scenario2D: s.scenario2D, setScenario2D: s.setScenario2D, scenario1D: s.scenario1D,
-        setScenario1D: s.setScenario1D, overviewStats, effectiveRollWidthMm, activeAlgos,
-        slitMaterialMode: s.slitMaterialMode, slitProfile: s.slitProfile, slitWidthMode: s.slitWidthMode,
+        multiCandidateRollCount: s.multiCandidateRollIds.length,
+        scenario2D: s.scenario2D, setScenario2D: a.setScenario2D, scenario1D: s.scenario1D,
+        setScenario1D: a.setScenario1D, overviewStats, effectiveRollWidthMm, activeAlgos,
+        slitMaterialMode: s.slitMaterialMode,
+        slitWidthMode: s.slitWidthMode,
         slitMotherWidthMm: s.slitMotherWidthMm, slitLeftTrimMm: s.slitLeftTrimMm,
         slitRightTrimMm: s.slitRightTrimMm, slitMinWidthMm: s.slitMinWidthMm,
-        slitMaxWidthMm: s.slitMaxWidthMm, slitWidthStepMm: s.slitWidthStepMm,
-        slitSoftMinWidthMm: s.slitSoftMinWidthMm, slitMaxTailRolls: s.slitMaxTailRolls,
-        slitOverCap: s.slitOverCap, slitMaxKnives: s.slitMaxKnives,
-        slitMinBladeSpacingMm: s.slitMinBladeSpacingMm, slitKerfMm: s.slitKerfMm,
-        slitForbiddenNarrowEdgeMinMm: s.slitForbiddenNarrowEdgeMinMm,
-        slitForbiddenNarrowEdgeMaxMm: s.slitForbiddenNarrowEdgeMaxMm,
-        slitBatchRegularizationMode: s.slitBatchRegularizationMode,
-        slitMinRepetitionsPerPattern: s.slitMinRepetitionsPerPattern, slitMaxExtraRolls: s.slitMaxExtraRolls,
+        slitMaxWidthMm: s.slitMaxWidthMm,
         slitOrders: s.slitOrders, slitFixedLengthMm: s.slitFixedLengthMm, currentRoll1D,
-        setSlitSpec: s.setSlitSpec, settings: s.settings, updateStudioSettings: s.updateStudioSettings,
+        setSlitSpec: a.setSlitSpec, settings: s.settings, updateStudioSettings: a.updateStudioSettings,
         activeDemands2D: s.activeDemands2D, onApplyDirectionMode2D: handleApplyDirectionMode2D,
         activeSchemeExecutionSummary: activeSchemeExecution, activeTaskId
       }}
@@ -693,9 +687,9 @@ export const CuttingWorkbenchPage: React.FC<CuttingWorkbenchPageProps> = ({
         is2D, loadedTaskName: s.loadedTaskName, slitLoadedTaskName: s.slitLoadedTaskName,
         materialModel2D: s.materialModel2D, slitMaterialModel: s.slitMaterialModel,
         overviewStats, demandRowsView, taskSchemes, activeDemands2D: s.activeDemands2D,
-        updateDemand2D: s.updateDemand2D, removeDemand2D: s.removeDemand2D,
-        addBlankDemand2D: s.addBlankDemand2D, slitOrders: s.slitOrders,
-        updateSlitOrder: s.updateSlitOrder, removeSlitOrder: s.removeSlitOrder, addSlitOrder: s.addSlitOrder
+        updateDemand2D: a.updateDemand2D, removeDemand2D: a.removeDemand2D,
+        addBlankDemand2D: a.addBlankDemand2D, slitOrders: s.slitOrders,
+        updateSlitOrder: a.updateSlitOrder, removeSlitOrder: a.removeSlitOrder, addSlitOrder: a.addSlitOrder
       }}
     />
   );

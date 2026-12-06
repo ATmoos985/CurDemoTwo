@@ -31,14 +31,7 @@ const PROD_STATE_FILE = path.join(REPO_ROOT, 'data', 'cutdemo-state.json');
 const PROD_DRAFTS_DIR = path.join(REPO_ROOT, 'data', 'cutdemo-state.json.drafts');
 const LOCAL_OPENAPI_FILE = path.join(REPO_ROOT, 'src', 'main', 'resources', 'static', 'api-v2', 'openapi.json');
 
-const EXPECTED_2026_11_24_ARCHIVED_LOGS = [
-  'docs/logs/2026-11-24_一维分切条带改用蓝灰单色阶与联动高亮.md',
-  'docs/logs/2026-11-24_修复全站数字输入框编辑回弹缺陷.md',
-  'docs/logs/2026-11-24_工作台求解过程极简UI与流式交互升级.md',
-  'docs/logs/2026-11-24_重构工作台右侧一维参数面板UI与消除重复配置.md',
-  'docs/logs/2026-11-24_隐藏前端界面中的底层开源算法名称.md'
-];
-const EXPECTED_2026_11_27_LOG = 'docs/logs/2026-11-27_前置P0收口与防遗漏工作流闭环.md';
+const AGENTS_MD_MAX_BYTES = 1500;
 
 function getHelpText() {
   return [
@@ -266,10 +259,11 @@ function runAuditCliOnDir(targetDir, extraArgs = []) {
 }
 
 function parseTapSummary(stdout) {
-  const testsMatch = stdout.match(/^# tests (\d+)/m);
-  const passMatch = stdout.match(/^# pass (\d+)/m);
-  const failMatch = stdout.match(/^# fail (\d+)/m);
-  const skippedMatch = stdout.match(/^# skipped (\d+)/m);
+  const clean = stdout.replace(/\u001b\[[0-9;]*m/g, '');
+  const testsMatch = clean.match(/^(?:#|\u2139)\s*tests\s+(\d+)/m);
+  const passMatch = clean.match(/^(?:#|\u2139)\s*pass\s+(\d+)/m);
+  const failMatch = clean.match(/^(?:#|\u2139)\s*fail\s+(\d+)/m);
+  const skippedMatch = clean.match(/^(?:#|\u2139)\s*skipped\s+(\d+)/m);
   return {
     tests: testsMatch ? Number(testsMatch[1]) : null,
     pass: passMatch ? Number(passMatch[1]) : null,
@@ -433,19 +427,30 @@ async function main() {
   });
 
   await runCheck('F01-T1-04', 'Tier 1', () => {
-    for (const rel of EXPECTED_2026_11_24_ARCHIVED_LOGS) {
-      const abs = path.join(REPO_ROOT, rel);
-      assert.ok(fs.existsSync(abs), `归档日志不存在: ${rel}`);
-      const content = fs.readFileSync(abs, 'utf8');
-      assert.ok(content.includes('## 后续演进备注'), `归档日志缺少「## 后续演进备注」: ${rel}`);
-    }
-    const p0LogAbs = path.join(REPO_ROOT, EXPECTED_2026_11_27_LOG);
-    assert.ok(fs.existsSync(p0LogAbs), `缺少收口日志: ${EXPECTED_2026_11_27_LOG}`);
-    const p0Content = fs.readFileSync(p0LogAbs, 'utf8').trim();
-    assert.ok(p0Content.length > 0, `收口日志内容不得为空: ${EXPECTED_2026_11_27_LOG}`);
+    const docsLogsDir = path.join(REPO_ROOT, 'docs', 'logs');
+    const countMd = (dir) => {
+      if (!fs.existsSync(dir)) return 0;
+      let n = 0;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) n += countMd(p);
+        else if (e.isFile() && e.name.endsWith('.md')) n += 1;
+      }
+      return n;
+    };
+    const docsLogsMdCount = countMd(docsLogsDir);
+    assert.equal(docsLogsMdCount, 0, `docs/logs/*.md 应已归零裁剪，实际仍有 ${docsLogsMdCount} 份`);
+    const agentsAbs = path.join(REPO_ROOT, 'AGENTS.md');
+    assert.ok(fs.existsSync(agentsAbs), '根目录 AGENTS.md 不得缺失');
+    const agentsMdBytes = fs.statSync(agentsAbs).size;
+    assert.ok(
+      agentsMdBytes <= AGENTS_MD_MAX_BYTES,
+      `AGENTS.md 字节数（${agentsMdBytes} B）超过精简上限 ${AGENTS_MD_MAX_BYTES} B`
+    );
     return {
-      archived20261124Count: EXPECTED_2026_11_24_ARCHIVED_LOGS.length,
-      closureLogPresent: true
+      docsLogsMdCount,
+      agentsMdBytes,
+      agentsMdMaxBytes: AGENTS_MD_MAX_BYTES
     };
   });
 

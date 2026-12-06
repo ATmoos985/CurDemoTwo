@@ -5,6 +5,7 @@ import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
 import tools.jackson.databind.ObjectMapper;
@@ -21,7 +22,7 @@ import java.util.*;
  */
 final class StudioSchemeConfirmSupport {
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final ObjectMapper FINGERPRINT_JSON = new ObjectMapper();
+    private static final ObjectMapper FINGERPRINT_JSON = JsonMapperSupport.DEFAULT;
 
     private final CuttingStatePort statePort;
     private final StudioDemandPoolService demandPoolService;

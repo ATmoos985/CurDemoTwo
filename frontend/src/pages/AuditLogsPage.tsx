@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import '../styles/security-views.css';
-import { ModalDialog } from '../components/ModalDialog';
+import { ActionModal, DataTable } from '../components/ui/PagePrimitives';
 import { CodeBadge } from '../components/ui/MagpiePrimitives';
+import { formatTs } from '../utils/format';
 import { AuthSession, roleDisplayName } from '../utils/authClient';
 import {
   AuditPage,
@@ -20,11 +21,6 @@ function outcomeTone(outcome?: string): 'ok' | 'err' | 'warn' {
   if (upper === 'SUCCESS') return 'ok';
   if (upper === 'DENIED') return 'warn';
   return 'err';
-}
-
-function formatTs(ts: number | null | undefined): string {
-  if (!ts) return '—';
-  return new Date(ts).toLocaleString('zh-CN', { hour12: false });
 }
 
 function formatDetailJson(raw: string | null): string {
@@ -311,67 +307,62 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth, embedded = f
 
       <div className="box sec-card">
         {loading ? (
-          <div className="loading">正在检索操作审计日志…</div>
-        ) : data.items.length === 0 ? (
-          <div className="empty">未匹配到符合条件的操作审计记录</div>
+          <div className="loading">正在检索操作审计流水…</div>
         ) : (
-          <div className="sec-table-wrap">
-            <table className="t">
-              <thead>
-                <tr>
-                  <th>发生时间</th>
-                  <th>操作人与主体</th>
-                  <th>角色 / Agent</th>
-                  <th>操作动作</th>
-                  <th>单据 / 目标</th>
-                  <th>请求路径</th>
-                  <th>结果</th>
-                  <th>详情</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((item) => (
-                  <tr key={item.id}>
-                    <td className="num">{formatTs(item.occurredAt)}</td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <CodeBadge>{item.actor || 'ANONYMOUS'}</CodeBadge>
-                        <span className={`tag ${item.actorType === 'AGENT' ? 'run' : 'kind'}`}>
-                          {item.actorType === 'AGENT' ? 'AGENT' : 'USER'}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="num">{item.agentId || item.actorRole || '—'}</td>
-                    <td className="num">{item.action}</td>
-                    <td>
-                      <span className="num">
-                        {item.targetType || '—'}
-                        {item.targetId ? ` : ${item.targetId}` : ''}
-                      </span>
-                    </td>
-                    <td className="num">
-                      {item.httpMethod || '—'} {item.requestPath || ''}
-                    </td>
-                    <td>
-                      <span className={`tag ${outcomeTone(item.outcome)}`}>
-                        {item.outcome}
-                        {item.httpStatus ? ` (${item.httpStatus})` : ''}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => setSelectedRecord(item)}
-                      >
-                        详情
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<AuditRecord>
+            wrapClassName="sec-table-wrap"
+            rows={data.items}
+            rowKey={(item) => item.id}
+            empty={<div className="empty">未匹配到符合条件的操作审计记录</div>}
+            columns={[
+              { key: 'time', header: '发生时间', className: 'num', render: (item) => formatTs(item.occurredAt) },
+              {
+                key: 'actor',
+                header: '操作人与主体',
+                render: (item) => (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <CodeBadge>{item.actor || 'ANONYMOUS'}</CodeBadge>
+                    <span className={`tag ${item.actorType === 'AGENT' ? 'run' : 'kind'}`}>
+                      {item.actorType === 'AGENT' ? 'AGENT' : 'USER'}
+                    </span>
+                  </div>
+                )
+              },
+              { key: 'role', header: '角色 / Agent', className: 'num', render: (item) => item.agentId || item.actorRole || '—' },
+              { key: 'action', header: '操作动作', className: 'num', render: (item) => item.action },
+              {
+                key: 'target',
+                header: '单据 / 目标',
+                className: 'num',
+                render: (item) => `${item.targetType || '—'}${item.targetId ? ` : ${item.targetId}` : ''}`
+              },
+              {
+                key: 'path',
+                header: '请求路径',
+                className: 'num',
+                render: (item) => `${item.httpMethod || '—'} ${item.requestPath || ''}`
+              },
+              {
+                key: 'outcome',
+                header: '结果',
+                render: (item) => (
+                  <span className={`tag ${outcomeTone(item.outcome)}`}>
+                    {item.outcome}
+                    {item.httpStatus ? ` (${item.httpStatus})` : ''}
+                  </span>
+                )
+              },
+              {
+                key: 'detail',
+                header: '详情',
+                render: (item) => (
+                  <button type="button" className="btn sm" onClick={() => setSelectedRecord(item)}>
+                    详情
+                  </button>
+                )
+              }
+            ]}
+          />
         )}
 
         <div className="pager">
@@ -379,39 +370,19 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth, embedded = f
             第 {page + 1} / {totalPages} 页 · 共 {data.total} 条
           </span>
           <div style={{ display: 'flex', gap: 6 }}>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={loading || page <= 0}
-              onClick={() => void loadPage(0)}
-            >
-              首页
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={loading || page <= 0}
-              onClick={() => void loadPage(page - 1)}
-            >
-              上一页
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={loading || page + 1 >= totalPages}
-              onClick={() => void loadPage(page + 1)}
-            >
-              下一页
-            </button>
+            <button type="button" className="btn sm" disabled={loading || page <= 0} onClick={() => void loadPage(0)}>首页</button>
+            <button type="button" className="btn sm" disabled={loading || page <= 0} onClick={() => void loadPage(page - 1)}>上一页</button>
+            <button type="button" className="btn sm" disabled={loading || page + 1 >= totalPages} onClick={() => void loadPage(page + 1)}>下一页</button>
           </div>
         </div>
       </div>
 
-      <ModalDialog
+      <ActionModal
         open={Boolean(selectedRecord)}
         title={`审计记录详情：${selectedRecord?.action || ''}`}
         maxWidth={580}
         onClose={() => setSelectedRecord(null)}
+        hideFooter
       >
         {selectedRecord && (
           <div className="sec-dialog-form">
@@ -431,19 +402,16 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ auth, embedded = f
               <span className="num">{selectedRecord.clientIp || '—'}</span>
               <span className="sec-kv-label">HTTP 请求</span>
               <span className="num">
-                {selectedRecord.httpMethod || '—'} {selectedRecord.requestPath || '—'} →{' '}
-                {selectedRecord.httpStatus ?? '—'}
+                {selectedRecord.httpMethod || '—'} {selectedRecord.requestPath || '—'} → {selectedRecord.httpStatus ?? '—'}
               </span>
             </div>
             <div className="sec-field-group">
               <label>脱敏业务上下文（detailJson）</label>
-              <pre className="sec-audit-detail-pre">
-                {formatDetailJson(selectedRecord.detailJson)}
-              </pre>
+              <pre className="sec-audit-detail-pre">{formatDetailJson(selectedRecord.detailJson)}</pre>
             </div>
           </div>
         )}
-      </ModalDialog>
+      </ActionModal>
     </div>
   );
 };

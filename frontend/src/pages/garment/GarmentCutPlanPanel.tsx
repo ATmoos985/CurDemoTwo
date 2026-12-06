@@ -3,6 +3,8 @@ import { NumberInput } from '../../components/ui/NumberInput';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
 import { RoleGuardedButton, RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
 import { fmtN, requestJSON, toast } from '../../lib/core/util.js';
+import { downloadTextFile } from '../../utils/exportApiClient';
+import { SvgIcon } from '../../components/ui/LayoutIcons';
 import type { AuthSession } from '../../utils/authClient';
 import { GarmentCutPlanResultSection } from './GarmentCutPlanResultSection';
 import { useDemandPoolStore, useWorkbench2DActions } from '../../store/selectors';
@@ -24,6 +26,41 @@ import {
   totalCutPlanOrderedQty
 } from './cutPlanUtils';
 import './garment-cutplan.css';
+
+type CutPlanNumericFieldKey =
+  | 'fabricWidthMm'
+  | 'maxPliesPerLay'
+  | 'maxGarmentsPerMarker'
+  | 'maxLayLengthMm'
+  | 'endAllowanceMm'
+  | 'grammageGsm'
+  | 'targetUtilizationPct'
+  | 'allowOvercutPct'
+  | 'defaultUnitAreaM2';
+
+interface CutPlanNumFieldDef {
+  key: CutPlanNumericFieldKey;
+  label: string;
+  min: number;
+  max: number;
+  fallback: number;
+  integer?: boolean;
+}
+
+const CUT_PLAN_MAIN_NUM_FIELDS: CutPlanNumFieldDef[] = [
+  { key: 'fabricWidthMm', label: '有效门幅（mm）', min: 300, max: 5000, fallback: 1650 },
+  { key: 'maxPliesPerLay', label: '单床最大层数（层）', min: 1, max: 10000, fallback: 60, integer: true },
+  { key: 'maxGarmentsPerMarker', label: '单唛最大件数（件）', min: 1, max: 100, fallback: 8, integer: true },
+  { key: 'maxLayLengthMm', label: '最大裁床床长（mm）', min: 0, max: 50000, fallback: 10000 },
+  { key: 'endAllowanceMm', label: '床头尾损耗（mm）', min: 0, max: 2000, fallback: 60 },
+  { key: 'grammageGsm', label: '面料克重（g/m²）', min: 0, max: 2000, fallback: 280 }
+];
+
+const CUT_PLAN_ADV_NUM_FIELDS: CutPlanNumFieldDef[] = [
+  { key: 'targetUtilizationPct', label: '目标利用率（%）', min: 11, max: 100, fallback: 84 },
+  { key: 'allowOvercutPct', label: '允许超裁上限（%）', min: 0, max: 50, fallback: 0 },
+  { key: 'defaultUnitAreaM2', label: '默认单件面积（m²）', min: 0.1, max: 20, fallback: 1.32 }
+];
 
 export interface GarmentCutPlanPanelProps {
   auth?: AuthSession | null;
@@ -151,15 +188,11 @@ export const GarmentCutPlanPanel: React.FC<GarmentCutPlanPanelProps> = ({
 
   const handleExportCsv = () => {
     if (!result) return;
-    const csv = buildCutPlanCsvText(result);
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    downloadTextFile(
+      buildCutPlanCsvText(result),
+      `分床配比方案-${result.styleName}-${result.colorName}.csv`,
+      'text/csv;charset=utf-8'
     );
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `分床配比方案-${result.styleName}-${result.colorName}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast('已导出分床方案 CSV');
   };
 
@@ -205,6 +238,22 @@ export const GarmentCutPlanPanel: React.FC<GarmentCutPlanPanelProps> = ({
     }
     return `待测算 · 已录入 ${activeSizeCount} 个有效尺码共 ${totalOrderedInput} 件（只读方案推演，不扣减库存）`;
   }, [busy, error, result, activeSizeCount, totalOrderedInput]);
+
+  const renderNumField = (f: CutPlanNumFieldDef) => (
+    <label key={f.key} className="mp-cutplan-field">
+      <span>{f.label}</span>
+      <NumberInput
+        className="field num"
+        min={f.min}
+        max={f.max}
+        fallback={f.fallback}
+        integer={f.integer}
+        disabled={busy}
+        value={form[f.key]}
+        onValueChange={(v) => updateForm((p) => ({ ...p, [f.key]: v }))}
+      />
+    </label>
+  );
 
   return (
     <div className="mp-cutplan-root">
@@ -305,147 +354,14 @@ export const GarmentCutPlanPanel: React.FC<GarmentCutPlanPanelProps> = ({
                   />
                 </label>
 
-                <label className="mp-cutplan-field">
-                  <span>有效门幅（mm）</span>
-                  <NumberInput
-                    className="field num"
-                    min={300}
-                    max={5000}
-                    fallback={1650}
-                    disabled={busy}
-                    value={form.fabricWidthMm}
-                    onValueChange={(v) =>
-                      updateForm((p) => ({ ...p, fabricWidthMm: v }))
-                    }
-                  />
-                </label>
-
-                <label className="mp-cutplan-field">
-                  <span>单床最大层数（层）</span>
-                  <NumberInput
-                    className="field num"
-                    min={1}
-                    max={10000}
-                    fallback={60}
-                    integer
-                    disabled={busy}
-                    value={form.maxPliesPerLay}
-                    onValueChange={(v) =>
-                      updateForm((p) => ({ ...p, maxPliesPerLay: v }))
-                    }
-                  />
-                </label>
-
-                <label className="mp-cutplan-field">
-                  <span>单唛最大件数（件）</span>
-                  <NumberInput
-                    className="field num"
-                    min={1}
-                    max={100}
-                    fallback={8}
-                    integer
-                    disabled={busy}
-                    value={form.maxGarmentsPerMarker}
-                    onValueChange={(v) =>
-                      updateForm((p) => ({ ...p, maxGarmentsPerMarker: v }))
-                    }
-                  />
-                </label>
-
-                <label className="mp-cutplan-field">
-                  <span>最大裁床床长（mm）</span>
-                  <NumberInput
-                    className="field num"
-                    min={0}
-                    max={50000}
-                    fallback={10000}
-                    disabled={busy}
-                    value={form.maxLayLengthMm}
-                    onValueChange={(v) =>
-                      updateForm((p) => ({ ...p, maxLayLengthMm: v }))
-                    }
-                  />
-                </label>
-
-                <label className="mp-cutplan-field">
-                  <span>床头尾损耗（mm）</span>
-                  <NumberInput
-                    className="field num"
-                    min={0}
-                    max={2000}
-                    fallback={60}
-                    disabled={busy}
-                    value={form.endAllowanceMm}
-                    onValueChange={(v) =>
-                      updateForm((p) => ({ ...p, endAllowanceMm: v }))
-                    }
-                  />
-                </label>
-
-                <label className="mp-cutplan-field">
-                  <span>面料克重（g/m²）</span>
-                  <NumberInput
-                    className="field num"
-                    min={0}
-                    max={2000}
-                    fallback={280}
-                    disabled={busy}
-                    value={form.grammageGsm}
-                    onValueChange={(v) =>
-                      updateForm((p) => ({ ...p, grammageGsm: v }))
-                    }
-                  />
-                </label>
+                {CUT_PLAN_MAIN_NUM_FIELDS.map(renderNumField)}
               </div>
 
               <details className="mp-cutplan-advanced">
                 <summary>核算与超裁参数</summary>
                 <div className="mp-cutplan-advanced-body">
                   <div className="mp-cutplan-grid">
-                    <label className="mp-cutplan-field">
-                      <span>目标利用率（%）</span>
-                      <NumberInput
-                        className="field num"
-                        min={11}
-                        max={100}
-                        fallback={84}
-                        disabled={busy}
-                        value={form.targetUtilizationPct}
-                        onValueChange={(v) =>
-                          updateForm((p) => ({ ...p, targetUtilizationPct: v }))
-                        }
-                      />
-                    </label>
-
-                    <label className="mp-cutplan-field">
-                      <span>允许超裁上限（%）</span>
-                      <NumberInput
-                        className="field num"
-                        min={0}
-                        max={50}
-                        fallback={0}
-                        disabled={busy}
-                        value={form.allowOvercutPct}
-                        onValueChange={(v) =>
-                          updateForm((p) => ({ ...p, allowOvercutPct: v }))
-                        }
-                      />
-                    </label>
-
-                    <label className="mp-cutplan-field">
-                      <span>默认单件面积（m²）</span>
-                      <NumberInput
-                        className="field num"
-                        min={0.1}
-                        max={20}
-                        fallback={1.32}
-                        disabled={busy}
-                        value={form.defaultUnitAreaM2}
-                        onValueChange={(v) =>
-                          updateForm((p) => ({ ...p, defaultUnitAreaM2: v }))
-                        }
-                      />
-                    </label>
+                    {CUT_PLAN_ADV_NUM_FIELDS.map(renderNumField)}
                   </div>
                 </div>
               </details>
@@ -682,7 +598,23 @@ export const GarmentCutPlanPanel: React.FC<GarmentCutPlanPanelProps> = ({
                   {result.sizeAudit.map((item) => {
                     const tone =
                       item.delta === 0 ? 'ok' : item.delta > 0 ? 'warn' : 'err';
-                    return (
+                    const renderNumField = (f: CutPlanNumFieldDef) => (
+    <label key={f.key} className="mp-cutplan-field">
+      <span>{f.label}</span>
+      <NumberInput
+        className="field num"
+        min={f.min}
+        max={f.max}
+        fallback={f.fallback}
+        integer={f.integer}
+        disabled={busy}
+        value={form[f.key]}
+        onValueChange={(v) => updateForm((p) => ({ ...p, [f.key]: v }))}
+      />
+    </label>
+  );
+
+  return (
                       <span
                         key={item.size}
                         className={`mp-cutplan-audit-chip is-${tone} num`}
@@ -709,23 +641,14 @@ export const GarmentCutPlanPanel: React.FC<GarmentCutPlanPanelProps> = ({
           {!result ? (
             <section className="mp-float-card mp-cutplan-empty">
               <div className="mp-cutplan-empty-icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 20 20"
-                  width="22"
-                  height="22"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
+                <SvgIcon viewBox="0 0 20 20" size={22} strokeWidth={1.6}>
                   <rect x="2.5" y="3.5" width="15" height="4" rx="1" />
                   <rect x="2.5" y="9.5" width="15" height="3.5" rx="1" />
                   <rect x="2.5" y="15" width="10" height="2.5" rx="1" />
                   <line x1="8" y1="3.5" x2="8" y2="7.5" />
                   <line x1="12.5" y1="3.5" x2="12.5" y2="7.5" />
                   <line x1="9.5" y1="9.5" x2="9.5" y2="13" />
-                </svg>
+                </SvgIcon>
               </div>
               <strong>准备就绪：点击右下角「生成分床方案」</strong>
               <p>

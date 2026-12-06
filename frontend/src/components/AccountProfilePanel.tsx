@@ -10,6 +10,9 @@ import {
 } from '../store/studioSettings';
 import type { SettingsTabId } from '../store/studioSettings';
 import { AuthSession, clearAuthToken, roleDisplayName } from '../utils/authClient';
+import { runBusyTask } from '../utils/asyncActions';
+import { copyToClipboard } from '../utils/domHooks';
+import { formatErrorMessage } from '../utils/format';
 import {
   canIssueAllAgents,
   canManageMyAgents,
@@ -30,6 +33,7 @@ import {
   revokeMyAgent
 } from '../utils/securityApi';
 import { CodeBadge } from './ui/MagpiePrimitives';
+import { ScopeChipPicker } from './ui/PagePrimitives';
 import {
   AccentColorPicker,
   BinarySegmented,
@@ -167,97 +171,88 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
       return;
     }
 
-    setSubmitting(true);
-    try {
-      await changeOwnPassword(currentPassword, newPassword);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      clearAuthToken();
-      toast('密码修改成功，旧令牌已吊销，请使用新密码重新登录');
-      await onLogout();
-    } catch (err: any) {
-      setFeedback({
-        kind: 'err',
-        text: err?.message || '修改密码失败，请核对当前密码'
-      });
-    } finally {
-      setSubmitting(false);
-    }
+    void runBusyTask(
+      setSubmitting,
+      async () => {
+        await changeOwnPassword(currentPassword, newPassword);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        clearAuthToken();
+        toast('密码修改成功，旧令牌已吊销，请使用新密码重新登录');
+        await onLogout();
+      },
+      (msg) => setFeedback({ kind: 'err', text: msg }),
+      '修改密码失败，请核对当前密码'
+    );
   };
 
-  const handleRefresh = async () => {
+  const handleRefresh = () => {
     if (!onRefreshAuth || refreshing) return;
-    setRefreshing(true);
-    try {
+    void runBusyTask(setRefreshing, async () => {
       await onRefreshAuth();
       toast('会话与权限状态已同步');
-    } finally {
-      setRefreshing(false);
+    });
+  };
+
+  const callPersonalAgentApi = async <T,>(
+    primary: () => Promise<T>,
+    fallback: () => Promise<T>
+  ): Promise<T> => {
+    try {
+      return await primary();
+    } catch (err: any) {
+      if ((err?.status === 404 || err?.status === 405) && canFallbackAdminAgents) {
+        return await fallback();
+      }
+      throw err;
     }
   };
 
-  const handleIssueMyAgent = async () => {
+  const handleIssueMyAgent = () => {
     if (issuingAgent || !canManagePersonalAgents) return;
     if (agentScopes.length === 0) {
       setAgentsNotice('请至少勾选一项 Agent 作用域');
       return;
     }
-    setIssuingAgent(true);
     setAgentsNotice('');
-    try {
-      const payload = {
-        name: agentName.trim() || '个人排产助手',
-        scopes: agentScopes,
-        description: `个人中心自助签发 (${auth.username})`,
-        ttlHours: 720
-      };
-      let res: IssueAgentResult;
-      try {
-        res = await issueMyAgent(payload);
-      } catch (err: any) {
-        if ((err?.status === 404 || err?.status === 405) && canFallbackAdminAgents) {
-          res = await issueAgent(payload);
-        } else {
-          throw err;
-        }
-      }
-      setIssuedResult(res);
-      toast(`已签发个人 Agent 凭据 ${res.agent.agentId}`);
-      await loadMyAgents();
-    } catch (err: any) {
-      setAgentsNotice(err?.message || '签发个人 Agent 凭据失败');
-    } finally {
-      setIssuingAgent(false);
-    }
+    void runBusyTask(
+      setIssuingAgent,
+      async () => {
+        const payload = {
+          name: agentName.trim() || '个人排产助手',
+          scopes: agentScopes,
+          description: `个人中心自助签发 (${auth.username})`,
+          ttlHours: 720
+        };
+        const res = await callPersonalAgentApi<IssueAgentResult>(
+          () => issueMyAgent(payload),
+          () => issueAgent(payload)
+        );
+        setIssuedResult(res);
+        toast(`已签发个人 Agent 凭据 ${res.agent.agentId}`);
+        await loadMyAgents();
+      },
+      (msg) => setAgentsNotice(msg),
+      '签发个人 Agent 凭据失败'
+    );
   };
 
   const handleRevokePersonalAgent = async (agentId: string) => {
     try {
-      try {
-        await revokeMyAgent(agentId, '个人中心自助吊销');
-      } catch (err: any) {
-        if ((err?.status === 404 || err?.status === 405) && canFallbackAdminAgents) {
-          await revokeAgent(agentId, '管理员于个人中心吊销');
-        } else {
-          throw err;
-        }
-      }
+      await callPersonalAgentApi(
+        () => revokeMyAgent(agentId, '个人中心自助吊销'),
+        () => revokeAgent(agentId, '管理员于个人中心吊销')
+      );
       toast(`已吊销凭据 ${agentId}`);
       await loadMyAgents();
-    } catch (err: any) {
-      setAgentsNotice(err?.message || '吊销凭据失败');
+    } catch (err) {
+      setAgentsNotice(formatErrorMessage(err, '吊销凭据失败'));
     }
   };
 
-  const copyToken = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(token);
-      toast('已复制 Agent 令牌');
-    } catch {
-      toast('自动复制失败，请手动选中复制');
-    }
-  };
+  const copyToken = (token: string) =>
+    copyToClipboard(token, '已复制 Agent 令牌', toast, '自动复制失败，请手动选中复制');
 
   return (
     <div className="mp-cfg-stream">
@@ -398,37 +393,14 @@ export const AccountProfilePanel: React.FC<AccountProfilePanelProps> = ({
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {AGENT_SCOPE_OPTIONS.map((opt) => (
-                <label
-                  key={opt.value}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 11,
-                    padding: '3px 7px',
-                    borderRadius: 6,
-                    border: '1px solid var(--cp-border)',
-                    background: 'var(--cp-surface-subtle)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={agentScopes.includes(opt.value)}
-                    onChange={() =>
-                      setAgentScopes((prev) =>
-                        prev.includes(opt.value)
-                          ? prev.filter((x) => x !== opt.value)
-                          : [...prev, opt.value]
-                      )
-                    }
-                  />
-                  <span className="num">{opt.value}</span>
-                </label>
-              ))}
-            </div>
+            <ScopeChipPicker
+              options={AGENT_SCOPE_OPTIONS}
+              selected={agentScopes}
+              surfaceBg="var(--cp-surface-subtle)"
+              onToggle={(val) =>
+                setAgentScopes((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]))
+              }
+            />
 
             {issuedResult && (
               <div className="sec-token-reveal" role="status">

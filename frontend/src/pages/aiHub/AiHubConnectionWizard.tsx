@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CodeBadge, SegmentedControl } from '../../components/ui/MagpiePrimitives';
+import { ScopeChipPicker } from '../../components/ui/PagePrimitives';
 import { toast } from '../../lib/core/util.js';
 import type { AuthSession } from '../../utils/authClient';
+import { generateSecretHex } from '../../utils/format';
 import {
   MCP_CLIENTS,
   MCP_HOST_PRESETS,
@@ -43,18 +45,6 @@ function defaultLoopbackUrl(): string {
   return 'http://127.0.0.1:8080';
 }
 
-function generateSuggestedMcpSecret(): string {
-  const bytes = new Uint8Array(12);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 function loadSavedRepoPath(): string {
   try {
     return localStorage.getItem(REPO_PATH_STORAGE_KEY) || 'F:/Github/CurDemoTwo';
@@ -76,7 +66,7 @@ export const AiHubConnectionWizard: React.FC<AiHubConnectionWizardProps> = ({
   const [agentToken, setAgentToken] = useState('');
   const [revealToken, setRevealToken] = useState(false);
   const [httpPort, setHttpPort] = useState('3080');
-  const [mcpApiToken, setMcpApiToken] = useState<string>(() => generateSuggestedMcpSecret());
+  const [mcpApiToken, setMcpApiToken] = useState<string>(() => generateSecretHex());
 
   const [issueName, setIssueName] = useState('排产副驾驶');
   const [issueChannel, setIssueChannel] = useState<'my' | 'admin'>('my');
@@ -422,7 +412,7 @@ export const AiHubConnectionWizard: React.FC<AiHubConnectionWizardProps> = ({
                     <button
                       type="button"
                       className="btn sm"
-                      onClick={() => setMcpApiToken(generateSuggestedMcpSecret())}
+                      onClick={() => setMcpApiToken(generateSecretHex(12))}
                     >
                       轮换 MCP_API_TOKEN
                     </button>
@@ -445,31 +435,11 @@ export const AiHubConnectionWizard: React.FC<AiHubConnectionWizardProps> = ({
 
             {canMyAgent ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {AGENT_SCOPE_OPTIONS.map((opt) => (
-                    <label
-                      key={opt.value}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        fontSize: 11,
-                        padding: '3px 7px',
-                        borderRadius: 6,
-                        border: '1px solid var(--cp-border)',
-                        background: 'var(--cp-surface)',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={issueScopes.includes(opt.value)}
-                        onChange={() => handleToggleScope(opt.value)}
-                      />
-                      <span className="num">{opt.value}</span>
-                    </label>
-                  ))}
-                </div>
+                <ScopeChipPicker
+                  options={AGENT_SCOPE_OPTIONS}
+                  selected={issueScopes}
+                  onToggle={handleToggleScope}
+                />
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {canAdminAgent && (

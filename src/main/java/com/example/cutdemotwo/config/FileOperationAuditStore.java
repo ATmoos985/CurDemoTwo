@@ -1,7 +1,5 @@
 package com.example.cutdemotwo.config;
 
-import tools.jackson.databind.json.JsonMapper;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -19,8 +17,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  * File 模式操作审计存储：以 JSONL 追加写入 {@code *.audit/events.jsonl}，独立于 {@code cutdemo-state.json}。
  */
 public final class FileOperationAuditStore implements OperationAuditStore {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-
     private final Path directory;
     private final Path eventsFile;
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
@@ -58,7 +54,7 @@ public final class FileOperationAuditStore implements OperationAuditStore {
                 record.detailJson(),
                 AuthContext.normalizeTenantId(record.tenantId())
         );
-        String line = JSON.writeValueAsString(normalized) + "\n";
+        String line = ConfigJson.MAPPER.writeValueAsString(normalized) + "\n";
         lock.writeLock().lock();
         try {
             Files.createDirectories(directory);
@@ -85,7 +81,7 @@ public final class FileOperationAuditStore implements OperationAuditStore {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.isBlank()) continue;
-                    AuditRecord record = JSON.readValue(line, AuditRecord.class);
+                    AuditRecord record = ConfigJson.MAPPER.readValue(line, AuditRecord.class);
                     if (record != null && InMemoryOperationAuditStore.matches(record, query)) {
                         matched.add(record);
                     }

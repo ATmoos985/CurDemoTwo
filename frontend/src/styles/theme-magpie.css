@@ -1,16 +1,7 @@
-/* ==========================================================================
-   CutPlan Light Desktop Theme (Magpie-Inspired Precision Light Aesthetic)
-   Loaded after studio.css to establish unified light tokens, dual-column
-   desktop shell, crisp 12px white surface cards, indigo primary CTA, black
-   pill toggles, and raised segmented controls while preserving CAD viewport
-   contrast and 1366x768 industrial density.
-   ========================================================================== */
-
 :root {
-  /* 仅保留 legacy app-base.css 语义映射（--cp-* 视觉/圆角/动效令牌已统一收归 tokens.css 与 motion-system.css） */
   --bg: var(--cp-bg);
   --panel: var(--cp-surface);
-  --panel-2: #fafafa;
+  --panel-2: var(--cp-surface-subtle);
   --line: #e4e6eb;
   --line-2: #eff0f4;
   --text: var(--cp-ink);
@@ -34,44 +25,18 @@
   --idle: var(--cp-ink-2);
   --idle-bg: var(--cp-surface-subtle);
 }
-
-/* 经典简约预设快捷强调色点位（仅声明主色，派生色由 tokens.css color-mix() 动态计算；不覆写非默认预设与自由取色） */
-:root:not([data-theme-preset])[data-accent="blue"]:not([data-custom-accent="1"]),
-:root[data-theme-preset="classic"][data-accent="blue"]:not([data-custom-accent="1"]) {
-  --cp-accent: #2563eb;
-}
-:root:not([data-theme-preset])[data-accent="teal"]:not([data-custom-accent="1"]),
-:root[data-theme-preset="classic"][data-accent="teal"]:not([data-custom-accent="1"]) {
-  --cp-accent: #0d9488;
-}
-:root:not([data-theme-preset])[data-accent="emerald"]:not([data-custom-accent="1"]),
-:root[data-theme-preset="classic"][data-accent="emerald"]:not([data-custom-accent="1"]) {
-  --cp-accent: #10b981;
-}
-:root:not([data-theme-preset])[data-accent="amber"]:not([data-custom-accent="1"]),
-:root[data-theme-preset="classic"][data-accent="amber"]:not([data-custom-accent="1"]) {
-  --cp-accent: #d97706;
-}
-:root:not([data-theme-preset])[data-accent="rose"]:not([data-custom-accent="1"]),
-:root[data-theme-preset="classic"][data-accent="rose"]:not([data-custom-accent="1"]) {
-  --cp-accent: #e11d48;
-}
-:root:not([data-theme-preset])[data-accent="slate"]:not([data-custom-accent="1"]),
-:root[data-theme-preset="classic"][data-accent="slate"]:not([data-custom-accent="1"]) {
-  --cp-accent: #334155;
-}
-
+:root:not([data-theme-preset])[data-accent="blue"]:not([data-custom-accent="1"]), :root[data-theme-preset="classic"][data-accent="blue"]:not([data-custom-accent="1"]) { --cp-accent: #2563eb; }
+:root:not([data-theme-preset])[data-accent="teal"]:not([data-custom-accent="1"]), :root[data-theme-preset="classic"][data-accent="teal"]:not([data-custom-accent="1"]) { --cp-accent: #0d9488; }
+:root:not([data-theme-preset])[data-accent="emerald"]:not([data-custom-accent="1"]), :root[data-theme-preset="classic"][data-accent="emerald"]:not([data-custom-accent="1"]) { --cp-accent: #10b981; }
+:root:not([data-theme-preset])[data-accent="amber"]:not([data-custom-accent="1"]), :root[data-theme-preset="classic"][data-accent="amber"]:not([data-custom-accent="1"]) { --cp-accent: #d97706; }
+:root:not([data-theme-preset])[data-accent="rose"]:not([data-custom-accent="1"]), :root[data-theme-preset="classic"][data-accent="rose"]:not([data-custom-accent="1"]) { --cp-accent: #e11d48; }
+:root:not([data-theme-preset])[data-accent="slate"]:not([data-custom-accent="1"]), :root[data-theme-preset="classic"][data-accent="slate"]:not([data-custom-accent="1"]) { --cp-accent: #334155; }
 body {
   font: 13px/1.5 var(--cp-font-sans, "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif);
   color: var(--cp-ink);
   background: var(--cp-bg);
   -webkit-font-smoothing: antialiased;
 }
-
-/* ==========================================================================
-   1. Dual-Column Light Desktop Shell (Full-Height Sidebar + Quiet Topbar)
-   ========================================================================== */
-
 .app.app-magpie {
   --cp-nav-w: 208px;
   display: grid;
@@ -82,16 +47,9 @@ body {
   color: var(--cp-ink);
   transition: grid-template-columns var(--cp-dur-panel, 250ms) var(--cp-ease-panel, var(--cp-ease-out-expo));
 }
-
-.app.app-magpie.nav-collapsed {
-  --cp-nav-w: 56px;
-}
-
-.app.app-magpie.overlay-nav {
-  grid-template-columns: 0 minmax(0, 1fr);
-  min-width: 0;
-}
-.app.app-magpie.overlay-nav .main { min-width: 0; }
+.app.app-magpie.nav-collapsed { --cp-nav-w: 56px; }
+.app.app-magpie.overlay-nav { grid-template-columns: 0 minmax(0, 1fr); min-width: 0; }
+.app.app-magpie.overlay-nav .main, .wb-pin-bar-text, .mp-inv-page, .mp-inv-ledger-card, .mp-insp-page, .mp-insp-canvas-card, .mp-insp-side-card, .mp-inv-product-identity, .mp-sc-sub, .mp-float-card, .mp-cad-card, .mp-garment-right { min-width: 0; }
 .app.app-magpie.overlay-nav .nav {
   position: fixed;
   z-index: 24;
@@ -100,43 +58,20 @@ body {
   box-shadow: 8px 0 18px rgba(20, 24, 46, 0.12);
 }
 .app.app-magpie.overlay-nav.nav-collapsed .nav { display: none; }
-
-/* 左侧导航文字与徽章平滑淡出/压扁（取代 display: none 硬切） */
 .app.app-magpie .mp-nav-label {
   display: inline-block;
-  white-space: nowrap;
-  overflow: hidden;
   max-width: 140px;
   opacity: 1;
   transform: translateX(0);
-  transition:
-    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)),
-    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
-    max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
+  transition: opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)), transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)), max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
-
-.app.app-magpie.nav-collapsed .mp-nav-label {
-  opacity: 0;
-  transform: translateX(-6px);
-  max-width: 0;
-  pointer-events: none;
-  transition-delay: 0ms;
-}
-
+.app.app-magpie.nav-collapsed .mp-nav-label { opacity: 0; transform: translateX(-6px); max-width: 0; pointer-events: none; transition-delay: 0ms; }
 .app.app-magpie .nav a .cnt {
-  white-space: nowrap;
-  overflow: hidden;
   max-width: 56px;
   opacity: 1;
   transform: translateX(0);
-  transition:
-    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)),
-    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
-    max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    padding var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    margin var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
+  transition: opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)), transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)), max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out), padding var(--cp-dur-panel) var(--cp-ease-panel, ease-out), margin var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
-
 .app.app-magpie.nav-collapsed .nav a .cnt {
   opacity: 0;
   transform: translateX(-4px);
@@ -146,52 +81,23 @@ body {
   pointer-events: none;
   transition-delay: 0ms;
 }
-
-.app.app-magpie.nav-collapsed .nav a.mp-nav-brand {
-  gap: 0;
-  padding: 0;
-  border-left: 0;
-}
-
-.app.app-magpie.nav-collapsed .nav a.mp-nav-brand:hover .mp-brand-mark {
-  transform: scale(1.08);
-  box-shadow: 0 3px 10px rgba(24, 24, 27, 0.25);
-}
-
+.app.app-magpie.nav-collapsed .nav a.mp-nav-brand { gap: 0; padding: 0; border-left: 0; }
+.app.app-magpie.nav-collapsed .nav a.mp-nav-brand:hover .mp-brand-mark { transform: scale(1.08); box-shadow: 0 3px 10px rgba(24, 24, 27, 0.25); }
 .app.app-magpie .nav-group {
-  border: 0;
   border-radius: 0;
-  background: transparent;
   padding: 0;
   border-top: 1px solid transparent;
-  transition:
-    padding-top var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    border-top-color var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
+  transition: padding-top var(--cp-dur-panel) var(--cp-ease-panel, ease-out), border-top-color var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
-
-.app.app-magpie.nav-collapsed .nav-group {
-  padding-top: 6px;
-  border-top-color: var(--cp-divider);
-}
-
-.app.app-magpie.nav-collapsed .nav-group:first-child {
-  padding-top: 0;
-  border-top-color: transparent;
-}
-
+.app.app-magpie.nav-collapsed .nav-group { padding-top: 6px; border-top-color: var(--cp-divider); }
+.app.app-magpie.nav-collapsed .nav-group:first-child { padding-top: 0; border-top-color: transparent; }
 .app.app-magpie .nav-group-trigger {
   max-height: 26px;
   overflow: hidden;
   opacity: 1;
   transform: translateY(0);
-  transition:
-    max-height var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    min-block-size var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    padding-block var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
-    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
+  transition: max-height var(--cp-dur-panel) var(--cp-ease-panel, ease-out), min-block-size var(--cp-dur-panel) var(--cp-ease-panel, ease-out), padding-block var(--cp-dur-panel) var(--cp-ease-panel, ease-out), opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(30ms * var(--cp-motion-scale, 1)), transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out);
 }
-
 .app.app-magpie.nav-collapsed .nav-group-trigger {
   max-height: 0;
   min-block-size: 0;
@@ -201,32 +107,11 @@ body {
   pointer-events: none;
   transition-delay: 0ms;
 }
-
-/* 闭合时菜单项图标锁死在 x = 27.5px 中轴线，gap 平滑归零，不横跳 */
-.app.app-magpie.nav-collapsed .nav .nav-sublist a {
-  gap: 0;
-  padding-inline: 12px;
-}
-
-.app.app-magpie.nav-collapsed .nav .nav-foot {
-  padding: 8px 8px;
-}
-
-.app.app-magpie.nav-collapsed .mp-nav-foot-actions {
-  grid-template-columns: 1fr;
-  gap: 5px;
-}
-
-.app.app-magpie.nav-collapsed .mp-foot-action {
-  gap: 0;
-  padding: 0;
-}
-
-.app.app-magpie.nav-collapsed .mp-engine-foot-btn {
-  gap: 0;
-  padding-inline: 16px;
-}
-
+.app.app-magpie.nav-collapsed .nav .nav-sublist a { gap: 0; padding-inline: 12px; }
+.app.app-magpie.nav-collapsed .nav .nav-foot { padding: 8px; }
+.app.app-magpie.nav-collapsed .mp-nav-foot-actions { grid-template-columns: 1fr; gap: 5px; }
+.app.app-magpie.nav-collapsed .mp-foot-action { gap: 0; padding: 0; }
+.app.app-magpie.nav-collapsed .mp-engine-foot-btn { gap: 0; padding-inline: 16px; }
 .app.app-magpie .nav {
   grid-column: 1 / 2;
   grid-row: 1 / 2;
@@ -237,23 +122,9 @@ body {
   min-height: 0;
   overflow: hidden;
 }
-
-/* Sidebar Brand Header: 展开与闭合统一 40px 与顶栏齐平，品牌图标锁死 x = 28px 中轴 */
-.mp-nav-head {
-  height: 40px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  padding: 0 10px 0 16px;
-}
-
+.mp-nav-head { height: 40px; flex: none; justify-content: flex-start; padding: 0 10px 0 16px; }
 .app.app-magpie .nav a.mp-nav-brand {
-  flex: 1;
-  min-width: 0;
   height: 32px;
-  display: flex;
-  align-items: center;
   gap: 9px;
   padding: 0;
   border-left: 0;
@@ -266,124 +137,40 @@ body {
   letter-spacing: -0.02em;
   transition: gap var(--cp-dur-panel) var(--cp-ease-panel, ease-out), color var(--cp-dur-micro) ease;
 }
-
-.app.app-magpie .nav a.mp-nav-brand:hover {
-  background: transparent;
-  border-left-color: transparent;
-  color: var(--cp-ink);
-}
-
-.app.app-magpie .nav a.mp-nav-brand.on {
-  background: transparent;
-  border-left-color: transparent;
-  color: var(--cp-accent-ink);
-  font-weight: 700;
-}
-
-.app.app-magpie .nav a.mp-nav-brand.on .mp-brand-mark {
-  background: var(--cp-accent);
-  color: #ffffff;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--cp-accent) 35%, transparent);
-}
-
+.app.app-magpie .nav a.mp-nav-brand:hover { background: transparent; color: var(--cp-ink); }
+.app.app-magpie .nav a.mp-nav-brand.on { background: transparent; color: var(--cp-accent-ink); font-weight: 700; }
+.app.app-magpie .nav a.mp-nav-brand.on .mp-brand-mark { background: var(--cp-accent); color: #ffffff; box-shadow: 0 2px 6px color-mix(in srgb, var(--cp-accent) 35%, transparent); }
 .mp-brand-mark {
   width: 24px;
   height: 24px;
   border-radius: var(--cp-radius-sm);
   background: var(--cp-ink);
   color: var(--cp-surface);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex: none;
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.22);
-  transition: transform var(--cp-dur-micro) var(--cp-ease-micro, ease), box-shadow var(--cp-dur-micro) var(--cp-ease-micro, ease);
+  transition: transform var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
-
-.mp-brand-ver {
-  margin-left: auto;
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--cp-ink-3);
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--cp-surface-subtle);
-}
-
-/* Sidebar Flat Navigation Groups */
-.app.app-magpie .nav .nav-main {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 6px 8px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  scrollbar-width: thin;
-}
-
-.app.app-magpie .nav-group {
-  border-left: 0;
-  border-right: 0;
-  border-bottom: 0;
-  border-radius: 0;
-}
-
-.app.app-magpie .nav-group:has([aria-current="page"]) {
-  border-color: transparent;
-  background: transparent;
-}
-
+.app.app-magpie .nav .nav-main, .mp-main-viewport, .mp-page-shell, .react-cad-host, .studio-right, .mp-inv-page, .mp-inv-ledger-card, .mp-insp-page, .mp-insp-canvas-card, .mp-insp-side-card, .mp-insp-track-card, .inv-preview-body, .mp-float-card, .mp-cad-card, .mp-garment-right, .mp-showcase-page, .mp-sc-garment-host, .mp-garment-page.mp-garment-embedded, .mp-sc-overview-shell, .mp-detail-v3, .mp-detail-side, .dc-page, .dc-pane, .dc-pane-body, .dc-result-scroll { min-height: 0; }
+.app.app-magpie .nav .nav-main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 8px 12px; gap: 10px; scrollbar-width: thin; }
+.app.app-magpie .nav-group-trigger, .mp-tabs-region, .slit-preset-row, .mp-fam-title-row { gap: 6px; }
 .app.app-magpie .nav-group-trigger {
   inline-size: 100%;
   min-block-size: 22px;
   padding: 2px 8px 4px;
-  border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--cp-ink-3);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
   text-align: start;
 }
-
-.app.app-magpie .nav-group-trigger:hover {
-  background: transparent;
-  color: var(--cp-ink-2);
-}
-
-.app.app-magpie .nav-group:has([aria-current="page"]) > .nav-group-trigger {
-  background: transparent;
-  color: var(--cp-ink-3);
-}
-
-.app.app-magpie .nav-group-trigger::after {
-  opacity: 0.42;
-  inline-size: 0.8em;
-  block-size: 0.8em;
-}
-
-.app.app-magpie .nav-group-trigger:hover::after {
-  opacity: 0.78;
-}
-
-.app.app-magpie .nav-sublist {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-inline-start: 0;
-}
-
-.app.app-magpie .nav-sublist > li + li {
-  margin-block-start: 2px;
-}
-
+.app.app-magpie .nav-group-trigger:hover { background: transparent; color: var(--cp-ink-2); }
+.app.app-magpie .nav-group:has([aria-current="page"]) > .nav-group-trigger { background: transparent; color: var(--cp-ink-3); }
+.app.app-magpie .nav-group-trigger::after { opacity: 0.42; inline-size: 0.8em; block-size: 0.8em; }
+.app.app-magpie .nav-group-trigger:hover::after { opacity: 0.78; }
+.app.app-magpie .nav-sublist { list-style: none; margin: 0; padding: 0; border-inline-start: 0; }
+.app.app-magpie .nav-sublist > li + li { margin-block-start: 2px; }
 .app.app-magpie .nav .nav-sublist a {
   display: flex;
   align-items: center;
@@ -393,58 +180,26 @@ body {
   min-block-size: 32px;
   padding: 5px 10px 5px 12px;
   border: 0;
-  border-left: 0;
   border-radius: var(--cp-radius-ctrl);
   font-size: 13px;
   font-weight: 450;
   color: var(--cp-ink-2);
   background: transparent;
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    box-shadow 0.14s ease,
-    gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
 }
-
-.app.app-magpie .nav .nav-sublist a::before {
-  display: none;
-}
-
-.app.app-magpie .nav .nav-sublist a .mp-nav-ico {
-  width: 15px;
-  height: 15px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--cp-ink-3);
-  flex: none;
-  transition: color 0.14s ease;
-}
-
-.app.app-magpie .nav .nav-sublist a:hover {
-  background: rgba(15, 23, 42, 0.04);
-  color: var(--cp-ink);
-}
-
-.app.app-magpie .nav .nav-sublist a:hover .mp-nav-ico {
-  color: var(--cp-ink-2);
-}
-
-/* Signature Magpie Active Nav Pill: Crisp white raised card */
+.app.app-magpie .nav .nav-sublist a::before { display: none; }
+.app.app-magpie .nav .nav-sublist a .mp-nav-ico { width: 15px; height: 15px; color: var(--cp-ink-3); flex: none; transition: color 0.14s ease; }
+.app.app-magpie .nav .nav-sublist a:hover { background: color-mix(in srgb, var(--cp-ink) 5%, transparent); color: var(--cp-ink); }
+.app.app-magpie .nav .nav-sublist a:hover .mp-nav-ico, .mp-seg-btn.on .mp-seg-count, .wb-demand-prog-row.is-done .wb-row-name, .mp-res-cad-card .ctool .ctool-readout { color: var(--cp-ink-2); }
 .app.app-magpie .nav .nav-sublist a[aria-current="page"] {
   background: var(--cp-surface);
   color: var(--cp-ink);
   font-weight: 600;
   box-shadow: var(--cp-shadow-pill);
 }
-
-.app.app-magpie .nav .nav-sublist a[aria-current="page"] .mp-nav-ico {
-  color: var(--cp-ink);
-}
-
+.app.app-magpie .nav .nav-sublist a[aria-current="page"] .mp-nav-ico { color: var(--cp-ink); }
 .app.app-magpie .nav a .cnt {
   margin-left: auto;
-  font-size: 11px;
   padding: 0 6px;
   min-height: 18px;
   line-height: 18px;
@@ -452,200 +207,63 @@ body {
   background: var(--cp-surface-subtle);
   border: 0;
   color: var(--cp-ink-2);
-  font-weight: 500;
 }
-
-.app.app-magpie .nav a[aria-current="page"] .cnt {
-  background: var(--cp-accent-soft);
-  color: var(--cp-accent-ink);
-}
-
-/* Sidebar Footer: Dual Action Buttons (Settings + Refresh) & Engine Status */
+.app.app-magpie .nav a[aria-current="page"] .cnt, .wb-sidebar-pin-bar, .wb-source-badge, .wb-row-alloc-pill, .wb-draft-banner { background: var(--cp-accent-soft); color: var(--cp-accent-ink); }
 .app.app-magpie .nav .nav-foot {
   flex: none;
   border-top: 1px solid var(--cp-divider);
   background: var(--cp-sidebar);
   padding: 8px 10px 9px;
-  display: flex;
-  flex-direction: column;
   gap: 6px;
 }
-
-.mp-nav-foot-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
+.mp-nav-foot-actions, .value-kpi-grid, .dc-goal-grid, .sec-checkbox-grid, .aihub-flag-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .app.app-magpie .nav .mp-foot-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   gap: 6px;
   height: 30px;
   min-block-size: 30px;
   padding: 0 8px;
-  border: 1px solid var(--cp-border);
   border-radius: 6px;
   background: var(--cp-surface);
   color: var(--cp-ink-2);
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
-  cursor: pointer;
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease,
-    box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
-
-.app.app-magpie .nav .mp-foot-action:hover {
-  border-color: var(--cp-border-strong);
-  color: var(--cp-ink);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-}
-
+.app.app-magpie .nav .mp-foot-action:hover { border-color: var(--cp-border-strong); color: var(--cp-ink); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
 .app.app-magpie .nav .mp-foot-action.on {
   border-color: var(--cp-accent);
   background: var(--cp-accent-soft);
   color: var(--cp-accent-ink);
   font-weight: 600;
 }
-
-.mp-foot-refresh.is-spinning svg {
-  animation: mp-spin-once calc(320ms * var(--cp-motion-scale, 1)) linear;
-}
-
+.mp-foot-refresh.is-spinning svg { animation: mp-spin-once calc(320ms * var(--cp-motion-scale, 1)) linear; }
 @keyframes mp-spin-once {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
-
 .mp-engine-foot-btn {
-  display: flex;
-  align-items: center;
   gap: 8px;
   width: 100%;
   min-height: 28px;
   padding: 4px 10px 4px 16px;
-  border: 0;
   border-radius: var(--cp-radius-sm);
   background: transparent;
   color: var(--cp-ink-3);
   font-size: 11.5px;
-  cursor: pointer;
   text-align: left;
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
+  transition: background-color 0.14s ease, color 0.14s ease, gap var(--cp-dur-panel, 250ms) var(--cp-ease-panel, ease-out);
 }
-
-.mp-engine-foot-btn:hover {
-  background: rgba(15, 23, 42, 0.04);
-  color: var(--cp-ink-2);
-}
-
-.mp-engine-foot-btn .dot {
-  width: 7px;
-  height: 7px;
-  margin-right: 0;
-  flex: none;
-}
-
-.mp-engine-foot-btn .dot.ok {
-  background: #22c55e;
-  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.16);
-}
-
-.mp-engine-foot-btn .dot.warn {
-  background: #f59e0b;
-}
-
-.mp-engine-foot-btn .mp-engine-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Right Quiet Topbar (mirrors magpie "模型 / 路由组" header) */
-.app.app-magpie .topbar {
-  grid-column: 2 / 3;
-  grid-row: 1 / 2;
-  background: var(--cp-bg);
-  color: var(--cp-ink);
-  border-bottom: 1px solid var(--cp-divider);
-  padding: 0 20px;
-  gap: 10px;
-}
-
-.app.app-magpie .topbar-context {
-  margin-inline-start: 0;
-  padding-inline-start: 0;
-  border-inline-start: 0;
-  font-size: 14px;
-  gap: 7px;
-  color: var(--cp-ink-3);
-}
-
-.app.app-magpie .topbar-context-sep {
-  color: #c4c7cf;
-  font-weight: 400;
-}
-
-.app.app-magpie .topbar-context strong {
-  color: var(--cp-ink);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.mp-top-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.mp-icon-btn {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: var(--cp-radius-sm);
-  background: transparent;
-  color: var(--cp-ink-3);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.mp-icon-btn:hover {
-  background: rgba(15, 23, 42, 0.055);
-  color: var(--cp-ink);
-}
-
-.app.app-magpie .main {
-  grid-column: 2 / 3;
-  grid-row: 1 / 2;
-  background: var(--cp-bg);
-}
-
-/* ==========================================================================
-   1.5 Global Topbar (40px Workspace Tabs + Account Menu Trigger)
-   ========================================================================== */
-
+.mp-engine-foot-btn:hover { background: color-mix(in srgb, var(--cp-ink) 5%, transparent); color: var(--cp-ink-2); }
+.mp-engine-foot-btn .dot { width: 7px; height: 7px; margin-right: 0; flex: none; }
+.mp-engine-foot-btn .dot.ok { background: #22c55e; box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.16); }
+.mp-engine-foot-btn .dot.warn { background: #f59e0b; }
+.app.app-magpie .main { grid-column: 2 / 3; grid-row: 1 / 2; background: var(--cp-bg); }
 .app.app-magpie .main > .mp-global-topbar {
   flex: 0 0 40px;
   height: 40px;
   width: 100%;
   min-width: 0;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 0 12px 0 8px;
@@ -654,26 +272,8 @@ body {
   position: relative;
   z-index: 25;
 }
-
-.mp-main-viewport {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.mp-tabs-region {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-}
-
+.mp-main-viewport { flex: 1 1 auto; min-width: 0; width: 100%; overflow: hidden; }
+.mp-tabs-region { flex: 1 1 auto; min-width: 0; height: 100%; }
 .mp-topbar-nav-toggle {
   flex: none;
   width: 28px;
@@ -683,34 +283,14 @@ body {
   border: 1px solid transparent;
   background: transparent;
   color: var(--cp-ink-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
-
-.mp-topbar-nav-toggle:hover {
-  background: rgba(15, 23, 42, 0.06);
-  color: var(--cp-ink);
-}
-
-.mp-topbar-nav-toggle.is-collapsed {
-  color: var(--cp-accent-ink);
-  background: var(--cp-accent-soft);
-}
-
-.mp-topbar-nav-toggle:focus-visible {
-  outline: 2px solid var(--cp-accent);
-  outline-offset: 2px;
-}
-
+.mp-topbar-nav-toggle:hover { background: color-mix(in srgb, var(--cp-ink) 7%, transparent); color: var(--cp-ink); }
+.mp-topbar-nav-toggle.is-collapsed { color: var(--cp-accent-ink); background: var(--cp-accent-soft); }
 @media print {
-  .mp-topbar-nav-toggle {
-    display: none !important;
-  }
+  .mp-topbar-nav-toggle, .mp-global-topbar, .mp-tabs-more-menu, .mp-account-popover { display: none !important; }
 }
-
 .mp-tabs-strip {
   display: flex;
   align-items: center;
@@ -723,117 +303,39 @@ body {
   overflow-y: hidden;
   scrollbar-width: none;
 }
-
-.mp-tabs-strip::-webkit-scrollbar {
-  display: none;
-}
-
+.mp-tabs-strip::-webkit-scrollbar { display: none; }
 .mp-tab-item {
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
   height: 30px;
   max-width: 168px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--cp-ink-2);
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease,
-    box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
-
-.mp-tab-item:hover {
-  background: rgba(15, 23, 42, 0.045);
-  color: var(--cp-ink);
-}
-
-.mp-tab-item.is-active {
-  background: var(--cp-surface);
-  color: var(--cp-ink);
-  border-color: var(--cp-border);
-  box-shadow: var(--cp-shadow-pill);
-}
-
-.mp-tab-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
-  min-width: 0;
-  padding: 0 10px;
-  color: inherit;
-  text-decoration: none;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.mp-tab-item.is-active .mp-tab-link {
-  font-weight: 600;
-}
-
-.mp-tab-item:not(.is-pinned) .mp-tab-link {
-  padding-right: 4px;
-}
-
-.mp-tab-ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  color: var(--cp-ink-3);
-}
-
-.mp-tab-ico svg {
-  width: 13.5px;
-  height: 13.5px;
-}
-
-.mp-tab-item.is-active .mp-tab-ico {
-  color: var(--cp-accent);
-}
-
-.mp-tab-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+.mp-tab-item:hover { background: color-mix(in srgb, var(--cp-ink) 6%, transparent); color: var(--cp-ink); }
+.mp-tab-item.is-active { background: var(--cp-surface); color: var(--cp-ink); border-color: var(--cp-border); box-shadow: var(--cp-shadow-pill); }
+.mp-tab-link { height: 100%; min-width: 0; padding: 0 10px; color: inherit; text-decoration: none; font-weight: 500; }
+.mp-tab-item.is-active .mp-tab-link, .mp-about-label { font-weight: 600; }
+.mp-tab-item:not(.is-pinned) .mp-tab-link { padding-right: 4px; }
+.mp-tab-ico { flex: none; color: var(--cp-ink-3); }
+.mp-tab-ico svg { width: 13.5px; height: 13.5px; }
+.mp-tab-item.is-active .mp-tab-ico { color: var(--cp-accent); }
 .mp-tab-close {
   flex: none;
   width: 18px;
   height: 18px;
   margin-right: 5px;
   padding: 0;
-  border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--cp-ink-3);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
   opacity: 0.7;
   transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
 }
-
-.mp-tab-item:hover .mp-tab-close,
-.mp-tab-item.is-active .mp-tab-close {
-  opacity: 1;
-}
-
-.mp-tab-close:hover {
-  background: rgba(15, 23, 42, 0.085);
-  color: var(--cp-ink);
-}
-
-.mp-tabs-more-wrap {
-  position: relative;
-  flex: none;
-}
-
+.mp-tab-item:hover .mp-tab-close, .mp-tab-item.is-active .mp-tab-close { opacity: 1; }
+.mp-tab-close:hover { background: color-mix(in srgb, var(--cp-ink) 10%, transparent); color: var(--cp-ink); }
 .mp-tabs-more-btn {
   width: 26px;
   height: 26px;
@@ -842,20 +344,10 @@ body {
   border: 1px solid transparent;
   background: transparent;
   color: var(--cp-ink-3);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
-
-.mp-tabs-more-btn:hover,
-.mp-tabs-more-btn.is-open {
-  background: var(--cp-surface);
-  border-color: var(--cp-border);
-  color: var(--cp-ink);
-}
-
+.mp-tabs-more-btn:hover, .mp-tabs-more-btn.is-open { background: var(--cp-surface); border-color: var(--cp-border); color: var(--cp-ink); }
 .mp-tabs-more-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -863,19 +355,12 @@ body {
   width: 204px;
   padding: 6px;
   border-radius: 10px;
-  border: 1px solid var(--cp-border);
-  background: var(--cp-surface);
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
   z-index: 60;
-  display: flex;
-  flex-direction: column;
   gap: 2px;
 }
-
 .mp-menu-item {
   width: 100%;
-  display: flex;
-  align-items: center;
   gap: 8px;
   padding: 7px 10px;
   border: 0;
@@ -887,52 +372,18 @@ body {
   text-align: left;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.12s ease;
 }
-
-.mp-menu-item:hover:not([disabled]) {
-  background: var(--cp-surface-subtle);
-}
-
-.mp-menu-item[disabled] {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.mp-menu-item.is-danger {
-  color: var(--err);
-}
-
-.mp-menu-item.is-danger:hover:not([disabled]) {
-  background: var(--err-bg);
-}
-
-.mp-menu-hint {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--cp-ink-3);
-}
-
-.mp-menu-divider {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--cp-divider);
-}
-
-@media print {
-  .mp-global-topbar,
-  .mp-tabs-more-menu,
-  .mp-account-popover,
-  .mp-account-drawer-backdrop {
-    display: none !important;
-  }
-}
-
-/* ==========================================================================
-   2. Unified Light Controls: Buttons, Inputs, Segmented Controls, Switches
-   ========================================================================== */
-
+.mp-menu-item:hover:not([disabled]), .mp-cutplan-pills { background: var(--cp-surface-subtle); }
+.mp-menu-item[disabled] { opacity: 0.45; cursor: default; }
+.mp-menu-item.is-danger, .mp-kpi[data-tone='err'] .mp-kpi-value { color: var(--err); }
+.mp-menu-item.is-danger:hover:not([disabled]) { background: var(--err-bg); }
+.mp-menu-hint { margin-left: auto; }
+.mp-menu-divider { height: 1px; margin: 4px 6px; background: var(--cp-divider); }
 .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 32px;
   padding: 0 12px;
   border-radius: var(--cp-radius-ctrl);
@@ -941,38 +392,17 @@ body {
   color: var(--cp-ink);
   font-size: 12.5px;
   font-weight: 500;
-  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease,
-    color 0.14s ease;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
 }
-
-.btn:hover:not([disabled]) {
-  background: var(--cp-surface-hover);
-  border-color: rgba(15, 23, 42, 0.22);
-}
-
-.btn.sm {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 12px;
-}
-
-.btn.pri {
-  background: var(--cp-accent);
-  border-color: var(--cp-accent);
-  color: #ffffff;
-  font-weight: 550;
-  box-shadow: var(--cp-shadow-cta);
-}
-
-.btn.pri:hover:not([disabled]) {
-  background: var(--cp-accent-hover);
-  border-color: var(--cp-accent-hover);
-  color: #ffffff;
-}
-
-.btn.ghost,
-.mp-ghost-btn {
+.btn:hover:not([disabled]), .mp-res-item:hover { background: var(--cp-surface-hover); border-color: var(--cp-border-strong); }
+.btn.sm { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
+.btn.pri { background: var(--cp-accent); border-color: var(--cp-accent); color: #ffffff; font-weight: 550; box-shadow: var(--cp-shadow-cta); }
+.btn.pri:hover:not([disabled]) { background: var(--cp-accent-hover); border-color: var(--cp-accent-hover); color: #ffffff; }
+.btn.ghost, .mp-ghost-btn {
+  display: inline-flex;
+  align-items: center;
   height: 32px;
   padding: 0 10px;
   border: 0;
@@ -980,1347 +410,186 @@ body {
   background: transparent;
   color: var(--cp-ink-2);
   font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
-
-.btn.ghost:hover,
-.mp-ghost-btn:hover {
-  background: rgba(15, 23, 42, 0.05);
-  color: var(--cp-ink);
-}
-
-.btn.soft-accent {
-  background: var(--cp-accent-soft);
-  border-color: var(--cp-accent-border);
-  color: var(--cp-accent-ink);
-}
-
-.btn.soft-accent:hover:not([disabled]) {
-  background: color-mix(in srgb, var(--cp-accent) 16%, transparent);
-  border-color: color-mix(in srgb, var(--cp-accent) 42%, transparent);
-}
-
-.field,
-input.field,
-select.field {
+.btn.ghost:hover, .mp-ghost-btn:hover { background: color-mix(in srgb, var(--cp-ink) 6%, transparent); color: var(--cp-ink); }
+.btn.soft-accent, .studio-center .ctool .ctool-piece-act { background: var(--cp-accent-soft); border-color: var(--cp-accent-border); color: var(--cp-accent-ink); }
+.btn.soft-accent:hover:not([disabled]) { background: color-mix(in srgb, var(--cp-accent) 16%, transparent); border-color: color-mix(in srgb, var(--cp-accent) 42%, transparent); }
+.field, input.field, select.field {
   height: 32px;
   border-radius: var(--cp-radius-ctrl);
   border: 1px solid var(--cp-border-strong);
-  background: var(--cp-surface);
-  color: var(--cp-ink);
   padding: 0 10px;
   font-size: 12.5px;
   transition: border-color var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
-
-.field:focus,
-input.field:focus,
-select.field:focus {
-  outline: none;
-  border-color: var(--cp-accent);
-  box-shadow: 0 0 0 3px var(--cp-accent-ring);
-}
-
-/* Raised Pill Segmented Control (Magpie Signature) */
-.mp-seg,
-.seg {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 0;
-  border-radius: var(--cp-radius-ctrl);
-  background: var(--cp-surface-subtle);
-  overflow: visible;
-}
-
-.mp-seg-full {
-  display: flex;
-  width: 100%;
-}
-
-.mp-seg-full .mp-seg-btn {
-  flex: 1;
-  justify-content: center;
-}
-
-.mp-seg-btn,
-.seg button {
+.mp-seg, .seg { gap: 2px; padding: 3px; border: 0; overflow: visible; }
+.mp-seg-full { display: flex; width: 100%; }
+.mp-seg-full .mp-seg-btn { flex: 1; justify-content: center; }
+.mp-seg-btn, .seg button {
   height: 26px;
   padding: 0 11px;
-  border: 0;
   border-right: 0 !important;
   border-radius: 7px;
   background: transparent;
   color: var(--cp-ink-2);
   font-size: 12px;
   font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   white-space: nowrap;
   transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
-
-.mp-seg-sm .mp-seg-btn {
-  height: 24px;
-  padding: 0 9px;
-  font-size: 11.5px;
-}
-
-.mp-seg-btn:hover:not(.on),
-.seg button:hover:not(.on) {
-  color: var(--cp-ink);
-}
-
-.mp-seg-btn.on,
-.seg button.on {
+.mp-seg-sm .mp-seg-btn { height: 24px; padding: 0 9px; font-size: 11.5px; }
+.mp-seg-btn:hover:not(.on), .seg button:hover:not(.on) { color: var(--cp-ink); }
+.mp-seg-btn.on, .seg button.on {
   background: var(--cp-surface);
   color: var(--cp-ink);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.09);
 }
-
-.mp-seg-count {
-  font-size: 11px;
-  color: var(--cp-ink-3);
-  font-weight: 500;
-}
-
-.mp-seg-btn.on .mp-seg-count {
-  color: var(--cp-ink-2);
-}
-
-.mp-seg-count.accent-indigo {
-  color: var(--cp-accent);
-}
-
-.mp-seg-count.accent-emerald {
-  color: #059669;
-}
-
-/* Monochrome Code Badge (e.g. group/gemini -> ROLL-2026-001) */
-.mp-code-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 5px;
-  background: var(--cp-surface-subtle);
-  color: var(--cp-ink-2);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.5;
-}
-
-/* Magpie Signature Black Toggle Switch */
+.mp-code-badge { padding: 1px 7px; border-radius: 5px; background: var(--cp-surface-subtle); font-size: 11px; line-height: 1.5; }
 input.ux-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  border-radius: 999px;
+  cursor: pointer;
+  flex: none;
+  margin: 0;
   inline-size: 38px;
   block-size: 22px;
   background: var(--cp-switch-off);
   border: 1px solid rgba(15, 23, 42, 0.06);
 }
-
 input.ux-switch::after {
+  content: "";
+  position: absolute;
   inset-block-start: 2px;
   inset-inline-start: 2px;
   inline-size: 16px;
   block-size: 16px;
+  border-radius: 50%;
+  background: #ffffff;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
 }
-
-input.ux-switch:checked {
-  background: var(--cp-switch-on);
-  border-color: var(--cp-switch-on);
-}
-
-input.ux-switch:checked::after {
-  translate: 16px 0;
-}
-
-input.ux-switch:focus-visible {
-  outline: 2px solid var(--cp-accent);
-  outline-offset: 2px;
-}
-
-/* Tags & Badges */
+input.ux-switch:checked { background: var(--cp-switch-on); border-color: var(--cp-switch-on); }
+input.ux-switch:checked::after { translate: 16px 0; }
 .tag {
+  display: inline-block;
   border-radius: 6px;
   padding: 0 7px;
   height: 20px;
   line-height: 20px;
-  font-size: 11px;
-  font-weight: 500;
+  background: var(--idle-bg);
+  color: var(--idle);
+  white-space: nowrap;
 }
-
-.tag.kind {
-  background: var(--cp-surface-subtle);
-  border: 0;
-  color: var(--cp-ink-2);
-}
-
-/* Unified Page Headers, Cards, Tables & Modals */
-.ph {
-  height: auto;
-  min-height: 50px;
-  padding: 10px 20px;
-  background: var(--cp-bg);
-  border-bottom: 1px solid var(--cp-divider);
-}
-
-.ph h1 {
-  font-size: 16px;
-  font-weight: 650;
-  color: var(--cp-ink);
-  letter-spacing: -0.015em;
-}
-
-.body {
-  padding: 14px 20px 20px;
-}
-
-.box,
-.card {
-  background: var(--cp-surface);
-  border: 0;
-  border-radius: var(--cp-radius-card);
-  box-shadow: var(--cp-shadow-card);
-}
-
-.cards > .card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 12px 14px;
-}
-
-.cards > .card > span:first-child {
-  font-size: 12px;
-  color: var(--cp-ink-3);
-}
-
-.cards > .card > strong {
-  font-size: 18px;
-  line-height: 1.25;
-}
-
-table.t {
-  border: 0;
-  border-radius: var(--cp-radius-card);
-  overflow: hidden;
-  background: var(--cp-surface);
-}
-
+.tag.kind { background: var(--cp-surface-subtle); border: 0; color: var(--cp-ink-2); }
+.ph { height: auto; min-height: 50px; padding: 10px 20px; background: var(--cp-bg); border-bottom: 1px solid var(--cp-divider); }
+.ph h1 { font-size: 16px; font-weight: 650; color: var(--cp-ink); letter-spacing: -0.015em; }
+.body { padding: 14px 20px 20px; }
+.box, .card { border: 0; box-shadow: var(--cp-shadow-card); }
+.cards > .card { gap: 5px; padding: 12px 14px; }
+.cards > .card > span:first-child, .mp-page-summary, .mp-inv-product-meta, .mp-kpi-label, .mp-doc-foot, .mp-res-detail-subtitle, .mp-sc-sub, .mp-scene-sub, .mp-unrun-compact, .dc-top-sub, .dc-foot-left, .dc-cluster-sub, .dl-summary, .dl-sub-desc { font-size: 12px; color: var(--cp-ink-3); }
+.cards > .card > strong { font-size: 18px; line-height: 1.25; }
+table.t { width: 100%; border-collapse: collapse; border: 0; border-radius: var(--cp-radius-card); overflow: hidden; background: var(--cp-surface); }
 .t th {
   height: 36px;
   background: var(--cp-surface-subtle);
   color: var(--cp-ink-3);
   font-size: 11.5px;
   font-weight: 600;
+  text-align: left;
   padding: 0 12px;
   border-bottom: 1px solid var(--cp-divider);
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
-
-.t td {
-  height: 44px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--cp-divider);
-}
-
-.t tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.t tr:hover td {
-  background: var(--cp-surface-hover);
-}
-
-.t tr.sel td {
-  background: color-mix(in srgb, var(--cp-accent) 8%, transparent);
-}
-
-/* Native Modal Dialog Polish */
+.t td { height: 44px; padding: 0 12px; border-bottom: 1px solid var(--cp-divider); white-space: nowrap; }
+.t tbody tr:last-child td { border-bottom: 0; }
+.t tr:hover td, a.mp-sc-list-row:hover { background: var(--cp-surface-hover); }
+.t tr.sel td { background: color-mix(in srgb, var(--cp-accent) 8%, transparent); }
 dialog.native-modal-dialog {
+  padding: 0;
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  inline-size: 100%;
+  max-inline-size: min(calc(100dvw - 2rem), var(--modal-max-w, 640px));
+  max-block-size: min(88dvh, 760px);
   border: 0;
   border-radius: 14px;
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.2), 0 0 0 1px rgba(15, 23, 42, 0.07);
 }
-
-dialog.native-modal-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.32);
-}
-
-/* ==========================================================================
-   3. Demand Pool Page (Magpie Group List & Filter Bar Pattern)
-   ========================================================================== */
-
-.mp-page-shell {
-  padding: 14px 22px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.mp-page-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.mp-page-title-block {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.mp-page-title-block h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 650;
-  color: var(--cp-ink);
-  letter-spacing: -0.015em;
-}
-
-.mp-page-summary {
-  font-size: 12px;
-  color: var(--cp-ink-3);
-}
-
-.mp-filter-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.mp-search-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.mp-search-ico {
-  position: absolute;
-  left: 10px;
-  color: var(--cp-ink-3);
-  pointer-events: none;
-  display: inline-flex;
-}
-
+dialog.native-modal-dialog[open] { display: flex; flex-direction: column; }
+dialog.native-modal-dialog::backdrop { background: rgba(15, 23, 42, 0.32); }
+.mp-page-shell { padding: 14px 22px 24px; gap: 14px; flex: 1; overflow-y: auto; }
+.mp-page-head, .sec-login-form, .sec-dialog-form { gap: 12px; }
+.mp-page-title-block h1 { margin: 0; font-size: 17px; font-weight: 650; color: var(--cp-ink); letter-spacing: -0.015em; }
+.mp-filter-toolbar, .wb-field-inline, .mp-inv-filter-row, .sc-head-right, .sc-foot-actions, .mp-sc-filter-right, .dc-result-head, .dc-result-foot, .dc-width-quick-row, .dc-sample-banner, .dc-foot-left, .sec-login-brand, .aihub-tool-groups { gap: 10px; }
+.mp-search-ico { position: absolute; left: 10px; color: var(--cp-ink-3); pointer-events: none; display: inline-flex; }
 .mp-search-input {
   width: 264px;
   height: 34px;
   padding: 0 12px 0 32px;
   border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border);
-  background: var(--cp-surface);
   color: var(--cp-ink);
   font-size: 12.5px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
   transition: border-color var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease;
 }
-
-.mp-search-input::placeholder {
-  color: var(--cp-ink-3);
-}
-
-.mp-search-input:focus {
-  outline: none;
-  border-color: var(--cp-accent);
-  box-shadow: 0 0 0 3px var(--cp-accent-ring);
-}
-
-.mp-toolbar-count {
-  font-size: 12px;
-  color: var(--cp-ink-3);
-  white-space: nowrap;
-}
-
-.mp-toolbar-actions {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.mp-demand-card {
-  background: var(--cp-surface);
-  border-radius: var(--cp-radius-card);
-  box-shadow: var(--cp-shadow-card);
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-.mp-demand-card table.t {
-  box-shadow: none;
-  border-radius: 0;
-  width: 100%;
-}
-
-.mp-demand-card .t th {
-  background: var(--cp-surface-subtle);
-  height: 36px;
-  padding: 0 9px;
-}
-
-.mp-demand-card .t td {
-  height: 52px;
-  padding: 6px 9px;
-}
-
-.mp-demand-card .demand-ledger-cell {
-  min-width: 185px;
-}
-
-.mp-demand-card .demand-ledger-nums {
-  gap: 6px;
-  font-size: 11px;
-}
-
-.mp-fam-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.mp-fam-title-row strong {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--cp-ink);
-  line-height: 1.35;
-}
-
-.mp-fam-sub {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--cp-ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 260px;
-}
-
-.demand-dual-bar {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--cp-surface-subtle);
-  overflow: hidden;
-  margin-top: 4px;
-}
-
-.demand-dual-bar .seg-done {
-  background: #10b981;
-}
-
-.demand-dual-bar .seg-plan {
-  background: var(--cp-accent);
-}
-
-/* ==========================================================================
-   4. Settings Modal (Magpie Clean Settings Center)
-   ========================================================================== */
-
-dialog.settings-center-dialog {
-  background: var(--cp-bg);
-  border-radius: 14px;
-  border: 0;
-  box-shadow: 0 28px 72px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08);
-}
-
-.sc-head {
-  background: var(--cp-surface);
-  border-bottom: 1px solid var(--cp-divider);
-  padding: 11px 18px;
-}
-
-.sc-brand-mark {
-  background: var(--cp-ink);
-  color: var(--cp-surface);
-  border-radius: 7px;
-}
-
-.sc-brand h1 {
-  color: var(--cp-ink);
-  font-size: 14.5px;
-  font-weight: 650;
-}
-
-.sc-body {
-  background: var(--cp-bg);
-}
-
-.sc-tab {
-  min-block-size: 36px;
-  padding: 7px 11px;
-  border-radius: var(--cp-radius-ctrl);
-  border: 0;
-  color: var(--cp-ink-2);
-  font-size: 13px;
-  background: transparent;
-}
-
-.sc-tab strong {
-  font-weight: 500;
-  color: inherit;
-}
-
-.sc-tab:hover {
-  background: rgba(15, 23, 42, 0.04);
-  color: var(--cp-ink);
-}
-
-.sc-tab[aria-selected="true"] {
-  background: var(--cp-surface);
-  color: var(--cp-ink);
-  box-shadow: var(--cp-shadow-pill);
-}
-
-.sc-tab[aria-selected="true"] strong {
-  color: var(--cp-ink);
-  font-weight: 600;
-}
-
-.sc-tab[aria-selected="true"] .sc-tab-ico {
-  color: var(--cp-ink);
-}
-
-/* Hide old pseudo left strip so the crisp white pill shines */
-.sc-tab::before,
-.sc-tab[aria-selected="true"]::before {
-  display: none !important;
-  content: none !important;
-}
-
-.sc-kbd {
-  background: var(--cp-surface-subtle) !important;
-  border: 1px solid var(--cp-border) !important;
-  color: var(--cp-ink-3) !important;
-  border-radius: 6px !important;
-}
-
-.sc-close-btn {
-  background: transparent !important;
-  border: 1px solid var(--cp-border-strong) !important;
-  color: var(--cp-ink-2) !important;
-  border-radius: 8px !important;
-}
-
-.sc-close-btn:hover {
-  background: var(--cp-surface-subtle) !important;
-  color: var(--cp-ink) !important;
-}
-
-.sc-corner-node.on {
-  background: var(--cp-accent) !important;
-  border-color: color-mix(in srgb, var(--cp-accent) 72%, #ffffff) !important;
-  box-shadow: 0 0 0 3px var(--cp-accent-ring) !important;
-}
-
-.sc-orient-card.on {
-  color: var(--cp-accent) !important;
-}
-
-.sc-card {
-  background: var(--cp-surface);
-  border: 0;
-  border-radius: var(--cp-radius-card);
-  box-shadow: var(--cp-shadow-card);
-  padding: 16px 18px;
-}
-
-.sc-card-head h2 {
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--cp-ink);
-}
-
-.sc-orient-card,
-.sc-preset-tile {
-  border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border-strong);
-  background: var(--cp-surface);
-}
-
-.sc-orient-card.on,
-.sc-preset-tile.on {
-  border-color: var(--cp-accent);
-  background: var(--cp-accent-soft);
-  box-shadow: 0 0 0 1px var(--cp-accent-ring);
-}
-
-.sc-orient-card.on strong,
-.sc-preset-tile.on strong {
-  color: var(--cp-accent-ink);
-}
-
-.sc-preset-dot {
-  background: var(--cp-accent);
-}
-
-.sc-ctrl-row,
-.sc-switch-row {
-  border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border);
-  background: var(--cp-surface);
-  padding: 11px 14px;
-}
-
-.sc-stepper {
-  border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border-strong);
-  background: var(--cp-surface-subtle);
-}
-
-.sc-step-btn {
-  border-radius: var(--cp-radius-sm);
-  color: var(--cp-ink);
-}
-
-.sc-step-btn:hover:not(:disabled) {
-  background: var(--cp-surface-hover);
-}
-
-.sc-foot {
-  background: var(--cp-surface);
-  border-top: 1px solid var(--cp-divider);
-  padding: 10px 18px;
-}
-
-/* ==========================================================================
-   5. Cutting Workbench Shell (Light Floating Panes + Crisp Dark CAD Viewport)
-   ========================================================================== */
-
-.studio-top-bar {
-  background: var(--cp-surface);
-  border-bottom: 1px solid var(--cp-divider);
-  padding: 7px 16px;
-  gap: 10px;
-}
-
-.studio-top-bar h1 {
-  font-size: 15px;
-  font-weight: 650;
-  color: var(--cp-ink);
-  letter-spacing: -0.015em;
-}
-
-.craft-disclosure > summary {
-  border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border-strong);
-  background: var(--cp-surface);
-  color: var(--cp-ink-2);
-  padding: 4px 10px;
-}
-
-.craft-disclosure[open] > summary {
-  border-color: var(--cp-accent);
-  color: var(--cp-ink);
-}
-
-.craft-disclosure-panel {
-  border-radius: var(--cp-radius-card);
-  border: 0;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--cp-border);
-}
-
-/* Floating 3-Column Card Workspace */
-.studio-split {
-  background: var(--cp-bg);
-  padding: 10px 12px 12px;
-  gap: 10px;
-}
-
-.studio-split > .pane {
-  border: 0;
-  border-radius: var(--cp-radius-card);
-  box-shadow: var(--cp-shadow-card);
-  overflow: hidden;
-  background: var(--cp-surface);
-}
-
-.studio-split > .pane.studio-center {
-  background: var(--cp-surface);
-  box-shadow: var(--cp-shadow-card);
-  border: 1px solid var(--cp-border);
-}
-
-.studio-split .pane-h {
-  height: var(--cp-pane-head-h, 40px);
-  padding: 0 13px;
-  background: var(--cp-surface);
-  border-bottom: 1px solid var(--cp-divider);
-  color: var(--cp-ink);
-  font-size: 12.5px;
-  font-weight: 650;
-}
-
-.studio-split .sec {
-  background: var(--cp-surface-subtle);
-  border-top: 1px solid var(--cp-divider);
-  border-bottom: 1px solid var(--cp-divider);
-  color: var(--cp-ink-3);
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-
-.wb-mini-prog {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--cp-surface-subtle);
-}
-
-.wb-mini-prog .seg-done {
-  background: var(--ok, #10b981);
-}
-
-.wb-mini-prog .seg-plan {
-  background: var(--cp-accent);
-}
-
-.wb-mini-prog .seg-cand {
-  background: color-mix(in srgb, var(--cp-accent) 68%, #ffffff);
-}
-
-.wb-demand-prog-row {
-  border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border);
-  border-left: 2.5px solid var(--cp-border-strong);
-  background: var(--cp-surface);
-  transition: border-color var(--cp-dur-micro) ease, background-color var(--cp-dur-micro) ease;
-}
-
-.wb-demand-prog-row.is-open {
-  border-left-color: var(--warn, #f59e0b);
-}
-
-.wb-demand-prog-row.is-cand {
-  border-left-color: var(--cp-accent);
-}
-
-.wb-demand-prog-row:hover {
-  border-color: var(--cp-border-strong);
-  background: var(--cp-surface-hover);
-}
-
-.wb-demand-prog-row.is-done {
-  background: color-mix(in srgb, var(--ok) 6%, var(--cp-surface));
-  border-color: color-mix(in srgb, var(--ok) 28%, transparent);
-  border-left-color: var(--ok, #10b981);
-}
-
-.scheme-slot {
-  border-radius: var(--cp-radius-ctrl);
-  border: 1px solid var(--cp-border);
-  background: var(--cp-surface);
-}
-
-.scheme-slot.on {
-  border-color: var(--cp-accent);
-  background: var(--cp-accent-soft);
-  box-shadow: 0 0 0 1px var(--cp-accent-ring);
-}
-
-/* Sticky Bottom-Right Single Primary Solve CTA */
-.studio-right-foot {
-  background: var(--cp-surface);
-  border-top: 1px solid var(--cp-divider);
-  padding: 10px 12px 12px;
-}
-
-.studio-right-foot .studio-solve-btn {
-  height: 36px;
-  border-radius: var(--cp-radius-ctrl);
-  font-size: 13px;
-  font-weight: 600;
-  background: var(--cp-accent);
-  border-color: var(--cp-accent);
-  box-shadow: var(--cp-shadow-cta);
-}
-
-.studio-right-foot .studio-solve-btn:hover:not([disabled]) {
-  background: var(--cp-accent-hover);
-  border-color: var(--cp-accent-hover);
-}
-
-/* Unified Light CAD Toolbar & Global Light-Grid Interactive Board */
-.studio-center .ctool {
-  height: auto;
-  min-height: 36px;
-  flex-wrap: wrap;
-  white-space: normal;
-  overflow: visible;
-  background: var(--cp-surface);
-  border-bottom: 1px solid var(--cp-divider);
-  color: var(--cp-ink);
-  padding: 4px 10px;
-  row-gap: 4px;
-}
-
-.studio-center .ctool .vseg {
-  border: 1px solid var(--cp-border);
-  border-radius: var(--cp-radius-sm);
-  background: var(--cp-surface-subtle);
-  padding: 2px;
-  gap: 2px;
-}
-
-.studio-center .ctool button {
-  color: var(--cp-ink-2);
-  background: var(--cp-surface);
-  border: 1px solid var(--cp-border);
-  border-radius: var(--cp-radius-sm);
-}
-
-.studio-center .ctool .vseg button {
-  height: 22px;
-  border: 0;
-  border-radius: calc(var(--cp-radius-sm) * 0.85);
-  padding: 0 9px;
-  background: transparent;
-}
-
-.studio-center .ctool button:hover:not([disabled]) {
-  background: var(--cp-surface-hover);
-  color: var(--cp-ink);
-}
-
-.studio-center .ctool .vseg button[aria-pressed="true"],
-.studio-center .ctool .vseg button.on,
-.studio-center .ctool > button[aria-pressed="true"],
-.studio-center .ctool > button.on {
-  background: var(--cp-accent);
-  border-color: var(--cp-accent);
-  color: #ffffff;
-}
-
-.studio-center .ctool .ctool-readout {
-  color: var(--cp-ink-2);
-}
-
-.studio-center .studio-canvas-hint {
-  background: var(--cp-surface-subtle);
-  border-top: 1px solid var(--cp-divider);
-  color: var(--cp-ink-2);
-}
-
-/* Global Unified Light Engineering Grid Canvas (WorkbenchBoardCanvas & CadCanvasView) */
-.react-cad-host {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-}
-
-.wb-board-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  flex: 1;
-  min-height: 240px;
-  background-color: var(--canvas, #f1f5f9);
-  overflow: hidden;
-  user-select: none;
-}
-
-.wb-board-konva-host {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  outline: none;
-}
-
-.wb-board-feedback {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 12;
-  pointer-events: none;
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
-  white-space: nowrap;
-}
-
-.wb-board-feedback.is-ok {
-  background: color-mix(in srgb, var(--ok) 12%, var(--cp-surface));
-  color: var(--ok);
-  border: 1px solid color-mix(in srgb, var(--ok) 36%, transparent);
-}
-
-.wb-board-feedback.is-err {
-  background: color-mix(in srgb, var(--err) 12%, var(--cp-surface));
-  color: var(--err);
-  border: 1px solid color-mix(in srgb, var(--err) 36%, transparent);
-}
-
-.wb-board-feedback.is-return {
-  background: color-mix(in srgb, var(--cp-accent) 12%, var(--cp-surface));
-  color: var(--cp-accent-ink);
-  border: 1px solid var(--cp-accent-border);
-}
-
-.wb-board-zoom-pill {
-  position: absolute;
-  right: 12px;
-  bottom: 10px;
-  z-index: 8;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  padding: 2px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--cp-surface) 94%, transparent);
-  border: 1px solid var(--cp-border);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
-  color: var(--cp-ink-2);
-}
-
-.wb-board-zoom-pill button {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 22px;
-  border-radius: 999px;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 550;
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
-}
-
-.wb-board-zoom-pill .wb-zoom-step {
-  width: 22px;
-  padding: 0;
-}
-
-.wb-board-zoom-pill .wb-zoom-pct {
-  min-width: 42px;
-  padding: 0 6px;
-}
-
-.wb-board-zoom-pill button:hover {
-  background: rgba(15, 23, 42, 0.07);
-  color: var(--cp-ink, #18181b);
-}
-
-.wb-board-zoom-pill button:active {
-  transform: scale(0.94);
-}
-
-/* ==========================================================================
-   1D Slitting Solartron-Cut Parameter Panels (Workbench, Showcase, Settings)
-   ========================================================================== */
-.slit-cfg-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.slit-preset-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.slit-preset-row .field {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  font-size: 12px;
-}
-
-.slit-profile-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.slit-both-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--cp-ink-2, #52525b);
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-}
-
-.slit-both-toggle input[type='checkbox'] {
-  accent-color: var(--cp-accent, #5b61f6);
-}
-
-.slit-cfg-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 8px;
-}
-
-.slit-cfg-field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.slit-cfg-field.span-2,
-.slit-both-toggle.span-2 {
-  grid-column: span 2;
-}
-
-.slit-cfg-field > span {
-  font-size: 11px;
-  color: var(--cp-ink-2, #52525b);
-  font-weight: 500;
-}
-
-.slit-cfg-field .field {
-  width: 100%;
-  height: 28px;
-  padding: 2px 7px;
-  font-size: 12px;
-}
-
-.slit-cfg-summary {
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: var(--cp-bg-subtle, #f4f5f8);
-  border: 1px solid var(--cp-border, #e4e6ec);
-  color: var(--cp-ink-2, #52525b);
-  font-size: 11.5px;
-}
-
-.slit-cfg-summary b {
-  color: var(--cp-ink, #18181b);
-}
-
-.slit-adv-fold {
-  border: 1px solid var(--cp-border, #e4e6ec);
-  border-radius: 7px;
-  padding: 6px 8px;
-  background: var(--cp-surface, #ffffff);
-}
-
-.slit-adv-fold > summary {
-  cursor: pointer;
-  font-size: 11px;
-  color: var(--cp-ink-2, #52525b);
-  user-select: none;
-}
-
-.slit-adv-fold[open] > summary {
-  color: var(--cp-ink, #18181b);
-  font-weight: 600;
-}
-
-.sc-slit-profile-note {
-  padding: 7px 10px;
-  border-radius: 7px;
-  background: var(--cp-bg-subtle, #f4f5f8);
-  border: 1px solid var(--cp-border, #e4e6ec);
-  color: var(--cp-ink-2, #52525b);
-  font-size: 12px;
-  line-height: 1.45;
-  margin-bottom: 6px;
-}
-
-.sc-slit-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 12px;
-  margin-top: 8px;
-}
-
-.sc-slit-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.sc-slit-field.span-2,
-.sc-slit-grid .sc-switch-row.span-2 {
-  grid-column: span 2;
-}
-
-.sc-slit-field > label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--cp-ink, #18181b);
-}
-
-.sc-slit-field > small {
-  font-size: 11px;
-  color: var(--cp-ink-3, #71717a);
-}
-
-.sc-slit-field .field {
-  width: 100%;
-}
-
-/* ==========================================================================
-   Cost & Procurement Analytics Page (Magpie Unified Cards & Collapsible Bar)
-   ========================================================================== */
-.mp-cost-cfg-toggle.on {
-  background: var(--cp-accent-soft);
-  color: var(--cp-accent-ink);
-}
-
-.mp-cost-error-card {
-  border-left: 3px solid var(--err, #e11d48);
-  padding: 10px 14px;
-  font-size: 12.5px;
-  color: var(--cp-ink);
-}
-
-.mp-cost-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.mp-cost-kpi-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 13px 15px;
-  overflow: hidden;
-}
-
-.mp-cost-kpi-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--cp-ink-3);
-  line-height: 1.35;
-}
-
-.mp-cost-kpi-value {
-  font-size: 18px;
-  font-weight: 650;
-  line-height: 1.25;
-  color: var(--cp-ink);
-  letter-spacing: -0.015em;
-}
-
-.mp-cost-kpi-value.is-ok {
-  color: var(--ok, #10b981);
-}
-
-.mp-cost-kpi-value.is-err {
-  color: var(--err, #e11d48);
-}
-
-.mp-cost-kpi-sub {
-  font-size: 11.5px;
-  color: var(--cp-ink-3);
-}
-
-.mp-cost-params-card {
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.mp-cost-params-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.mp-cost-params-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.mp-cost-params-title strong {
-  font-size: 12.5px;
-  font-weight: 650;
-  color: var(--cp-ink);
-}
-
-.mp-cost-params-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(140px, 1fr)) auto;
-  gap: 10px;
-  align-items: end;
-}
-
-.mp-cost-param-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.mp-cost-param-field > span {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--cp-ink-2);
-}
-
-.mp-cost-param-field .field {
-  width: 100%;
-}
-
-.mp-cost-params-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.mp-cost-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--cp-divider);
-  background: var(--cp-surface);
-}
-
-.mp-cost-card-head strong {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--cp-ink);
-}
-
-.mp-cost-alert-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 10px;
-}
-
-.mp-cost-alert-card {
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border-left: 3px solid var(--warn, #d97706);
-}
-
-.mp-cost-alert-card.is-err {
-  border-left-color: var(--err, #e11d48);
-}
-
-.mp-cost-alert-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.mp-cost-alert-shortage {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--err, #e11d48);
-}
-
-.mp-cost-alert-plan {
-  font-size: 12px;
-  color: var(--cp-ink);
-}
-
-.mp-cost-alert-meta {
-  font-size: 11.5px;
-  color: var(--cp-ink-3);
-}
-
-@media (max-width: 1180px) {
-  .mp-cost-kpi-grid {
-    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-  }
-  .mp-cost-params-grid {
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  }
-}
-
-/* Compact 1366x768 Guard */
+.mp-search-input::placeholder, .mp-diff-key, .dc-drop-tpl-label { color: var(--cp-ink-3); }
+.mp-search-input:focus, .field:focus, input.field:focus, select.field:focus, .dl-select:focus { outline: none; border-color: var(--cp-accent); box-shadow: 0 0 0 3px var(--cp-accent-ring); }
+.mp-toolbar-count { font-size: 12px; color: var(--cp-ink-3); white-space: nowrap; }
+.mp-demand-card { box-shadow: var(--cp-shadow-card); overflow-x: auto; overflow-y: hidden; }
+.mp-demand-card table.t { box-shadow: none; border-radius: 0; width: 100%; }
+.mp-demand-card .t th { background: var(--cp-surface-subtle); height: 36px; padding: 0 9px; }
+.mp-demand-card .t td { height: 52px; padding: 6px 9px; }
+.mp-demand-card .demand-ledger-cell { min-width: 185px; }
+.mp-demand-card .demand-ledger-nums { gap: 6px; font-size: 11px; }
+.mp-fam-title-row strong { font-size: 13px; font-weight: 600; color: var(--cp-ink); line-height: 1.35; }
+.mp-fam-sub { margin-top: 2px; max-width: 260px; }
+.demand-dual-bar .seg-done { background: #10b981; }
+.demand-dual-bar .seg-plan { background: var(--cp-accent); }
+.react-cad-host { position: relative; width: 100%; height: 100%; min-width: 0; }
+.slit-cfg-card { gap: 8px; }
+.slit-preset-row .field { height: 28px; font-size: 12px; }
+.slit-both-toggle { gap: 5px; cursor: pointer; white-space: nowrap; user-select: none; }
+.slit-both-toggle input[type='checkbox'] { accent-color: var(--cp-accent); }
+.slit-cfg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+.slit-cfg-field.span-2, .slit-both-toggle.span-2 { grid-column: span 2; }
+.slit-cfg-field > span { font-size: 11px; color: var(--cp-ink-2); font-weight: 500; }
+.slit-cfg-field .field { width: 100%; height: 28px; padding: 2px 7px; font-size: 12px; }
+.slit-adv-fold { border-radius: 7px; padding: 6px 8px; }
+.slit-adv-fold > summary { cursor: pointer; font-size: 11px; color: var(--cp-ink-2); user-select: none; }
+.slit-adv-fold[open] > summary { color: var(--cp-ink); font-weight: 600; }
 @media (max-width: 1400px) {
-  .app.app-magpie {
-    --cp-nav-w: 196px;
-  }
-  .app.app-magpie.nav-collapsed {
-    --cp-nav-w: 56px;
-  }
-  .mp-page-shell {
-    padding: 12px 16px 18px;
-  }
-  .mp-search-input {
-    width: 220px;
-  }
+  .app.app-magpie { --cp-nav-w: 196px; }
+  .app.app-magpie.nav-collapsed { --cp-nav-w: 56px; }
+  .mp-page-shell { padding: 12px 16px 18px; }
+  .mp-search-input { width: 220px; }
 }
-
-/* ==========================================================================
-   Wave 2 引导组件：品牌区「总览」小徽标 & 跨页轻量「下一步接力条」
-   ========================================================================== */
-
 .mp-brand-home-hint {
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
   height: 18px;
   padding: 0 6px;
-  border-radius: 999px;
   background: var(--cp-surface-subtle);
   border: 1px solid var(--cp-border);
   color: var(--cp-ink-3);
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1;
-  white-space: nowrap;
-  overflow: hidden;
   max-width: 56px;
   opacity: 1;
   transform: translateX(0);
-  flex: none;
-  transition:
-    opacity var(--cp-dur-micro) var(--cp-ease-micro, ease-out) calc(45ms * var(--cp-motion-scale, 1)),
-    transform var(--cp-dur-panel) var(--cp-ease-panel, ease-out) calc(30ms * var(--cp-motion-scale, 1)),
-    max-width var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    padding var(--cp-dur-panel) var(--cp-ease-panel, ease-out),
-    background-color var(--cp-dur-micro) var(--cp-ease-micro, ease-out),
-    border-color var(--cp-dur-micro) var(--cp-ease-micro, ease-out),
-    color var(--cp-dur-micro) var(--cp-ease-micro, ease-out);
+  transition: opacity var(--cp-dur-micro) ease, transform var(--cp-dur-panel) ease, max-width var(--cp-dur-panel) ease, padding var(--cp-dur-panel) ease, background-color var(--cp-dur-micro) ease, border-color var(--cp-dur-micro) ease, color var(--cp-dur-micro) ease;
 }
-
-.mp-nav-brand:hover .mp-brand-home-hint,
-.mp-nav-brand.on .mp-brand-home-hint {
-  background: var(--cp-accent-soft);
-  border-color: var(--cp-accent-border);
-  color: var(--cp-accent-ink);
-}
-
+.mp-nav-brand:hover .mp-brand-home-hint, .mp-nav-brand.on .mp-brand-home-hint { background: var(--cp-accent-soft); border-color: var(--cp-accent-border); color: var(--cp-accent-ink); }
 .app.app-magpie.nav-collapsed .mp-brand-home-hint {
   opacity: 0;
   transform: translateX(-6px);
@@ -2333,14 +602,10 @@ dialog.settings-center-dialog {
   pointer-events: none;
   transition-delay: 0ms;
 }
-
 .cp-next-banner {
   flex: none;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
-  flex-wrap: wrap;
   padding: calc(10px * var(--cp-pad-scale, 1)) 14px;
   border-radius: var(--cp-radius-card);
   background: color-mix(in srgb, var(--ok) 9%, var(--cp-surface));
@@ -2350,92 +615,103 @@ dialog.settings-center-dialog {
   color: var(--cp-ink);
   font-size: 12.5px;
 }
-
-.cp-next-banner.is-accent {
-  background: color-mix(in srgb, var(--cp-accent) 9%, var(--cp-surface));
-  border-color: var(--cp-accent-border);
-  border-left-color: var(--cp-accent);
-}
-
-.cp-next-banner.is-warn {
-  background: color-mix(in srgb, var(--warn) 10%, var(--cp-surface));
-  border-color: color-mix(in srgb, var(--warn) 36%, transparent);
-  border-left-color: var(--warn);
-}
-
-.cp-next-banner-main,
-.cp-next-banner-copy {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  min-width: 0;
-  flex: 1 1 280px;
-}
-
-.cp-next-banner-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--ok-bg);
-  color: var(--ok);
-  font-size: 11px;
-  font-weight: 650;
-  white-space: nowrap;
-  flex: none;
-}
-
-.cp-next-banner.is-accent .cp-next-banner-badge {
-  background: var(--cp-accent-soft);
-  color: var(--cp-accent-ink);
-}
-
-.cp-next-banner.is-warn .cp-next-banner-badge {
-  background: var(--warn-bg);
-  color: var(--warn);
-}
-
-.cp-next-banner strong,
-.cp-next-banner-title {
-  font-size: 12.5px;
-  font-weight: 650;
-  color: var(--cp-ink);
-}
-
-.cp-next-banner p,
-.cp-next-banner-desc {
-  margin: 0;
-  font-size: 12px;
-  color: var(--cp-ink-2);
-  line-height: 1.45;
-}
-
-.cp-next-banner-actions {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  flex: none;
-}
-
-.cp-next-banner-close {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--cp-radius-sm);
-  background: transparent;
-  color: var(--cp-ink-3);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color var(--cp-dur-micro) ease, color var(--cp-dur-micro) ease;
-}
-
-.cp-next-banner-close:hover {
-  background: color-mix(in srgb, var(--cp-ink) 8%, transparent);
-  color: var(--cp-ink);
-}
+.cp-next-banner.is-accent { background: color-mix(in srgb, var(--cp-accent) 9%, var(--cp-surface)); border-color: var(--cp-accent-border); border-left-color: var(--cp-accent); }
+.cp-next-banner.is-warn { background: color-mix(in srgb, var(--warn) 10%, var(--cp-surface)); border-color: color-mix(in srgb, var(--warn) 36%, transparent); border-left-color: var(--warn); }
+.cp-next-banner strong, .aihub-step-title { font-size: 12.5px; }
+.cp-next-banner p { margin: 0; font-size: 12px; color: var(--cp-ink-2); line-height: 1.45; }
+.mp-table-scroll { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.mp-table-scroll > table.t, .mp-table-scroll table.t { width: 100%; border-radius: 0; box-shadow: none; border: 0; overflow: visible; }
+.mp-empty-inline { padding: 28px 18px; text-align: center; color: var(--cp-ink-3); font-size: 12.5px; }
+.mp-empty-inline strong { display: block; font-size: 13.5px; font-weight: 600; color: var(--cp-ink); margin-bottom: 4px; }
+.mp-dark-pill-tag.roll, .mp-res-pill.run, .mp-cost-cfg-toggle.on, .sc-brand-mark, .sc-search-hit-cat, .sc-dev-badge, .ts-grade-pill.is-aa { background: var(--cp-accent-soft); color: var(--cp-accent-ink); }
+.mp-dark-pill-tag.remnant, .sc-status-pill.ok, .mp-lab-ver-badge.ok, .mp-about-verdict.ok { background: var(--ok-bg); color: var(--ok); }
+.mp-insp-canvas-card .ctool button:hover:not([disabled]), .sc-tab:hover, .sc-step-btn:hover:not(:disabled) { background: var(--cp-surface-hover); color: var(--cp-ink); }
+.mp-btn-danger-ghost:hover:not([disabled]), .sc-status-pill.err, .dc-del-btn:hover { background: var(--err-bg); color: var(--err); }
+.mp-res-pill.warn, .mp-lab-ver-badge.warn, .mp-about-verdict.warn { background: var(--warn-bg); color: var(--warn); }
+.mp-cad-btn[aria-pressed="true"], .mp-cad-btn.on { background: var(--cp-accent); border-color: var(--cp-accent); color: #ffffff; }
+.mp-brand-mark, .app.app-magpie .nav .nav-sublist a .mp-nav-ico, .app.app-magpie .nav .mp-foot-action, .mp-topbar-nav-toggle, .mp-tab-ico, .mp-tab-close, .mp-tabs-more-btn, .wb-row-thumb, .scheme-del, .wb-v2 .slit-empty-meta, .wb-pane-collapse-btn, .wb-edge-handle, .mp-cutplan-row-del, .mp-cutplan-ratio-hit, .mp-cutplan-empty-icon, .mp-cutplan-empty-meta { justify-content: center; }
+.app.app-magpie .nav .nav-main, .mp-main-viewport, .mp-page-shell, .react-cad-host, .app.app-magpie .nav .nav-foot, .mp-tabs-more-menu, .cards > .card, .slit-cfg-card, .slit-cfg-field, .mp-inv-page, .mp-inv-ledger-card, .mp-insp-page, .mp-insp-canvas-card, .mp-insp-side-card, .mp-insp-track-card, .inv-preview-body, .mp-inv-header, .mp-inv-id-cell, .mp-inv-preview-card .inv-canvas-box, .mp-inv-preview-empty, .mp-insp-board, .mp-insp-board-card, .mp-kpi, .mp-day-col, .mp-doc-drawer, .roll-spatial-panel, .mp-res-top, .mp-res-list-scroll, .mp-tpl-sizes, .mp-cost-alert-card, .mp-res-item, .mp-res-list-empty, .mp-res-detail-pane, .mp-res-detail-card, .mp-res-detail-identity, .mp-res-spec-cell, .mp-res-bind-card, .mp-res-cad-card, .mp-res-cad-viewport, .mp-rec-kpi-card, .mp-tpl-card, .mp-tpl-piece-meta, .mp-cost-kpi-card, .mp-cost-params-card, .mp-cost-param-field, dialog.mp-account-dialog[open], dialog.settings-center-dialog[open], .sc-form, dialog.settings-center-dialog .sc-rail, dialog.mp-account-dialog .mp-account-rail, .sc-rail-tabs, dialog.settings-center-dialog .sc-panel-inner, dialog.mp-account-dialog .mp-account-scroll, .mp-cfg-stream, .mp-cfg-list, .mp-cfg-row-meta, .mp-cfg-fold-body, .sc-ai-banner, .sc-ai-presets-wrap, .sc-ai-preset-chip, .sc-ai-client-list, .sc-ai-client-preview, .sc-ai-fold-body, .ts-accent-deck, .ts-sandbox, .sc-ai-client-info, .sc-ai-cloud-panel, .ts-preset-card, .ts-preset-thumb-rail, .ts-preset-thumb-main, .ts-preset-meta, .ts-import-panel, .sc-slit-field, .mp-float-card, .mp-cad-card, .mp-garment-right, .mp-showcase-page, .mp-sc-garment-host, .mp-garment-page.mp-garment-embedded, .mp-sc-overview-shell, .mp-detail-v3, .mp-detail-side, .mp-sc-sections-stack, .mp-sc-card-body, .mp-sc-list-table, .mp-sc-list-main, .mp-sc-empty, .mp-about-tab-body, .mp-about-block, .dc-page, .dc-pane, .dc-pane-body, .dc-result-scroll, .dc-dropzone, .dc-sec, .dc-fold-body, .dc-adv-meta, .dc-field, .dc-goal-btn, .dc-gallery-box, .dc-piece-card, .dc-width-quick-block, .dl-page, .dl-card, .demand-ledger-cell, .sec-login-aside, .sec-role-list, .sec-login-main, .sec-login-form, .sec-field-group, .sec-feedback, .sec-card, .sec-token-reveal, .sec-forbidden-card, .sec-dialog-form, .mp-account-popover-list, .sec-perm-switch-list, .aihub-shell, .aihub-redline-copy, .aihub-card, .aihub-step-block, .aihub-token-box, .aihub-prompt-grid, .aihub-draft-list, .aihub-preset-btn, .aihub-tool-groups, .aihub-tool-card, .aihub-prompt-card, .aihub-draft-meta, .mp-kb-shell, .mp-kb-hero, .mp-kb-kpi-cell, .mp-kb-card, .mp-kb-result-box, .mp-kb-throughput-cell, .mp-cutplan-root, .mp-cutplan-left .pane-b, .mp-cutplan-form, .mp-cutplan-field, .mp-cutplan-sizes-block, .mp-cutplan-alert-body, .mp-cutplan-empty, .wb-draft-drawer, .wb-draft-drawer-body, .wb-draft-group-head, .wb-draft-list, .wb-draft-card, .wb-discard-dialog-body, .wb-discard-field, .studio-2d-page.wb-v2 .wb-multi-roll-list, .studio-2d-page.wb-v2 .wb-multi-roll-opt-body, .studio-2d-page.wb-v2 .wb-multi-summary-card, .studio-2d-page.wb-v2 .wb-multi-kpi, .studio-2d-page.wb-v2 .wb-multi-scheme-list, .studio-2d-page.wb-v2 .wb-multi-scheme-item, .studio-2d-page.wb-v2 .wb-multi-hint-card { display: flex; flex-direction: column; }
+.mp-engine-foot-btn .mp-engine-label, .mp-tab-label, .mp-fam-sub, .mp-inv-roll-id, .mp-inv-loc-cell, .mp-code-badge.mp-inv-rem-id, .mp-inv-source-id, .mp-kpi-sub, .mp-top-id, .mp-diff-key, .inv-preview-id, .mp-dlg-crumb-cur, .ts-preset-name, .ts-preset-tag, .mp-sc-sub, .mp-cad-title, .mp-status-text, .mp-scene-sub, .mp-cad-sub, .aihub-check-item code, .wb-pin-bar-text, .wb-source-meta, .wb-sidebar-pin-text, .wb-row-name, .wb-row-dim, .scheme-slot-name, .wb-goal-pill, .wb-v2 .slit-card-err, .wb-solve-progress-name, .studio-right-foot-meta, .slit-breg-opt, .studio-2d-page.wb-v2 .wb-multi-roll-opt-sub, .studio-2d-page.wb-v2 .wb-multi-scheme-name, .studio-2d-page.wb-v2 .wb-multi-scheme-sub { text-overflow: ellipsis; }
+.mp-topbar-nav-toggle:focus-visible, input.ux-switch:focus-visible, .wb-floating-right-fab:focus-visible, button.mp-kpi:focus-visible { outline: 2px solid var(--cp-accent); outline-offset: 2px; }
+.mp-tabs-more-wrap, .mp-account-wrap { position: relative; flex: none; }
+.mp-seg-count, .mp-inv-model-pill .mp-pill-meta { color: var(--cp-ink-3); }
+.mp-page-head, .mp-filter-toolbar, .mp-fam-title-row, .cp-next-banner, .studio-top-bar, .studio-canvas-inputs, .wb-v2 .slit-card-meta, .studio-center .ctool .ctool-group, .wb-sim-controls, .mp-inv-filter-row, .mp-inv-notice, .mp-inv-product-identity, .mp-inv-section-head, .mp-trace-top, .mp-inv-metrics-inline, .mp-insp-head.inspection-head, .mp-insp-feedbar, .roll-spatial-legend, .mp-res-seg-row, .mp-res-item-metrics, .mp-res-detail-title-row, .mp-res-export-bar, .mp-res-bind-head, .mp-res-bind-controls, .mp-tpl-spec-bar, .mp-tpl-card-actions, .mp-tpl-seg-row, .mp-cost-params-head, .sc-ai-inline-actions, .ts-picker-group, .ts-sandbox-top, .ts-actions-right, .mp-sc-topbar, .mp-cad-head, .mp-sc-pill-bar, .dc-width-chips, .dc-result-title, .dc-group-bar, .aihub-status-strip, .mp-kb-headline { flex-wrap: wrap; }
+.mp-page-title-block, .dc-top-title { display: flex; align-items: baseline; gap: 10px; }
+.mp-search-wrap, .craft-disclosure, .wb-input-unit, .studio-2d-page.wb-v2 .wb-multi-roll-picker { position: relative; }
+.mp-toolbar-actions, .mp-cutplan-card-actions { margin-left: auto; gap: 6px; flex-wrap: wrap; }
+.slit-cfg-field, .wb-field { gap: 3px; min-width: 0; }
+.value-hero-head, .mp-res-item-top, .mp-tpl-card-head { align-items: flex-start; gap: 8px; }
+.studio-right > .pane-b, .mp-detail-side-body { overflow-y: auto; }
+.cluster-quick-btns, .studio-right-foot-btns { display: flex; gap: 6px; }
+.wb-summary-top, .wb-list-toolbar, .wb-param-head, .wb-field-inline, .wb-right-section-head, .studio-right-foot-meta, .wb-sim-bar, .mp-inv-head-row, .mp-inv-product-strip, .mp-doc-subbar, .mp-doc-foot, dialog.settings-center-dialog .sc-head, dialog.mp-account-dialog .sc-head, .mp-cfg-group-head, .sc-search-hit-btn, .mp-profile-hero-row, .sc-alert-row, .sc-foot, .sc-ai-preset-top, .sc-ai-client-main, .sc-ai-preview-head, .ts-preset-thumb-card, .ts-preset-title-row, .ts-accent-top, .ts-tune-cell, .ts-sandbox-top, .ts-sandbox-row, .ts-actions-bar, .mp-garment-ref, #garment-reference.mp-garment-ref:not([hidden]), .mp-sc-filter-bar, .mp-sc-card-title-row, .mp-sc-card-foot, .dc-top-head, .dc-sec-head, .dc-append-banner, .dc-result-head, .dc-result-foot, .dc-width-quick-row, .dc-sample-banner, .dc-gallery-head, .dc-piece-meta, .dc-piece-dim, .wb-draft-batch-filter-chip, .wb-draft-error-box, .wb-draft-load-more, .studio-2d-page.wb-v2 .wb-multi-roll-head, .studio-2d-page.wb-v2 .wb-multi-summary-foot, .studio-2d-page.wb-v2 .wb-multi-scheme-meta, .studio-2d-page.wb-v2 .wb-multi-hint-row { justify-content: space-between; }
+.wb-summary-nums .is-ok, .mp-inv-metric-item b.is-ok, .mp-res-spec-cell b.is-ok { color: var(--ok); }
+.scheme-slot-stat, .mp-sc-list-spec { white-space: nowrap; }
+.wb-v2 .slit-card-time, .mp-doc-agg-cell, .mp-sc-list-pieces { white-space: nowrap; }
+.mp-inv-page, .mp-insp-page { flex: 1; background: var(--cp-bg); overflow: hidden; }
+.mp-inv-head-row, .mp-sc-filter-bar { gap: 12px; flex-wrap: wrap; }
+.mp-inv-ledger-card, .mp-insp-track-card, .mp-insp-canvas-card, .mp-insp-board-card, .mp-doc-card, .mp-doc-panel, .mp-doc-drawer, .mp-empty-card, .mp-res-detail-card, .mp-res-cad-card, .mp-res-slit-card, .mp-rec-note, .mp-rec-table-card, .mp-rec-kpi-card { box-shadow: var(--cp-shadow-card); }
+.mp-inv-ledger-card, .mp-insp-board-card, .mp-doc-card, .mp-detail-side { overflow: hidden; }
+.mp-trace-time, .wb-draft-group-meta .btn { margin-left: auto; }
+.mp-trace-foot, .sec-feedback-actions { gap: 8px; margin-top: 4px; }
+.mp-res-seg-row, .mp-rec-note, .mp-rec-card-head, .mp-tpl-seg-row, .mp-cost-params-head, .mp-cost-card-head, .sec-login-head { justify-content: space-between; gap: 10px; }
+.mp-res-detail-head, .mp-kb-hero-top { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.mp-res-detail-actions, .wb-draft-group-title, .wb-draft-group-meta, .wb-draft-card-top, .wb-banner-sibling-bar { flex-wrap: wrap; gap: 6px; }
+.mp-res-spec-cell, .mp-sc-list-main, .mp-cutplan-alert-body { gap: 2px; min-width: 0; }
+.mp-rec-kpi-grid, .mp-cost-kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.mp-tpl-pieces, .mp-tpl-size-pills, .sec-scope-badges, .wb-discard-chips { gap: 6px; }
+.mp-cost-param-field, .sc-slit-field, .dc-field, .dc-piece-meta, .mp-cutplan-field { gap: 4px; min-width: 0; }
+.mp-cost-params-actions, .wb-discard-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.mp-dlg-breadcrumb, .mp-cfg-group-title-wrap, .mp-sc-card-title-row { gap: 8px; min-width: 0; }
+.sc-ai-presets-wrap, .sc-ai-cloud-panel { padding: 12px 18px 16px; border-top: 1px solid var(--cp-divider); gap: 10px; }
+.sc-ai-preset-grid, .aihub-preset-row, .aihub-tool-list, .aihub-meta-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sc-ai-client-info, .aihub-redline-copy { gap: 4px; }
+.mp-garment-page, .mp-showcase-detail-page { background: var(--cp-bg); }
+.mp-garment-left .garment-help-text, .mp-cutplan-help-text { padding: 8px 14px 10px; line-height: 1.55; }
+.mp-garment-kpis, .mp-cutplan-size-row { border-bottom: 1px solid var(--cp-divider); }
+.mp-showcase-page, .mp-detail-v3 { height: 100%; overflow: hidden; background: var(--cp-bg); }
+.dc-sec, .aihub-step-block { padding-top: 10px; border-top: 1px solid var(--cp-divider); }
+.dc-grid-2, .mp-cutplan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.dc-fold-body, .mp-cutplan-advanced-body { padding: 8px 10px 10px; border-top: 1px solid var(--cp-divider); background: var(--cp-surface); }
+.dl-head, .dl-toolbar, .demand-ledger-nums, .mp-kb-hero-actions, .mp-kb-engine-pills, .mp-kb-card-badges { flex-wrap: wrap; }
+.sec-card, .aihub-card { padding: 16px 18px; gap: 12px; }
+.sec-form-two-col, .aihub-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.aihub-preset-head, .aihub-check-item, .aihub-tool-card-head, .aihub-draft-item, .mp-cutplan-section-title, .mp-cutplan-alert, .mp-cutplan-audit-strip { align-items: center; }
+.wb-draft-group-title, .wb-draft-group-meta, .wb-draft-card-top, .wb-draft-id { font-size: 12px; }
+.studio-2d-page.wb-v2 .wb-multi-summary-foot, .studio-2d-page.wb-v2 .wb-multi-scheme-meta { gap: 6px; }
+.wb-source-box .seg, .ts-accent-deck { width: 100%; }
+.mp-res-item-top .tag, .mp-cutplan-overview-card, .mp-cutplan-table-card { flex: none; }
+.cp-next-banner strong, .aihub-step-title, .studio-split .pane-h, .value-hero-title, .mp-inv-preview-card .inv-preview-id, .mp-insp-side-card .pane-h, .mp-res-detail-title, .mp-cfg-group-title, .mp-float-card > .pane-h, .mp-float-card .pane-h, .mp-cad-title, .studio-2d-page.wb-v2 .wb-multi-summary-head { color: var(--cp-ink); font-weight: 650; }
+.mp-code-badge, .mp-dlg-crumb-cur, .ts-tune-label, .mp-account-role-pill { color: var(--cp-ink-2); font-weight: 500; }
+.slit-both-toggle, .scheme-slot-stat, .mp-sc-list-spec, .mp-inv-preview-card .studio-canvas-hint, .mp-agg-chip, .sc-ai-preview-head, .ts-contrast-bar, .mp-cad-foot, .mp-detail-side .demo-note, .mp-cutplan-section-title, .studio-2d-page.wb-v2 .wb-multi-hint-card { color: var(--cp-ink-2); font-size: 11.5px; }
+.mp-tabs-more-menu, .mp-search-input, .slit-adv-fold, .mp-cad-card, .mp-sc-gallery-card, .mp-sc-list-table, .wb-demand-list, .mp-cfg-card, .ts-sandbox-rows, .dc-table-wrap, .mp-account-popover, .mp-kb-hero, .mp-kb-card { background: var(--cp-surface); border: 1px solid var(--cp-border); }
+.stage-stepper button.active, .scheme-slot-name, .wb-v2 .slit-card-name, .mp-inv-section-head, .mp-inv-roll-id, .mp-res-item-title, .ts-preset-name, .mp-cad-head, .mp-case-select, .dc-drop-title, .dc-piece-name, .studio-2d-page.wb-v2 .wb-multi-scheme-name { color: var(--cp-ink); font-weight: 600; }
+.mp-menu-hint, .mp-fam-sub, .sc-rail-group-label, .mp-cfg-sub-pill, .sc-ai-client-path, .ts-sandbox-kpi span, .sc-slit-field > small, .mp-float-card .sec, .mp-garment-left #garment-help .help-mark, .mp-sc-card-foot, .mp-about-label, .dc-drop-tpl-corner, .dc-sec-sub, .dc-fold-note, .aihub-draft-meta span, .mp-kb-kpi-cell small, .stage-stepper .stage-arrow, .wb-source-meta, .wb-row-dim, .wb-param-badge, .wb-v2 .slit-card-time, .studio-2d-page.wb-v2 .wb-multi-roll-opt-sub, .mp-inv-sub-meta, .mp-rec-name-sub, .mp-tpl-piece-more, .aihub-preset-desc, .mp-cutplan-section-sub { color: var(--cp-ink-3); font-size: 11px; }
+.mp-garment-left .garment-help-text, .mp-cutplan-help-text, .mp-inv-metrics-inline, .mp-doc-switch-label, .mp-rec-note, .mp-tpl-desc, .mp-cfg-notice-inline, .mp-status-text, .mp-garment-ref, #garment-reference.mp-garment-ref:not([hidden]), .mp-verify-summary, .mp-sc-card-note, .mp-detail-side .demo-steps, .mp-about-json, .dc-sec-title, .dc-group-bar, .dc-sample-banner, .mp-kb-takeaway, .mp-cutplan-audit-lead { color: var(--cp-ink-2); font-size: 12px; }
+.app.app-magpie .nav-group, .mp-day-col, .mp-link-btn, .inv-clear-chip, .sc-search-input, .mp-garment-right { background: transparent; border: 0; }
+.mp-filter-chip, .mp-scene-index, .dc-append-banner, .dc-piece-qty, .aihub-step-num, .mp-cutplan-ratio-hit, .mp-cutplan-empty-icon { background: var(--cp-accent-soft); color: var(--cp-accent-ink); }
+.mp-ghost-btn, .wb-overview-trigger, .wb-tiny-ghost, .sc-close-btn, .ts-sandbox-btn-sec, .dc-tpl-link, .mp-account-trigger { cursor: pointer; font-weight: 500; }
+.field, input.field, select.field, .mp-inv-preview-card .mp-inv-preview-head, dialog.settings-center-dialog .sc-head, dialog.mp-account-dialog .sc-head, .sc-step-input, .ts-hex-input, .ts-import-textarea, .dl-select, .sec-token-code { background: var(--cp-surface); color: var(--cp-ink); }
+.studio-center .ctool .vseg, .stage-stepper, .wb-source-box, .wb-row-thumb, .wb-param-card, .value-hero-panel, .mp-cfg-notice-inline, .mp-cfg-sub-pill, .sc-ai-client-card, .ts-import-panel, .aihub-token-box, .aihub-tool-group, .aihub-prompt-card, .aihub-draft-item, .mp-res-slit-card .slit-pattern-row, .mp-tpl-piece-chip, .mp-sc-view-toggle, .dc-fold, .sec-scope-option, .sec-audit-detail-pre { background: var(--cp-surface-subtle); border: 1px solid var(--cp-border); }
+.app.app-magpie .nav .mp-foot-action, .scheme-slot, .wb-edge-handle, .slit-breg-opt, .mp-inv-model-pill, .mp-inv-remnant-link, .mp-dark-btn, .mp-res-item, .sc-ai-preset-chip, .ts-preset-card, .mp-sc-pill, .dc-chip-btn, .dc-goal-btn, .dc-strict-check, .sec-checkbox-chip, .aihub-preset-btn, .studio-2d-page.wb-v2 .wb-multi-scheme-item { border: 1px solid var(--cp-border); cursor: pointer; }
+.app.app-magpie .nav a.mp-nav-brand, .slit-preset-row .field, .sc-ai-client-info, .aihub-redline-copy, .studio-split, .wb-row-info, .scheme-slots, .wb-solve-progress-name, .mp-inv-model-strip, .mp-res-split, .mp-res-item-sub, .sc-foot-mid, .mp-scene-title-wrap, .mp-account-popover-meta, .mp-kb-card-meta, .studio-2d-page.wb-v2 .wb-multi-roll-opt-body, .studio-2d-page.wb-v2 .wb-multi-scheme-name { flex: 1; min-width: 0; }
+.app.app-magpie .nav-group-trigger, .mp-engine-foot-btn, .mp-tab-close, .mp-seg-btn, .seg button, .wb-demand-prog-row, .scheme-del, .wb-algo-config-link, .wb-pane-collapse-btn, .mp-top-item, .spatial-seg, .sc-search-clear, .mp-accent-dot, .sc-search-hit-btn, .mp-account-rail-btn, .dc-del-btn { border: 0; cursor: pointer; }
+.value-hero-head, .mp-res-item-top, .mp-tpl-card-head, .mp-res-detail-head, .mp-kb-hero-top, .aihub-preset-head, .aihub-check-item, .aihub-tool-card-head, .aihub-draft-item, .mp-cutplan-section-title, .mp-cutplan-alert, .mp-cutplan-audit-strip, .mp-insp-board-head, .mp-doc-panel-head, .mp-doc-drawer-head, .mp-cfg-row, .sc-ai-presets-head, .dl-expand-head, .sec-perm-switch-item, .aihub-redline-banner, .mp-kb-idle-note, .mp-kb-headline, .mp-kb-card-foot, .wb-draft-drawer-head { display: flex; justify-content: space-between; }
+.app.app-magpie .mp-nav-label, .app.app-magpie .nav a .cnt, .mp-brand-home-hint, .mp-engine-foot-btn .mp-engine-label, .mp-tab-label, .mp-fam-sub, .mp-inv-roll-id, .mp-inv-loc-cell, .mp-code-badge.mp-inv-rem-id, .mp-inv-source-id, .mp-kpi-sub, .mp-top-id, .mp-diff-key, .inv-preview-id, .mp-dlg-crumb-cur, .ts-preset-name, .ts-preset-tag, .mp-sc-sub, .mp-cad-title, .mp-status-text, .mp-scene-sub, .mp-cad-sub, .aihub-check-item code, .wb-pin-bar-text, .wb-source-meta, .wb-sidebar-pin-text, .wb-row-name, .wb-row-dim, .scheme-slot-name, .wb-goal-pill, .wb-v2 .slit-card-err, .wb-solve-progress-name, .studio-right-foot-meta, .slit-breg-opt, .studio-2d-page.wb-v2 .wb-multi-roll-opt-sub, .studio-2d-page.wb-v2 .wb-multi-scheme-name, .studio-2d-page.wb-v2 .wb-multi-scheme-sub, .mp-res-item-sub, .mp-rec-kpi-val, .dc-file-pill, .dc-piece-name, .mp-account-name { overflow: hidden; white-space: nowrap; }
+.studio-2d-page.wb-v2 .wb-multi-summary-foot, .studio-2d-page.wb-v2 .wb-multi-scheme-meta, .wb-sim-status, .mp-day-count, .mp-res-item-metrics, .mp-account-popover-sub { color: var(--cp-ink-2); font-size: 11px; }
+.app.app-magpie .nav a .cnt, .tag, .mp-seg-count, .mp-inv-model-pill .mp-pill-meta, .wb-v2 .slit-card-timer, .wb-edge-handle::after, .sc-search-hit-cat { font-size: 11px; font-weight: 500; }
+.mp-seg, .seg, .wb-solve-progress, .mp-res-spec-grid, .mp-tpl-spec-bar, .mp-cfg-seg, .ts-color-trigger, .ts-tune-cell, .mp-about-block, .mp-about-json { background: var(--cp-surface-subtle); border-radius: var(--cp-radius-ctrl); }
+.box, .card, .mp-demand-card, .mp-inv-ledger-card, .mp-insp-track-card, .mp-insp-canvas-card, .mp-insp-board-card, .mp-doc-card, .mp-doc-panel, .mp-doc-drawer, .mp-empty-card, .mp-res-detail-card, .mp-res-cad-card, .mp-res-slit-card, .mp-rec-note, .mp-rec-table-card, .mp-rec-kpi-card, .craft-disclosure-panel, .mp-insp-side-card, .mp-res-bind-card, .mp-tpl-card, .mp-float-card, .mp-sc-empty, .dc-pane, .dl-card, .dl-expand-inner, .sec-login-frame, .mp-cutplan-alert { background: var(--cp-surface); border-radius: var(--cp-radius-card); }
+.mp-garment-left .garment-help-text, .mp-cutplan-help-text, .studio-split .sec, .mp-inv-model-bar, .mp-inv-section-head, .mp-insp-feedbar, .mp-insp-side-card .sec, .mp-cfg-group-head, .mp-float-card .sec, .mp-style-pills, .mp-garment-ref, #garment-reference.mp-garment-ref:not([hidden]), .mp-detail-side-head, .mp-detail-side #demo-result .metric, .dc-group-bar, .dl-expand-head { background: var(--cp-surface-subtle); border-bottom: 1px solid var(--cp-divider); }
+.studio-right > .pane-b, .mp-detail-side-body, .sc-form, .mp-cutplan-split, .mp-inv-ledger-body, .mp-insp-workspace, .mp-insp-empty-wrap, .inv-canvas-box, .mp-res-body-pad, .mp-res-list-scroll, dialog.settings-center-dialog .sc-body, dialog.mp-account-dialog .mp-account-body, dialog.settings-center-dialog .sc-panel-inner, dialog.mp-account-dialog .mp-account-scroll, .mp-garment-split, .mp-garment-results-card .garment-results.mp-garment-results-scroll, .mp-detail-split, .dc-split, .dl-page, .dl-card, .dl-table-scroll, .mp-kb-shell, .mp-cutplan-root { flex: 1; min-height: 0; }
+.wb-pin-bar, .wb-confirm-banner, .wb-next-card, .mp-cost-alert-plan, .sc-ai-banner, .ts-sandbox-btn-sec, .dc-cell-in, .dc-strict-check, .sec-feedback, .mp-account-trigger, .studio-2d-page.wb-v2 .wb-multi-roll-opt-top { color: var(--cp-ink); font-size: 12px; }
+.mp-nav-head, .app.app-magpie .nav a.mp-nav-brand, .app.app-magpie .nav-group-trigger, .mp-tabs-region, .slit-preset-row, .mp-engine-foot-btn, .app.app-magpie .main > .mp-global-topbar, .mp-menu-item, .mp-page-head, .mp-filter-toolbar, .mp-fam-title-row, .cp-next-banner, .mp-inv-head-row, .mp-inv-product-strip, .mp-doc-subbar, .mp-doc-foot, .mp-inv-filter-row, .mp-inv-notice, .mp-inv-product-identity, .mp-inv-section-head, .mp-trace-top, .mp-inv-metrics-inline, .mp-insp-head.inspection-head, .mp-insp-feedbar, .roll-spatial-legend, .mp-inv-model-bar, .mp-inv-model-strip, .mp-inv-lineage-cell, .mp-inv-preview-card .mp-inv-preview-head, .mp-insp-void-row, .spatial-seg, .mp-res-seg-row, .mp-rec-note, .mp-rec-card-head, .mp-tpl-seg-row, .mp-cost-params-head, .mp-cost-card-head, .mp-res-item-code-row, .mp-res-item-metrics, .mp-res-detail-title-row, .mp-res-export-bar, .mp-res-bind-head, .mp-res-bind-controls, .mp-tpl-spec-bar, .mp-tpl-card-actions, .mp-cost-alert-top, dialog.settings-center-dialog .sc-head, dialog.mp-account-dialog .sc-head, .mp-cfg-group-head, .sc-search-hit-btn, .mp-profile-hero-row, .sc-alert-row, .sc-foot, .sc-ai-preset-top, .sc-ai-client-main, .sc-ai-preview-head, .ts-preset-thumb-card, .ts-preset-title-row, .ts-accent-top, .ts-tune-cell, .ts-sandbox-top, .ts-sandbox-row, .ts-actions-bar, .sc-tab, .mp-account-rail-btn, .mp-profile-hero-left, .mp-profile-hero-name, .sc-ai-client-title-row, .ts-sandbox-controls, .ts-contrast-bar, .mp-sc-topbar, .mp-cad-head, .mp-sc-pill-bar, .mp-cad-foot, .mp-action-foot, .mp-garment-ref, #garment-reference.mp-garment-ref:not([hidden]), .mp-sc-filter-bar, .mp-sc-card-title-row, .mp-sc-card-foot, .mp-sc-section-head, .mp-sc-card-preview, .dc-top-head, .dc-sec-head, .dc-append-banner, .dc-result-head, .dc-result-foot, .dc-width-quick-row, .dc-sample-banner, .dc-gallery-head, .dc-piece-meta, .dc-piece-dim, .dc-drop-foot, .dc-width-chips, .dc-result-title, .dc-group-bar, .dc-piece-svg-wrap, .dc-strict-check, .sec-login-brand, .sec-login-head, .sec-card-head, .mp-account-popover-head, .mp-account-popover-title, .sec-filter-bar, .sec-role-pills, .sec-perm-pills, .sec-checkbox-chip, .wb-pin-bar, .scheme-strip, .wb-draft-banner, .wb-leftover-banner, .studio-top-bar, .studio-canvas-inputs, .wb-v2 .slit-card-meta, .studio-split .pane-h, .wb-sidebar-pin-bar, .scheme-slots, .wb-width-probe, .wb-v2 .slit-card-head, .wb-confirm-head, .wb-summary-top, .wb-list-toolbar, .wb-param-head, .wb-field-inline, .wb-right-section-head, .studio-right-foot-meta, .wb-sim-bar, .wb-row-main, .wb-input-unit, .wb-solve-progress-row, .wb-draft-batch-filter-chip, .wb-draft-error-box, .wb-draft-load-more, .wb-draft-group-title, .wb-draft-group-meta, .wb-draft-card-top, .wb-banner-sibling-bar, .wb-draft-card-actions, .studio-2d-page.wb-v2 .wb-multi-roll-head, .studio-2d-page.wb-v2 .wb-multi-summary-foot, .studio-2d-page.wb-v2 .wb-multi-scheme-meta, .studio-2d-page.wb-v2 .wb-multi-hint-row, .studio-2d-page.wb-v2 .wb-multi-roll-opt-top, .studio-2d-page.wb-v2 .wb-multi-summary-head, .studio-2d-page.wb-v2 .wb-multi-scheme-top, .dl-head, .dl-toolbar, .demand-ledger-nums, .mp-kb-hero-actions, .mp-kb-engine-pills, .mp-kb-card-badges, .aihub-status-strip, .aihub-redline-actions, .aihub-step-title, .mp-cutplan-audit-chips { align-items: center; display: flex; }
+.mp-brand-home-hint, .wb-pin-dot, .wb-row-pin-tag, .wb-row-alloc-pill, .sc-search-clear, .sc-tab-pill, .ts-preset-check, .mp-garment-left #garment-help .help-mark, .mp-scene-count, .mp-cc3-feature, .mp-lab-ver-badge, .dc-fold-badge, .mp-account-avatar, .aihub-step-num, .mp-cutplan-help .help-mark { border-radius: 999px; flex: none; }
+.mp-tpl-piece-meta span, .ts-preset-tag, .dc-piece-dim, .mp-kb-throughput-cell small, .studio-2d-page.wb-v2 .wb-multi-scheme-sub, .wb-v2 .ctool-nudge-hint, .mp-insp-track-label, .mp-day-label, .dc-strict-hint, .mp-account-popover-exp { color: var(--cp-ink-3); font-size: 10.5px; }
+.studio-split .pane-h, .studio-center .ctool, .mp-inv-product-strip, .mp-insp-head.inspection-head, .mp-insp-side-card .pane-h, .mp-rec-card-head, .mp-cost-card-head, .mp-sc-topbar, .mp-float-card > .pane-h, .mp-float-card .pane-h, .mp-cad-head, .mp-sc-header-v2 { background: var(--cp-surface); border-bottom: 1px solid var(--cp-divider); }
+.mp-inv-model-bar-label, .mp-inv-section-hint, .mp-insp-side-foot, .mp-insp-void-note, .mp-kpi-sub, .mp-doc-drawer-kicker, .mp-doc-drawer-meta, .mp-trace-time, .mp-trace-foot, .mp-inv-metric-item span, .mp-res-item-sub, .mp-res-export-label, .mp-rec-kpi-sub, .mp-tpl-spec-bar, .mp-cost-kpi-sub, .mp-cost-alert-meta, .mp-float-card .pane-h .sub, .mp-scene-count, .mp-sc-list-pieces, .mp-cad-sub, .dc-drop-hint, .dc-gallery-head, .dc-dim-hint, .wb-list-toolbar, .wb-right-section-head, .wb-v2 .slit-card-meta, .studio-right-foot-meta, .mp-cfg-row-desc, .sc-step-unit, .mp-kb-card-scale, .mp-kb-idle-note, .studio-2d-page.wb-v2 .wb-multi-roll-empty { color: var(--cp-ink-3); font-size: 11.5px; }
+.mp-trace-foot, .sec-feedback-actions, .mp-tpl-pieces, .mp-tpl-size-pills, .sec-scope-badges, .wb-discard-chips, .cluster-quick-sizes, .mp-cost-params-title, .mp-style-pills, .mp-scene-title-wrap, .dl-title-block, .aihub-tool-meta, .wb-draft-filter-bar, .wb-draft-card-meta, .studio-2d-page.wb-v2 .wb-multi-guard-chips { display: flex; flex-wrap: wrap; }
+.sc-ai-preset-grid, .aihub-preset-row, .aihub-tool-list, .aihub-meta-pairs, .wb-overview-kpis, .craft-disclosure-panel, .mp-top-item, .mp-res-spec-grid, .ts-preset-grid, .sec-role-item, .sec-scope-grid, .mp-kb-throughput-row, .wb-discard-meta { display: grid; gap: 8px; }
+.scheme-slot, .wb-sim-bar, .mp-inv-model-bar, .mp-inv-preview-card .mp-inv-preview-head, .mp-cfg-group-action, .mp-cfg-row-ctrl, .mp-float-card > .pane-h, .mp-float-card .pane-h, .mp-cad-foot, .mp-action-foot, .mp-sc-card-foot, .dc-group-bar, .dl-toolbar { flex: none; gap: 8px; }
+.mp-tab-link, .wb-floating-right-fab, .mp-inv-model-pill, .sc-ai-preset-top, .mp-cad-head, .mp-sc-pill, .sec-checkbox-chip, .aihub-preset-head, .studio-2d-page.wb-v2 .wb-multi-summary-head { font-size: 12px; gap: 6px; }
+.mp-brand-mark, .app.app-magpie .nav .nav-sublist a .mp-nav-ico, .app.app-magpie .nav .mp-foot-action, .mp-topbar-nav-toggle, .mp-tab-ico, .mp-tab-close, .mp-tabs-more-btn, .mp-tab-item, .mp-tab-link, .mp-ghost-btn, .mp-seg, .seg, .mp-seg-btn, .seg button, .mp-code-badge, .mp-search-wrap, .mp-toolbar-actions, .slit-both-toggle, .mp-brand-home-hint, .mp-inv-filter-controls, .mp-inv-model-pill, .mp-inv-row-actions, .mp-inv-remnant-link, .mp-dark-pill-tag, .mp-dark-btn, .mp-inv-preview-card .ctool-group, .mp-insp-feed-group, .mp-doc-switch-label, .mp-res-pill, .mp-res-detail-actions, .mp-modal-switch-row, .mp-tpl-title-wrap, .mp-tpl-head-right, .mp-tpl-piece-chip, .mp-tpl-piece-more, .mp-tpl-size-pill, .sc-brand-mark, .sc-head-right, .sc-close-btn, .mp-dlg-breadcrumb, .sc-search-box, .sc-search-clear, .sc-tab-ico, .mp-cfg-group-title-wrap, .mp-cfg-group-action, .mp-cfg-row-label, .mp-cfg-row-ctrl, .mp-cfg-seg, .mp-accent-dots, .mp-cfg-notice-inline, .sc-status-pill, .sc-token-preview, .sc-ai-inline-actions, .ts-picker-group, .ts-color-trigger, .ts-sandbox-badges, .ts-actions-right, .sc-dev-badge, .sc-state-chip, .sc-stepper, .sc-dirty-pill, .sc-foot-actions, .ts-contrast-item, .ts-grade-pill, .ts-sandbox-badge, .settings-unit-input, .mp-cad-btn, .mp-sc-quick-actions, .mp-sc-pill, .mp-sc-filter-right, .mp-sc-view-toggle, .mp-scene-index, .mp-sc-card-badges, .mp-sc-list-tail, .mp-case-switcher, .mp-step-btn, .dc-top-links, .dc-file-pill, .dc-drop-tpl-corner, .dc-drop-ico, .dc-stat-pill, .dc-del-btn, .dc-foot-left, .dc-foot-right, .dc-req-badge, .sec-table-actions, .mp-account-trigger, .mp-account-avatar, .sec-super-badge, .sec-perm-pill, .mp-cutplan-size-actions, .mp-cutplan-row-del, .mp-cutplan-ratio-hit, .mp-cutplan-empty-icon, .mp-cutplan-empty-meta, .mp-cutplan-alert-actions, .mp-cutplan-audit-lead, .mp-cutplan-audit-chip, .mp-cutplan-card-actions, .stage-stepper, .wb-sim-controls, .slit-hero-badges, .wb-list-toolbar-actions, .wb-row-thumb, .scheme-del, .wb-v2 .slit-empty-meta, .wb-pane-collapse-btn, .wb-edge-handle, .wb-row-dim, .wb-row-pin-tag, .wb-row-alloc-pill, .wb-row-count, .scheme-slot, .wb-v2 .slit-card-timer, .wb-focus-btn, .wb-sim-speeds, .slit-breg-pill, .wb-floating-right-fab, .studio-2d-page.wb-v2 .wb-multi-controls, .studio-2d-page.wb-v2 .wb-multi-check, .studio-2d-page.wb-v2 .wb-multi-roll-head-actions, .dl-toolbar-right, .aihub-step-num, .mp-kb-engine-pill, .mp-kb-delta-badge, .wb-draft-inbox-trigger, .wb-draft-count-badge { align-items: center; display: inline-flex; }
+.wb-row-pin-tag, .wb-row-alloc-pill, .slit-breg-pill, .wb-floating-right-fab, .mp-inv-model-bar-label, .mp-dark-pill-tag, .mp-res-export-label, .mp-lab-ver-badge, .sec-perm-pill { font-weight: 600; white-space: nowrap; }

@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import '../styles/security-views.css';
+import { SvgIcon } from '../components/ui/LayoutIcons';
+import { IndustryPresetGrid } from '../components/ui/PagePrimitives';
+import { runBusyTask } from '../utils/asyncActions';
+import { copyToClipboard } from '../utils/domHooks';
 import { toast } from '../lib/core/util.js';
 import {
   AuthSession,
@@ -135,82 +139,51 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setErrorMsg('');
   };
 
-  const handleCopyAuthCmd = async () => {
-    const cmd = 'powershell -ExecutionPolicy Bypass -File scripts/start-enterprise-auth.ps1';
-    try {
-      await navigator.clipboard.writeText(cmd);
-      toast('已复制企业认证启动命令');
-    } catch {
-      toast('自动复制失败，请手动复制');
-    }
-  };
+  const handleCopyAuthCmd = () =>
+    copyToClipboard('powershell -ExecutionPolicy Bypass -File scripts/start-enterprise-auth.ps1', '已复制企业认证启动命令', toast);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runAuthSubmit = (fallbackErr: string, fn: () => Promise<void>) => {
     if (submitting) return;
     setErrorMsg('');
-    setSubmitting(true);
-    try {
+    return runBusyTask(setSubmitting, fn, (msg) => setErrorMsg(msg), fallbackErr);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runAuthSubmit('登录验证未通过，请核对账号与密码后重试', async () => {
       const res = await loginWithCredentials(username, password);
       setPassword('');
       const isDemoUser = String(res.role || '').toUpperCase() === 'DEMO';
       onAuthenticated(toAuthSessionFromLogin(res));
       window.location.replace(isDemoUser ? '#/overview' : targetHash);
-    } catch (err: any) {
-      setErrorMsg(err?.message || '登录验证未通过，请核对账号与密码后重试');
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const handleRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
-    setErrorMsg('');
-    setSubmitting(true);
-    try {
+    void runAuthSubmit('创建企业工作区失败，请核对信息后重试', async () => {
       const res = await registerTenantWorkspace({
-        tenantName,
-        industryPackId,
-        username: regUsername,
-        displayName: regDisplayName,
-        password: regPassword
+        tenantName, industryPackId, username: regUsername, displayName: regDisplayName, password: regPassword
       });
       setRegPassword('');
       onAuthenticated(toAuthSessionFromLogin(res));
       window.location.replace('#/workbench');
-    } catch (err: any) {
-      setErrorMsg(err?.message || '创建企业工作区失败，请核对信息后重试');
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
-  const handleAcceptInviteSubmit = async (e: React.FormEvent) => {
+  const handleAcceptInviteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || !activeInviteCode) return;
-    setErrorMsg('');
-    setSubmitting(true);
-    try {
+    if (!activeInviteCode) return;
+    void runAuthSubmit('接受工作区邀请失败，请核对信息后重试', async () => {
       const isExistingUser = Boolean(auth.authenticated && !auth.isGuest);
       const res = await acceptTenantInvite(
         activeInviteCode,
-        isExistingUser
-          ? {}
-          : {
-              username: inviteUsername,
-              displayName: inviteDisplayName,
-              password: invitePassword
-            }
+        isExistingUser ? {} : { username: inviteUsername, displayName: inviteDisplayName, password: invitePassword }
       );
       setInvitePassword('');
       onAuthenticated(toAuthSessionFromLogin(res, isExistingUser ? auth : undefined));
       window.location.replace('#/workbench');
-    } catch (err: any) {
-      setErrorMsg(err?.message || '接受工作区邀请失败，请核对信息后重试');
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
   const handleExitInviteFlow = () => {
@@ -221,48 +194,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleGuestLogin = async () => {
-    if (submitting) return;
-    setErrorMsg('');
-    setSubmitting(true);
-    try {
+  const handleGuestLogin = () =>
+    runAuthSubmit('进入游客模式失败，请稍后重试', async () => {
       if (!auth.enabled) {
         setLocalGuestMode(true);
         onAuthenticated({
-          enabled: false,
-          authenticated: true,
-          username: 'guest',
-          displayName: '游客',
-          role: 'DEMO',
-          roles: ['DEMO'],
-          actorType: 'USER',
-          agentId: null,
-          scopes: [],
-          isGuest: true
+          enabled: false, authenticated: true, username: 'guest', displayName: '游客',
+          role: 'DEMO', roles: ['DEMO'], actorType: 'USER', agentId: null, scopes: [], isGuest: true
         });
       } else {
         const res = await loginAsGuest();
         onAuthenticated({
-          enabled: true,
-          authenticated: true,
-          username: res.username,
-          displayName: res.displayName || '游客',
-          role: res.role || 'DEMO',
-          roles: [res.role || 'DEMO'],
-          actorType: 'USER',
-          agentId: null,
-          scopes: [],
-          expiresAt: res.expiresAt,
-          isGuest: true
+          enabled: true, authenticated: true, username: res.username, displayName: res.displayName || '游客',
+          role: res.role || 'DEMO', roles: [res.role || 'DEMO'], actorType: 'USER', agentId: null, scopes: [],
+          expiresAt: res.expiresAt, isGuest: true
         });
       }
       window.location.replace('#/overview');
-    } catch (err: any) {
-      setErrorMsg(err?.message || '进入游客模式失败，请稍后重试');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    });
 
   return (
     <div className="sec-login-shell">
@@ -270,12 +219,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <aside className="sec-login-aside" aria-label="系统角色与安全说明">
           <div className="sec-login-brand">
             <span className="mp-brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="14" height="14">
-                <path
-                  d="M3 3h4v4H3V3Zm6 0h4v3H9V3ZM9 7.8h4V13H9V7.8ZM3 8.8h4V13H3V8.8Z"
-                  fill="currentColor"
-                />
-              </svg>
+              <SvgIcon><path d="M3 3h4v4H3V3Zm6 0h4v3H9V3ZM9 7.8h4V13H9V7.8ZM3 8.8h4V13H3V8.8Z" fill="currentColor" stroke="none" /></SvgIcon>
             </span>
             <div>
               <h1>CutPlan 工业排产与裁切工作台</h1>
@@ -665,25 +609,12 @@ CUTDEMO_AUTH_ENABLED=true CUTDEMO_AUTH_SECRET=<随机密钥>`}
 
                   <div className="sec-field-group">
                     <label>默认行业工艺预设</label>
-                    <div className="sec-industry-grid" role="radiogroup" aria-label="选择行业工艺预设">
-                      {INDUSTRY_PRESET_OPTIONS.map((opt) => {
-                        const active = industryPackId === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            className={`sec-industry-chip ${active ? 'is-active' : ''}`}
-                            data-testid={`register-industry-${opt.id}`}
-                            onClick={() => setIndustryPackId(opt.id)}
-                          >
-                            <strong>{opt.label}</strong>
-                            <span>{opt.subtitle}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <IndustryPresetGrid
+                      options={INDUSTRY_PRESET_OPTIONS}
+                      value={industryPackId}
+                      onChange={(v) => setIndustryPackId(v as IndustryPackPresetId)}
+                      testIdPrefix="register-industry"
+                    />
                   </div>
 
                   <div className="sec-form-two-col">

@@ -1,5 +1,4 @@
 import React from 'react';
-import { SHOWCASE_CASES } from '../lib/model/showcase.js';
 import { useStudioSettings } from '../store/selectors';
 import type { OverviewSceneId } from '../store/overviewSceneSettings';
 import { AuthSession, LOCAL_FALLBACK_SESSION } from '../utils/authClient';
@@ -7,7 +6,6 @@ import { isDemoShowcaseSession } from '../utils/rbacPermissions';
 import type { OverviewHealthInput } from './overview/overviewDashboardUtils';
 import { CutPlanBrandShowcase } from './overview/CutPlanBrandShowcase';
 import '../styles/theme-brand-showcase.css';
-import '../styles/theme-brand-keyframes.css';
 
 export interface OverviewDashboardPageProps {
   auth?: AuthSession;
@@ -28,7 +26,7 @@ export const OverviewDashboardPage: React.FC<OverviewDashboardPageProps> = ({
   return (
     <CutPlanBrandShowcase
       demoOnly={isDemoShowcaseSession(auth)}
-      totalCaseCount={SHOWCASE_CASES.length}
+      totalCaseCount={45}
       visibleScenes={visibleScenes ?? settings.overviewVisibleScenes}
       defaultSceneId={defaultSceneId ?? settings.overviewDefaultScene}
     />

@@ -2,6 +2,7 @@ import React from 'react';
 import { fmtN, shortId } from '../../lib/core/util.js';
 import { DISPOSITIONS, effectivePieceResults, receiptSummary, reviewablePieces } from '../../lib/model/quality.js';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { DataTable } from '../../components/ui/PagePrimitives';
 import { RoleGuardedButton } from '../../components/RoleGuardedAction';
 import type { AuthSession } from '../../utils/authClient';
 import {
@@ -244,85 +245,65 @@ export const ReconciliationQualityTab: React.FC<ReconciliationQualityTabProps> =
                             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--cp-ink-2)' }}>
                               历史复检处置记录（保留不可变审计痕迹，未撤销处置可执行受控撤销）
                             </div>
-                            <table className="t">
-                              <thead>
-                                <tr>
-                                  <th>处置编号</th>
-                                  <th>裁片</th>
-                                  <th>方式</th>
-                                  <th>检验人</th>
-                                  <th>原因</th>
-                                  <th>派生料头</th>
-                                  <th>状态</th>
-                                  <th style={{ textAlign: 'right' }}>受控操作</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {dispositions.map((d: any, idx: number) => {
-                                  const info = readDispositionFields(d, idx);
-                                  const dispId = info.id;
-                                  const revoked = info.revoked;
-                                  const dispLabel =
-                                    (DISPOSITIONS as Record<string, string>)[info.disposition] ||
-                                    info.disposition ||
-                                    '复检处置';
-                                  return (
-                                    <tr
-                                      key={dispId}
-                                      style={revoked ? { opacity: 0.65, textDecoration: 'line-through' } : undefined}
-                                    >
-                                      <td>
-                                        <CodeBadge title={dispId}>{shortId(dispId)}</CodeBadge>
-                                      </td>
-                                      <td className="num">#{info.pieceId ?? '—'}</td>
-                                      <td>
-                                        <span className="tag warn">{dispLabel}</span>
-                                      </td>
-                                      <td>{info.inspector || '—'}</td>
-                                      <td>{info.reason || '—'}</td>
-                                      <td className="num">{info.remnantId || '—'}</td>
-                                      <td>
-                                        <span className={`tag ${revoked ? '' : 'ok'}`}>
-                                          {revoked ? '已撤销' : '生效中'}
-                                        </span>
-                                      </td>
-                                      <td style={{ textAlign: 'right' }}>
-                                        {!revoked && (d.id || d.dispositionId) ? (
-                                          <RoleGuardedButton
-                                            type="button"
-                                            className="btn sm"
-                                            auth={auth}
-                                            capability="QUALITY_WRITE"
-                                            style={{ color: 'var(--err, #b91c1c)' }}
-                                            onClick={() =>
-                                                onOpenRevokeDraft({
-                                                  reportId: row.reportId,
-                                                  taskName: row.taskName,
-                                                  dispositionId: String(d.id || d.dispositionId),
-                                                  pieceId: info.pieceId,
-                                                  dispositionLabel: dispLabel,
-                                                  inspector: info.inspector,
-                                                  origReason: info.reason,
-                                                  operator: '',
-                                                  reason: ''
-                                                })
-                                              }
-                                            >
-                                              撤销处置
-                                            </RoleGuardedButton>
-                                        ) : (
-                                          <span className="muted" style={{ fontSize: 11.5 }}>
-                                            {info.revokedReason
-                                              ? `${info.revokedBy ? `${info.revokedBy} · ` : ''}${info.revokedReason}`
-                                              : '—'}
-                                          </span>
-                                        )}
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
+                            <DataTable<any>
+                              rows={dispositions}
+                              rowKey={(d, idx) => readDispositionFields(d, idx).id}
+                              rowClassName={(d, idx) => (readDispositionFields(d, idx).revoked ? 'is-revoked-disp' : undefined)}
+                              columns={[
+                                { key: 'id', header: '处置编号', render: (d, idx) => { const id = readDispositionFields(d, idx).id; return <CodeBadge title={id}>{shortId(id)}</CodeBadge>; } },
+                                { key: 'piece', header: '裁片', className: 'num', render: (d, idx) => `#${readDispositionFields(d, idx).pieceId ?? '—'}` },
+                                {
+                                  key: 'way',
+                                  header: '方式',
+                                  render: (d, idx) => {
+                                    const info = readDispositionFields(d, idx);
+                                    return <span className="tag warn">{(DISPOSITIONS as Record<string, string>)[info.disposition] || info.disposition || '复检处置'}</span>;
+                                  }
+                                },
+                                { key: 'insp', header: '检验人', render: (d, idx) => readDispositionFields(d, idx).inspector || '—' },
+                                { key: 'reason', header: '原因', render: (d, idx) => readDispositionFields(d, idx).reason || '—' },
+                                { key: 'rem', header: '派生料头', className: 'num', render: (d, idx) => readDispositionFields(d, idx).remnantId || '—' },
+                                { key: 'st', header: '状态', render: (d, idx) => { const rev = readDispositionFields(d, idx).revoked; return <span className={`tag ${rev ? '' : 'ok'}`}>{rev ? '已撤销' : '生效中'}</span>; } },
+                                {
+                                  key: 'op',
+                                  header: '受控操作',
+                                  headerClassName: 'r',
+                                  className: 'r',
+                                  render: (d, idx) => {
+                                    const info = readDispositionFields(d, idx);
+                                    const dispLabel = (DISPOSITIONS as Record<string, string>)[info.disposition] || info.disposition || '复检处置';
+                                    return !info.revoked && (d.id || d.dispositionId) ? (
+                                      <RoleGuardedButton
+                                        type="button"
+                                        className="btn sm"
+                                        auth={auth}
+                                        capability="QUALITY_WRITE"
+                                        style={{ color: 'var(--err, #b91c1c)' }}
+                                        onClick={() =>
+                                          onOpenRevokeDraft({
+                                            reportId: row.reportId,
+                                            taskName: row.taskName,
+                                            dispositionId: String(d.id || d.dispositionId),
+                                            pieceId: info.pieceId,
+                                            dispositionLabel: dispLabel,
+                                            inspector: info.inspector,
+                                            origReason: info.reason,
+                                            operator: '',
+                                            reason: ''
+                                          })
+                                        }
+                                      >
+                                        撤销处置
+                                      </RoleGuardedButton>
+                                    ) : (
+                                      <span className="muted" style={{ fontSize: 11.5 }}>
+                                        {info.revokedReason ? `${info.revokedBy ? `${info.revokedBy} · ` : ''}${info.revokedReason}` : '—'}
+                                      </span>
+                                    );
+                                  }
+                                }
+                              ]}
+                            />
                           </td>
                         </tr>
                       )}

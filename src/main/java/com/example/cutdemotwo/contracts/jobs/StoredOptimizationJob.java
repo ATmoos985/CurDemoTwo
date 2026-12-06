@@ -1,9 +1,9 @@
 package com.example.cutdemotwo.contracts.jobs;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -19,8 +19,6 @@ public record StoredOptimizationJob(
         @JsonInclude(JsonInclude.Include.NON_NULL) WorkbenchJobSource workbenchSource,
         @JsonInclude(JsonInclude.Include.NON_NULL) String tenantId
 ) {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-
     public StoredOptimizationJob {
         if (tenantId != null) {
             tenantId = TenantContext.normalizeTenantId(tenantId);
@@ -47,7 +45,8 @@ public record StoredOptimizationJob(
 
     public static String inputHash(OptimizationRequest input) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(input)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(JsonMapperSupport.DEFAULT.writeValueAsBytes(input)));
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }

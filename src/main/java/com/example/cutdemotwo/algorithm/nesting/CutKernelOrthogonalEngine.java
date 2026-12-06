@@ -177,75 +177,24 @@ public class CutKernelOrthogonalEngine implements ICutSolverEngine {
             long initialNativeBudgetMs,
             boolean streamIncumbents
     ) throws IOException {
-        long acquireWaitMs = Math.max(2000L, Math.min(30_000L, timeLimitSeconds * 2000L));
-        int poolLimit = CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
-
-        if (daemonEnabled && daemonPool != null) {
-            try {
-                return daemonPool.execute(
-                        new CutKernelDaemonPool.DaemonRequest(
-                                CutKernelDaemonPool.KernelKind.GUILLOTINE,
-                                solverPath, memoryLimitMb, poolLimit, acquireWaitMs,
-                                "", initialNativeBudgetMs, streamIncumbents),
-                        remainingMs -> {
-                            try {
-                                int threads = CutKernelGuillotineEngine.resolveThreads(
-                                        Math.max(1, CutKernelGuillotineEngine.activeProcessCount()));
-                                return jsonBuilder.build(threads, remainingMs);
-                            } catch (IOException e) {
-                                throw new java.io.UncheckedIOException(e);
-                            }
-                        },
-                        streamIncumbents ? IncumbentStreamContext.current() : null);
-            } catch (java.io.UncheckedIOException ioWrap) {
-                throw ioWrap.getCause();
-            } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
-                log.warn("cutkernel-orthogonal 常驻进程池回退至 -i/-o 运行路径：{}", fallback.getMessage());
-            } catch (CancellationException cancelled) {
-                throw cancelled;
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                throw new IOException("自主正交内核执行异常: " + e.getMessage(), e);
-            }
-        }
-
-        Semaphore semaphore = CutKernelGuillotineEngine.resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
-        if (!CutKernelGuillotineEngine.acquirePermit(semaphore, acquireWaitMs)) {
-            throw new IOException("自主正交内核并发队列繁忙，等待超时；请稍后重试");
-        }
-        int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
-        Path tmpDir = null;
         try {
-            tmpDir = Files.createTempDirectory("ck_orthogonal_");
-            Path solverLog = tmpDir.resolve("solver.log");
-            Path inputFile = tmpDir.resolve("input.json");
-            Path outputFile = tmpDir.resolve("output.json");
-            int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
-            Files.writeString(inputFile, jsonBuilder.build(threads, initialNativeBudgetMs), StandardCharsets.UTF_8);
-
-            ProcessBuilder pb = new ProcessBuilder(CutKernelGuillotineEngine.buildNativeCommand(
-                    solverPath, inputFile, outputFile, memoryLimitMb, System.getProperty("os.name", "")));
-            pb.redirectErrorStream(true);
-            pb.redirectOutput(solverLog.toFile());
-
-            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(
-                    pb, (timeLimitSeconds + 5L) * 1000L, IsolatedProcessRunner.DEFAULT_POLL_MILLIS, true);
-            if (run.timedOut()) {
-                throw new IOException("自主正交内核求解超过时限，已终止；库存未变更");
-            }
-            if (run.exitCode() != 0 || !Files.isRegularFile(outputFile) || Files.size(outputFile) == 0L) {
-                throw new IOException("自主正交内核退出码 " + run.exitCode() + "，未生成有效输出");
-            }
-            return Files.readString(outputFile, StandardCharsets.UTF_8);
-        } catch (IOException ioe) {
-            throw ioe;
-        } catch (Exception ex) {
-            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
-            throw new IOException("自主正交内核执行异常: " + ex.getMessage(), ex);
-        } finally {
-            CutKernelGuillotineEngine.decrementActiveProcesses();
-            semaphore.release();
-            IsolatedProcessRunner.deleteTempDirectory(tmpDir);
+            return CutKernelGuillotineEngine.executeNativeJson(
+                    CutKernelDaemonPool.KernelKind.GUILLOTINE,
+                    solverPath,
+                    memoryLimitMb,
+                    maxConcurrentProcesses,
+                    daemonEnabled,
+                    daemonPool,
+                    permitPoolRef,
+                    "cutkernel-orthogonal",
+                    "ck_orthogonal_",
+                    "自主正交内核",
+                    jsonBuilder,
+                    timeLimitSeconds,
+                    initialNativeBudgetMs,
+                    streamIncumbents);
+        } catch (CutKernelGuillotineEngine.NativeExecException execErr) {
+            throw new IOException(execErr.getMessage(), execErr);
         }
     }
 

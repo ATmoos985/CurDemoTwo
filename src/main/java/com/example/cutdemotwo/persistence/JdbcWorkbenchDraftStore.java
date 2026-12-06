@@ -1,13 +1,12 @@
 package com.example.cutdemotwo.persistence;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchSchemeDraft;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
 import java.time.Instant;
@@ -27,19 +26,13 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
-    private final JsonMapper json = JsonMapper.builder().build();
 
     public JdbcWorkbenchDraftStore(DataSource source) {
-        Objects.requireNonNull(source, "数据源不能为空");
-        this.jdbc = new JdbcTemplate(source);
-        String product = jdbc.execute(
-                (org.springframework.jdbc.core.ConnectionCallback<String>) conn -> conn.getMetaData().getDatabaseProductName()
+        JdbcStoreSupport.DbHandle db = JdbcStoreSupport.init(
+                source, "工作台草案数据库存储仅支持 MySQL 与兼容测试 H2，当前驱动：", 5
         );
-        if (!"MySQL".equals(product) && !"H2".equals(product)) {
-            throw new IllegalArgumentException("工作台草案数据库存储仅支持 MySQL 与兼容测试 H2，当前驱动：" + product);
-        }
-        this.transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
-        this.transaction.setTimeout(5);
+        this.jdbc = db.jdbc();
+        this.transaction = db.tx();
     }
 
     @Override
@@ -67,7 +60,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
 
     private WorkbenchSchemeDraft upsertLocked(WorkbenchSchemeDraft draft) {
         String tenantId = TenantContext.currentTenantId();
-        String payload = json.writeValueAsString(draft);
+        String payload = JsonMapperSupport.DEFAULT.writeValueAsString(draft);
         long issuedMs = parseEpochMillis(draft.issuedAt(), System.currentTimeMillis());
         long expiresMs = parseEpochMillis(draft.expiresAt(), issuedMs + Math.max(0L, draft.ttlSeconds()) * 1000L);
         long updatedMs = resolveUpdatedMillis(draft, issuedMs);
@@ -111,7 +104,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
         String tenantId = TenantContext.currentTenantId();
         List<WorkbenchSchemeDraft> rows = jdbc.query(
                 "SELECT data_json FROM workbench_scheme_draft WHERE tenant_id=? AND id=?",
-                (rs, idx) -> json.readValue(rs.getString(1), WorkbenchSchemeDraft.class),
+                (rs, idx) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), WorkbenchSchemeDraft.class),
                 tenantId,
                 draftId
         );
@@ -126,7 +119,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
         String tenantId = TenantContext.currentTenantId();
         return List.copyOf(jdbc.query(
                 "SELECT data_json FROM workbench_scheme_draft WHERE tenant_id=? AND task_id=? ORDER BY issued_at DESC, id DESC",
-                (rs, idx) -> json.readValue(rs.getString(1), WorkbenchSchemeDraft.class),
+                (rs, idx) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), WorkbenchSchemeDraft.class),
                 tenantId,
                 taskId
         ));
@@ -198,7 +191,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                 "SELECT data_json FROM workbench_scheme_draft" + where
                         + " ORDER BY issued_at DESC, id DESC LIMIT ? OFFSET ?",
                 (rs, idx) -> {
-                    WorkbenchSchemeDraft d = json.readValue(rs.getString(1), WorkbenchSchemeDraft.class);
+                    WorkbenchSchemeDraft d = JsonMapperSupport.DEFAULT.readValue(rs.getString(1), WorkbenchSchemeDraft.class);
                     return normalizeClockStatus(d, nowMs);
                 },
                 dataParams.toArray()
@@ -224,7 +217,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                     (rs, idx) -> new RowSnapshot(
                             rs.getString(1),
                             rs.getLong(2),
-                            json.readValue(rs.getString(3), WorkbenchSchemeDraft.class)
+                            JsonMapperSupport.DEFAULT.readValue(rs.getString(3), WorkbenchSchemeDraft.class)
                     ),
                     tenantId,
                     draftId
@@ -247,7 +240,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
             if (next == null) {
                 throw new IllegalStateException("草案状态更新器返回 null");
             }
-            String payload = json.writeValueAsString(next);
+            String payload = JsonMapperSupport.DEFAULT.writeValueAsString(next);
             Long confirmedAtMs = parseOptionalEpochMillis(next.confirmedAt());
             Long discardedAtMs = parseOptionalEpochMillis(next.discardedAt());
             int updated = jdbc.update(
@@ -285,7 +278,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                     (rs, idx) -> new PendingExpiredRow(
                             rs.getString(1),
                             rs.getLong(2),
-                            json.readValue(rs.getString(3), WorkbenchSchemeDraft.class)
+                            JsonMapperSupport.DEFAULT.readValue(rs.getString(3), WorkbenchSchemeDraft.class)
                     ),
                     tenantId,
                     WorkbenchSchemeDraft.STATUS_PENDING_CONFIRMATION,
@@ -298,7 +291,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                         row.draft().stale(),
                         row.draft().staleReasons()
                 );
-                String payload = json.writeValueAsString(expiredDraft);
+                String payload = JsonMapperSupport.DEFAULT.writeValueAsString(expiredDraft);
                 affected += jdbc.update(
                         "UPDATE workbench_scheme_draft SET status=?, updated_at=?, data_json=? WHERE tenant_id=? AND id=? AND status=?",
                         WorkbenchSchemeDraft.STATUS_EXPIRED,
@@ -381,7 +374,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                             rs.getObject(4) == null ? null : ((Number) rs.getObject(4)).longValue(),
                             rs.getObject(5) == null ? null : ((Number) rs.getObject(5)).longValue(),
                             rs.getObject(6) == null ? null : ((Number) rs.getObject(6)).longValue(),
-                            json.readValue(rs.getString(7), WorkbenchSchemeDraft.class)
+                            JsonMapperSupport.DEFAULT.readValue(rs.getString(7), WorkbenchSchemeDraft.class)
                     ),
                     tenantId,
                     draftId
@@ -400,7 +393,7 @@ public final class JdbcWorkbenchDraftStore implements WorkbenchDraftStore {
                         row.draft().stale(),
                         row.draft().staleReasons()
                 );
-                String payload = json.writeValueAsString(expiredDraft);
+                String payload = JsonMapperSupport.DEFAULT.writeValueAsString(expiredDraft);
                 int updated = jdbc.update(
                         "UPDATE workbench_scheme_draft SET status=?, updated_at=?, data_json=? WHERE tenant_id=? AND id=? AND status=?",
                         WorkbenchSchemeDraft.STATUS_EXPIRED,

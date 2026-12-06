@@ -1,11 +1,11 @@
-import React, { RefObject, useEffect, useMemo, useRef } from 'react';
+import React, { RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DemandCluster,
   DemandFamilySummary,
   DemandItem,
   ShapeGeometry
 } from '../../store/studioTypes';
-import { useActiveDemands2D } from '../../store/selectors';
+import { useActiveDemands2D, useWorkbenchSidebarClusters } from '../../store/selectors';
 import { formatPartRuleTags } from '../../lib/domain/nesting-request-adapter.js';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { CollapseLeftIcon } from '../../components/ui/LayoutIcons';
@@ -71,17 +71,17 @@ export interface WorkbenchDemandSidebarProps {
   demandSourceTab: 'POOL' | 'TEMPLATE';
   setDemandSourceTab: (tab: 'POOL' | 'TEMPLATE') => void;
   filteredPoolFamilies: DemandFamilySummary[];
-  filteredClusters: DemandCluster[];
+  filteredClusters?: DemandCluster[];
   loadedTaskId: string | null;
   loadedTaskName: string;
   slitLoadedTaskId: string | null;
   slitLoadedTaskName: string;
   loadDemandFamilyIntoWorkbench: (fam: DemandFamilySummary) => void;
   onClearConfirmSummary: () => void;
-  quickCluster: DemandCluster | undefined;
-  quickCounts: Record<string, number>;
-  setActiveClusterQuickId: (id: string) => void;
-  setClusterCount: (clusterId: string, size: string, count: number) => void;
+  quickCluster?: DemandCluster | undefined;
+  quickCounts?: Record<string, number>;
+  setActiveClusterQuickId?: (id: string) => void;
+  setClusterCount?: (clusterId: string, size: string, count: number) => void;
   loadClusterInto2D: (clusterId: string, append: boolean) => void;
   loadClusterInto1D: (clusterId: string, append: boolean) => void;
   overviewStats: OverviewStats;
@@ -110,17 +110,17 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = Rea
   demandSourceTab,
   setDemandSourceTab,
   filteredPoolFamilies,
-  filteredClusters,
+  filteredClusters: propFilteredClusters,
   loadedTaskId,
   loadedTaskName,
   slitLoadedTaskId,
   slitLoadedTaskName,
   loadDemandFamilyIntoWorkbench,
   onClearConfirmSummary,
-  quickCluster,
-  quickCounts,
-  setActiveClusterQuickId,
-  setClusterCount,
+  quickCluster: propQuickCluster,
+  quickCounts: propQuickCounts,
+  setActiveClusterQuickId: propSetActiveClusterQuickId,
+  setClusterCount: propSetClusterCount,
   loadClusterInto2D,
   loadClusterInto1D,
   overviewStats,
@@ -141,6 +141,20 @@ export const WorkbenchDemandSidebar: React.FC<WorkbenchDemandSidebarProps> = Rea
   activeDemands2D
 }) => {
   const storeDemands2D = useActiveDemands2D();
+  const { clusters: storeClusters, clusterSelections, setClusterCount: storeSetClusterCount } = useWorkbenchSidebarClusters();
+  const [localQuickClusterId, setLocalQuickClusterId] = useState('DXF_1226');
+  const setActiveClusterQuickId = propSetActiveClusterQuickId ?? setLocalQuickClusterId;
+  const setClusterCount = propSetClusterCount ?? storeSetClusterCount;
+  const filteredClusters = useMemo(
+    () => propFilteredClusters ?? storeClusters.filter((c) => c.dimension === (is2D ? '2D' : '1D')),
+    [propFilteredClusters, storeClusters, is2D]
+  );
+  const quickCluster = useMemo(
+    () => propQuickCluster ?? (filteredClusters.find((c) => c.id === localQuickClusterId) || filteredClusters[0]),
+    [propQuickCluster, filteredClusters, localQuickClusterId]
+  );
+  const quickCounts =
+    propQuickCounts ?? ((quickCluster && clusterSelections[quickCluster.id]) || quickCluster?.defaultSizeCounts || {});
   const resolvedDemands2D = activeDemands2D ?? storeDemands2D;
   const demandById = useMemo(
     () => new Map<number, DemandItem>(resolvedDemands2D.map((d) => [d.id, d])),

@@ -3,6 +3,7 @@ package com.example.cutdemotwo.business.exports;
 import com.example.cutdemotwo.business.cutting.CuttingStatePort;
 import com.example.cutdemotwo.business.cutting.RemnantService;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Font;
@@ -10,7 +11,6 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,7 +26,6 @@ public class SlittingExportService {
     public static final Set<String> SUPPORTED_FORMATS = Set.of("json", "csv", "xlsx");
 
     private final CuttingStatePort statePort;
-    private final ObjectMapper json = new ObjectMapper();
 
     public SlittingExportService(RemnantService remnantService) {
         this.statePort = Objects.requireNonNull(remnantService, "remnantService");
@@ -79,7 +78,7 @@ public class SlittingExportService {
         String stem = CamExportService.sanitizeFileStem(cleanId) + "-slitting";
         return switch (fmt) {
             case "json" -> new SlittingExportPayload(stem + ".json", "application/json; charset=UTF-8",
-                    json.writerWithDefaultPrettyPrinter().writeValueAsBytes(recipe));
+                    JsonMapperSupport.PRETTY.writeValueAsBytes(recipe));
             case "csv" -> new SlittingExportPayload(stem + ".csv", "text/csv; charset=UTF-8", renderCsv(recipe));
             case "xlsx" -> new SlittingExportPayload(stem + ".xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", renderXlsx(recipe));

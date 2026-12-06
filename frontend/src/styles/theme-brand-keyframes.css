@@ -1,9 +1,0 @@
-@media (prefers-reduced-motion: reduce) {
-  .cp-brand-page *,
-  .cp-brand-page *::before,
-  .cp-brand-page *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}

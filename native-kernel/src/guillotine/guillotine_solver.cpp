@@ -330,13 +330,21 @@ SolveResponse solve(const SolveRequest& req, cutkernel::IncumbentCallback onIncu
     // 1. Fast multi-heuristic greedy baseline (strong bound & large-instance fallback)
     runMultiStartGreedy(ctx, outcome);
 
+    const int64_t spanAxis = ctx.transposed ? ctx.V : ctx.U;
+    const bool greedyProvenOptimal = outcome.hasSolution && outcome.bestSoftHits == 0 &&
+        outcome.bestPlacedCount == ctx.totalDemandPieces && outcome.bestArea == ctx.totalDemandArea &&
+        (!ctx.req.continuesAfterRegion ||
+         (ctx.totalDemandPieces == 1 && !ctx.transposed) ||
+         (outcome.bestUsedV > 0 && spanAxis > 0 && outcome.bestUsedV * spanAxis <= ctx.totalDemandArea));
+
     // 2. Iterative widening 3-stage BranchingScheme beam search using remaining time budget
-    if (!ctx.timeUp()) {
+    if (!greedyProvenOptimal && !ctx.timeUp()) {
         runIterativeBeamSearch(ctx, outcome);
     }
 
     // 3. Lightweight 3-stage residual pocket refill (respecting defects & pattern repeat)
-    if (outcome.hasSolution && !outcome.bestActions.empty()) {
+    if (!greedyProvenOptimal && outcome.hasSolution && !outcome.bestActions.empty() &&
+        !(outcome.bestSoftHits == 0 && outcome.bestPlacedCount == ctx.totalDemandPieces && outcome.bestArea == ctx.totalDemandArea)) {
         refillResidualPockets(ctx, outcome);
     }
 

@@ -96,6 +96,21 @@ export function mountWorkbenchStage(
   refs.feedNodesRef.current = { group: feedGroup, line: feedLine, tagBg: feedTagBg, tagText: feedTagText };
   refs.overlayGroupRef.current = overlayGroup;
 
+  let dragSyncRafId: number | null = null;
+  const syncRollDragVisuals = () => {
+    const ro = refs.rollOffsetRef.current;
+    piecesRollGroup.position(ro);
+    toolpathRollGroup.position(ro);
+    dynamicRollGroup.position(ro);
+    piecesLayer.batchDraw();
+    if (typeof toolpathRollGroup.hasChildren !== 'function' || toolpathRollGroup.hasChildren()) {
+      toolpathLayer.batchDraw();
+    }
+    dynamicLayer.batchDraw();
+    cam.drawGridNow();
+    cam.scheduleRulerDraw();
+  };
+
   baseRollGroup.on('dragstart', (e: any) => {
     if (e.target !== baseRollGroup) return;
     host.style.cursor = 'grabbing';
@@ -104,21 +119,21 @@ export function mountWorkbenchStage(
   baseRollGroup.on('dragmove', (e: any) => {
     if (e.target !== baseRollGroup) return;
     refs.rollOffsetRef.current = { x: baseRollGroup.x(), y: baseRollGroup.y() };
-    piecesRollGroup.position(refs.rollOffsetRef.current);
-    toolpathRollGroup.position(refs.rollOffsetRef.current);
-    dynamicRollGroup.position(refs.rollOffsetRef.current);
-    piecesLayer.batchDraw();
-    toolpathLayer.batchDraw();
-    dynamicLayer.batchDraw();
-    cam.drawGridNow();
-    cam.scheduleRulerDraw();
+    if (dragSyncRafId == null) {
+      dragSyncRafId = window.requestAnimationFrame(() => {
+        dragSyncRafId = null;
+        syncRollDragVisuals();
+      });
+    }
   });
   baseRollGroup.on('dragend', (e: any) => {
     if (e.target !== baseRollGroup) return;
+    if (dragSyncRafId != null) {
+      window.cancelAnimationFrame(dragSyncRafId);
+      dragSyncRafId = null;
+    }
     refs.rollOffsetRef.current = { x: baseRollGroup.x(), y: baseRollGroup.y() };
-    piecesRollGroup.position(refs.rollOffsetRef.current);
-    toolpathRollGroup.position(refs.rollOffsetRef.current);
-    dynamicRollGroup.position(refs.rollOffsetRef.current);
+    syncRollDragVisuals();
     host.style.cursor = '';
     cam.scheduleCameraApply();
   });
@@ -408,7 +423,8 @@ export function mountWorkbenchStage(
     }
   });
 
-  stage.on('mousemove pointermove', () => {
+  let pointerMoveRafId: number | null = null;
+  const flushPointerMove = () => {
     const pt = stage.getPointerPosition();
     if (!pt) {
       refs.cursorStageRef.current = null;
@@ -460,9 +476,21 @@ export function mountWorkbenchStage(
       renderOverlay(refs, propsRef);
     }
     cam.scheduleRulerDraw();
+  };
+
+  stage.on('pointermove', () => {
+    if (pointerMoveRafId != null) return;
+    pointerMoveRafId = window.requestAnimationFrame(() => {
+      pointerMoveRafId = null;
+      flushPointerMove();
+    });
   });
 
   stage.on('mouseleave', () => {
+    if (pointerMoveRafId != null) {
+      window.cancelAnimationFrame(pointerMoveRafId);
+      pointerMoveRafId = null;
+    }
     refs.cursorStageRef.current = null;
     refs.cursorLocalRef.current = null;
     if (refs.snapHintRef.current) {
@@ -503,8 +531,14 @@ export function mountWorkbenchStage(
   return () => {
     ro.disconnect();
     cam.cancelAnimation();
+    if (dragSyncRafId != null) window.cancelAnimationFrame(dragSyncRafId);
+    if (pointerMoveRafId != null) window.cancelAnimationFrame(pointerMoveRafId);
     if (refs.rafCamIdRef.current != null) window.cancelAnimationFrame(refs.rafCamIdRef.current);
     if (refs.rafRulerIdRef.current != null) window.cancelAnimationFrame(refs.rafRulerIdRef.current);
+    if (refs.rafDragMoveIdRef?.current != null) {
+      window.cancelAnimationFrame(refs.rafDragMoveIdRef.current);
+      refs.rafDragMoveIdRef.current = null;
+    }
     host.removeEventListener('pointerdown', onHostPointerDown);
     window.removeEventListener('pointermove', onWindowPointerMove);
     window.removeEventListener('pointerup', onWindowPointerUp);

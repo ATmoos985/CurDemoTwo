@@ -2,6 +2,7 @@ import { createUuid, loadSheetLib } from '../lib/core/util.js';
 import { decodeTextBuffer, parseDelimitedText } from '../lib/domain/demand-import-csv.js';
 import { csvCell } from '../lib/domain/report-model.js';
 import { AuthSession, buildAuthHeaders, getAuthToken } from './authClient';
+import { downloadTextFile } from './exportApiClient';
 
 export type BatchImportKind = 'rolls' | 'remnants' | 'defects';
 
@@ -616,19 +617,7 @@ export function buildBatchTemplateCsvText(kind: BatchImportKind): string {
 }
 
 export function downloadTextCsv(fileName: string, csvText: string): void {
-  if (typeof document === 'undefined' || typeof URL === 'undefined') return;
-  const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  if (typeof window !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  downloadTextFile(csvText, fileName, 'text/csv;charset=utf-8');
 }
 
 export async function downloadInventoryImportTemplate(

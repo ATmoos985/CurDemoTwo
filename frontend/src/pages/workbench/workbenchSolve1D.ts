@@ -147,7 +147,7 @@ function buildRunRequest(opts: UseWorkbenchSolverOptions, input: ReturnType<type
 
 export function buildSlittingProbeRequest(opts: UseWorkbenchSolverOptions) {
   const input = prepareSlittingInputs(opts);
-  const { problem } = buildRunRequest(opts, input, opts.slitProfile, opts.settings.slitTimeLimitSeconds, false);
+  const { problem } = buildRunRequest(opts, input, opts.slitProfile ?? 'FAST', opts.settings.slitTimeLimitSeconds, false);
   return { problem, engineKey: problem.engine ?? 'ortools-1d' };
 }
 
@@ -160,7 +160,7 @@ export async function executeSolve1D(
     setLastConfirmSummary: (summary: LastConfirmSummary | null) => void;
   }
 ) {
-  const { slitProfile, settings, setSlitSchemes } = opts;
+  const { slitProfile = 'FAST', settings, setSlitSchemes } = opts;
   const { setRunningSolve, setLastConfirmSummary } = callbacks;
   let input: ReturnType<typeof prepareSlittingInputs>;
   try {

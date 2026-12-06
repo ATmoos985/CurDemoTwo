@@ -1,14 +1,13 @@
 package com.example.cutdemotwo.business.optimization;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.jobs.*;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
-import tools.jackson.databind.json.JsonMapper;
 import java.util.*;
 
 /** Comparison policy lives in the application layer so REST and MCP share it. */
 public final class ResultComparisons {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private ResultComparisons() {}
 
     public static ResultComparison compare(OptimizationRequest leftInput, OptimizationResult left,
@@ -62,7 +61,7 @@ public final class ResultComparisons {
     }
 
     private static JsonNode constraints(OptimizationRequest input) {
-        ObjectNode problem = JSON.valueToTree(input.problem());
+        ObjectNode problem = JsonMapperSupport.DEFAULT.valueToTree(input.problem());
         problem.remove("engine");
         problem.remove("timeLimitSeconds");
         if ("SLITTING_1D".equals(input.problemType())) problem.remove("profile");

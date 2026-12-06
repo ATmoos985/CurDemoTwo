@@ -263,10 +263,6 @@ export const WORKSHOP_SCENES: readonly WorkshopSceneConfig[] = [
   }
 ];
 
-export function getWorkshopScene(id: OverviewSceneId): WorkshopSceneConfig {
-  return WORKSHOP_SCENES.find((s) => s.id === id) ?? WORKSHOP_SCENES[0];
-}
-
 export function resolveVisibleWorkshopScenes(
   visibleIds?: readonly OverviewSceneId[]
 ): WorkshopSceneConfig[] {

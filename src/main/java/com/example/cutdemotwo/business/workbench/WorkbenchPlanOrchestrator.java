@@ -15,16 +15,12 @@ import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
 import com.example.cutdemotwo.contracts.jobs.WorkbenchJobSource;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
-import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.slitting.SlittingProblem;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -484,23 +480,10 @@ public class WorkbenchPlanOrchestrator {
             }
         }
 
-        List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
-        if (avoidDefects && windowDefects != null) {
-            for (Defect d : windowDefects) {
-                if (d == null) continue;
-                double x0 = Math.max(0.0, WorkbenchTaskViewSupport.quantize01(d.getX()));
-                double y0 = Math.max(0.0, WorkbenchTaskViewSupport.quantize01(d.getY()));
-                double x1 = Math.min(physicalWidthMm, WorkbenchTaskViewSupport.quantize01(d.getX() + d.getW()));
-                double y1 = Math.min(windowLengthMm, WorkbenchTaskViewSupport.quantize01(d.getY() + d.getH()));
-                double ew = WorkbenchTaskViewSupport.quantize01(x1 - x0);
-                double eh = WorkbenchTaskViewSupport.quantize01(y1 - y0);
-                if (ew >= 0.1 && eh >= 0.1 && x0 < solverMaterialW && y0 < solverMaterialH) {
-                    exclusions.add(new NestingProblem.Exclusion(
-                            exclusions.size() + 1, x0, y0, NestingProblem.Shape.rectangle(ew, eh), 0.0
-                    ));
-                }
-            }
-        }
+        List<NestingProblem.Exclusion> exclusions = avoidDefects
+                ? WorkbenchSupport.buildDefectExclusions(
+                        windowDefects, physicalWidthMm, windowLengthMm, solverMaterialW, solverMaterialH, 0, false)
+                : new ArrayList<>();
         // 轮廓模式将首端修边转为顶部禁入区，满足 CONTOUR trimStart=0 契约并真实保留修边避让
         if (isContour && effectiveTrim >= 0.1 && exclusions.size() < 128) {
             exclusions.add(new NestingProblem.Exclusion(
@@ -559,7 +542,8 @@ public class WorkbenchPlanOrchestrator {
                 (isContour || isOrthogonal) ? pieceGap : 0.0
         );
         String engine = isCrosscut ? "crosscut" : "auto";
-        ConstraintPack resolvedPack = resolveConstraintPack(req.constraintPackId(), req.constraintPack());
+        ConstraintPack resolvedPack = WorkbenchSupport.resolveConstraintPack(
+                packCatalogService, req.constraintPackId(), req.constraintPack());
         NestingProblem problem = new NestingProblem("1", "mm", material, parts, process, engine, timeLimit, resolvedPack);
 
         boolean wantGapFill = Boolean.TRUE.equals(req.allowGapFill());
@@ -588,27 +572,6 @@ public class WorkbenchPlanOrchestrator {
                 dimension, materialLabel, avoidDefects, effectiveTrim, pieceGap
         );
         return new PreparedSubmission(task.id(), request, source);
-    }
-
-    private ConstraintPack resolveConstraintPack(String packId, ConstraintPack inlinePack) {
-        try {
-            if (packCatalogService != null) {
-                return packCatalogService.resolvePack(packId, inlinePack);
-            }
-            if (inlinePack != null) {
-                ConstraintPack.validatePrimitives(inlinePack);
-                return inlinePack;
-            }
-            if (packId == null || packId.isBlank() || "none".equalsIgnoreCase(packId.trim())) {
-                return null;
-            }
-            String cleanId = packId.trim();
-            return ConstraintPackDescriptor.findStandardById(cleanId)
-                    .map(ConstraintPackDescriptor::pack)
-                    .orElseThrow(() -> new IllegalArgumentException("未找到指定的行业契约包: " + cleanId));
-        } catch (RuntimeException invalid) {
-            throw failure("INVALID_INPUT", invalid.getMessage(), 400);
-        }
     }
 
     private static void validateOptionalNumbers(PlanTaskRequest req) {
@@ -746,18 +709,12 @@ public class WorkbenchPlanOrchestrator {
 
     /** 生成确定性但不回显幂等键明文的 clientRequestId，确保同幂等键重放命中且不泄露 Idempotency-Key。 */
     private static String buildClientRequestId(String taskId, String key) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(("workbench-client-req\0" + taskId + "\0" + key).getBytes(StandardCharsets.UTF_8));
-            String shortHash = HexFormat.of().formatHex(digest).substring(0, 16);
-            String candidate = "wb-" + taskId + "-" + shortHash;
-            return candidate.length() <= 128 ? candidate : "wb-" + shortHash;
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+        String shortHash = WorkbenchSupport.sha256Hex("workbench-client-req\0" + taskId + "\0" + key).substring(0, 16);
+        String candidate = "wb-" + taskId + "-" + shortHash;
+        return candidate.length() <= 128 ? candidate : "wb-" + shortHash;
     }
 
     private static OptimizationFailure failure(String code, String message, int status) {
-        return new OptimizationFailure(code, message, status, false);
+        return WorkbenchSupport.failure(code, message, status);
     }
 }

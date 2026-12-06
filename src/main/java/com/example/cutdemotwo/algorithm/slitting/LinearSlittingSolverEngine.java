@@ -133,19 +133,40 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         Path directory = null;
         try {
             ComputationCancellation.check();
+            byte[] problemBytes = SlittingInternalJson.writeProblem(problem);
+            long totalTimeoutNanos = TimeUnit.SECONDS.toNanos(Math.max(1, problem.timeLimitSeconds()));
+            long deadlineNanos = System.nanoTime() + totalTimeoutNanos;
+
+            if (problemBytes.length <= SlittingWorkerProcessPool.INLINE_IPC_LIMIT_BYTES) {
+                String respLine = workerPool.executeInlineOnWarmWorker(
+                        new String(problemBytes, StandardCharsets.UTF_8), deadlineNanos);
+                var payload = SlittingInternalJson.readInlineWorkerPayload(respLine);
+                if ("INVALID".equals(payload.status())) {
+                    throw new SlittingValidation.ValidationException("INVALID_RESULT", "内核候选结果未通过独立验收，未发布结果");
+                }
+                if ("OK".equals(payload.status())) {
+                    SlittingValidation.validateResult(problem, payload.result());
+                    OrToolsSlittingDiagnostics diag = payload.diagnostics() != null
+                            ? payload.diagnostics()
+                            : OrToolsSlittingDiagnostics.none("UNKNOWN", System.currentTimeMillis() - startedAt);
+                    return new OrToolsSlittingDiagnostics.DetailedResult(payload.result(), diag);
+                }
+                if (!"TOO_LARGE".equals(payload.status())) {
+                    throw new IllegalStateException("一维计算进程失败，status=" + payload.status());
+                }
+            }
+
             directory = Files.createTempDirectory("cutdemo-slitting-");
             Path input = directory.resolve("input.json"), output = directory.resolve("output.json");
             Path diagPath = directory.resolve("diagnostics.json");
-            Files.write(input, SlittingInternalJson.writeProblem(problem));
+            Files.write(input, problemBytes);
 
-            long totalTimeoutNanos = TimeUnit.SECONDS.toNanos(Math.max(1, problem.timeLimitSeconds()));
-            long deadlineNanos = System.nanoTime() + totalTimeoutNanos;
             String response = workerPool.executeOnWarmWorker(input, output, deadlineNanos);
 
             if ("INVALID".equals(response)) {
                 throw new SlittingValidation.ValidationException("INVALID_RESULT", "内核候选结果未通过独立验收，未发布结果");
             }
-            if (!"OK".equals(response) || !Files.isRegularFile(output) || Files.size(output) > 8_388_608) {
+            if (!"OK".equals(response) || !Files.isRegularFile(output) || Files.size(output) > SlittingWorkerProcessPool.INLINE_IPC_LIMIT_BYTES) {
                 throw new IllegalStateException("一维计算进程失败或输出超限，response=" + response);
             }
             var result = SlittingInternalJson.readResult(Files.readAllBytes(output));
@@ -243,8 +264,8 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
     }
 
     private static void runWorkerLoop(long parentPid) throws Exception {
-        // 保留原始 stdout 仅用于协议通信，将常规 stdout 重定向到 stderr（已被父进程丢弃），防止日志污染协议流。
-        PrintStream protocolOut = System.out;
+        // 保留原始 stdout 仅用于 UTF-8 协议通信，将常规 stdout 重定向到 stderr（已被父进程丢弃），防止日志与平台默认编码污染协议流。
+        PrintStream protocolOut = new PrintStream(System.out, false, StandardCharsets.UTF_8);
         System.setOut(System.err);
 
         AtomicLong requestDeadlineNanos = new AtomicLong(0L);
@@ -277,6 +298,38 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                 if ("QUIT".equals(line)) {
                     break;
                 }
+                if (line.startsWith("SOLVE_INLINE ")) {
+                    int spaceIdx = line.indexOf(' ', "SOLVE_INLINE ".length());
+                    if (spaceIdx <= "SOLVE_INLINE ".length()) {
+                        protocolOut.println("{\"status\":\"ERROR\"}");
+                        protocolOut.flush();
+                        continue;
+                    }
+                    long workerBudgetMs = parseWorkerBudgetMs(line.substring("SOLVE_INLINE ".length(), spaceIdx));
+                    String jsonPayload = line.substring(spaceIdx + 1);
+                    long watchdogMs = workerBudgetMs + 600L;
+                    long internalBudgetOverrideMs = computeWorkerInternalBudgetMs(workerBudgetMs);
+                    requestDeadlineNanos.set(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(watchdogMs));
+                    try {
+                        SlittingProblem problem = SlittingInternalJson.readProblem(jsonPayload.getBytes(StandardCharsets.UTF_8));
+                        SlittingValidation.validateProblem(problem);
+                        var detailed = solveKernelWithDiagnostics(problem, internalBudgetOverrideMs);
+                        byte[] encoded = SlittingInternalJson.writeInlineWorkerSuccess(detailed.result(), detailed.diagnostics());
+                        if (encoded.length <= SlittingWorkerProcessPool.INLINE_IPC_LIMIT_BYTES) {
+                            protocolOut.println(new String(encoded, StandardCharsets.UTF_8));
+                        } else {
+                            protocolOut.println("{\"status\":\"TOO_LARGE\"}");
+                        }
+                    } catch (SlittingValidation.ValidationException rejected) {
+                        protocolOut.println("{\"status\":\"INVALID\"}");
+                    } catch (Throwable err) {
+                        protocolOut.println("{\"status\":\"ERROR\"}");
+                    } finally {
+                        requestDeadlineNanos.set(0L);
+                        protocolOut.flush();
+                    }
+                    continue;
+                }
                 if (!line.startsWith("SOLVE ")) {
                     protocolOut.println("ERROR");
                     protocolOut.flush();
@@ -291,8 +344,8 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
                 Path inputPath = Path.of(new String(decoder.decode(parts[1]), StandardCharsets.UTF_8));
                 Path outputPath = Path.of(new String(decoder.decode(parts[2]), StandardCharsets.UTF_8));
                 long workerBudgetMs = parseWorkerBudgetMs(parts[3]);
-                long watchdogMs = workerBudgetMs + 350L;
-                long internalBudgetOverrideMs = Math.max(150L, workerBudgetMs - 150L);
+                long watchdogMs = workerBudgetMs + 600L;
+                long internalBudgetOverrideMs = computeWorkerInternalBudgetMs(workerBudgetMs);
                 requestDeadlineNanos.set(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(watchdogMs));
                 try {
                     SlittingProblem problem = SlittingInternalJson.readProblem(Files.readAllBytes(inputPath));
@@ -320,6 +373,13 @@ public class LinearSlittingSolverEngine implements ISlittingSolverEngine, AutoCl
         return trimmed.endsWith("ms")
                 ? Math.max(150L, Long.parseLong(trimmed.substring(0, trimmed.length() - 2)))
                 : Math.max(1L, Long.parseLong(trimmed)) * 1000L;
+    }
+
+    private static long computeWorkerInternalBudgetMs(long workerBudgetMs) {
+        long margin = workerBudgetMs <= 1_000L
+                ? Math.min(200L, workerBudgetMs / 5)
+                : Math.min(350L, Math.max(150L, workerBudgetMs / 20));
+        return Math.max(150L, workerBudgetMs - margin);
     }
 
     static final class BoundedStderrBuffer extends SlittingWorkerProcessPool.BoundedStderrBuffer {

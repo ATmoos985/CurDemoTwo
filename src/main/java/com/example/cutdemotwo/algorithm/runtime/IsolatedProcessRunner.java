@@ -5,8 +5,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 public final class IsolatedProcessRunner {
     private static final Logger log = LoggerFactory.getLogger(IsolatedProcessRunner.class);
     public static final long DEFAULT_POLL_MILLIS = 50L;
+    public static final int DIAGNOSTIC_LOG_TAIL_BYTES = 4096;
     private static final long DEFAULT_KILL_WAIT_MILLIS = 2_000L;
 
     private IsolatedProcessRunner() {}
@@ -122,6 +127,38 @@ public final class IsolatedProcessRunner {
             }
         } catch (IOException cleanup) {
             log.warn("Unable to clean solver temporary directory {}", directory, cleanup);
+        }
+    }
+
+    /** 读取外部求解器日志末尾指定字节（纯只读缓冲，避免大文件全量加载）。 */
+    public static String readLogTail(Path logFile, int maxBytes) {
+        if (logFile == null || maxBytes <= 0 || !Files.isRegularFile(logFile)) {
+            return "";
+        }
+        try (var channel = FileChannel.open(logFile, StandardOpenOption.READ)) {
+            long size = channel.size();
+            if (size <= 0L) return "";
+            long start = Math.max(0L, size - maxBytes);
+            int length = (int) Math.min(maxBytes, size - start);
+            var buffer = ByteBuffer.allocate(length);
+            channel.position(start);
+            while (buffer.hasRemaining()) {
+                if (channel.read(buffer) < 0) break;
+            }
+            return new String(buffer.array(), 0, buffer.position(), StandardCharsets.UTF_8).trim();
+        } catch (IOException readError) {
+            return "<无法读取 solver.log: " + readError.getMessage() + ">";
+        }
+    }
+
+    public static void logDiagnosticTail(Logger targetLog, String summary, Path solverLog, int exitCode) {
+        String tail = readLogTail(solverLog, DIAGNOSTIC_LOG_TAIL_BYTES);
+        if (!tail.isEmpty()) {
+            targetLog.warn("{} (code={} / 0x{})，solver.log 尾部 4KB：\n{}",
+                    summary, exitCode, Integer.toHexString(exitCode), tail);
+        } else {
+            targetLog.warn("{} (code={} / 0x{})，solver.log 为空或不可读",
+                    summary, exitCode, Integer.toHexString(exitCode));
         }
     }
 }

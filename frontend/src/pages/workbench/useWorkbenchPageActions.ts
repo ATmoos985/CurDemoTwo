@@ -1,5 +1,6 @@
 import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '../../lib/core/util.js';
+import { isTypingTarget } from '../../utils/domHooks';
 import type { DefaultDirectionMode } from '../../store/studioSettings';
 import type { SavedScheme2D, SlittingOrderLine, SlittingSchemeRun } from '../../store/studioTypes';
 import type { WorkbenchFlowStep } from './WorkbenchTopBar';
@@ -394,17 +395,7 @@ export function useWorkbenchPageActions(opts: UseWorkbenchPageActionsOptions) {
     if (!highlightProjection.isPinned) return;
     const onEscKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (overviewModalOpen || draftInboxOpen || hasPendingConfirm) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+      if (overviewModalOpen || draftInboxOpen || hasPendingConfirm || isTypingTarget(e.target)) return;
       e.preventDefault();
       clearPinnedHighlight();
     };

@@ -1,7 +1,7 @@
 package com.example.cutdemotwo.persistence;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
-import tools.jackson.databind.json.JsonMapper;
 import java.nio.file.*;
 import java.io.IOException;
 import java.security.MessageDigest;
@@ -25,7 +25,7 @@ public final class OptimizationArchiveImport {
                 if(!keys.add(d.idempotencyKey()))throw new IllegalArgumentException("源归档包含重复幂等键");
                 originals.put(d.job().id(),Files.readString(source.resolve(d.job().id()+".json")));
             }
-            byte[] manifest=JsonMapper.builder().build().writeValueAsBytes(originals);
+            byte[] manifest=JsonMapperSupport.DEFAULT.writeValueAsBytes(originals);
             String fingerprint=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(manifest));
             return target.importArchive(new Archive(fingerprint,source.toRealPath().toString(),originals,jobs));
         } catch(IOException | java.security.NoSuchAlgorithmException error) {

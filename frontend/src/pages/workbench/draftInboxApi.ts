@@ -162,13 +162,6 @@ export function evaluateActiveDraftBlockedReason(params: {
   return null;
 }
 
-export async function confirmWorkbenchDraft(
-  draftId: string,
-  body?: { schemeId?: string; operator?: string }
-): Promise<WorkbenchDraftDto> {
-  return requestJSON(`/api/v2/workbench/drafts/${encodeURIComponent(draftId)}/confirm`, body || {});
-}
-
 export async function discardWorkbenchDraft(
   draftId: string,
   body: { reason?: string; operator?: string }

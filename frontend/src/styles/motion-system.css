@@ -1,56 +1,28 @@
-/* ==========================================================================
-   CutPlan 统一 GPU 合成层引导型动效内核（全站唯一动效真相源）
-   1. 严格限定 GPU 合成层（transform / opacity），严禁循环动画 box-shadow /
-      backdrop-filter / width / height / inset / background-position。
-   2. 全部时长与延迟乘以 var(--cp-motion-scale, 1)，与 Theme Studio 及
-      prefers-reduced-motion: reduce / :root[data-motion="off"] 100% 联动归零。
-   3. 全部强调衍生色采用 color-mix() 跟随 --cp-accent，支持自由换色与暗色主题。
-   ========================================================================== */
-
 :root {
-  --cp-motion-scale: 1;
-  --cp-ease-micro: cubic-bezier(0.2, 0, 0, 1);
+  --cp-ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --cp-ease-micro: cubic-bezier(0.25, 0.8, 0.25, 1);
   --cp-ease-guide: cubic-bezier(0.16, 1, 0.3, 1);
-  --cp-ease-popover: cubic-bezier(0.16, 1, 0.3, 1);
   --cp-ease-panel: cubic-bezier(0.22, 1, 0.36, 1);
-  --cp-ease-out-expo: var(--cp-ease-panel); /* 向后兼容旧样式变量 */
-  --cp-dur-instant: calc(85ms * var(--cp-motion-scale, 1));
-  --cp-dur-micro: calc(130ms * var(--cp-motion-scale, 1));
-  --cp-dur-popover: calc(170ms * var(--cp-motion-scale, 1));
-  --cp-dur-panel: calc(240ms * var(--cp-motion-scale, 1));
+  --cp-dur-route: calc(180ms * var(--cp-motion-scale, 1));
   --cp-dur-guide: calc(1200ms * var(--cp-motion-scale, 1));
 }
-
-/* ---------- 1. 路由切换、View Transitions 渐进增强与页签滑块指示条 ---------- */
-
-/* 路由入场结束后不保留 transform 合成层，避免影响子级 fixed 弹窗定位 */
+@keyframes cp-route-enter {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: none; }
+}
 .mp-route-stage {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  animation: mp-page-enter var(--cp-dur-popover) var(--cp-ease-guide);
+  animation: cp-route-enter var(--cp-dur-route) var(--cp-ease-out-expo) both;
 }
-
-@keyframes mp-page-enter {
-  0% { opacity: 0.72; transform: translateY(5px); }
-  100% { opacity: 1; transform: translateY(0); }
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) { animation-duration: 120ms; }
+  ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: var(--cp-ease-out-expo); }
 }
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--cp-dur-popover);
-  animation-timing-function: var(--cp-ease-guide);
-}
-::view-transition-old(root) { animation-name: cp-vt-out; }
-::view-transition-new(root) { animation-name: cp-vt-in; }
-
-@keyframes cp-vt-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes cp-vt-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-
-.mp-tabs-strip { position: relative; }
-
+.mp-tabs-strip { position: relative; scroll-behavior: smooth; }
 .cp-tab-indicator {
   position: absolute;
   left: 0;
@@ -66,36 +38,27 @@
   transition: transform var(--cp-dur-panel) var(--cp-ease-guide), opacity var(--cp-dur-micro) var(--cp-ease-micro);
   will-change: transform;
 }
-
 .mp-tabs-strip[data-tab-ready="1"] .cp-tab-indicator { opacity: 1; }
 .mp-tabs-strip[data-tab-instant="1"] .cp-tab-indicator { transition: none; }
-
-.mp-tab-item {
-  animation: mp-tab-in var(--cp-dur-popover) var(--cp-ease-guide);
-  transition:
-    background-color var(--cp-dur-micro) var(--cp-ease-micro),
-    border-color var(--cp-dur-micro) var(--cp-ease-micro),
-    color var(--cp-dur-micro) var(--cp-ease-micro),
-    box-shadow var(--cp-dur-micro) var(--cp-ease-micro),
-    transform var(--cp-dur-micro) var(--cp-ease-micro);
-}
-
-@keyframes mp-tab-in {
-  0% { opacity: 0; transform: translateY(3px) scale(0.97); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* ---------- 2. 下一步行动柔光呼吸引导（全屏唯一主动作按钮） ---------- */
-
-.cp-cta-guide {
-  position: relative;
-  overflow: visible;
-}
-
-.cp-cta-guide.wb-floating-right-fab {
+.mp-tab-item, .cp-pulse-ring { position: relative; }
+.mp-tab-item::after {
+  content: '';
   position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--cp-accent);
+  transform: scaleX(0);
+  transform-origin: center;
+  opacity: 0;
+  transition: transform var(--cp-dur-micro) var(--cp-ease-out-expo), opacity var(--cp-dur-micro) ease;
+  pointer-events: none;
 }
-
+.mp-tab-item.is-active::after { transform: scaleX(1); opacity: 1; }
+.cp-cta-guide { position: relative; overflow: visible; }
+.cp-cta-guide.wb-floating-right-fab { position: absolute; }
 .cp-cta-guide::after {
   content: "";
   position: absolute;
@@ -109,204 +72,89 @@
   animation: cp-cta-breathe calc(2100ms * var(--cp-motion-scale, 1)) ease-in-out 3;
   transition: opacity var(--cp-dur-micro) var(--cp-ease-micro);
 }
-
-.cp-cta-guide:is(:hover, :focus-visible, :active, [disabled])::after {
-  animation: none;
-  opacity: 0;
-}
-
+.cp-cta-guide:is(:hover, :focus-visible, :active, [disabled])::after { animation: none; opacity: 0; }
 @keyframes cp-cta-breathe {
   0%, 100% { opacity: 0; transform: scale(1); }
   45% { opacity: 0.92; transform: scale(1.07); }
 }
-
-/* ---------- 3. 三栏抽屉、边缘把手与起步/接力引导卡 ---------- */
-
+@keyframes cp-drawer-in {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
 .cp-drawer {
   animation: cp-drawer-in var(--cp-dur-panel) var(--cp-ease-panel) both;
   transition: transform var(--cp-dur-panel) var(--cp-ease-panel), opacity var(--cp-dur-popover) var(--cp-ease-micro);
   will-change: transform, opacity;
 }
-
 .cp-drawer[data-open="0"] { animation: none; opacity: 0; transform: translate3d(100%, 0, 0); pointer-events: none; }
 .cp-drawer.is-left[data-open="0"] { transform: translate3d(-100%, 0, 0); }
 .cp-drawer[data-open="1"] { animation: none; opacity: 1; transform: translate3d(0, 0, 0); pointer-events: auto; }
-
-@keyframes cp-drawer-in {
-  0% { opacity: 0; transform: translate3d(24px, 0, 0); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0); }
-}
-
-/* 边缘把手：纯 GPU translateX(±3px) 轻推反馈替代改 width，消除布局回流 */
-.studio-2d-page.wb-v2 .wb-edge-handle,
-.wb-edge-handle,
-.cp-edge-handle {
-  transition:
-    transform var(--cp-dur-micro) var(--cp-ease-guide),
-    background-color var(--cp-dur-micro) var(--cp-ease-micro),
-    border-color var(--cp-dur-micro) var(--cp-ease-micro),
-    color var(--cp-dur-micro) var(--cp-ease-micro);
-}
-
-.studio-2d-page.wb-v2 .wb-edge-handle:is(:hover, :focus-visible),
+.wb-draft-drawer { animation: cp-drawer-in var(--cp-dur-panel) var(--cp-ease-out-expo) both; }
+.wb-edge-handle { transition: transform var(--cp-dur-micro) var(--cp-ease-guide), color var(--cp-dur-micro) var(--cp-ease-micro), border-color var(--cp-dur-micro) var(--cp-ease-micro), background-color var(--cp-dur-micro) var(--cp-ease-micro); }
 .wb-edge-handle:is(:hover, :focus-visible) { width: 18px; }
-
-.studio-2d-page.wb-v2 .wb-edge-handle.is-left:is(:hover, :focus-visible),
 .wb-edge-handle.is-left:is(:hover, :focus-visible) { transform: translateY(-50%) translateX(3px); }
-
-.studio-2d-page.wb-v2 .wb-edge-handle.is-right:is(:hover, :focus-visible),
 .wb-edge-handle.is-right:is(:hover, :focus-visible) { transform: translateY(-50%) translateX(-3px); }
-
-.cp-edge-handle.is-left:is(:hover, :focus-visible) { transform: translateX(3px); }
-.cp-edge-handle.is-right:is(:hover, :focus-visible) { transform: translateX(-3px); }
-
-.wb-edge-handle::after {
-  transition: opacity var(--cp-dur-micro) var(--cp-ease-micro), transform var(--cp-dur-micro) var(--cp-ease-guide);
+.wb-empty-guide, .wb-next-card { animation: cp-route-enter var(--cp-dur-panel) var(--cp-ease-out-expo) both; }
+@keyframes cp-banner-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-
-.wb-empty-guide,
-.wb-next-card,
-.cp-next-banner {
-  animation: cp-card-rise var(--cp-dur-panel) var(--cp-ease-guide) both;
+.cp-next-banner { animation: cp-banner-in var(--cp-dur-panel) var(--cp-ease-out-expo) both; }
+dialog.native-modal-dialog, dialog.settings-center-dialog, dialog.mp-account-dialog { transition: opacity var(--cp-dur-popover) var(--cp-ease-out-expo), transform var(--cp-dur-popover) var(--cp-ease-out-expo), overlay var(--cp-dur-popover) allow-discrete, display var(--cp-dur-popover) allow-discrete; opacity: 0; transform: scale(0.97) translate3d(0, 6px, 0); }
+dialog.native-modal-dialog[open], dialog.settings-center-dialog[open], dialog.mp-account-dialog[open] { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
+@starting-style { dialog.native-modal-dialog[open], dialog.settings-center-dialog[open], dialog.mp-account-dialog[open] { opacity: 0; transform: scale(0.97) translate3d(0, 6px, 0); }; }
+dialog::backdrop { transition: opacity var(--cp-dur-popover) ease, overlay var(--cp-dur-popover) allow-discrete, display var(--cp-dur-popover) allow-discrete; opacity: 0; }
+dialog[open]::backdrop { opacity: 1; }
+@starting-style { dialog[open]::backdrop { opacity: 0; }; }
+@keyframes cp-menu-in {
+  from { opacity: 0; transform: scale(0.96) translate3d(0, -4px, 0); }
+  to { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
 }
-
-@keyframes cp-card-rise {
-  0% { opacity: 0; transform: translateY(8px) scale(0.99); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+.mp-tabs-more-menu, .mp-account-popover, .wb-context-menu { transform-origin: top right; animation: cp-menu-in var(--cp-dur-popover) var(--cp-ease-out-expo) both; }
+@keyframes cp-toast-in {
+  from { opacity: 0; transform: translate3d(-50%, -8px, 0); }
+  to { opacity: 1; transform: translate3d(-50%, 0, 0); }
 }
-
-/* ---------- 4. 三类原生 <dialog>、下拉浮层与 .toast 对称进退场 ---------- */
-
-dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog) {
-  opacity: 0;
-  transform: translateY(6px) scale(0.975);
-  transition:
-    opacity var(--cp-dur-popover) var(--cp-ease-popover),
-    transform var(--cp-dur-popover) var(--cp-ease-popover),
-    display var(--cp-dur-popover) allow-discrete,
-    overlay var(--cp-dur-popover) allow-discrete;
-}
-
-dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open] {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-@starting-style {
-  dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open] {
-    opacity: 0;
-    transform: translateY(6px) scale(0.975);
-  }
-}
-
-/* 遮罩去除 backdrop-filter 与其过渡，保护大画布 60fps 流畅度与工业规范 */
-dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)::backdrop {
-  opacity: 0;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  transition:
-    opacity var(--cp-dur-popover) var(--cp-ease-popover),
-    background-color var(--cp-dur-popover) var(--cp-ease-popover),
-    display var(--cp-dur-popover) allow-discrete,
-    overlay var(--cp-dur-popover) allow-discrete;
-}
-
-dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open]::backdrop { opacity: 1; }
-
-@starting-style {
-  dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[open]::backdrop { opacity: 0; }
-}
-
-.mp-account-popover,
-.mp-tabs-more-menu,
-.cp-popover {
-  transform-origin: top right;
-  animation: mp-popover-in var(--cp-dur-popover) var(--cp-ease-popover);
-}
-.cp-popover { transform-origin: top center; }
-
-@keyframes mp-popover-in {
-  0% { opacity: 0; transform: translateY(-5px) scale(0.97); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* 兼容 app-base.css 中 top: 52px; left: 50% 居中定位，保持 X 轴 -50% 不偏移 */
-.toast {
-  opacity: 0;
-  transform: translate(-50%, 8px) scale(0.97);
-  transition: opacity var(--cp-dur-popover) var(--cp-ease-popover), transform var(--cp-dur-popover) var(--cp-ease-popover);
-  will-change: transform, opacity;
-}
-
-.toast[data-open="1"] {
-  opacity: 1;
-  transform: translate(-50%, 0) scale(1);
-}
-
-/* ---------- 5. 错峰微落位（前 6 项封顶阶梯入场） ---------- */
-
-.cp-stagger-item {
-  animation: cp-stagger-in var(--cp-dur-popover) var(--cp-ease-guide) both;
-  animation-delay: calc(min(var(--cp-i, 0), 5) * 30ms * var(--cp-motion-scale, 1));
-}
-
+.toast { animation: cp-toast-in var(--cp-dur-popover) var(--cp-ease-out-expo) both; }
 @keyframes cp-stagger-in {
-  0% { opacity: 0; transform: translateY(6px); }
-  100% { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-
-/* ---------- 6. 求解态 → 结果就绪强调（脉冲环、扫光、指标轻弹） ---------- */
-
-.cp-pulse-ring { position: relative; }
-
+.cp-stagger-item { animation: cp-stagger-in var(--cp-dur-panel) var(--cp-ease-out-expo) both; animation-delay: calc(min(var(--cp-i, 0), 6) * 28ms * var(--cp-motion-scale, 1)); }
+@keyframes cp-pulse-ring {
+  0% { transform: scale(1); opacity: 0.72; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
 .cp-pulse-ring::after {
-  content: "";
+  content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--cp-accent) 45%, transparent);
+  background: currentColor;
+  animation: cp-pulse-ring calc(1.4s / max(0.25, var(--cp-motion-scale, 1))) var(--cp-ease-out-expo) infinite;
   pointer-events: none;
-  opacity: 0.65;
-  transform: scale(1);
-  animation: cp-pulse-ring calc(1400ms * var(--cp-motion-scale, 1)) var(--cp-ease-guide) infinite;
 }
-
-@keyframes cp-pulse-ring {
-  0% { transform: scale(1); opacity: 0.65; }
-  75%, 100% { transform: scale(2.2); opacity: 0; }
+@keyframes cp-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
 }
-
 .cp-shimmer { position: relative; overflow: hidden; }
-
 .cp-shimmer::after {
-  content: "";
+  content: '';
   position: absolute;
   inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: cp-shimmer calc(1.5s / max(0.25, var(--cp-motion-scale, 1))) linear infinite;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--cp-accent) 18%, transparent) 50%, transparent 100%);
-  transform: translate3d(-100%, 0, 0);
-  animation: cp-shimmer-sweep calc(1400ms * var(--cp-motion-scale, 1)) linear infinite;
 }
-
-@keyframes cp-shimmer-sweep {
-  0% { transform: translate3d(-100%, 0, 0); }
-  100% { transform: translate3d(100%, 0, 0); }
-}
-
-.cp-metric-pop { transform-origin: left center; animation: cp-metric-pop var(--cp-dur-panel) var(--cp-ease-guide); }
-:is(span, b, strong).cp-metric-pop { display: inline-block; }
-
 @keyframes cp-metric-pop {
-  0% { transform: scale(1.06); opacity: 0.78; }
+  0% { transform: scale(0.95); opacity: 0.7; }
+  60% { transform: scale(1.03); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
-
-/* ---------- 7. 异常 / 搜索定位脉冲圈（1200ms 闪烁 2 次后淡出） ---------- */
-
-.cp-locate-ring,
-[data-locate="1"],
-.mp-cfg-row.is-highlighted { position: relative; }
-
+.cp-metric-pop { display: inline-block; animation: cp-metric-pop var(--cp-dur-panel) var(--cp-ease-out-expo) both; }
+.cp-locate-ring, [data-locate="1"], .mp-cfg-row.is-highlighted { position: relative; }
 :is(.cp-locate-ring, [data-locate="1"], .mp-cfg-row.is-highlighted)::after {
   content: "";
   position: absolute;
@@ -319,7 +167,6 @@ dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[ope
   transform: scale(1);
   animation: cp-locate-flash var(--cp-dur-guide) var(--cp-ease-guide) 1 both;
 }
-
 @keyframes cp-locate-flash {
   0% { opacity: 0; transform: scale(0.99); }
   18% { opacity: 1; transform: scale(1); }
@@ -327,123 +174,23 @@ dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)[ope
   62% { opacity: 0.92; transform: scale(1); }
   100% { opacity: 0; transform: scale(1.01); }
 }
-
-/* ---------- 8. 全量微触感反馈与 100% 无障碍/关闭动效归零 ---------- */
-
-:is(.btn, .mp-cfg-seg-btn, .mp-seg-btn, .mp-topbar-nav-toggle, .mp-account-trigger,
-    .mp-tabs-more-btn, .mp-foot-action, .mp-account-rail-btn, .sc-tab,
-    .wb-goal-pill, .wb-pane-collapse-btn, .mp-icon-btn) {
-  transition:
-    background-color var(--cp-dur-micro) var(--cp-ease-micro),
-    border-color var(--cp-dur-micro) var(--cp-ease-micro),
-    color var(--cp-dur-micro) var(--cp-ease-micro),
-    box-shadow var(--cp-dur-micro) var(--cp-ease-micro),
-    transform var(--cp-dur-micro) var(--cp-ease-micro);
+.btn, .mp-ghost-btn, .wb-goal-pill, .wb-demand-prog-row, .scheme-slot { transition: transform var(--cp-dur-micro) var(--cp-ease-micro), background-color var(--cp-dur-micro) ease, border-color var(--cp-dur-micro) ease, color var(--cp-dur-micro) ease, box-shadow var(--cp-dur-micro) ease; }
+.btn:active:not([disabled]), .mp-ghost-btn:active:not([disabled]), .wb-goal-pill:active:not([disabled]), .scheme-slot:active { transform: scale(0.975); }
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
-
-:is(.btn, .wb-goal-pill):active:not([disabled]),
-:is(.mp-cfg-seg-btn, .mp-seg-btn, .mp-topbar-nav-toggle, .mp-account-trigger,
-    .mp-tabs-more-btn, .mp-foot-action, .mp-account-rail-btn, .sc-tab,
-    .wb-pane-collapse-btn, .mp-icon-btn):active {
-  transform: scale(0.975);
-}
-
-.mp-tab-item:active { transform: scale(0.98); }
-.mp-tab-close:active { transform: scale(0.88); }
-
-input.ux-switch { transition: background-color var(--cp-dur-micro) var(--cp-ease-micro), border-color var(--cp-dur-micro) var(--cp-ease-micro); }
-input.ux-switch::after { transition: translate var(--cp-dur-micro) var(--cp-ease-guide), transform var(--cp-dur-instant) var(--cp-ease-micro); }
-input.ux-switch:active:not(:disabled)::after { transform: scaleX(1.1); }
-
-.nav-group-trigger::after,
-.craft-disclosure > summary::before { transition: rotate var(--cp-dur-micro) var(--cp-ease-micro); }
-
-.mp-account-caret,
-.studio-2d-page.wb-v2 .wb-param-fold > summary::after { transition: transform var(--cp-dur-micro) var(--cp-ease-micro); }
-
-.mp-topbar-nav-toggle svg { transition: transform var(--cp-dur-popover) var(--cp-ease-popover); }
-.mp-topbar-nav-toggle.is-collapsed svg { transform: scaleX(0.92); }
-
-/* 手动关闭动效（Theme Studio 写入 data-motion="off"）强制全站归零 */
-:root[data-motion="off"] {
-  --cp-motion-scale: 0;
-  --cp-dur-instant: 0ms;
-  --cp-dur-micro: 0ms;
-  --cp-dur-popover: 0ms;
-  --cp-dur-panel: 0ms;
-  --cp-dur-guide: 0ms;
-}
-
-:root[data-motion="off"] *,
-:root[data-motion="off"] *::before,
-:root[data-motion="off"] *::after { scroll-behavior: auto !important; }
-
-:root[data-motion="off"] :is(.mp-route-stage, .mp-account-popover, .mp-tabs-more-menu, .cp-popover, .mp-tab-item,
-  .cp-drawer, .wb-empty-guide, .wb-next-card, .cp-next-banner, .cp-stagger-item, .cp-metric-pop,
-  .wb-status-dot.is-running, .studio-2d-page.wb-v2 .slit-progress-line,
-  .studio-2d-page.wb-v2 .slit-skeleton-num, .studio-2d-page.wb-v2 .slit-skeleton-sub,
-  .mp-foot-refresh.is-spinning svg),
-:root[data-motion="off"] :is(.cp-cta-guide, .cp-pulse-ring, .cp-shimmer, .cp-locate-ring, [data-locate="1"], .mp-cfg-row.is-highlighted)::after {
-  animation: none !important;
-}
-
-:root[data-motion="off"] :is(dialog.settings-center-dialog, dialog.mp-account-dialog, dialog.native-modal-dialog,
-  .toast, .cp-tab-indicator, .cp-drawer, .wb-edge-handle, .cp-edge-handle),
-:root[data-motion="off"] dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)::backdrop,
-:root[data-motion="off"] .wb-edge-handle::after {
-  transition: none !important;
-}
-
-:root[data-motion="off"] :is(dialog.settings-center-dialog[open], dialog.mp-account-dialog[open], dialog.native-modal-dialog[open],
-  .btn:active:not([disabled]), .wb-goal-pill:active:not([disabled]), .mp-cfg-seg-btn:active, .mp-seg-btn:active,
-  .mp-topbar-nav-toggle:active, .mp-account-trigger:active, .mp-tabs-more-btn:active, .mp-foot-action:active,
-  .mp-account-rail-btn:active, .sc-tab:active, .wb-pane-collapse-btn:active, .mp-icon-btn:active,
-  .mp-tab-item:active, .mp-tab-close:active, .cp-edge-handle:hover, .cp-edge-handle:focus-visible),
-:root[data-motion="off"] input.ux-switch:active:not(:disabled)::after {
-  transform: none !important;
-}
-
-:root[data-motion="off"] .wb-edge-handle:is(:hover, :focus-visible) { transform: translateY(-50%) !important; }
-:root[data-motion="off"] .toast[data-open="1"] { transform: translateX(-50%) !important; }
-
-/* 系统无障碍减弱动态偏好强制全站归零 */
+html[data-motion="off"] .cp-cta-guide, html[data-motion="off"] .cp-pulse-ring::after, html[data-motion="off"] .cp-shimmer::after { animation: none !important; }
+html[data-motion="off"] .wb-edge-handle:is(:hover, :focus-visible) { transform: translateY(-50%) !important; }
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --cp-motion-scale: 0 !important;
-    --cp-dur-instant: 0ms;
-    --cp-dur-micro: 0ms;
-    --cp-dur-popover: 0ms;
-    --cp-dur-panel: 0ms;
-    --cp-dur-guide: 0ms;
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
-
-  ::view-transition-old(root),
-  ::view-transition-new(root),
-  :is(.mp-route-stage, .mp-account-popover, .mp-tabs-more-menu, .cp-popover, .mp-tab-item,
-    .cp-drawer, .wb-empty-guide, .wb-next-card, .cp-next-banner, .cp-stagger-item, .cp-metric-pop,
-    .wb-status-dot.is-running, .studio-2d-page.wb-v2 .slit-progress-line,
-    .studio-2d-page.wb-v2 .slit-skeleton-num, .studio-2d-page.wb-v2 .slit-skeleton-sub,
-    .mp-foot-refresh.is-spinning svg),
-  :is(.cp-cta-guide, .cp-pulse-ring, .cp-shimmer, .cp-locate-ring, [data-locate="1"], .mp-cfg-row.is-highlighted)::after {
-    animation: none !important;
-  }
-
-  :is(dialog.settings-center-dialog, dialog.mp-account-dialog, dialog.native-modal-dialog,
-    .toast, .cp-tab-indicator, .cp-drawer, .wb-edge-handle, .cp-edge-handle),
-  dialog:is(.settings-center-dialog, .mp-account-dialog, .native-modal-dialog)::backdrop,
-  .wb-edge-handle::after {
-    transition: none !important;
-  }
-
-  :is(dialog.settings-center-dialog[open], dialog.mp-account-dialog[open], dialog.native-modal-dialog[open],
-    .btn:active:not([disabled]), .wb-goal-pill:active:not([disabled]), .mp-cfg-seg-btn:active, .mp-seg-btn:active,
-    .mp-topbar-nav-toggle:active, .mp-account-trigger:active, .mp-tabs-more-btn:active, .mp-foot-action:active,
-    .mp-account-rail-btn:active, .sc-tab:active, .wb-pane-collapse-btn:active, .mp-icon-btn:active,
-    .mp-tab-item:active, .mp-tab-close:active, .cp-edge-handle:hover, .cp-edge-handle:focus-visible),
-  input.ux-switch:active:not(:disabled)::after {
-    transform: none !important;
-  }
-
+  .cp-cta-guide, .cp-pulse-ring::after, .cp-shimmer::after { animation: none !important; }
   .wb-edge-handle:is(:hover, :focus-visible) { transform: translateY(-50%) !important; }
-  .toast[data-open="1"] { transform: translateX(-50%) !important; }
 }

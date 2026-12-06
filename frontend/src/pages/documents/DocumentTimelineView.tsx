@@ -1,6 +1,7 @@
 import React from 'react';
 import { fmtTime, shortId, fmtN } from '../../lib/core/util.js';
 import { SegmentedControl, CodeBadge, SegmentedOption } from '../../components/ui/MagpiePrimitives';
+import { DataTable, FilterSelect, SearchInput } from '../../components/ui/PagePrimitives';
 import {
   AGG_LABELS,
   CATEGORY_LABELS,
@@ -249,155 +250,131 @@ export const DocumentTimelineView: React.FC<DocumentTimelineViewProps> = ({
     </div>
   );
 
+  const reportLinks = (ids: string[] | undefined) =>
+    ids && ids.length > 0 ? (
+      <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+        {ids.map((rid) => (
+          <button
+            key={rid}
+            type="button"
+            className="mp-link-btn"
+            title={rid}
+            onClick={(e) => {
+              e.stopPropagation();
+              onChangeFocus({ kind: 'report', id: rid });
+            }}
+          >
+            {shortId(rid)}
+          </button>
+        ))}
+      </div>
+    ) : (
+      <span className="muted">—</span>
+    );
+
   const renderLedger = () => {
     if (view === 'txn') {
-      if (!txns.length) return emptyLedger;
       return (
-        <div className="mp-table-scroll">
-          <table className="t mp-doc-txn-table">
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>业务</th>
-                <th>业务单号</th>
-                <th>主对象</th>
-                <th>影响范围</th>
-                <th>关键变化</th>
-                <th>经办</th>
-                <th className="r">版本</th>
-              </tr>
-            </thead>
-            <tbody>
-              {txns.map((t) => (
-                <tr
-                  key={t.id}
-                  className={`mp-row-link ${focus?.kind === 'txn' && focus.id === t.id ? 'sel' : ''}`}
-                  onClick={() => onChangeFocus({ kind: 'txn', id: t.id })}
-                >
-                  <td className="num">{fmtTime(t.occurredAt)}</td>
-                  <td>
-                    <span className={`tag ${eventTagClass(t.eventType)}`}>{EVENT_LABELS[t.eventType] || t.eventType}</span>
-                  </td>
-                  <td>
-                    {t.businessId ? <CodeBadge title={t.businessId}>{t.businessId.length > 24 ? shortId(t.businessId) : t.businessId}</CodeBadge> : <span className="muted">—</span>}
-                  </td>
-                  <td>{t.primary ? objButton(t.primary.type, t.primary.id) : '—'}</td>
-                  <td className="mp-doc-agg-cell">
-                    {t.aggCounts.map(([type, n]) => (
-                      <span key={type} className="mp-agg-chip num">
-                        {AGG_LABELS[type] || type} {n}
-                      </span>
-                    ))}
-                  </td>
-                  <td className="mp-doc-detail-cell num">
-                    {t.facts.length ? t.facts.join('；') : <span className="muted">{t.lines.length} 条变动</span>}
-                  </td>
-                  <td>{actorText(t.actor)}</td>
-                  <td className="r num">
-                    {t.beforeVersion} → {t.afterVersion}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          wrapClassName="mp-table-scroll"
+          className="t mp-doc-txn-table"
+          rows={txns}
+          rowKey={(t) => t.id}
+          rowClassName={(t) => `mp-row-link ${focus?.kind === 'txn' && focus.id === t.id ? 'sel' : ''}`}
+          onRowClick={(t) => onChangeFocus({ kind: 'txn', id: t.id })}
+          empty={emptyLedger}
+          columns={[
+            { key: 'time', header: '时间', className: 'num', render: (t) => fmtTime(t.occurredAt) },
+            {
+              key: 'biz',
+              header: '业务',
+              render: (t) => <span className={`tag ${eventTagClass(t.eventType)}`}>{EVENT_LABELS[t.eventType] || t.eventType}</span>
+            },
+            {
+              key: 'bid',
+              header: '业务单号',
+              render: (t) =>
+                t.businessId ? <CodeBadge title={t.businessId}>{t.businessId.length > 24 ? shortId(t.businessId) : t.businessId}</CodeBadge> : <span className="muted">—</span>
+            },
+            { key: 'obj', header: '主对象', render: (t) => (t.primary ? objButton(t.primary.type, t.primary.id) : '—') },
+            {
+              key: 'agg',
+              header: '影响范围',
+              className: 'mp-doc-agg-cell',
+              render: (t) =>
+                t.aggCounts.map(([type, n]) => (
+                  <span key={type} className="mp-agg-chip num">
+                    {AGG_LABELS[type] || type} {n}
+                  </span>
+                ))
+            },
+            {
+              key: 'diff',
+              header: '关键变化',
+              className: 'mp-doc-detail-cell num',
+              render: (t) => (t.facts.length ? t.facts.join('；') : <span className="muted">{t.lines.length} 条变动</span>)
+            },
+            { key: 'actor', header: '经办', render: (t) => actorText(t.actor) },
+            { key: 'ver', header: '版本', headerClassName: 'r', className: 'r num', render: (t) => `${t.beforeVersion} → ${t.afterVersion}` }
+          ]}
+        />
       );
     }
-    if (!filteredLedger.length) return emptyLedger;
+    const lineRows = filteredLedger.slice().reverse();
     return (
-      <div className="mp-table-scroll">
-        <table className="t">
-          <thead>
-            <tr>
-              <th className="r">序号</th>
-              <th>时间</th>
-              <th>事件</th>
-              <th>对象</th>
-              <th>对象编号</th>
-              <th>字段变化</th>
-              <th>关联报工</th>
-              <th>经办</th>
-              <th className="r">版本</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredLedger
-              .slice()
-              .reverse()
-              .map((i) => {
-                const changes = diffLine(i);
-                return (
-                  <tr
-                    key={i.sequence}
-                    className={`mp-row-link ${focus?.kind === 'obj' && focus.id === i.aggregateId ? 'sel' : ''}`}
-                    onClick={() => traceObj(i.aggregateType, i.aggregateId)}
-                  >
-                    <td className="r num">{i.sequence}</td>
-                    <td className="num">{fmtTime(i.occurredAt)}</td>
-                    <td>
-                      <span className={`tag ${eventTagClass(i.eventType)}`}>{EVENT_LABELS[i.eventType] || i.eventType}</span>
-                    </td>
-                    <td>
-                      <span className="tag kind">{AGG_LABELS[i.aggregateType] || i.aggregateType}</span>
-                    </td>
-                    <td>{objButton(i.aggregateType, i.aggregateId)}</td>
-                    <td className="mp-doc-detail-cell num">
-                      {changes.length
-                        ? changes
-                            .slice(0, 3)
-                            .map((c) =>
-                              i.beforeJson
-                                ? `${c.label} ${fmtVal(c.before, c.unit)}→${fmtVal(c.after, c.unit)}`
-                                : `${c.label} ${fmtVal(c.after, c.unit)}`
-                            )
-                            .join('；') + (changes.length > 3 ? ` 等 ${changes.length} 项` : '')
-                        : '—'}
-                    </td>
-                    <td className="num">
-                      {(i.sourceReportIds || []).length > 0 ? (
-                        <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
-                          {(i.sourceReportIds || []).map((rid: string) => (
-                            <button
-                              key={rid}
-                              type="button"
-                              className="mp-link-btn"
-                              title={rid}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onChangeFocus({ kind: 'report', id: rid });
-                              }}
-                            >
-                              {shortId(rid)}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
-                    </td>
-                    <td>{actorText(i.actor)}</td>
-                    <td className="r num">
-                      {i.beforeVersion} → {i.afterVersion}
-                    </td>
-                  </tr>
-                );
-              })}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        wrapClassName="mp-table-scroll"
+        rows={lineRows}
+        rowKey={(i) => i.sequence}
+        rowClassName={(i) => `mp-row-link ${focus?.kind === 'obj' && focus.id === i.aggregateId ? 'sel' : ''}`}
+        onRowClick={(i) => traceObj(i.aggregateType, i.aggregateId)}
+        empty={emptyLedger}
+        columns={[
+          { key: 'seq', header: '序号', headerClassName: 'r', className: 'r num', render: (i) => i.sequence },
+          { key: 'time', header: '时间', className: 'num', render: (i) => fmtTime(i.occurredAt) },
+          {
+            key: 'ev',
+            header: '事件',
+            render: (i) => <span className={`tag ${eventTagClass(i.eventType)}`}>{EVENT_LABELS[i.eventType] || i.eventType}</span>
+          },
+          { key: 'type', header: '对象', render: (i) => <span className="tag kind">{AGG_LABELS[i.aggregateType] || i.aggregateType}</span> },
+          { key: 'obj', header: '对象编号', render: (i) => objButton(i.aggregateType, i.aggregateId) },
+          {
+            key: 'diff',
+            header: '字段变化',
+            className: 'mp-doc-detail-cell num',
+            render: (i) => {
+              const changes = diffLine(i);
+              return changes.length
+                ? changes
+                    .slice(0, 3)
+                    .map((c) => (i.beforeJson ? `${c.label} ${fmtVal(c.before, c.unit)}→${fmtVal(c.after, c.unit)}` : `${c.label} ${fmtVal(c.after, c.unit)}`))
+                    .join('；') + (changes.length > 3 ? ` 等 ${changes.length} 项` : '')
+                : '—';
+            }
+          },
+          { key: 'rep', header: '关联报工', className: 'num', render: (i) => reportLinks(i.sourceReportIds) },
+          { key: 'actor', header: '经办', render: (i) => actorText(i.actor) },
+          { key: 'ver', header: '版本', headerClassName: 'r', className: 'r num', render: (i) => `${i.beforeVersion} → ${i.afterVersion}` }
+        ]}
+      />
     );
   };
 
   return (
     <>
       <div className="mp-kpi-row" role="group" aria-label="库存业务概况，点击卡片筛选">
-        {kpiCard('', day ? `${day} 业务事务` : '业务事务', kpis.total, '笔', `${kpis.lines} 条对象变动`)}
-        {kpiCard('receipt', '母卷入库', kpis.receipt, '卷', `合计 ${fmtN(kpis.receiptLen / 1000, 1)} m`)}
-        {kpiCard('report', '报工记账', kpis.report, '单', `耗用母卷 ${fmtN(kpis.consumed / 1000, 1)} m · 新增料头 ${kpis.newRem} 块`)}
-        {kpiCard('remnant', '料头流转', kpis.remnant, '次', `领用 ${kpis.remIssue} · 报废 ${kpis.remScrap}`)}
-        {kpiCard('demand', '需求调整', kpis.demand, '笔', `涉及需求行 ${kpis.demandRows}`)}
-        {kpiCard('quality', '验布 / 盘点 / 移库', kpis.quality, '笔', `移库单 ${transfersCount} · 盘点单 ${countsCount}`)}
-        {kpiCard('reverse', '冲销 / 作废', kpis.reverse, '笔', kpis.reverse ? '需关注原因' : '无异常冲销', 'err')}
+        {(
+          [
+            ['', day ? `${day} 业务事务` : '业务事务', kpis.total, '笔', `${kpis.lines} 条对象变动`],
+            ['receipt', '母卷入库', kpis.receipt, '卷', `合计 ${fmtN(kpis.receiptLen / 1000, 1)} m`],
+            ['report', '报工记账', kpis.report, '单', `耗用母卷 ${fmtN(kpis.consumed / 1000, 1)} m · 新增料头 ${kpis.newRem} 块`],
+            ['remnant', '料头流转', kpis.remnant, '次', `领用 ${kpis.remIssue} · 报废 ${kpis.remScrap}`],
+            ['demand', '需求调整', kpis.demand, '笔', `涉及需求行 ${kpis.demandRows}`],
+            ['quality', '验布 / 盘点 / 移库', kpis.quality, '笔', `移库单 ${transfersCount} · 盘点单 ${countsCount}`],
+            ['reverse', '冲销 / 作废', kpis.reverse, '笔', kpis.reverse ? '需关注原因' : '无异常冲销', 'err']
+          ] as const
+        ).map(([c, label, val, unit, sub, tone]) => kpiCard(c, label, val, unit, sub, tone))}
       </div>
 
       <div className="mp-doc-insight">
@@ -450,35 +427,22 @@ export const DocumentTimelineView: React.FC<DocumentTimelineViewProps> = ({
 
       <div className="mp-filter-toolbar">
         <SegmentedControl options={viewOptions} value={view} onChange={onChangeView} ariaLabel="流水展示粒度" size="sm" />
-        <div className="mp-search-wrap">
-          <span className="mp-search-ico" aria-hidden="true">
-            <svg viewBox="0 0 16 16" width="14" height="14">
-              <circle cx="7.2" cy="7.2" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              <path d="m10.8 10.8 2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-          </span>
-          <input
-            type="search"
-            className="mp-search-input"
-            aria-label="搜索库存流水"
-            placeholder="搜卷号、料头号、业务单号、报工单"
-            value={searchQuery}
-            onChange={(e) => onChangeSearchQuery(e.target.value)}
-          />
-        </div>
-        <select
+        <SearchInput
+          ariaLabel="搜索库存流水"
+          placeholder="搜卷号、料头号、业务单号、报工单"
+          value={searchQuery}
+          onChange={onChangeSearchQuery}
+        />
+        <FilterSelect
           className="field mp-doc-select"
-          aria-label="按对象类型筛选"
+          ariaLabel="按对象类型筛选"
           value={filterAgg}
-          onChange={(e) => onSelectFilterAgg(e.target.value)}
-        >
-          <option value="">全部对象</option>
-          {aggs.map((a) => (
-            <option key={a} value={a}>
-              {AGG_LABELS[a] || a}
-            </option>
-          ))}
-        </select>
+          onChange={onSelectFilterAgg}
+          options={[
+            { value: '', label: '全部对象' },
+            ...aggs.map((a) => ({ value: a, label: AGG_LABELS[a] || a }))
+          ]}
+        />
         <label className="mp-doc-switch-label">
           <input type="checkbox" className="ux-switch" checked={showOpening} onChange={(e) => onToggleShowOpening(e.target.checked)} />
           <span>含期初迁移（{openingCount}）</span>

@@ -733,6 +733,9 @@ try {
     const tokC = (await loginAs(baseUrl, testUser, 'TempPass#4')).token;
     const row = adminPage.locator('tbody tr').filter({ hasText: testUser });
     await row.getByRole('button', { name: '禁用', exact: true }).click();
+    const confirmDialog = adminPage.locator('dialog[open]').filter({ hasText: `禁用账号：${testUser}` });
+    await confirmDialog.waitFor({ state: 'visible', timeout: 10000 });
+    await confirmDialog.getByRole('button', { name: '确认执行', exact: true }).click();
     await row.locator('.tag.err', { hasText: '已禁用' }).waitFor({ state: 'visible', timeout: 10000 });
 
     const afterDisable = await apiJson('/api/v2/rolls', {}, tokC);

@@ -258,42 +258,35 @@ export const ResultsDetailPanel: React.FC<ResultsDetailPanelProps> = ({
         </div>
 
         <div className="mp-res-spec-grid num">
-          <div className="mp-res-spec-cell">
-            <small>物料品号</small>
-            <b title={activeScheme.materialModel}>{activeScheme.materialModel}</b>
-          </div>
-          <div className="mp-res-spec-cell">
-            <small>门幅 × 实占总长</small>
-            <b>
-              {activeScheme.widthMm} × {fmtN(activeScheme.occupiedLengthMm, 1)} mm
-            </b>
-          </div>
-          <div className="mp-res-spec-cell">
-            <small>净材料利用率</small>
-            <b className="is-ok">{activeScheme.utilizationPct}%</b>
-          </div>
-          <div className="mp-res-spec-cell">
-            <small>排入产出</small>
-            <b>
-              {activeScheme.placedCount} / {activeScheme.requestedCount}
-            </b>
-          </div>
-          <div className="mp-res-spec-cell">
-            <small>母卷绑定状态</small>
-            {activeScheme.rollId ? (
-              <b
-                className="is-accent"
-                title={`实卷 ${activeScheme.rollId} (Y=${fmtN(activeScheme.windowStartY)}~${fmtN(
-                  activeScheme.windowStartY + activeScheme.occupiedLengthMm
-                )} mm)`}
-              >
-                {activeScheme.rollId} · Y{fmtN(activeScheme.windowStartY, 0)}~
-                {fmtN(activeScheme.windowStartY + activeScheme.occupiedLengthMm, 0)}
-              </b>
-            ) : (
-              <b>待绑实卷</b>
-            )}
-          </div>
+          {(
+            [
+              ['物料品号', <b title={activeScheme.materialModel}>{activeScheme.materialModel}</b>],
+              ['门幅 × 实占总长', <b>{activeScheme.widthMm} × {fmtN(activeScheme.occupiedLengthMm, 1)} mm</b>],
+              ['净材料利用率', <b className="is-ok">{activeScheme.utilizationPct}%</b>],
+              ['排入产出', <b>{activeScheme.placedCount} / {activeScheme.requestedCount}</b>],
+              [
+                '母卷绑定状态',
+                activeScheme.rollId ? (
+                  <b
+                    className="is-accent"
+                    title={`实卷 ${activeScheme.rollId} (Y=${fmtN(activeScheme.windowStartY)}~${fmtN(
+                      activeScheme.windowStartY + activeScheme.occupiedLengthMm
+                    )} mm)`}
+                  >
+                    {activeScheme.rollId} · Y{fmtN(activeScheme.windowStartY, 0)}~
+                    {fmtN(activeScheme.windowStartY + activeScheme.occupiedLengthMm, 0)}
+                  </b>
+                ) : (
+                  <b>待绑实卷</b>
+                )
+              ]
+            ] as const
+          ).map(([label, node]) => (
+            <div key={label} className="mp-res-spec-cell">
+              <small>{label}</small>
+              {node}
+            </div>
+          ))}
         </div>
 
         <div className="mp-res-export-bar" style={{ position: 'relative' }}>

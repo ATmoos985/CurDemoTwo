@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ModalDialog } from '../../components/ModalDialog';
+import { ActionModal, DataTable } from '../../components/ui/PagePrimitives';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { formatTs } from '../../utils/format';
 import { toast } from '../../lib/core/util.js';
 import {
   MCP_CLIENTS,
@@ -20,11 +21,6 @@ import {
 export interface AgentCredentialsPanelProps {
   onCountChange?: (count: number) => void;
   onDataChange?: (agents: AgentCredentialView[]) => void;
-}
-
-function formatTs(ts: number | null | undefined): string {
-  if (!ts) return '—';
-  return new Date(ts).toLocaleString('zh-CN', { hour12: false });
 }
 
 function resolveAgentStatus(agent: AgentCredentialView): { label: string; tone: 'ok' | 'err' | 'warn' } {
@@ -293,186 +289,142 @@ export const AgentCredentialsPanel: React.FC<AgentCredentialsPanelProps> = ({
 
       {loading ? (
         <div className="loading">正在读取 Agent 凭证台账…</div>
-      ) : agents.length === 0 ? (
-        <div className="empty">暂无已签发的 AI Agent 凭证</div>
       ) : (
-        <div className="sec-table-wrap">
-          <table className="t">
-            <thead>
-              <tr>
-                <th>Agent ID</th>
-                <th>名称与用途</th>
-                <th>允许作用域 (Scopes)</th>
-                <th>签发人</th>
-                <th>状态</th>
-                <th>到期时间</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {agents.map((a) => {
+        <DataTable<AgentCredentialView>
+          wrapClassName="sec-table-wrap"
+          rows={agents}
+          rowKey={(a) => a.agentId}
+          empty={<div className="empty">暂无已签发的 AI Agent 凭证</div>}
+          columns={[
+            { key: 'id', header: 'Agent ID', render: (a) => <CodeBadge>{a.agentId}</CodeBadge> },
+            {
+              key: 'name',
+              header: '名称与用途',
+              className: 'wrap',
+              render: (a) => (
+                <>
+                  <div style={{ fontWeight: 600 }}>{a.name}</div>
+                  {a.description && <div className="muted" style={{ fontSize: 11.5 }}>{a.description}</div>}
+                </>
+              )
+            },
+            {
+              key: 'scopes',
+              header: '允许作用域 (Scopes)',
+              className: 'wrap',
+              render: (a) => (
+                <div className="sec-scope-badges">
+                  {a.scopes.map((s) => <CodeBadge key={s}>{s}</CodeBadge>)}
+                </div>
+              )
+            },
+            { key: 'owner', header: '签发人', className: 'num', render: (a) => a.ownerUsername },
+            {
+              key: 'status',
+              header: '状态',
+              render: (a) => {
                 const st = resolveAgentStatus(a);
+                return <span className={`tag ${st.tone}`}>{st.label}</span>;
+              }
+            },
+            { key: 'exp', header: '到期时间', className: 'num', render: (a) => formatTs(a.expiresAt) },
+            {
+              key: 'op',
+              header: '操作',
+              render: (a) => {
                 const revoked = Boolean(a.revokedAt) || !a.enabled;
                 return (
-                  <tr key={a.agentId}>
-                    <td>
-                      <CodeBadge>{a.agentId}</CodeBadge>
-                    </td>
-                    <td className="wrap">
-                      <div style={{ fontWeight: 600 }}>{a.name}</div>
-                      {a.description && (
-                        <div className="muted" style={{ fontSize: 11.5 }}>
-                          {a.description}
-                        </div>
-                      )}
-                    </td>
-                    <td className="wrap">
-                      <div className="sec-scope-badges">
-                        {a.scopes.map((s) => (
-                          <CodeBadge key={s}>{s}</CodeBadge>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="num">{a.ownerUsername}</td>
-                    <td>
-                      <span className={`tag ${st.tone}`}>{st.label}</span>
-                    </td>
-                    <td className="num">{formatTs(a.expiresAt)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        disabled={revoked}
-                        onClick={() => {
-                          setModalErr('');
-                          setRevokeReason('');
-                          setRevokeTarget(a);
-                        }}
-                      >
-                        {revoked ? '已吊销' : '吊销'}
-                      </button>
-                    </td>
-                  </tr>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={revoked}
+                    onClick={() => {
+                      setModalErr('');
+                      setRevokeReason('');
+                      setRevokeTarget(a);
+                    }}
+                  >
+                    {revoked ? '已吊销' : '吊销'}
+                  </button>
                 );
-              })}
-            </tbody>
-          </table>
-        </div>
+              }
+            }
+          ]}
+        />
       )}
 
-      <ModalDialog
+      <ActionModal
         open={issueOpen}
         title="签发 AI Agent 受限凭证"
         maxWidth={540}
         onClose={() => setIssueOpen(false)}
+        onSubmit={handleIssue}
+        busy={submitting}
+        submitLabel="签发并展示一次性令牌"
+        busyLabel="正在签发…"
+        formClassName="sec-dialog-form"
+        footClassName="sec-dialog-foot"
+        smallButtons
       >
-        <form className="sec-dialog-form" onSubmit={handleIssue}>
-          {modalErr && (
-            <div className="sec-feedback is-err" role="alert">
-              <span>{modalErr}</span>
-            </div>
-          )}
-          <div className="sec-field-group">
-            <label htmlFor="agent-name">Agent 名称</label>
-            <input
-              id="agent-name"
-              type="text"
-              className="field"
-              required
-              placeholder="如 MCP-排产副驾驶"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
+        {modalErr && (
+          <div className="sec-feedback is-err" role="alert">
+            <span>{modalErr}</span>
           </div>
-          <div className="sec-field-group">
-            <label htmlFor="agent-desc">用途备注（可选）</label>
-            <input
-              id="agent-desc"
-              type="text"
-              className="field"
-              placeholder="如 仅允许读取待排订单与生成草案"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
+        )}
+        <div className="sec-field-group">
+          <label htmlFor="agent-name">Agent 名称</label>
+          <input id="agent-name" type="text" className="field" required placeholder="如 MCP-排产副驾驶" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="sec-field-group">
+          <label htmlFor="agent-desc">用途备注（可选）</label>
+          <input id="agent-desc" type="text" className="field" placeholder="如 仅允许读取待排订单与生成草案" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </div>
+        <div className="sec-field-group">
+          <label htmlFor="agent-ttl">有效期（小时）</label>
+          <input id="agent-ttl" type="number" className="field num" min={1} max={8760} required value={ttlHours} onChange={(e) => setTtlHours(e.target.value)} />
+        </div>
+        <div className="sec-field-group">
+          <label>授权作用域（Scopes 多选）</label>
+          <div className="sec-scope-grid">
+            {AGENT_SCOPE_OPTIONS.map((opt) => (
+              <label key={opt.value} className="sec-scope-option">
+                <input type="checkbox" checked={selectedScopes.includes(opt.value)} onChange={() => toggleScope(opt.value)} />
+                <div>
+                  <strong className="num">{opt.label}</strong>
+                  <small>{opt.description}</small>
+                </div>
+              </label>
+            ))}
           </div>
-          <div className="sec-field-group">
-            <label htmlFor="agent-ttl">有效期（小时）</label>
-            <input
-              id="agent-ttl"
-              type="number"
-              className="field num"
-              min={1}
-              max={8760}
-              required
-              value={ttlHours}
-              onChange={(e) => setTtlHours(e.target.value)}
-            />
-          </div>
-          <div className="sec-field-group">
-            <label>授权作用域（Scopes 多选）</label>
-            <div className="sec-scope-grid">
-              {AGENT_SCOPE_OPTIONS.map((opt) => (
-                <label key={opt.value} className="sec-scope-option">
-                  <input
-                    type="checkbox"
-                    checked={selectedScopes.includes(opt.value)}
-                    onChange={() => toggleScope(opt.value)}
-                  />
-                  <div>
-                    <strong className="num">{opt.label}</strong>
-                    <small>{opt.description}</small>
-                  </div>
-                </label>
-              ))}
-            </div>
-          </div>
-          <div className="sec-dialog-foot">
-            <button type="button" className="btn sm" onClick={() => setIssueOpen(false)}>
-              取消
-            </button>
-            <button type="submit" className="btn pri sm" disabled={submitting}>
-              {submitting ? '正在签发…' : '签发并展示一次性令牌'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        </div>
+      </ActionModal>
 
-      <ModalDialog
+      <ActionModal
         open={Boolean(revokeTarget)}
         title={`吊销 Agent 凭证：${revokeTarget?.agentId || ''}`}
         maxWidth={440}
         onClose={() => setRevokeTarget(null)}
+        onSubmit={handleRevoke}
+        busy={submitting}
+        submitLabel="确认立即吊销"
+        busyLabel="正在吊销…"
+        formClassName="sec-dialog-form"
+        footClassName="sec-dialog-foot"
+        smallButtons
       >
-        <form className="sec-dialog-form" onSubmit={handleRevoke}>
-          {modalErr && (
-            <div className="sec-feedback is-err" role="alert">
-              <span>{modalErr}</span>
-            </div>
-          )}
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-            吊销后，使用该凭证发起的所有 MCP 与 REST 请求将立即被拒绝并返回 401。
-          </p>
-          <div className="sec-field-group">
-            <label htmlFor="agent-revoke-reason">吊销原因（写入操作审计）</label>
-            <input
-              id="agent-revoke-reason"
-              type="text"
-              className="field"
-              placeholder="如 权限轮换或异常终止"
-              value={revokeReason}
-              onChange={(e) => setRevokeReason(e.target.value)}
-            />
+        {modalErr && (
+          <div className="sec-feedback is-err" role="alert">
+            <span>{modalErr}</span>
           </div>
-          <div className="sec-dialog-foot">
-            <button type="button" className="btn sm" onClick={() => setRevokeTarget(null)}>
-              取消
-            </button>
-            <button type="submit" className="btn pri sm" disabled={submitting}>
-              {submitting ? '正在吊销…' : '确认立即吊销'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        )}
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          吊销后，使用该凭证发起的所有 MCP 与 REST 请求将立即被拒绝并返回 401。
+        </p>
+        <div className="sec-field-group">
+          <label htmlFor="agent-revoke-reason">吊销原因（写入操作审计）</label>
+          <input id="agent-revoke-reason" type="text" className="field" placeholder="如 权限轮换或异常终止" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} />
+        </div>
+      </ActionModal>
     </div>
   );
 };

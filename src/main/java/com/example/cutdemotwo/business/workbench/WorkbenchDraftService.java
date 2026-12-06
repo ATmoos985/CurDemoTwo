@@ -21,13 +21,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,8 +31,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -63,18 +57,11 @@ public class WorkbenchDraftService {
             WorkbenchSchemeDraft.STATUS_DISCARDED,
             WorkbenchSchemeDraft.STATUS_EXPIRED
     );
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     private final CuttingStatePort cuttingStatePort;
     private final OptimizationService optimizationService;
     private final WorkbenchDraftStore draftStore;
     private final Clock clock;
-    private final ConcurrentHashMap<String, DraftLockEntry> draftLocks = new ConcurrentHashMap<>();
-
-    private static final class DraftLockEntry {
-        final ReentrantLock lock = new ReentrantLock();
-        int refs = 0;
-    }
+    private final WorkbenchSupport.KeyedLockMap draftLocks = new WorkbenchSupport.KeyedLockMap();
 
     @Value("${cutdemo.workbench.drafts.retention-hours:168}")
     private long retentionHours = DEFAULT_RETENTION_HOURS;
@@ -230,8 +217,8 @@ public class WorkbenchDraftService {
         String issuedAt = now.toString();
         String expiresAt = expires.toString();
         String draftId = "DFT-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
-        String approvalToken = "APR-" + randomHex(16);
-        String contentHash = sha256Hex(String.join("|",
+        String approvalToken = "APR-" + WorkbenchSupport.randomHex(16);
+        String contentHash = WorkbenchSupport.sha256Hex(String.join("|",
                 "v1",
                 p.resultId(),
                 Objects.toString(p.doc().result().inputHash(), ""),
@@ -477,58 +464,11 @@ public class WorkbenchDraftService {
     }
 
     private <T> T withDraftLock(String draftId, Supplier<T> action) {
-        String lockKey = scopedDraftLockKey(TenantContext.currentTenantId(), draftId);
-        DraftLockEntry entry = draftLocks.compute(lockKey, (k, existing) -> {
-            DraftLockEntry target = existing == null ? new DraftLockEntry() : existing;
-            target.refs++;
-            return target;
-        });
-        entry.lock.lock();
-        try {
-            return action.get();
-        } finally {
-            entry.lock.unlock();
-            draftLocks.computeIfPresent(lockKey, (k, existing) -> {
-                if (existing == entry) {
-                    existing.refs--;
-                    if (existing.refs <= 0) {
-                        return null;
-                    }
-                }
-                return existing;
-            });
-        }
+        return draftLocks.withLock(scopedDraftLockKey(TenantContext.currentTenantId(), draftId), action);
     }
 
     private int tryWithDraftLock(String draftId, java.util.function.IntSupplier action) {
-        String lockKey = scopedDraftLockKey(TenantContext.currentTenantId(), draftId);
-        DraftLockEntry entry = draftLocks.compute(lockKey, (k, existing) -> {
-            DraftLockEntry target = existing == null ? new DraftLockEntry() : existing;
-            target.refs++;
-            return target;
-        });
-        boolean acquired = false;
-        try {
-            // 若当前线程已持外层业务锁（如 confirmSchemeWithDraft 内钩子同步触发）或其它线程正持锁确认/作废，直接跳过本条
-            if (!entry.lock.isHeldByCurrentThread() && entry.lock.tryLock()) {
-                acquired = true;
-                return action.getAsInt();
-            }
-            return 0;
-        } finally {
-            if (acquired) {
-                entry.lock.unlock();
-            }
-            draftLocks.computeIfPresent(lockKey, (k, existing) -> {
-                if (existing == entry) {
-                    existing.refs--;
-                    if (existing.refs <= 0) {
-                        return null;
-                    }
-                }
-                return existing;
-            });
-        }
+        return draftLocks.tryWithLockImmediate(scopedDraftLockKey(TenantContext.currentTenantId(), draftId), action);
     }
 
     private static String scopedDraftLockKey(String tenantId, String draftId) {
@@ -880,22 +820,7 @@ public class WorkbenchDraftService {
         }
     }
 
-    private static String randomHex(int byteCount) {
-        byte[] bytes = new byte[byteCount];
-        RANDOM.nextBytes(bytes);
-        return HexFormat.of().formatHex(bytes);
-    }
-
-    private static String sha256Hex(String input) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-    }
-
     private static OptimizationFailure failure(String code, String message, int status) {
-        return new OptimizationFailure(code, message, status, false);
+        return WorkbenchSupport.failure(code, message, status);
     }
 }

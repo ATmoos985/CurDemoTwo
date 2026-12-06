@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react()],
   base: '/app/',
   build: {
+    target: 'es2022',
     outDir: path.resolve(__dirname, '../src/main/resources/static/app'),
     emptyOutDir: true,
     assetsDir: 'assets',

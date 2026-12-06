@@ -87,24 +87,9 @@ public class AuthController {
         String attemptedUser = request.username().trim();
         Optional<Long> lockedSeconds = authService.checkLoginLockout(attemptedUser, ip);
         if (lockedSeconds.isPresent()) {
-            if (auditService != null) {
-                auditService.recordRaw(
-                        attemptedUser.isEmpty() ? "ANONYMOUS" : attemptedUser,
-                        AuthContext.ACTOR_USER,
-                        null,
-                        null,
-                        "AUTH_LOGIN",
-                        "USER",
-                        attemptedUser,
-                        "POST",
-                        "/api/v2/auth/login",
-                        "DENIED",
-                        429,
-                        ip,
-                        Map.of("reason", "LOGIN_LOCKED", "retryAfterSeconds", lockedSeconds.get()),
-                        resolveAuditTenantForUser(attemptedUser)
-                );
-            }
+            auditRaw(attemptedUser.isEmpty() ? "ANONYMOUS" : attemptedUser, null, "AUTH_LOGIN", "USER", attemptedUser,
+                    "/api/v2/auth/login", "DENIED", 429, httpRequest,
+                    Map.of("reason", "LOGIN_LOCKED", "retryAfterSeconds", lockedSeconds.get()), resolveAuditTenantForUser(attemptedUser));
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("code", "LOGIN_LOCKED");
             body.put("message", "连续登录失败次数过多，请 " + Math.max(1L, lockedSeconds.get()) + " 秒后重试");
@@ -118,46 +103,16 @@ public class AuthController {
         Optional<AuthService.LoginResult> result = authService.authenticate(attemptedUser, request.password());
         if (result.isEmpty()) {
             authService.recordLoginFailure(attemptedUser, ip);
-            if (auditService != null) {
-                auditService.recordRaw(
-                        attemptedUser.isEmpty() ? "ANONYMOUS" : attemptedUser,
-                        AuthContext.ACTOR_USER,
-                        null,
-                        null,
-                        "AUTH_LOGIN",
-                        "USER",
-                        attemptedUser,
-                        "POST",
-                        "/api/v2/auth/login",
-                        "FAILED",
-                        401,
-                        ip,
-                        Map.of("reason", "INVALID_CREDENTIALS_OR_DISABLED"),
-                        resolveAuditTenantForUser(attemptedUser)
-                );
-            }
+            auditRaw(attemptedUser.isEmpty() ? "ANONYMOUS" : attemptedUser, null, "AUTH_LOGIN", "USER", attemptedUser,
+                    "/api/v2/auth/login", "FAILED", 401, httpRequest,
+                    Map.of("reason", "INVALID_CREDENTIALS_OR_DISABLED"), resolveAuditTenantForUser(attemptedUser));
             return unauthorized("用户名、密码错误或账号已禁用");
         }
         authService.clearLoginFailures(attemptedUser, ip);
         AuthService.LoginResult login = result.get();
-        if (auditService != null) {
-            auditService.recordRaw(
-                    login.username(),
-                    AuthContext.ACTOR_USER,
-                    login.role(),
-                    null,
-                    "AUTH_LOGIN",
-                    "USER",
-                    login.username(),
-                    "POST",
-                    "/api/v2/auth/login",
-                    "SUCCESS",
-                    200,
-                    ip,
-                    Map.of("role", login.role(), "superAdmin", login.superAdmin(), "tenantId", login.tenantId()),
-                    login.tenantId()
-            );
-        }
+        auditRaw(login.username(), login.role(), "AUTH_LOGIN", "USER", login.username(),
+                "/api/v2/auth/login", "SUCCESS", 200, httpRequest,
+                Map.of("role", login.role(), "superAdmin", login.superAdmin(), "tenantId", login.tenantId()), login.tenantId());
         return okWithRefreshCookie(login);
     }
 
@@ -176,24 +131,9 @@ public class AuthController {
                 request.displayName(),
                 request.password()
         );
-        if (auditService != null) {
-            auditService.recordRaw(
-                    login.username(),
-                    AuthContext.ACTOR_USER,
-                    login.role(),
-                    null,
-                    "AUTH_REGISTER",
-                    "TENANT",
-                    login.tenantId(),
-                    "POST",
-                    "/api/v2/auth/register",
-                    "SUCCESS",
-                    200,
-                    httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("tenantId", login.tenantId(), "tenantName", login.tenantName() == null ? "" : login.tenantName()),
-                    login.tenantId()
-            );
-        }
+        auditRaw(login.username(), login.role(), "AUTH_REGISTER", "TENANT", login.tenantId(),
+                "/api/v2/auth/register", "SUCCESS", 200, httpRequest,
+                Map.of("tenantId", login.tenantId(), "tenantName", login.tenantName() == null ? "" : login.tenantName()), login.tenantId());
         return okWithRefreshCookie(login);
     }
 
@@ -210,24 +150,9 @@ public class AuthController {
             return unauthorizedWithClearedCookie("刷新令牌无效、已过期或已触发安全吊销，请重新登录");
         }
         AuthService.LoginResult login = rotated.get();
-        if (auditService != null) {
-            auditService.recordRaw(
-                    login.username(),
-                    AuthContext.ACTOR_USER,
-                    login.role(),
-                    null,
-                    "AUTH_REFRESH",
-                    "USER",
-                    login.username(),
-                    "POST",
-                    "/api/v2/auth/refresh",
-                    "SUCCESS",
-                    200,
-                    httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("tenantId", login.tenantId()),
-                    login.tenantId()
-            );
-        }
+        auditRaw(login.username(), login.role(), "AUTH_REFRESH", "USER", login.username(),
+                "/api/v2/auth/refresh", "SUCCESS", 200, httpRequest,
+                Map.of("tenantId", login.tenantId()), login.tenantId());
         return okWithRefreshCookie(login);
     }
 
@@ -254,20 +179,9 @@ public class AuthController {
         if (previousCookie != null && !previousCookie.isBlank()) {
             authService.revokeRefreshToken(previousCookie);
         }
-        if (auditService != null) {
-            auditService.record(
-                    principal,
-                    "AUTH_SWITCH_TENANT",
-                    "TENANT",
-                    login.tenantId(),
-                    "POST",
-                    "/api/v2/auth/switch-tenant",
-                    "SUCCESS",
-                    200,
-                    httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("fromTenantId", principal.tenantId(), "toTenantId", login.tenantId())
-            );
-        }
+        ControllerSupport.recordAudit(auditService, principal, "AUTH_SWITCH_TENANT", "TENANT", login.tenantId(),
+                "POST", "/api/v2/auth/switch-tenant", "SUCCESS", 200, httpRequest,
+                Map.of("fromTenantId", principal.tenantId(), "toTenantId", login.tenantId()));
         return okWithRefreshCookie(login);
     }
 
@@ -297,49 +211,18 @@ public class AuthController {
                 request == null ? null : request.displayName(),
                 request == null ? null : request.password()
         );
-        if (auditService != null) {
-            auditService.recordRaw(
-                    login.username(),
-                    AuthContext.ACTOR_USER,
-                    login.role(),
-                    null,
-                    "TENANT_INVITE_ACCEPT",
-                    "TENANT",
-                    login.tenantId(),
-                    "POST",
-                    "/api/v2/auth/invites/" + inviteCode + "/accept",
-                    "SUCCESS",
-                    200,
-                    httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("tenantId", login.tenantId(), "role", login.role(), "existingUser", authenticatedUsername != null),
-                    login.tenantId()
-            );
-        }
+        auditRaw(login.username(), login.role(), "TENANT_INVITE_ACCEPT", "TENANT", login.tenantId(),
+                "/api/v2/auth/invites/" + inviteCode + "/accept", "SUCCESS", 200, httpRequest,
+                Map.of("tenantId", login.tenantId(), "role", login.role(), "existingUser", authenticatedUsername != null), login.tenantId());
         return okWithRefreshCookie(login);
     }
 
     @PostMapping("/guest")
     public ResponseEntity<AuthService.LoginResult> guestLogin(HttpServletRequest httpRequest) {
-        String ip = httpRequest == null ? null : httpRequest.getRemoteAddr();
         AuthService.LoginResult guest = authService.issueGuestSession();
-        if (auditService != null) {
-            auditService.recordRaw(
-                    guest.username(),
-                    AuthContext.ACTOR_USER,
-                    guest.role(),
-                    null,
-                    "AUTH_GUEST_LOGIN",
-                    "USER",
-                    guest.username(),
-                    "POST",
-                    "/api/v2/auth/guest",
-                    "SUCCESS",
-                    200,
-                    ip,
-                    Map.of("role", guest.role(), "guest", true),
-                    guest.tenantId()
-            );
-        }
+        auditRaw(guest.username(), guest.role(), "AUTH_GUEST_LOGIN", "USER", guest.username(),
+                "/api/v2/auth/guest", "SUCCESS", 200, httpRequest,
+                Map.of("role", guest.role(), "guest", true), guest.tenantId());
         return ResponseEntity.ok(guest);
     }
 
@@ -354,20 +237,8 @@ public class AuthController {
             authService.revokeRefreshToken(cookieRefresh);
         }
         AuthContext.Principal actor = revoked.orElse(AuthContext.current());
-        if (auditService != null) {
-            auditService.record(
-                    actor,
-                    "AUTH_LOGOUT",
-                    "USER",
-                    actor != null ? actor.username() : null,
-                    "POST",
-                    "/api/v2/auth/logout",
-                    "SUCCESS",
-                    200,
-                    httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                    Map.of("revoked", true)
-            );
-        }
+        ControllerSupport.recordAudit(auditService, actor, "AUTH_LOGOUT", "USER", actor != null ? actor.username() : null,
+                "POST", "/api/v2/auth/logout", "SUCCESS", 200, httpRequest, Map.of("revoked", true));
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, buildClearedRefreshCookie().toString())
                 .body(Map.of("revoked", true));
@@ -395,44 +266,25 @@ public class AuthController {
         if (request == null) {
             throw new IllegalArgumentException("请求正文不能为空");
         }
-        String ip = httpRequest == null ? null : httpRequest.getRemoteAddr();
         try {
             authService.changePassword(principal.username(), request.currentPassword(), request.newPassword());
             authService.revokeTokenByHeader(authorization, "PASSWORD_CHANGED");
-            if (auditService != null) {
-                auditService.record(
-                        principal,
-                        "AUTH_PASSWORD_CHANGE",
-                        "USER",
-                        principal.username(),
-                        "PUT",
-                        "/api/v2/auth/password",
-                        "SUCCESS",
-                        200,
-                        ip,
-                        Map.of("username", principal.username())
-                );
-            }
+            ControllerSupport.recordAudit(auditService, principal, "AUTH_PASSWORD_CHANGE", "USER", principal.username(),
+                    "PUT", "/api/v2/auth/password", "SUCCESS", 200, httpRequest, Map.of("username", principal.username()));
             return ResponseEntity.ok()
                     .header(HttpHeaders.SET_COOKIE, buildClearedRefreshCookie().toString())
                     .body(Map.of("updated", true));
         } catch (RuntimeException error) {
-            if (auditService != null) {
-                auditService.record(
-                        principal,
-                        "AUTH_PASSWORD_CHANGE",
-                        "USER",
-                        principal.username(),
-                        "PUT",
-                        "/api/v2/auth/password",
-                        "FAILED",
-                        400,
-                        ip,
-                        Map.of("reason", error.getMessage() == null ? "FAILED" : error.getMessage())
-                );
-            }
+            ControllerSupport.recordAudit(auditService, principal, "AUTH_PASSWORD_CHANGE", "USER", principal.username(),
+                    "PUT", "/api/v2/auth/password", "FAILED", 400, httpRequest,
+                    Map.of("reason", error.getMessage() == null ? "FAILED" : error.getMessage()));
             throw error;
         }
+    }
+
+    private void auditRaw(String actor, String role, String action, String targetType, String targetId,
+                          String path, String outcome, int status, HttpServletRequest req, Map<String, Object> detail, String tenantId) {
+        ControllerSupport.recordRawAudit(auditService, actor, role, action, targetType, targetId, "POST", path, outcome, status, req, detail, tenantId);
     }
 
     private String resolveAuditTenantForUser(String username) {

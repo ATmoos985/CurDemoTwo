@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { DemandItem, SlittingOrderLine } from '../../store/studioTypes';
 import { ModalDialog } from '../../components/ModalDialog';
+import { DataTable } from '../../components/ui/PagePrimitives';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { fmtN } from '../../lib/core/util.js';
 import { formatPartRuleTags } from '../../lib/domain/nesting-request-adapter.js';
@@ -98,40 +99,18 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
         {overviewTab === 'progress' ? (
           <>
             <div className="wb-overview-kpis num">
-              <div className="wb-ov-kpi">
-                <small>需求总量 ({overviewStats.itemCount} 项)</small>
-                <b>
-                  {overviewStats.ordered} <em>{overviewStats.unit}</em>
-                </b>
-              </div>
-              <div className="wb-ov-kpi ok">
-                <small>已实切合格</small>
-                <b>
-                  {overviewStats.done} <em>{overviewStats.unit}</em>
-                </b>
-              </div>
-              <div className="wb-ov-kpi plan">
-                <small>已锁方案待切</small>
-                <b>
-                  {overviewStats.planned} <em>{overviewStats.unit}</em>
-                </b>
-              </div>
-              <div className="wb-ov-kpi cand">
-                <small>当前候选拟切</small>
-                <b>
-                  +{overviewStats.cand} <em>{overviewStats.unit}</em>
-                </b>
-              </div>
-              <div className={`wb-ov-kpi ${overviewStats.uncut > 0 ? 'warn' : 'ok'}`}>
-                <small>剩余未切缺口</small>
-                <b>
-                  {overviewStats.uncut}{' '}
-                  <em>
-                    {overviewStats.unit}
-                    {overviewStats.cand > 0 ? ` (选定后余 ${overviewStats.afterCandUncut})` : ''}
-                  </em>
-                </b>
-              </div>
+              {[
+                { cls: '', label: `需求总量 (${overviewStats.itemCount} 项)`, val: overviewStats.ordered, extra: '' },
+                { cls: 'ok', label: '已实切合格', val: overviewStats.done, extra: '' },
+                { cls: 'plan', label: '已锁方案待切', val: overviewStats.planned, extra: '' },
+                { cls: 'cand', label: '当前候选拟切', val: `+${overviewStats.cand}`, extra: '' },
+                { cls: overviewStats.uncut > 0 ? 'warn' : 'ok', label: '剩余未切缺口', val: overviewStats.uncut, extra: overviewStats.cand > 0 ? ` (选定后余 ${overviewStats.afterCandUncut})` : '' },
+              ].map((k) => (
+                <div key={k.label} className={`wb-ov-kpi ${k.cls}`.trim()}>
+                  <small>{k.label}</small>
+                  <b>{k.val} <em>{overviewStats.unit}{k.extra}</em></b>
+                </div>
+              ))}
             </div>
 
             {taskSchemes.length > 0 && (
@@ -139,67 +118,42 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                 <div className="sec" style={{ margin: '0 0 6px' }}>
                   已选定排程切次记录（共 {taskSchemes.length} 次方案）
                 </div>
-                <table className="t">
-                  <thead>
-                    <tr>
-                      <th>排程方案号</th>
-                      <th>采用算法与规格</th>
-                      <th>绑定母卷 / 模式</th>
-                      <th className="r">排入数量</th>
-                      <th className="r">利用率</th>
-                      <th>执行状态</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {taskSchemes.map((entry: any) => {
-                      const s = entry.scheme;
-                      return (
-                        <tr key={s.id}>
-                          <td className="num" style={{ fontWeight: 600 }}>
-                            {s.id}
-                          </td>
-                          <td>{s.title}</td>
-                          <td className="num">
-                            {s.rollId || s.remnantId || `虚拟新母卷 W${s.widthMm}`}
-                          </td>
-                          <td className="r num">{s.placedCount}</td>
-                          <td className="r num">{s.utilizationPct}%</td>
-                          <td>
-                            <span
-                              className={`tag ${
-                                s.state === 'COMPLETED'
-                                  ? 'ok'
-                                  : s.state === 'CANCELLED'
-                                  ? ''
-                                  : 'run'
-                              }`}
-                            >
-                              {s.state === 'COMPLETED'
-                                ? '已完工记账'
-                                : s.state === 'READY_TO_CUT'
-                                ? '已锁实卷待切'
-                                : s.state === 'AWAITING_ROLL'
-                                ? '待绑实卷'
-                                : s.state === 'DISPATCHED_MES'
-                                ? '已下发 MES'
-                                : '已作废'}
-                            </span>
-                          </td>
-                          <td>
-                            <a
-                              className="btn sm"
-                              href={`#/results/${encodeURIComponent(s.id)}`}
-                              onClick={onClose}
-                            >
-                              查看结果
-                            </a>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <DataTable<any>
+                  rows={taskSchemes}
+                  rowKey={(entry) => entry.scheme.id}
+                  columns={[
+                    { key: 'id', header: '排程方案号', className: 'num', render: (e) => <strong>{e.scheme.id}</strong> },
+                    { key: 'title', header: '采用算法与规格', render: (e) => e.scheme.title },
+                    {
+                      key: 'roll',
+                      header: '绑定母卷 / 模式',
+                      className: 'num',
+                      render: (e) => e.scheme.rollId || e.scheme.remnantId || `虚拟新母卷 W${e.scheme.widthMm}`
+                    },
+                    { key: 'cnt', header: '排入数量', headerClassName: 'r', className: 'r num', render: (e) => e.scheme.placedCount },
+                    { key: 'util', header: '利用率', headerClassName: 'r', className: 'r num', render: (e) => `${e.scheme.utilizationPct}%` },
+                    {
+                      key: 'st',
+                      header: '执行状态',
+                      render: (e) => {
+                        const s = e.scheme;
+                        const label =
+                          s.state === 'COMPLETED' ? '已完工记账' : s.state === 'READY_TO_CUT' ? '已锁实卷待切' : s.state === 'AWAITING_ROLL' ? '待绑实卷' : s.state === 'DISPATCHED_MES' ? '已下发 MES' : '已作废';
+                        const cls = s.state === 'COMPLETED' ? 'ok' : s.state === 'CANCELLED' ? '' : 'run';
+                        return <span className={`tag ${cls}`}>{label}</span>;
+                      }
+                    },
+                    {
+                      key: 'op',
+                      header: '',
+                      render: (e) => (
+                        <a className="btn sm" href={`#/results/${encodeURIComponent(e.scheme.id)}`} onClick={onClose}>
+                          查看结果
+                        </a>
+                      )
+                    }
+                  ]}
+                />
               </div>
             )}
 
@@ -207,96 +161,77 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
               逐项具体需求切制明细（共 {demandRowsView.length} 种规格）
             </div>
             <div style={{ maxHeight: 380, overflowY: 'auto' }}>
-              <table className="t">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>需求部件 / 订单行名称</th>
-                    <th>规格尺寸</th>
-                    <th>工艺/丝缕</th>
-                    <th className="r">总需求</th>
-                    <th className="r">已实切</th>
-                    <th className="r">已排锁</th>
-                    <th className="r">本轮拟切</th>
-                    <th className="r">剩余未切</th>
-                    <th style={{ minWidth: 150 }}>完成进度</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {demandRowsView.map((r) => {
-                    const donePct = Math.min(100, (r.done / r.ordered) * 100);
-                    const planPct = Math.min(100 - donePct, (r.planned / r.ordered) * 100);
-                    const candPct = Math.min(100 - donePct - planPct, (r.cand / r.ordered) * 100);
-                    const settledPct = Math.min(
-                      100,
-                      Math.round(((r.done + r.planned) / r.ordered) * 100)
-                    );
-                    return (
-                      <tr key={r.key}>
-                        <td className="num muted">{r.index}</td>
-                        <td style={{ fontWeight: 600 }}>
-                          {r.name}
-                          {r.sourceTaskName && (
-                            <div className="muted" style={{ fontSize: 11, fontWeight: 400 }}>
-                              来源需求族：{r.sourceTaskName}
-                              {r.sourceLineId != null ? ` · 行 #${r.sourceLineId}` : ''}
+              <DataTable<DemandRowView>
+                rows={demandRowsView}
+                rowKey={(r) => r.key}
+                columns={[
+                  { key: 'idx', header: '#', className: 'num muted', render: (r) => r.index },
+                  {
+                    key: 'name',
+                    header: '需求部件 / 订单行名称',
+                    render: (r) => (
+                      <div style={{ fontWeight: 600 }}>
+                        {r.name}
+                        {r.sourceTaskName && (
+                          <div className="muted" style={{ fontSize: 11, fontWeight: 400 }}>
+                            来源需求族：{r.sourceTaskName}{r.sourceLineId != null ? ` · 行 #${r.sourceLineId}` : ''}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  },
+                  { key: 'spec', header: '规格尺寸', className: 'num', render: (r) => r.specText },
+                  {
+                    key: 'kind',
+                    header: '工艺/丝缕',
+                    render: (r) => {
+                      const tags = is2D ? formatPartRuleTags(demandById.get(Number(r.rawId))) : [];
+                      return (
+                        <>
+                          <span className="muted" style={{ fontSize: 11.5 }}>{r.kindText}</span>
+                          {tags.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginTop: 3 }}>
+                              {tags.map((t) => <span key={t} className="tag kind num" style={{ fontSize: 10 }}>{t}</span>)}
                             </div>
                           )}
-                        </td>
-                        <td className="num">{r.specText}</td>
-                        <td>
-                          <span className="muted" style={{ fontSize: 11.5 }}>
-                            {r.kindText}
-                          </span>
-                          {is2D && (() => {
-                            const tags = formatPartRuleTags(demandById.get(Number(r.rawId)));
-                            return tags.length > 0 ? (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginTop: 3 }}>
-                                {tags.map((t) => (
-                                  <span key={t} className="tag kind num" style={{ fontSize: 10 }}>{t}</span>
-                                ))}
-                              </div>
-                            ) : null;
-                          })()}
-                        </td>
-                        <td className="r num">{r.ordered}</td>
-                        <td className="r num" style={{ color: '#059669', fontWeight: 600 }}>
-                          {r.done}
-                        </td>
-                        <td className="r num" style={{ color: '#4338ca', fontWeight: 600 }}>
-                          {r.planned}
-                        </td>
-                        <td className="r num" style={{ color: '#5b61f6' }}>
-                          {r.cand > 0 ? `+${r.cand}` : '—'}
-                        </td>
-                        <td
-                          className="r num"
-                          style={{
-                            color: r.uncut > 0 ? '#52525b' : 'var(--ok)',
-                            fontWeight: 650
-                          }}
-                        >
-                          {r.uncut > 0 ? r.uncut : '0'}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <div className="wb-mini-prog" style={{ flex: 1 }}>
-                              <i className="seg-done" style={{ width: `${donePct}%` }} />
-                              <i className="seg-plan" style={{ width: `${planPct}%` }} />
-                              {candPct > 0 && (
-                                <i className="seg-cand" style={{ width: `${candPct}%` }} />
-                              )}
-                            </div>
-                            <span className="num muted" style={{ fontSize: 11, width: 34 }}>
-                              {settledPct}%
-                            </span>
+                        </>
+                      );
+                    }
+                  },
+                  { key: 'ord', header: '总需求', headerClassName: 'r', className: 'r num', render: (r) => r.ordered },
+                  { key: 'done', header: '已实切', headerClassName: 'r', className: 'r num', render: (r) => <span style={{ color: '#059669', fontWeight: 600 }}>{r.done}</span> },
+                  { key: 'plan', header: '已排锁', headerClassName: 'r', className: 'r num', render: (r) => <span style={{ color: '#4338ca', fontWeight: 600 }}>{r.planned}</span> },
+                  { key: 'cand', header: '本轮拟切', headerClassName: 'r', className: 'r num', render: (r) => <span style={{ color: '#5b61f6' }}>{r.cand > 0 ? `+${r.cand}` : '—'}</span> },
+                  {
+                    key: 'uncut',
+                    header: '剩余未切',
+                    headerClassName: 'r',
+                    className: 'r num',
+                    render: (r) => <span style={{ color: r.uncut > 0 ? '#52525b' : 'var(--ok)', fontWeight: 650 }}>{r.uncut > 0 ? r.uncut : '0'}</span>
+                  },
+                  {
+                    key: 'prog',
+                    header: '完成进度',
+                    headerClassName: 'w-150',
+                    render: (r) => {
+                      const donePct = Math.min(100, (r.done / r.ordered) * 100);
+                      const planPct = Math.min(100 - donePct, (r.planned / r.ordered) * 100);
+                      const candPct = Math.min(100 - donePct - planPct, (r.cand / r.ordered) * 100);
+                      const settledPct = Math.min(100, Math.round(((r.done + r.planned) / r.ordered) * 100));
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 130 }}>
+                          <div className="wb-mini-prog" style={{ flex: 1 }}>
+                            <i className="seg-done" style={{ width: `${donePct}%` }} />
+                            <i className="seg-plan" style={{ width: `${planPct}%` }} />
+                            {candPct > 0 && <i className="seg-cand" style={{ width: `${candPct}%` }} />}
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          <span className="num muted" style={{ fontSize: 11, width: 34 }}>{settledPct}%</span>
+                        </div>
+                      );
+                    }
+                  }
+                ]}
+              />
             </div>
           </>
         ) : (
@@ -315,46 +250,23 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                 调整待切余量、规格尺寸、方向规则（0° 单向 / 180° 对倒 / 90°）或新增部件
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                {is2D && activeDemands2D.length > 0 && (
-                  <>
+                {is2D &&
+                  activeDemands2D.length > 0 &&
+                  ([
+                    { label: '全部 0° 单向', title: '将当前列表全部裁片设为严格 0° 单向', allowRotation: false, allowHalfTurn: false },
+                    { label: '全部允许 180°', title: '将当前列表全部裁片设为允许 180° 对倒', allowRotation: false, allowHalfTurn: true },
+                    { label: '全部允许 90°', title: '将当前列表全部裁片设为允许 90° 旋转', allowRotation: true, allowHalfTurn: false }
+                  ] as const).map((b) => (
                     <button
+                      key={b.label}
                       type="button"
                       className="btn sm"
-                      title="将当前列表全部裁片设为严格 0° 单向"
-                      onClick={() =>
-                        activeDemands2D.forEach((d) =>
-                          updateDemand2D(d.id, { allowRotation: false, allowHalfTurn: false })
-                        )
-                      }
+                      title={b.title}
+                      onClick={() => activeDemands2D.forEach((d) => updateDemand2D(d.id, { allowRotation: b.allowRotation, allowHalfTurn: b.allowHalfTurn }))}
                     >
-                      全部 0° 单向
+                      {b.label}
                     </button>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      title="将当前列表全部裁片设为允许 180° 对倒"
-                      onClick={() =>
-                        activeDemands2D.forEach((d) =>
-                          updateDemand2D(d.id, { allowRotation: false, allowHalfTurn: true })
-                        )
-                      }
-                    >
-                      全部允许 180°
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      title="将当前列表全部裁片设为允许 90° 旋转"
-                      onClick={() =>
-                        activeDemands2D.forEach((d) =>
-                          updateDemand2D(d.id, { allowRotation: true, allowHalfTurn: false })
-                        )
-                      }
-                    >
-                      全部允许 90°
-                    </button>
-                  </>
-                )}
+                  ))}
                 <button
                   type="button"
                   className="btn sm pri"
@@ -497,75 +409,34 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 11.5 }}>
                                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                     <span>角色</span>
-                                    <select
-                                      className="field"
-                                      style={{ height: 26, fontSize: 11.5 }}
-                                      value={d.role ?? d.rule?.role ?? 'MAIN'}
-                                      onChange={(e) => updateDemand2D(d.id, { role: e.target.value as 'MAIN' | 'AUXILIARY' })}
-                                    >
+                                    <select className="field" style={{ height: 26, fontSize: 11.5 }} value={d.role ?? d.rule?.role ?? 'MAIN'} onChange={(e) => updateDemand2D(d.id, { role: e.target.value as 'MAIN' | 'AUXILIARY' })}>
                                       <option value="MAIN">主片</option>
                                       <option value="AUXILIARY">辅片</option>
                                     </select>
                                   </label>
                                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    <input
-                                      type="checkbox"
-                                      checked={Boolean(d.patternMatch ?? d.rule?.patternMatch)}
-                                      onChange={(e) => updateDemand2D(d.id, { patternMatch: e.target.checked })}
-                                    />
+                                    <input type="checkbox" checked={Boolean(d.patternMatch ?? d.rule?.patternMatch)} onChange={(e) => updateDemand2D(d.id, { patternMatch: e.target.checked })} />
                                     <span>对花</span>
                                   </label>
                                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    <input
-                                      type="checkbox"
-                                      checked={Boolean(d.grainLocked ?? d.rule?.grainLocked)}
-                                      onChange={(e) => updateDemand2D(d.id, { grainLocked: e.target.checked })}
-                                    />
+                                    <input type="checkbox" checked={Boolean(d.grainLocked ?? d.rule?.grainLocked)} onChange={(e) => updateDemand2D(d.id, { grainLocked: e.target.checked })} />
                                     <span>顺纹锁0°</span>
                                   </label>
                                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                     <span>封边mm</span>
-                                    <NumberInput
-                                      min={0}
-                                      max={50}
-                                      step={0.5}
-                                      className="field num"
-                                      style={{ width: 64, height: 26 }}
-                                      value={d.edgeBandingMm ?? d.rule?.edgeBandingMm ?? 0}
-                                      onValueChange={(v) => updateDemand2D(d.id, { edgeBandingMm: v })}
-                                    />
+                                    <NumberInput min={0} max={50} step={0.5} className="field num" style={{ width: 64, height: 26 }} value={d.edgeBandingMm ?? d.rule?.edgeBandingMm ?? 0} onValueChange={(v) => updateDemand2D(d.id, { edgeBandingMm: v })} />
                                   </label>
                                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                     <span>齐套组</span>
-                                    <input
-                                      className="field"
-                                      style={{ width: 82, height: 26, fontSize: 11.5 }}
-                                      placeholder="KIT-A"
-                                      value={d.kitGroupId ?? d.rule?.kitGroupId ?? ''}
-                                      onChange={(e) => updateDemand2D(d.id, { kitGroupId: e.target.value })}
-                                    />
+                                    <input className="field" style={{ width: 82, height: 26, fontSize: 11.5 }} placeholder="KIT-A" value={d.kitGroupId ?? d.rule?.kitGroupId ?? ''} onChange={(e) => updateDemand2D(d.id, { kitGroupId: e.target.value })} />
                                   </label>
                                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                     <span>比例</span>
-                                    <NumberInput
-                                      min={1}
-                                      max={100}
-                                      integer
-                                      className="field num"
-                                      style={{ width: 52, height: 26 }}
-                                      value={d.kitRatio ?? d.rule?.kitRatio ?? 1}
-                                      onValueChange={(v) => updateDemand2D(d.id, { kitRatio: v })}
-                                    />
+                                    <NumberInput min={1} max={100} integer className="field num" style={{ width: 52, height: 26 }} value={d.kitRatio ?? d.rule?.kitRatio ?? 1} onValueChange={(v) => updateDemand2D(d.id, { kitRatio: v })} />
                                   </label>
                                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                     <span>倒顺毛组</span>
-                                    <input
-                                      className="field"
-                                      style={{ width: 82, height: 26, fontSize: 11.5 }}
-                                      placeholder="G1"
-                                      value={d.grainGroupId ?? d.rule?.grainGroupId ?? ''}
-                                      onChange={(e) => updateDemand2D(d.id, { grainGroupId: e.target.value })}
-                                    />
+                                    <input className="field" style={{ width: 82, height: 26, fontSize: 11.5 }} placeholder="G1" value={d.grainGroupId ?? d.rule?.grainGroupId ?? ''} onChange={(e) => updateDemand2D(d.id, { grainGroupId: e.target.value })} />
                                   </label>
                                 </div>
                               </td>
@@ -577,67 +448,50 @@ export const DemandOverviewModal: React.FC<DemandOverviewModalProps> = ({
                   </tbody>
                 </table>
               ) : (
-                <table className="t">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>订单条宽名称</th>
-                      <th className="r">条宽 mm</th>
-                      <th className="r">待切卷数</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {slitOrders.map((o, idx) => (
-                      <tr key={o.id}>
-                        <td className="num muted">{idx + 1}</td>
-                        <td>
-                          <input
-                            className="field"
-                            style={{ width: '100%' }}
-                            value={o.name}
-                            onChange={(e) => updateSlitOrder(o.id, { name: e.target.value })}
-                          />
-                        </td>
-                        <td className="r">
-                          <NumberInput
-                            className="field num"
-                            style={{ width: 100, textAlign: 'right' }}
-                            min={1}
-                            value={o.widthMm}
-                            onValueChange={(v) => updateSlitOrder(o.id, { widthMm: v })}
-                          />
-                        </td>
-                        <td className="r">
-                          <NumberInput
-                            min={0}
-                            fallback={0}
-                            integer
-                            className="field num"
-                            style={{ width: 90, textAlign: 'right' }}
-                            value={o.quantity}
-                            onValueChange={(nextQ) => {
-                              const nextOrd = Math.max(
-                                o.orderedQty || 0,
-                                (o.completedQty || 0) + (o.plannedQty || 0) + nextQ
-                              );
-                              updateSlitOrder(o.id, { quantity: nextQ, orderedQty: nextOrd });
-                            }}
-                          />
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            onClick={() => removeSlitOrder(o.id)}
-                          >
-                            删除
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DataTable<SlittingOrderLine>
+                  rows={slitOrders}
+                  rowKey={(o) => o.id}
+                  columns={[
+                    { key: 'idx', header: '#', className: 'num muted', render: (_o, idx) => idx + 1 },
+                    {
+                      key: 'name',
+                      header: '订单条宽名称',
+                      render: (o) => <input className="field" style={{ width: '100%' }} value={o.name} onChange={(e) => updateSlitOrder(o.id, { name: e.target.value })} />
+                    },
+                    {
+                      key: 'w',
+                      header: '条宽 mm',
+                      headerClassName: 'r',
+                      className: 'r',
+                      render: (o) => <NumberInput className="field num" style={{ width: 100, textAlign: 'right' }} min={1} value={o.widthMm} onValueChange={(v) => updateSlitOrder(o.id, { widthMm: v })} />
+                    },
+                    {
+                      key: 'q',
+                      header: '待切卷数',
+                      headerClassName: 'r',
+                      className: 'r',
+                      render: (o) => (
+                        <NumberInput
+                          min={0}
+                          fallback={0}
+                          integer
+                          className="field num"
+                          style={{ width: 90, textAlign: 'right' }}
+                          value={o.quantity}
+                          onValueChange={(nextQ) => {
+                            const nextOrd = Math.max(o.orderedQty || 0, (o.completedQty || 0) + (o.plannedQty || 0) + nextQ);
+                            updateSlitOrder(o.id, { quantity: nextQ, orderedQty: nextOrd });
+                          }}
+                        />
+                      )
+                    },
+                    {
+                      key: 'del',
+                      header: '',
+                      render: (o) => <button type="button" className="btn sm" onClick={() => removeSlitOrder(o.id)}>删除</button>
+                    }
+                  ]}
+                />
               )}
             </div>
           </div>

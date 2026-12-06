@@ -8,9 +8,9 @@ import {
   dropWrite,
   createUuid
 } from '../lib/core/util.js';
-import { workflowTemplate } from '../lib/model/showcase.js';
 import { SegmentedOption } from '../components/ui/MagpiePrimitives';
 import { useWorkbench2DActions, useWorkspaceNavStore } from '../store/selectors';
+import { pulseLocateElement, useAltSShortcut } from '../utils/domHooks';
 import { AuthSession, LOCAL_FALLBACK_SESSION } from '../utils/authClient';
 import {
   CountRowState,
@@ -90,21 +90,11 @@ export const InventoryPage: React.FC<{
     if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
   }, []);
 
-  const pulseLocateRow = (hitKey: string) => {
-    window.setTimeout(() => {
-      const rowEl = document.querySelector<HTMLElement>(`[data-inv-row="${CSS.escape(hitKey)}"]`);
-      if (!rowEl) return;
-      rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      rowEl.removeAttribute('data-locate');
-      void rowEl.offsetWidth;
-      rowEl.setAttribute('data-locate', '1');
-      if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
-      locateTimerRef.current = window.setTimeout(() => {
-        rowEl.removeAttribute('data-locate');
-        locateTimerRef.current = null;
-      }, 1300);
-    }, 80);
-  };
+  const pulseLocateRow = (hitKey: string) =>
+    pulseLocateElement(
+      () => document.querySelector<HTMLElement>(`[data-inv-row="${CSS.escape(hitKey)}"]`),
+      locateTimerRef
+    );
 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [action, setAction] = useState<InventoryActionKind | null>(null);
@@ -169,17 +159,7 @@ export const InventoryPage: React.FC<{
     loadData();
   }, [includeQuarantined]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && (e.key === 's' || e.key === 'S')) {
-        e.preventDefault();
-        scanInputRef.current?.focus();
-        scanInputRef.current?.select();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useAltSShortcut(scanInputRef);
 
   const announceResize = (msg: string) => {
     setLiveAnnounce(msg);
@@ -244,18 +224,25 @@ export const InventoryPage: React.FC<{
   };
 
   useEffect(() => {
-    if (intent === 'receive') {
-      const tpl = templateId ? workflowTemplate(templateId) : null;
+    if (intent !== 'receive') return;
+    if (!templateId) {
+      openActionPanel('receive', {});
+      return;
+    }
+    let cancelled = false;
+    import('../lib/model/showcase.js').then(({ workflowTemplate }) => {
+      if (cancelled) return;
+      const tpl = workflowTemplate(templateId);
       openActionPanel(
         'receive',
-        tpl
-          ? {
-              ...tpl.material,
-              rollId: 'DEMO-' + createUuid().slice(0, 8)
-            }
-          : {}
+        tpl ? { ...tpl.material, rollId: 'DEMO-' + createUuid().slice(0, 8) } : {}
       );
-    }
+    }).catch(() => {
+      if (!cancelled) openActionPanel('receive', {});
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [intent, templateId]);
 
   const productGroups = useMemo<ProductGroup[]>(
@@ -474,27 +461,19 @@ export const InventoryPage: React.FC<{
     [previewRoll, previewRemnant, rollSpatialMap]
   );
 
-  const handleZoomToSpan = (startY: number, endY: number, widthMm: number) => {
+  const fitRollBounds = (u0: number, u1: number, widthMm: number) => {
     if (!previewCanvasRef.current) return;
+    const bounds = { u0: Math.max(0, u0), u1, v0: 0, v1: widthMm };
     if (rollLayout === 'tile') {
       setRollLayout('strip');
-      window.setTimeout(() => {
-        previewCanvasRef.current?.fitBounds({
-          u0: Math.max(0, startY - 300),
-          u1: endY + 300,
-          v0: 0,
-          v1: widthMm
-        });
-      }, 40);
+      window.setTimeout(() => previewCanvasRef.current?.fitBounds(bounds), 40);
       return;
     }
-    previewCanvasRef.current.fitBounds({
-      u0: Math.max(0, startY - 300),
-      u1: endY + 300,
-      v0: 0,
-      v1: widthMm
-    });
+    previewCanvasRef.current.fitBounds(bounds);
   };
+
+  const handleZoomToSpan = (startY: number, endY: number, widthMm: number) =>
+    fitRollBounds(startY - 300, endY + 300, widthMm);
 
   const handleInspectRoll = (r: any) => {
     setPreviewTarget({ kind: 'roll', id: r.rollId });
@@ -509,27 +488,8 @@ export const InventoryPage: React.FC<{
     if (!previewOpen) setPreviewOpen(true);
   };
 
-  const handleZoomToDefect = (d: any, materialWidth: number) => {
-    if (!previewCanvasRef.current) return;
-    if (previewRoll && rollLayout === 'tile') {
-      setRollLayout('strip');
-      window.setTimeout(() => {
-        previewCanvasRef.current?.fitBounds({
-          u0: Math.max(0, d.y - 600),
-          u1: d.y + (d.h || 200) + 600,
-          v0: 0,
-          v1: materialWidth
-        });
-      }, 40);
-      return;
-    }
-    previewCanvasRef.current.fitBounds({
-      u0: Math.max(0, d.y - 500),
-      u1: d.y + (d.h || 200) + 500,
-      v0: 0,
-      v1: materialWidth
-    });
-  };
+  const handleZoomToDefect = (d: any, materialWidth: number) =>
+    fitRollBounds(d.y - (previewRoll && rollLayout === 'tile' ? 600 : 500), d.y + (d.h || 200) + (previewRoll && rollLayout === 'tile' ? 600 : 500), materialWidth);
 
   const togglePick = (key: string, checked: boolean) => {
     setPicked((prev) => {

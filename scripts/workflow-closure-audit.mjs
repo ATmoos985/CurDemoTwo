@@ -32,16 +32,14 @@ export const INFRA_HEALTH_PROBE_ENDPOINTS = Object.freeze(['GET /api/health']);
 /** 存量 >1000 行生产源码文件基线（M4-3B/M4-4 已全部拆解清零，M4-5 正式归 0 锁定，严禁新增超千行生产源码文件）。 */
 export const LARGE_SOURCE_FILES_BASELINE = Object.freeze([]);
 
-/** M1 根指令字节上限（M2 盲评消融裁剪后将收紧至 <= 1500 B）。 */
-export const DEFAULT_AGENTS_MD_MAX_BYTES = 2500;
+/** M2 裁剪后根指令字节上限（<= 1500 B）。 */
+export const DEFAULT_AGENTS_MD_MAX_BYTES = 1500;
 
-/** M1 历史日志上限（M2 清理归档出上下文后将收紧至 0）。 */
-export const DEFAULT_DOCS_LOGS_MAX_COUNT = 173;
+/** M2 裁剪后历史过程日志上限（禁止向 docs/logs 新增 .md）。 */
+export const DEFAULT_DOCS_LOGS_MAX_COUNT = 0;
 
-/** M1 存量 CSS backdrop-filter 冻结白名单（仅 studio.css .wb-pin-bar 1 处，M3 清理后归零）。 */
-const LEGACY_BACKDROP_FILTER_MAX_BY_FILE = Object.freeze({
-  'frontend/src/styles/studio.css': 1
-});
+/** 存量 CSS backdrop-filter 冻结白名单已清零（M3 已移除 studio.css:645，全仓严禁使用 backdrop-filter）。 */
+const LEGACY_BACKDROP_FILTER_MAX_BY_FILE = Object.freeze({});
 
 function readUtf8NoBom(filePath) {
   return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
@@ -858,6 +856,7 @@ export function checkApiContractClosure(rootDir, options = {}) {
   }
 
   const openapiOps = new Map();
+  let openapiDoc = null;
   if (!fs.existsSync(openapiAbs)) {
     violations.push({
       rule: 'missing-openapi-spec',
@@ -866,6 +865,7 @@ export function checkApiContractClosure(rootDir, options = {}) {
     });
   } else {
     const doc = JSON.parse(readUtf8NoBom(openapiAbs));
+    openapiDoc = doc;
     const pathsObj = doc.paths || {};
     for (const [rawPath, pathItem] of Object.entries(pathsObj)) {
       if (!pathItem || typeof pathItem !== 'object') continue;
@@ -881,6 +881,80 @@ export function checkApiContractClosure(rootDir, options = {}) {
             canonicalPath,
             paramNames
           });
+        }
+      }
+    }
+
+    // 校验 OpenAPI Schema 引用完整性、对象属性完备性与 v2 成功响应 Schema 声明
+    const schemas = doc.components?.schemas;
+    if (schemas && typeof schemas === 'object') {
+      for (const [schemaName, schemaObj] of Object.entries(schemas)) {
+        if (!schemaObj || typeof schemaObj !== 'object') {
+          violations.push({
+            rule: 'openapi-incomplete-schema',
+            file: openapiRel,
+            message: `OpenAPI schema "${schemaName}" 非合法对象定义`
+          });
+          continue;
+        }
+        const hasType = Boolean(
+          schemaObj.type || schemaObj.oneOf || schemaObj.anyOf || schemaObj.allOf || schemaObj.$ref || schemaObj.enum
+        );
+        const isEmptyObject = schemaObj.type === 'object'
+          && (!schemaObj.properties || Object.keys(schemaObj.properties).length === 0)
+          && schemaObj.additionalProperties === undefined;
+        if (!hasType || isEmptyObject) {
+          violations.push({
+            rule: 'openapi-incomplete-schema',
+            file: openapiRel,
+            message: `OpenAPI schema "${schemaName}" 缺少 type 或 object.properties 定义`
+          });
+        }
+      }
+    }
+
+    const collectRefs = (node, out) => {
+      if (!node || typeof node !== 'object') return;
+      if (typeof node.$ref === 'string') out.add(node.$ref);
+      for (const val of Object.values(node)) {
+        collectRefs(val, out);
+      }
+    };
+    const allRefs = new Set();
+    collectRefs(pathsObj, allRefs);
+    if (schemas && typeof schemas === 'object') {
+      collectRefs(schemas, allRefs);
+    }
+    for (const ref of allRefs) {
+      if (ref.startsWith('#/components/schemas/')) {
+        const target = ref.slice('#/components/schemas/'.length);
+        if (!schemas || !Object.prototype.hasOwnProperty.call(schemas, target)) {
+          violations.push({
+            rule: 'openapi-broken-schema-ref',
+            file: openapiRel,
+            message: `OpenAPI 存在失效的 Schema 引用：${ref}`
+          });
+        }
+      }
+    }
+
+    for (const [rawPath, pathItem] of Object.entries(pathsObj)) {
+      if (!pathItem || typeof pathItem !== 'object') continue;
+      const normalized = normalizeHttpPath(rawPath);
+      if (!(normalized === '/api/v2' || normalized.startsWith('/api/v2/'))) continue;
+      for (const methodKey of ['get', 'post', 'put', 'delete', 'patch']) {
+        const op = pathItem[methodKey];
+        if (!op || typeof op !== 'object') continue;
+        const responses = op.responses || {};
+        for (const statusCode of ['200', '201', '202']) {
+          const jsonContent = responses[statusCode]?.content?.['application/json'];
+          if (jsonContent && !jsonContent.schema) {
+            violations.push({
+              rule: 'openapi-missing-response-schema',
+              file: openapiRel,
+              message: `OpenAPI 接口 ${methodKey.toUpperCase()} ${normalized} 的 ${statusCode} JSON 响应缺少 schema`
+            });
+          }
         }
       }
     }
@@ -950,6 +1024,34 @@ export function checkApiContractClosure(rootDir, options = {}) {
         file: openapiRel,
         message: `openapi.json 存在无对应 Controller 实现的孤儿端点：${specOp.method} ${specOp.path}`
       });
+    }
+  }
+
+  // 可选：当 AuthSecurityFilter.java 存在时，核验所有 /api/v2/* 写接口域前缀均已登记鉴权分支
+  const authFilterRel = 'src/main/java/com/example/cutdemotwo/config/AuthSecurityFilter.java';
+  const authFilterAbs = path.join(rootDir, 'src', 'main', 'java', 'com', 'example', 'cutdemotwo', 'config', 'AuthSecurityFilter.java');
+  if (openapiDoc && fs.existsSync(authFilterAbs)) {
+    const rawAuthFilter = stripJavaCommentsKeepStrings(readUtf8NoBom(authFilterAbs));
+    // 剔除 resolveAgentRequiredScope 中仅限 GET/HEAD 的 `if (read) { ... return null; }` 区块，防止只读白名单掩盖写接口鉴权缺失
+    const authFilterWriteZone = rawAuthFilter.replace(/\bif\s*\(\s*read\s*\)\s*\{[\s\S]*?\n\s*return\s+null\s*;\s*\n\s*\}/g, '');
+    const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const [rawPath, pathItem] of Object.entries(openapiDoc.paths || {})) {
+      if (!pathItem || typeof pathItem !== 'object') continue;
+      const normalized = normalizeHttpPath(rawPath);
+      if (!normalized.startsWith('/api/v2/')) continue;
+      const writeMethods = ['post', 'put', 'delete', 'patch'].filter((m) => Object.prototype.hasOwnProperty.call(pathItem, m));
+      if (writeMethods.length === 0) continue;
+      const segs = normalized.split('/').filter(Boolean);
+      const domainPrefix = `/${segs.slice(0, 3).join('/')}`;
+      // 强制前缀首尾字符串/正则边界匹配，阻断 "/api/v2/orders" 与 "/api/v2/orders-legacy" 子串碰撞
+      const prefixBoundaryRe = new RegExp(`["'^]${escapeRegExp(domainPrefix)}(?:/|\\\\/|\\(\\?:|[?"'$])`);
+      if (!prefixBoundaryRe.test(authFilterWriteZone)) {
+        violations.push({
+          rule: 'auth-filter-uncovered-v2-write-route',
+          file: authFilterRel,
+          message: `OpenAPI 写接口域 ${domainPrefix}（${writeMethods.map((m) => m.toUpperCase()).join('/')} ${normalized}）未在 AuthSecurityFilter.java 写鉴权分支中发现边界精确匹配的路由前缀`
+        });
+      }
     }
   }
 

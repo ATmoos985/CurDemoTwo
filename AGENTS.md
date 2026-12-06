@@ -1,22 +1,16 @@
-# 项目协作约定
+# CutDemoTwo 协作准则
 
-## AI 开发入口与模块边界
+## 工作原则
+- 先搜入口、调用链与测试再改码，不把设计文档当已实现能力。
+- 最小修改与单向分层：契约←算法←业务←HTTP；通用画布禁访 store/API；Controller 禁向契约暴露 `persistence.*`。
+- 领域底线：未排入≠数学无解；预览/校验禁改库存或递增 revision；复检判废禁恢复已消耗母卷或跳过台账守恒。
+- 测试汇报须含「发现/执行/成功/失败/跳过」实数；零执行或跳过不算通过，严禁弱化门禁或基准阈值。
 
-- 开始开发前阅读 `docs/AI开发规范.md` 和 `docs/代码模块与实施进度.md`，按当前任务读取相关代码，不把设计稿中的目标能力当作已实现能力。
-- 遵循证据链：搜索入口 → 追踪输入、算法、业务写入、展示 → 重读待改文件 → 最小修改 → 验真。异常先说明当前结果、证据、根因阶段和下一步。
-- 算法不得依赖业务、持久化或 HTTP 控制器；契约不得反向依赖算法；通用画布不得访问业务状态或调用业务 API。通过现有适配层转换，不跨层抄写规则。
-- 测试必须报告实际执行/成功/失败/跳过数；零测试、跳过测试不算通过。不得为通过测试修改构建配置或绕过校验。
-- 复检判废不等于撤回裁切：调整良品履约和产出材料去向，不能恢复已经消耗的母卷。
+## 构建与门禁
+- 后端：`.\mvnw.cmd test`、`.\mvnw.cmd -Pslitting-sdk -DskipTests package`
+- 前端：`npm run typecheck --prefix frontend`、`npm test --prefix frontend`、`npm run build --prefix frontend`
+- 审计与基准：`node scripts/arch-coupling-audit.mjs --fail-on-cycle`、`node scripts/workflow-closure-audit.mjs --fail`、`node --test src/test/js/*.test.mjs scripts/*.test.mjs benchmark/*.test.mjs`、`node benchmark/gate.mjs --set v2-gate --auth`
 
-## Git 交付
-
-- 本项目已获用户持续授权：完成已授权改动、适用验证和差异审查后，主动创建本地提交并推送到对应的 GitHub 分支，无需再次询问是否推送。
-- 此约定替代通用的“默认只做本地提交”规则，仅适用于本项目 `ATmoos985/CurDemoTwo`。
-- 仅暂存和提交本次任务产生的改动，保留共享工作区中其他人的改动。
-- 提交格式为 `<type>：<中文描述>`，使用 `feat`、`fix`、`refactor`、`test` 或 `docs`。
-- 推送前确认目标远程、分支和待推送内容；遇到远程分歧先处理分歧，不自动强制推送。
-- 交付时报告提交号、推送结果，并区分代码已推送、CI 检查通过和服务器部署成功。
-
-## 服务重启与实时预览
-
-- 每次完成代码修改或修复，在编译和测试通过后，必须主动完成打包与系统重启（结束占用 8080 端口的旧进程并启动 Spring Boot 后台服务），并通过 HTTP 验证健康状态，确保用户无需手动操作即可直接在浏览器（http://localhost:8080/）看到最新效果。
+## 运行、库存与交付
+- 自动化验收禁指 `8080` 端口或写入 `data/cutdemo-state.json`（保持 SHA-256 零变动与 `.playwright-mcp/` 未追踪）。
+- 仅暂存提交本批变更（`<type>：<中文描述>`）；本地验收须打包重启 `8080` 验证 `/api/health`。

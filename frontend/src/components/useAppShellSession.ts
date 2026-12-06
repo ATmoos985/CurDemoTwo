@@ -198,7 +198,13 @@ export function useAppShellSession({
   }, []);
 
   useEffect(() => {
-    if (authLoaded && auth.enabled && !auth.authenticated && route.page !== 'login') {
+    if (
+      authLoaded &&
+      auth.enabled &&
+      !auth.authenticated &&
+      route.page !== 'login' &&
+      !location.hash.startsWith('#/login')
+    ) {
       window.location.replace(buildLoginHash(location.hash));
       return;
     }

@@ -9,11 +9,9 @@ import com.example.cutdemotwo.config.SecurityCredentialStore.TenantRecord;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,8 +19,6 @@ import java.util.Optional;
  * JDBC 模式租户、成员关系、邀请码与刷新令牌的持久化辅助类（MySQL 8.4 与 H2 MySQL 模式双兼容）。
  */
 final class JdbcTenantCredentialSupport {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
 
@@ -125,8 +121,8 @@ final class JdbcTenantCredentialSupport {
                     "UPDATE saas_tenant_membership SET role = ?, roles_json = ?, permissions_json = ? "
                             + "WHERE tenant_id = ? AND username = ?",
                     membership.role(),
-                    writeJsonList(membership.roles()),
-                    membership.customPermissions() == null ? null : writeJsonList(membership.customPermissions()),
+                    ConfigJson.writeList(membership.roles()),
+                    membership.customPermissions() == null ? null : ConfigJson.writeList(membership.customPermissions()),
                     membership.tenantId(),
                     membership.username()
             );
@@ -224,49 +220,24 @@ final class JdbcTenantCredentialSupport {
                 (rs, idx) -> mapInvite(rs),
                 code
         );
-        if (rows.isEmpty()) {
-            throw new IllegalArgumentException("邀请链接不存在或无效");
-        }
-        TenantInviteRecord existing = rows.get(0);
-        if (existing.usedBy() != null || existing.usedAt() != null) {
-            throw new IllegalStateException("该邀请链接已被使用");
-        }
-        if (existing.expiresAt() <= nowEpochMs) {
-            throw new IllegalStateException("该邀请链接已过期");
-        }
+        TenantInviteRecord existing = rows.isEmpty() ? null : rows.get(0);
+        SecurityStoreRules.validateInviteUsable(existing, nowEpochMs);
         return existing;
     }
 
     TenantRecord requireActiveTenantInTx(String tenantId) {
-        TenantRecord tenant = findTenant(tenantId)
-                .orElseThrow(() -> new IllegalStateException("目标工作区不存在"));
-        if (!"ACTIVE".equalsIgnoreCase(tenant.status())) {
-            throw new IllegalStateException("目标工作区未启用");
-        }
-        return tenant;
+        return SecurityStoreRules.requireActiveTenant(findTenant(tenantId).orElse(null));
     }
 
     TenantInviteRecord markInviteConsumedInTx(TenantInviteRecord existing, String usedBy, long nowEpochMs) {
         int updated = jdbc.update(
                 "UPDATE saas_tenant_invite SET used_by = ?, used_at = ? WHERE invite_code = ? AND used_by IS NULL AND used_at IS NULL",
-                usedBy,
-                nowEpochMs,
-                existing.inviteCode()
+                usedBy, nowEpochMs, existing.inviteCode()
         );
         if (updated == 0) {
             throw new IllegalStateException("该邀请链接已被使用");
         }
-        return new TenantInviteRecord(
-                existing.inviteCode(),
-                existing.tenantId(),
-                existing.role(),
-                existing.invitedBy(),
-                existing.emailHint(),
-                existing.expiresAt(),
-                usedBy,
-                nowEpochMs,
-                existing.createdAt()
-        );
+        return SecurityStoreRules.markInviteConsumed(existing, usedBy, nowEpochMs);
     }
 
     RefreshTokenRecord createRefreshToken(RefreshTokenRecord token) {
@@ -395,8 +366,8 @@ final class JdbcTenantCredentialSupport {
                 membership.tenantId(),
                 membership.username(),
                 membership.role(),
-                writeJsonList(membership.roles()),
-                membership.customPermissions() == null ? null : writeJsonList(membership.customPermissions()),
+                ConfigJson.writeList(membership.roles()),
+                membership.customPermissions() == null ? null : ConfigJson.writeList(membership.customPermissions()),
                 membership.joinedAt()
         );
     }
@@ -415,8 +386,8 @@ final class JdbcTenantCredentialSupport {
 
     private static TenantMembershipRecord mapMembership(ResultSet rs) throws SQLException {
         String primaryRole = rs.getString("role");
-        List<String> roles = readJsonList(rs.getString("roles_json"));
-        List<String> customPerms = readNullableJsonList(rs.getString("permissions_json"));
+        List<String> roles = ConfigJson.readList(rs.getString("roles_json"));
+        List<String> customPerms = ConfigJson.readNullableList(rs.getString("permissions_json"));
         return new TenantMembershipRecord(
                 rs.getString("tenant_id"),
                 rs.getString("username"),
@@ -453,25 +424,5 @@ final class JdbcTenantCredentialSupport {
                 rs.getObject("revoked_at") == null ? null : rs.getLong("revoked_at"),
                 rs.getString("replaced_by_hash")
         );
-    }
-
-    private static String writeJsonList(List<String> values) {
-        return JSON.writeValueAsString(values == null ? List.of() : values);
-    }
-
-    private static List<String> readJsonList(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return List.of();
-        }
-        String[] parsed = JSON.readValue(raw, String[].class);
-        return parsed == null ? List.of() : Arrays.asList(parsed);
-    }
-
-    private static List<String> readNullableJsonList(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String[] parsed = JSON.readValue(raw, String[].class);
-        return parsed == null ? List.of() : Arrays.asList(parsed);
     }
 }

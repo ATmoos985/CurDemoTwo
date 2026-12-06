@@ -62,21 +62,11 @@ public class IrregularPackingSolverService implements ICutSolverEngine, StripSea
                     .directory(temp.toFile()).redirectErrorStream(true).redirectOutput(solverLog.toFile());
             IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(pb, (problem.timeLimitSeconds() + 5L) * 1000L);
             if (run.timedOut()) {
-                String tail = PackingSolverService.readLogTail(solverLog, PackingSolverService.DIAGNOSTIC_LOG_TAIL_BYTES);
-                if (!tail.isEmpty()) {
-                    log.warn("Irregular solver timed out, solver.log 尾部 4KB：\n{}", tail);
-                } else {
-                    log.warn("Irregular solver timed out, solver.log 为空或不可读");
-                }
+                IsolatedProcessRunner.logDiagnosticTail(log, "Irregular solver timed out", solverLog, -1);
                 return failure("FAILED", "异形求解超过时限，已终止");
             }
             if (run.exitCode() != 0 || !Files.isRegularFile(certificate)) {
-                String tail = PackingSolverService.readLogTail(solverLog, PackingSolverService.DIAGNOSTIC_LOG_TAIL_BYTES);
-                if (!tail.isEmpty()) {
-                    log.warn("Irregular solver exited with code {}, solver.log 尾部 4KB：\n{}", run.exitCode(), tail);
-                } else {
-                    log.warn("Irregular solver exited with code {}, solver.log 为空或不可读", run.exitCode());
-                }
+                IsolatedProcessRunner.logDiagnosticTail(log, "Irregular solver failed", solverLog, run.exitCode());
                 return failure("FAILED", "异形引擎未生成有效结果，请检查运行环境；退出码 " + run.exitCode());
             }
             try { return parseCertificate(json.readTree(certificate.toFile()), problem); }
@@ -88,7 +78,7 @@ public class IrregularPackingSolverService implements ICutSolverEngine, StripSea
             throw cancelled;
         } catch (Exception error) {
             if (error instanceof InterruptedException) Thread.currentThread().interrupt();
-            String tail = PackingSolverService.readLogTail(solverLog, PackingSolverService.DIAGNOSTIC_LOG_TAIL_BYTES);
+            String tail = IsolatedProcessRunner.readLogTail(solverLog, IsolatedProcessRunner.DIAGNOSTIC_LOG_TAIL_BYTES);
             if (!tail.isEmpty()) {
                 log.error("Irregular solver execution failed, solver.log 尾部 4KB：\n{}", tail, error);
             } else {

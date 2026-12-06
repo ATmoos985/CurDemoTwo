@@ -5,6 +5,7 @@ import com.example.cutdemotwo.business.model.CuttingPlan;
 import com.example.cutdemotwo.business.model.PlanAdjustment;
 import com.example.cutdemotwo.business.model.SolveRequest;
 import com.example.cutdemotwo.business.model.SolveResponse;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
 import org.springframework.stereotype.Service;
@@ -110,7 +111,7 @@ public class CuttingWorkflowService {
             var cuts = toolpaths.validateReorderedCuts(
                     original.result().getCuts(), adjustment.cuts(), homeX, homeY, request.isAllowLongitudinal());
             // Copy before changing a saved result: rejected persistence must leave the original intact.
-            var result = tools.jackson.databind.json.JsonMapper.builder().build().convertValue(original.result(), SolveResponse.class);
+            var result = JsonMapperSupport.DEFAULT.convertValue(original.result(), SolveResponse.class);
             result.setCuts(cuts);
             result.setPlanId(adjustment.adjustmentId());
             return inventory.rememberAdjustment(id, adjustment.adjustmentId(), result);

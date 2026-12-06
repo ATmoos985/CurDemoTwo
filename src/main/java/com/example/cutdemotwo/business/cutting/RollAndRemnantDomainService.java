@@ -232,43 +232,33 @@ final class RollAndRemnantDomainService {
     }
 
     private void initSampleRemnants(InventoryStateKernel kernel) {
-        RemnantStock r1 = new RemnantStock("REM-202609-001", 2000, 1600, "库位 A-01-03", "TC涤棉-B2026",
-                "AVAILABLE", "ROLL-2026-0920", false, "完好可用短料 (Word 表1算例)");
-        r1.setGeneration(1);
-        r1.setQualityGrade("GRADE_A");
-        r1.setCreatedAt("2026-09-20 14:30");
-        kernel.remnantPool.put(r1.getId(), r1);
+        seedRoll20260920Remnants(kernel);
+        putSampleRemnant(kernel, "REM-202609-004", 1800, 1200, "库位 C-01-05", "纯棉斜纹-C2026",
+                "ROLL-2026-0921", false, "纯棉完好短料", "GRADE_A", "2026-09-21 09:00", null);
+        putSampleRemnant(kernel, "REM-202609-005", 400, 3000, "库位 C-02-02", "纯棉斜纹-C2026",
+                "ROLL-2026-0921", false, "纯棉分条长料头", "GRADE_A", "2026-09-21 09:20", null);
+    }
 
-        RemnantStock r2 = new RemnantStock("REM-202609-002", 500, 4000, "库位 B-02-08", "TC涤棉-B2026",
-                "AVAILABLE", "ROLL-2026-0920", false, "右侧纵切可用长料头");
-        r2.setGeneration(1);
-        r2.setQualityGrade("GRADE_A");
-        r2.setCreatedAt("2026-09-20 16:15");
-        kernel.remnantPool.put(r2.getId(), r2);
+    private static void seedRoll20260920Remnants(InventoryStateKernel kernel) {
+        putSampleRemnant(kernel, "REM-202609-001", 2000, 1600, "库位 A-01-03", "TC涤棉-B2026",
+                "ROLL-2026-0920", false, "完好可用短料 (Word 表1算例)", "GRADE_A", "2026-09-20 14:30", null);
+        putSampleRemnant(kernel, "REM-202609-002", 500, 4000, "库位 B-02-08", "TC涤棉-B2026",
+                "ROLL-2026-0920", false, "右侧纵切可用长料头", "GRADE_A", "2026-09-20 16:15", null);
+        putSampleRemnant(kernel, "REM-202609-003", 500, 4000, "库位 D-DEF-01", "TC涤棉-B2026",
+                "ROLL-2026-0920", true, "左侧带疵料头 (内部含瑕疵需避让)", "GRADE_DEFECT", "2026-09-20 17:40",
+                List.of(new Defect(1, 200, 1500, 150, 600, 30, "HOLE", "破洞残留", 4, 4, "MANUAL_INSPECT", "MUST_AVOID", "料头内局部破洞")));
+    }
 
-        RemnantStock r3 = new RemnantStock("REM-202609-003", 500, 4000, "库位 D-DEF-01", "TC涤棉-B2026",
-                "AVAILABLE", "ROLL-2026-0920", true, "左侧带疵料头 (内部含瑕疵需避让)");
-        r3.setGeneration(1);
-        r3.setQualityGrade("GRADE_DEFECT");
-        r3.setCreatedAt("2026-09-20 17:40");
-        List<Defect> defs = new ArrayList<>();
-        defs.add(new Defect(1, 200, 1500, 150, 600, 30, "HOLE", "破洞残留", 4, 4, "MANUAL_INSPECT", "MUST_AVOID", "料头内局部破洞"));
-        r3.setDefects(defs);
-        kernel.remnantPool.put(r3.getId(), r3);
-
-        RemnantStock r4 = new RemnantStock("REM-202609-004", 1800, 1200, "库位 C-01-05", "纯棉斜纹-C2026",
-                "AVAILABLE", "ROLL-2026-0921", false, "纯棉完好短料");
-        r4.setGeneration(1);
-        r4.setQualityGrade("GRADE_A");
-        r4.setCreatedAt("2026-09-21 09:00");
-        kernel.remnantPool.put(r4.getId(), r4);
-
-        RemnantStock r5 = new RemnantStock("REM-202609-005", 400, 3000, "库位 C-02-02", "纯棉斜纹-C2026",
-                "AVAILABLE", "ROLL-2026-0921", false, "纯棉分条长料头");
-        r5.setGeneration(1);
-        r5.setQualityGrade("GRADE_A");
-        r5.setCreatedAt("2026-09-21 09:20");
-        kernel.remnantPool.put(r5.getId(), r5);
+    private static void putSampleRemnant(
+            InventoryStateKernel kernel, String id, double w, double l, String loc, String batch,
+            String sourceRollId, boolean hasDefect, String note, String grade, String createdAt, List<Defect> defects
+    ) {
+        RemnantStock rm = new RemnantStock(id, w, l, loc, batch, "AVAILABLE", sourceRollId, hasDefect, note);
+        rm.setGeneration(1);
+        rm.setQualityGrade(grade);
+        rm.setCreatedAt(createdAt);
+        if (defects != null) rm.setDefects(new ArrayList<>(defects));
+        kernel.remnantPool.put(rm.getId(), rm);
     }
 
     // ==================== 母卷建档、重置、验疵、放行与报废 ====================
@@ -330,29 +320,7 @@ final class RollAndRemnantDomainService {
         roll.setUsedLength(0.0);
         kernel.remnantPool.entrySet().removeIf(e -> rollId.equals(e.getValue().getSourceRollId()));
         if ("ROLL-2026-0920".equals(rollId)) {
-            RemnantStock r1 = new RemnantStock("REM-202609-001", 2000, 1600, "库位 A-01-03", "TC涤棉-B2026",
-                    "AVAILABLE", "ROLL-2026-0920", false, "完好可用短料 (Word 表1算例)");
-            r1.setGeneration(1);
-            r1.setQualityGrade("GRADE_A");
-            r1.setCreatedAt("2026-09-20 14:30");
-            kernel.remnantPool.put(r1.getId(), r1);
-
-            RemnantStock r2 = new RemnantStock("REM-202609-002", 500, 4000, "库位 B-02-08", "TC涤棉-B2026",
-                    "AVAILABLE", "ROLL-2026-0920", false, "右侧纵切可用长料头");
-            r2.setGeneration(1);
-            r2.setQualityGrade("GRADE_A");
-            r2.setCreatedAt("2026-09-20 16:15");
-            kernel.remnantPool.put(r2.getId(), r2);
-
-            RemnantStock r3 = new RemnantStock("REM-202609-003", 500, 4000, "库位 D-DEF-01", "TC涤棉-B2026",
-                    "AVAILABLE", "ROLL-2026-0920", true, "左侧带疵料头 (内部含瑕疵需避让)");
-            r3.setGeneration(1);
-            r3.setQualityGrade("GRADE_DEFECT");
-            r3.setCreatedAt("2026-09-20 17:40");
-            List<Defect> defs = new ArrayList<>();
-            defs.add(new Defect(1, 200, 1500, 150, 600, 30, "HOLE", "破洞残留", 4, 4, "MANUAL_INSPECT", "MUST_AVOID", "料头内局部破洞"));
-            r3.setDefects(defs);
-            kernel.remnantPool.put(r3.getId(), r3);
+            seedRoll20260920Remnants(kernel);
         }
         return true;
     }

@@ -187,3 +187,80 @@ void testNkEmptyDemandZeroOrDegeneratePlate() {
     }
     std::cout << "[PASS] nk-empty-demand-zero-or-degenerate-plate" << std::endl;
 }
+
+void testNkNegatedNfpSymmetryEquivalence() {
+    // Verify -NFP(B, A) symmetry cache matches direct NFP(A, B) computation on asymmetric concave
+    // polygons (with and without holes, gap=0 and gap=4mm).
+    std::vector<Point2D> polyA = {
+        {0, 0}, {320, 0}, {320, 120}, {140, 120}, {140, 290}, {0, 290}
+    };
+    std::vector<std::vector<Point2D>> holesA = {
+        {{20, 20}, {110, 20}, {110, 95}, {20, 95}}
+    };
+    std::vector<Point2D> polyB = {
+        {0, 60}, {150, 0}, {250, 90}, {210, 240}, {90, 180}, {20, 250}
+    };
+    std::vector<Point2D> smallC = {
+        {0, 0}, {60, 0}, {45, 50}, {10, 45}
+    };
+
+    for (double gap : {0.0, 4.0}) {
+        IrregularRequest req;
+        req.mode = "STRIP_COMPACT";
+        req.timeLimitMs = 800;
+        req.materialWidth = 1400.0;
+        req.materialHeight = 2000.0;
+        req.pieceGap = gap;
+        req.itemTypes.push_back(makeItem(1, 2, polyA, holesA, {0, 90}, 1400.0));
+        req.itemTypes.push_back(makeItem(2, 2, polyB, {}, {0, 180}, 1400.0));
+        req.itemTypes.push_back(makeItem(3, 2, smallC, {}, {0}, 1400.0));
+
+        auto ctx = buildPreparedContext(req);
+        NfpCache nfp(ctx);
+
+        // Compare cached negated NFP(1, rB, 0, rA) against direct computeOuterNfpPaths(B, A)
+        // for both gap=0 and gap=4, verifying symmetric difference area == 0.
+        for (int rA = 0; rA < static_cast<int>(ctx.itemTypes[0].orientations.size()); ++rA) {
+            for (int rB = 0; rB < static_cast<int>(ctx.itemTypes[1].orientations.size()); ++rB) {
+                const auto& cachedBA = nfp.getOuterNfp(1, rB, 0, rA);
+                const auto& cachedAB = nfp.getOuterNfp(0, rA, 1, rB);
+                REQUIRE(!cachedAB.empty());
+                REQUIRE(!cachedBA.empty());
+
+                Clipper2Lib::Paths64 negAB;
+                for (const auto& ring : cachedAB) {
+                    Clipper2Lib::Path64 nr;
+                    nr.reserve(ring.size());
+                    for (const auto& pt : ring) nr.emplace_back(-pt.x, -pt.y);
+                    negAB.push_back(std::move(nr));
+                }
+                auto symDiff = Clipper2Lib::Xor(cachedBA, negAB, Clipper2Lib::FillRule::NonZero);
+                double xorArea = 0.0;
+                for (const auto& p : symDiff) xorArea += std::abs(Clipper2Lib::Area(p));
+                REQUIRE(xorArea < 1e-3);
+            }
+        }
+
+        // Also compare smallC (type 2) against polyA with hole (type 0): ensures hole IFP subtraction
+        // is accurately reflected under -NFP(B, A) negation.
+        const auto& cachedCA = nfp.getOuterNfp(2, 0, 0, 0);
+        const auto& oriC = ctx.itemTypes[2].orientations[0];
+        const auto& oriA = ctx.itemTypes[0].orientations[0];
+        auto directCA = computeOuterNfpPaths(oriC.collOuter, oriC.collConvex, oriA.collOuter, oriA.collConvex);
+        if (ctx.effectiveGapMm <= 1e-6 && !directCA.empty()) {
+            auto shrunk = Clipper2Lib::InflatePaths(directCA, -1.0, Clipper2Lib::JoinType::Miter, Clipper2Lib::EndType::Polygon, 2.0);
+            if (!shrunk.empty()) directCA = std::move(shrunk);
+        }
+        REQUIRE(!cachedCA.empty());
+        // Hole in A creates an inner feasible pocket, so cachedCA area must be strictly smaller than solid directCA
+        double areaCachedCA = 0.0, areaDirectCA = 0.0;
+        for (const auto& p : cachedCA) areaCachedCA += Clipper2Lib::Area(p);
+        for (const auto& p : directCA) areaDirectCA += Clipper2Lib::Area(p);
+        REQUIRE(areaCachedCA < areaDirectCA - 100.0);
+
+        auto res = solve(req);
+        assertStrictValid(req, res, gap <= 1e-6 ? "nk-negated-nfp-gap0" : "nk-negated-nfp-gap4");
+        REQUIRE(res.placements.size() == 6);
+    }
+    std::cout << "[PASS] nk-negated-nfp-symmetry-equivalence" << std::endl;
+}

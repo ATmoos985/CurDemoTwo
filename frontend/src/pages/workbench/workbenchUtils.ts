@@ -5,7 +5,12 @@ import type {
   SlittingOrderLine,
   SlittingSchemeRun
 } from '../../store/studioTypes';
-import { StudioSettings, extractCncPostOptions } from '../../store/studioSettings';
+import {
+  DefaultDirectionMode,
+  StudioSettings,
+  extractCncPostOptions
+} from '../../store/studioSettings';
+import { downloadTextFile } from '../../utils/exportApiClient';
 import type { BoardDefect } from '../../components/canvas/canvasTypes';
 import { shapeArea } from '../../lib/canvas/nesting-scene.js';
 import { gcodeText, dxfText } from '../../lib/domain/cam-format.js';
@@ -418,16 +423,48 @@ export function exportCam2D(
     return;
   }
   const content = generateCamExportText(activeScheme2D, settings, kind, windowDefects);
-  const blob = new Blob([content], {
-    type: kind === 'nc' ? 'text/plain;charset=utf-8' : 'application/dxf'
-  });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${settings.exportPrefix || 'CutPlan'}-${activeScheme2D.widthMm}x${Math.round(
-    activeScheme2D.occupiedLengthMm
-  )}.${kind}`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  downloadTextFile(
+    content,
+    `${settings.exportPrefix || 'CutPlan'}-${activeScheme2D.widthMm}x${Math.round(
+      activeScheme2D.occupiedLengthMm
+    )}.${kind}`,
+    kind === 'nc' ? 'text/plain;charset=utf-8' : 'application/dxf'
+  );
+}
+
+export const DIRECTION_MODE_OPTIONS: readonly {
+  value: DefaultDirectionMode;
+  label: string;
+  title: string;
+}[] = [
+  { value: 'FIXED', label: '0° 单向', title: '严格保持 0° 经向单向裁切' },
+  { value: 'HALF_180', label: '允许 180°', title: '允许 0°/180° 经向对倒套裁，禁止 90° 横转' },
+  { value: 'ROTATE_90', label: '允许 90°', title: '允许 90° 自由旋转寻求更高利用率' }
+];
+
+export const DIRECTION_MODE_LABELS: Record<DefaultDirectionMode | 'MIXED', string> = {
+  MIXED: '按件混排',
+  HALF_180: '允许 180°',
+  ROTATE_90: '允许 90°',
+  FIXED: '0° 单向'
+};
+
+export function resolveUniformDirectionMode(
+  demands: readonly Pick<DemandItem, 'allowRotation' | 'allowHalfTurn'>[],
+  fallback: DefaultDirectionMode
+): DefaultDirectionMode | 'MIXED' {
+  if (!demands.length) return fallback;
+  let first: DefaultDirectionMode | null = null;
+  for (const d of demands) {
+    const cur: DefaultDirectionMode = d.allowRotation
+      ? 'ROTATE_90'
+      : d.allowHalfTurn
+      ? 'HALF_180'
+      : 'FIXED';
+    if (first === null) first = cur;
+    else if (first !== cur) return 'MIXED';
+  }
+  return first ?? fallback;
 }
 
 export async function exportExcel1D(activeScheme1D: SlittingSchemeRun | null) {

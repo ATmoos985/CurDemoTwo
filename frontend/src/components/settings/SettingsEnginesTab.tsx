@@ -21,6 +21,7 @@ import {
 import { NumberInput } from '../ui/NumberInput';
 import {
   BinarySegmented,
+  PresetNumberControl,
   SegmentedPill,
   SettingsGroupCard,
   SettingsRow
@@ -71,45 +72,17 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               label="基准求解时限"
               description="二维排料单轮计算的预算时间上限（1 – 60 秒）"
             >
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <SegmentedPill<string>
-                  ariaLabel="二维时限快捷档"
-                  size="sm"
-                  value={
-                    [3, 5, 10, 30].includes(draft.timeLimitSeconds)
-                      ? String(draft.timeLimitSeconds)
-                      : 'custom'
-                  }
-                  options={[
-                    { value: '3', label: '3s' },
-                    { value: '5', label: '5s' },
-                    { value: '10', label: '10s' },
-                    { value: '30', label: '30s' },
-                    ...([3, 5, 10, 30].includes(draft.timeLimitSeconds)
-                      ? []
-                      : [{ value: 'custom', label: `${draft.timeLimitSeconds}s` }])
-                  ]}
-                  onChange={(v) => {
-                    if (v !== 'custom') {
-                      patchDraft({ timeLimitSeconds: Number(v) });
-                    }
-                  }}
-                />
-                <div className="settings-unit-input">
-                  <NumberInput
-                    id="s-time"
-                    min={1}
-                    max={60}
-                    step={1}
-                    integer
-                    className="field num"
-                    style={{ width: 54 }}
-                    value={draft.timeLimitSeconds}
-                    onValueChange={(v) => patchDraft({ timeLimitSeconds: v })}
-                  />
-                  <span>s</span>
-                </div>
-              </div>
+              <PresetNumberControl
+                id="s-time"
+                ariaLabel="二维时限快捷档"
+                value={draft.timeLimitSeconds}
+                presets={[3, 5, 10, 30].map((v) => ({ value: v, label: `${v}s` }))}
+                unit="s"
+                min={1}
+                max={60}
+                inputWidth={54}
+                onChange={(v) => patchDraft({ timeLimitSeconds: v })}
+              />
             </SettingsRow>
 
             <SettingsRow
@@ -192,45 +165,23 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               label="极速早停停滞阈值"
               description="已有可行解后连续无显著提升时提前收工（0 表示不启用，建议 1200–3500 ms）"
             >
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <SegmentedPill<string>
-                  ariaLabel="极速早停快捷档"
-                  size="sm"
-                  value={
-                    [0, 1200, 2000, 3500].includes(draft.stagnationMs)
-                      ? String(draft.stagnationMs)
-                      : 'custom'
-                  }
-                  options={[
-                    { value: '0', label: '关闭' },
-                    { value: '1200', label: '1.2s' },
-                    { value: '2000', label: '2.0s' },
-                    { value: '3500', label: '3.5s' },
-                    ...([0, 1200, 2000, 3500].includes(draft.stagnationMs)
-                      ? []
-                      : [{ value: 'custom', label: `${draft.stagnationMs}ms` }])
-                  ]}
-                  onChange={(v) => {
-                    if (v !== 'custom') {
-                      patchDraft({ stagnationMs: Number(v) });
-                    }
-                  }}
-                />
-                <div className="settings-unit-input">
-                  <NumberInput
-                    id="s-stagnation-ms"
-                    min={0}
-                    max={60000}
-                    step={200}
-                    integer
-                    className="field num"
-                    style={{ width: 64 }}
-                    value={draft.stagnationMs}
-                    onValueChange={(v) => patchDraft({ stagnationMs: v })}
-                  />
-                  <span>ms</span>
-                </div>
-              </div>
+              <PresetNumberControl
+                id="s-stagnation-ms"
+                ariaLabel="极速早停快捷档"
+                value={draft.stagnationMs}
+                presets={[
+                  { value: 0, label: '关闭' },
+                  { value: 1200, label: '1.2s' },
+                  { value: 2000, label: '2.0s' },
+                  { value: 3500, label: '3.5s' }
+                ]}
+                unit="ms"
+                min={0}
+                max={60000}
+                step={200}
+                inputWidth={64}
+                onChange={(v) => patchDraft({ stagnationMs: v })}
+              />
             </SettingsRow>
           </SettingsGroupCard>
 
@@ -356,135 +307,51 @@ export const SettingsEnginesTab: React.FC<SettingsEnginesTabProps> = ({
               label="一维总求解时限"
               description="一维分切多阶段优化的总时间预算（1 – 180 秒）"
             >
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <SegmentedPill<string>
-                  ariaLabel="一维时限快捷档"
-                  size="sm"
-                  value={
-                    [10, 30, 60, 120, 180].includes(draft.slitTimeLimitSeconds)
-                      ? String(draft.slitTimeLimitSeconds)
-                      : 'custom'
-                  }
-                  options={[
-                    { value: '10', label: '10s' },
-                    { value: '30', label: '30s' },
-                    { value: '60', label: '60s' },
-                    { value: '120', label: '120s' },
-                    { value: '180', label: '180s' },
-                    ...([10, 30, 60, 120, 180].includes(draft.slitTimeLimitSeconds)
-                      ? []
-                      : [{ value: 'custom', label: `${draft.slitTimeLimitSeconds}s` }])
-                  ]}
-                  onChange={(v) => {
-                    if (v !== 'custom') {
-                      patchDraft({ slitTimeLimitSeconds: Number(v) });
-                    }
-                  }}
-                />
-                <div className="settings-unit-input">
-                  <NumberInput
-                    id="cfg-slit-time"
-                    min={1}
-                    max={180}
-                    step={1}
-                    integer
-                    className="field num"
-                    style={{ width: 60 }}
-                    value={draft.slitTimeLimitSeconds}
-                    onValueChange={(v) => patchDraft({ slitTimeLimitSeconds: v })}
-                  />
-                  <span>s</span>
-                </div>
-              </div>
+              <PresetNumberControl
+                id="cfg-slit-time"
+                ariaLabel="一维时限快捷档"
+                value={draft.slitTimeLimitSeconds}
+                presets={[10, 30, 60, 120, 180].map((v) => ({ value: v, label: `${v}s` }))}
+                unit="s"
+                min={1}
+                max={180}
+                inputWidth={60}
+                onChange={(v) => patchDraft({ slitTimeLimitSeconds: v })}
+              />
             </SettingsRow>
 
             {draft.developerMode && (
               <>
-                <SettingsRow
-                  rowId="cfg-row-slit-adv"
-                  highlighted={highlightedRowId === 'cfg-row-slit-adv'}
-                  htmlFor="cfg-slit-topk"
-                  label="TOP K 超产宽度"
-                  description="允许超产的前 K 个大需求宽幅（默认 3）"
-                >
-                  <NumberInput
-                    id="cfg-slit-topk"
-                    min={0}
-                    max={50}
-                    integer
-                    className="field num"
-                    style={{ width: 96 }}
-                    value={draft.slitTopK}
-                    onValueChange={(v) => patchDraft({ slitTopK: v })}
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  htmlFor="cfg-slit-max-iter"
-                  label="最大迭代轮次"
-                  description="方案生成循环上限（默认 300）"
-                >
-                  <NumberInput
-                    id="cfg-slit-max-iter"
-                    min={1}
-                    max={5000}
-                    step={10}
-                    integer
-                    className="field num"
-                    style={{ width: 96 }}
-                    value={draft.slitMaxIterations}
-                    onValueChange={(v) => patchDraft({ slitMaxIterations: v })}
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  htmlFor="cfg-slit-max-pat"
-                  label="最大花型池"
-                  description="候选分切花型池上限（默认 800）"
-                >
-                  <NumberInput
-                    id="cfg-slit-max-pat"
-                    min={1}
-                    max={20000}
-                    step={50}
-                    integer
-                    className="field num"
-                    style={{ width: 96 }}
-                    value={draft.slitMaxPatterns}
-                    onValueChange={(v) => patchDraft({ slitMaxPatterns: v })}
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  htmlFor="cfg-slit-max-distinct"
-                  label="单卷不同宽幅上限"
-                  description="单支母卷最多搭切不同规格数（默认 6，自动兼顾 ≤4 宽幅简洁组合）"
-                >
-                  <NumberInput
-                    id="cfg-slit-max-distinct"
-                    min={1}
-                    max={20}
-                    integer
-                    className="field num"
-                    style={{ width: 96 }}
-                    value={draft.slitMaxDistinctWidths}
-                    onValueChange={(v) => patchDraft({ slitMaxDistinctWidths: v })}
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  htmlFor="cfg-slit-stage-ms"
-                  label="单阶段求解时限（毫秒）"
-                  description="单个求解阶段的安全上限（默认 120000 ms）"
-                >
-                  <NumberInput
-                    id="cfg-slit-stage-ms"
-                    min={1000}
-                    max={600000}
-                    step={1000}
-                    integer
-                    className="field num"
-                    style={{ width: 112 }}
-                    value={draft.slitStageTimeLimitMs}
-                    onValueChange={(v) => patchDraft({ slitStageTimeLimitMs: v })}
-                  />
-                </SettingsRow>
+                {(
+                  [
+                    ['cfg-slit-topk', 'slitTopK', 'TOP K 超产宽度', '允许超产的前 K 个大需求宽幅（默认 3）', 0, 50, 1, 96, 'cfg-row-slit-adv'],
+                    ['cfg-slit-max-iter', 'slitMaxIterations', '最大迭代轮次', '方案生成循环上限（默认 300）', 1, 5000, 10, 96, undefined],
+                    ['cfg-slit-max-pat', 'slitMaxPatterns', '最大花型池', '候选分切花型池上限（默认 800）', 1, 20000, 50, 96, undefined],
+                    ['cfg-slit-max-distinct', 'slitMaxDistinctWidths', '单卷不同宽幅上限', '单支母卷最多搭切不同规格数（默认 6，自动兼顾 ≤4 宽幅简洁组合）', 1, 20, 1, 96, undefined],
+                    ['cfg-slit-stage-ms', 'slitStageTimeLimitMs', '单阶段求解时限（毫秒）', '单个求解阶段的安全上限（默认 120000 ms）', 1000, 600000, 1000, 112, undefined]
+                  ] as const
+                ).map(([id, key, label, description, min, max, step, width, rowId]) => (
+                  <SettingsRow
+                    key={id}
+                    rowId={rowId}
+                    highlighted={rowId ? highlightedRowId === rowId : undefined}
+                    htmlFor={id}
+                    label={label}
+                    description={description}
+                  >
+                    <NumberInput
+                      id={id}
+                      min={min}
+                      max={max}
+                      step={step}
+                      integer
+                      className="field num"
+                      style={{ width }}
+                      value={draft[key]}
+                      onValueChange={(v) => patchDraft({ [key]: v })}
+                    />
+                  </SettingsRow>
+                ))}
                 <SettingsRow
                   label="启用最优换刀分配"
                   description="优先压减换刀次数（默认开启）"

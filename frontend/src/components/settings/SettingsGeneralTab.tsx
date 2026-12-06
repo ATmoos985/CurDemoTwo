@@ -168,59 +168,29 @@ export const SettingsGeneralTab: React.FC<SettingsGeneralTabProps> = ({
               </SettingsRow>
             )}
 
-            <SettingsRow
-              rowId="cfg-row-dim"
-              highlighted={highlightedRowId === 'cfg-row-dim'}
-              label="尺寸与件号标注"
-              description="在画布裁片上默认显示 W × L mm 与 #ID 件号"
-            >
-              <BinarySegmented
-                ariaLabel="尺寸与件号标注"
-                checked={draft.showDimensions}
-                onChange={(checked) => patchDraft({ showDimensions: checked })}
-              />
-            </SettingsRow>
-
-            <SettingsRow
-              rowId="cfg-row-path"
-              highlighted={highlightedRowId === 'cfg-row-path'}
-              label="CNC 刀序与走刀轨迹"
-              description="叠加显示 G00 空程与 G01 切削路径预览线"
-            >
-              <BinarySegmented
-                ariaLabel="CNC 刀序与走刀轨迹"
-                checked={draft.showPath}
-                onChange={(checked) => patchDraft({ showPath: checked })}
-              />
-            </SettingsRow>
-
-            <SettingsRow
-              rowId="cfg-row-guide"
-              highlighted={highlightedRowId === 'cfg-row-guide'}
-              label="排程流程引导条"
-              description="在工作台顶部显示分步引导指示（默认开启，可按需收起）"
-            >
-              <BinarySegmented
-                id="cfg-show-workflow-guide"
-                ariaLabel="显示排程流程引导"
-                checked={draft.showWorkflowGuide}
-                onChange={(checked) => patchDraft({ showWorkflowGuide: checked })}
-              />
-            </SettingsRow>
-
-            <SettingsRow
-              rowId="cfg-row-expand-inv"
-              highlighted={highlightedRowId === 'cfg-row-expand-inv'}
-              label="默认展开工厂库存模块"
-              description="开启后左侧栏默认展开「库存与车间（可选）」分组，适合仓管与验布岗位"
-            >
-              <BinarySegmented
-                id="cfg-expand-inventory-nav"
-                ariaLabel="默认展开工厂库存模块"
-                checked={draft.expandInventoryNav}
-                onChange={(checked) => patchDraft({ expandInventoryNav: checked })}
-              />
-            </SettingsRow>
+            {(
+              [
+                ['cfg-row-dim', undefined, '尺寸与件号标注', '在画布裁片上默认显示 W × L mm 与 #ID 件号', '尺寸与件号标注', 'showDimensions'],
+                ['cfg-row-path', undefined, 'CNC 刀序与走刀轨迹', '叠加显示 G00 空程与 G01 切削路径预览线', 'CNC 刀序与走刀轨迹', 'showPath'],
+                ['cfg-row-guide', 'cfg-show-workflow-guide', '排程流程引导条', '在工作台顶部显示分步引导指示（默认开启，可按需收起）', '显示排程流程引导', 'showWorkflowGuide'],
+                ['cfg-row-expand-inv', 'cfg-expand-inventory-nav', '默认展开工厂库存模块', '开启后左侧栏默认展开「库存与车间（可选）」分组，适合仓管与验布岗位', '默认展开工厂库存模块', 'expandInventoryNav']
+              ] as const
+            ).map(([rowId, id, label, description, ariaLabel, key]) => (
+              <SettingsRow
+                key={rowId}
+                rowId={rowId}
+                highlighted={highlightedRowId === rowId}
+                label={label}
+                description={description}
+              >
+                <BinarySegmented
+                  id={id}
+                  ariaLabel={ariaLabel}
+                  checked={draft[key]}
+                  onChange={(checked) => patchDraft({ [key]: checked })}
+                />
+              </SettingsRow>
+            ))}
 
             <details className="mp-cfg-fold">
               <summary>查看起刀零点坐标示意与历史方案兼容规则</summary>

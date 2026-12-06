@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ModalDialog } from '../../components/ModalDialog';
+import { ActionModal } from '../../components/ui/PagePrimitives';
 import { formatDraftMaterialType, type WorkbenchDraftDto } from './draftInboxApi';
 
 const QUICK_DISCARD_REASONS = [
@@ -49,14 +49,22 @@ export const DraftDiscardDialog: React.FC<DraftDiscardDialogProps> = ({
   };
 
   return (
-    <ModalDialog
+    <ActionModal
       open={Boolean(draft)}
       title="作废待确认草案"
       onClose={onClose}
+      onSubmit={draft ? handleSubmit : undefined}
       maxWidth={460}
+      busy={submitting}
+      formClassName="wb-discard-dialog-body"
+      footClassName="wb-discard-actions"
+      submitClassName="btn err"
+      submitLabel="确认作废"
+      busyLabel="作废中…"
+      submitTestId="confirm-discard-btn"
     >
       {draft && (
-        <form className="wb-discard-dialog-body" onSubmit={handleSubmit}>
+        <>
           <div className="wb-discard-notice" role="status">
             <strong>安全提示：</strong>
             <span>作废仅关闭该 AI 试排建议，绝不扣减、锁定或恢复任何实物母卷与料头库存。</span>
@@ -119,27 +127,8 @@ export const DraftDiscardDialog: React.FC<DraftDiscardDialogProps> = ({
               {validationMsg}
             </div>
           )}
-
-          <div className="wb-discard-actions">
-            <button
-              type="button"
-              className="btn"
-              disabled={submitting}
-              onClick={onClose}
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              className="btn err"
-              disabled={submitting}
-              data-testid="confirm-discard-btn"
-            >
-              {submitting ? '作废中…' : '确认作废'}
-            </button>
-          </div>
-        </form>
+        </>
       )}
-    </ModalDialog>
+    </ActionModal>
   );
 };

@@ -1,6 +1,7 @@
 package com.example.cutdemotwo.business.cutting;
 
 import com.example.cutdemotwo.business.model.*;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
 import com.example.cutdemotwo.persistence.InventorySnapshot;
 import com.example.cutdemotwo.persistence.InventoryStore;
@@ -14,7 +15,7 @@ import java.util.*;
 
 /** Accounting projection and append generation only; no HTTP, solver or independent writes. */
 public final class InventoryJournal {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapperSupport.DEFAULT;
     private static final int STREAM_BATCH_SIZE = 500;
 
     private InventoryJournal() {}

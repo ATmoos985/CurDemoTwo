@@ -248,22 +248,15 @@ final class GCodeExportRenderer {
         double pierceY = safePierce != null ? safePierce.y() : entryY;
         boolean emitLeadIn = safePierce != null;
 
-        cursor.airDist += Math.hypot(pierceX - cursor.x, pierceY - cursor.y);
-        sb.append(String.format(Locale.ROOT, "G00 X%.3f Y%.3f Z10.000%nM03 S1%nG04 P200%n", pierceX, pierceY));
-
-        double curX = pierceX, curY = pierceY;
+        rapidAndPlunge(sb, cursor, pierceX, pierceY);
         if (emitLeadIn) {
-            cursor.cutDist += Math.hypot(entryX - curX, entryY - curY);
-            sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f (Lead-In)%n", entryX, entryY, CUT_FEED));
-            curX = entryX;
-            curY = entryY;
+            cutTo(sb, cursor, entryX, entryY, " (Lead-In)");
         }
 
         if (circle != null) {
             Point startPt = pts.get(0);
-            if (Math.hypot(startPt.x() - curX, startPt.y() - curY) > 1e-3) {
-                cursor.cutDist += Math.hypot(startPt.x() - curX, startPt.y() - curY);
-                sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f%n", startPt.x(), startPt.y(), CUT_FEED));
+            if (Math.hypot(startPt.x() - cursor.x, startPt.y() - cursor.y) > 1e-3) {
+                cutTo(sb, cursor, startPt.x(), startPt.y(), "");
             }
             double iOff = circle.cx() - startPt.x(), jOff = circle.cy() - startPt.y();
             double r0 = Math.hypot(iOff, jOff);
@@ -277,14 +270,14 @@ final class GCodeExportRenderer {
                 sb.append(String.format(Locale.ROOT, "%s X%.3f Y%.3f I%.3f J%.3f Z0.000 F%.0f (Circular Contour R=%.2f, Micro-Joint %.2fmm)%n",
                         gCmd, endX, endY, iOff, jOff, CUT_FEED, r0, actualJoint));
                 cursor.cutDist += circumference - actualJoint;
-                curX = endX;
-                curY = endY;
+                cursor.x = endX;
+                cursor.y = endY;
             } else {
                 sb.append(String.format(Locale.ROOT, "%s X%.3f Y%.3f I%.3f J%.3f Z0.000 F%.0f (Circular Contour R=%.2f)%n",
                         gCmd, startPt.x(), startPt.y(), iOff, jOff, CUT_FEED, r0));
                 cursor.cutDist += circumference;
-                curX = startPt.x();
-                curY = startPt.y();
+                cursor.x = startPt.x();
+                cursor.y = startPt.y();
                 if (opt.overcutMm() > 1e-6 && r0 > 1e-6) {
                     double safeOvercut = clampCircularOvercutToBounds(circle.cx(), circle.cy(), r0, startAngle, circle.ccw(),
                             Math.min(opt.overcutMm(), 0.25 * circumference), ctx.widthMm(), ctx.bedLengthMm());
@@ -294,8 +287,8 @@ final class GCodeExportRenderer {
                         sb.append(String.format(Locale.ROOT, "%s X%.3f Y%.3f I%.3f J%.3f Z0.000 F%.0f (Overcut %.2fmm)%n",
                                 gCmd, ox, oy, iOff, jOff, CUT_FEED, safeOvercut));
                         cursor.cutDist += safeOvercut;
-                        curX = ox;
-                        curY = oy;
+                        cursor.x = ox;
+                        cursor.y = oy;
                     }
                 }
             }
@@ -311,31 +304,15 @@ final class GCodeExportRenderer {
                     ex = a.x() + (b.x() - a.x()) * ratio;
                     ey = a.y() + (b.y() - a.y()) * ratio;
                 }
-                cursor.cutDist += Math.hypot(ex - curX, ey - curY);
-                sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f%n", ex, ey, CUT_FEED));
-                curX = ex;
-                curY = ey;
+                cutTo(sb, cursor, ex, ey, "");
             }
             if (effectiveJoint <= 1e-4 && opt.overcutMm() > 1e-6 && pts.size() >= 2) {
-                Point p0 = pts.get(0), p1 = pts.get(1);
-                double firstEdgeLen = Math.hypot(p1.x() - p0.x(), p1.y() - p0.y());
-                if (firstEdgeLen > 1e-6) {
-                    double ux = (p1.x() - p0.x()) / firstEdgeLen, uy = (p1.y() - p0.y()) / firstEdgeLen;
-                    double tMax = clampRayToBounds(p0.x(), p0.y(), ux, uy, Math.min(opt.overcutMm(), firstEdgeLen), ctx.widthMm(), ctx.bedLengthMm());
-                    if (tMax > 1e-6) {
-                        double ox = p0.x() + ux * tMax, oy = p0.y() + uy * tMax;
-                        cursor.cutDist += Math.hypot(ox - curX, oy - curY);
-                        sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f (Overcut %.2fmm)%n", ox, oy, CUT_FEED, tMax));
-                        curX = ox;
-                        curY = oy;
-                    }
-                }
+                emitLinearOvercut(sb, cursor, pts.get(0).x(), pts.get(0).y(), pts.get(1).x(), pts.get(1).y(),
+                        opt.overcutMm(), ctx, false);
             }
         }
 
         sb.append("M05\nG04 P100\n\n");
-        cursor.x = curX;
-        cursor.y = curY;
     }
 
     private static List<CutStep> buildOuterCutSteps(List<ContourLoop> outerLoops) {
@@ -402,47 +379,53 @@ final class GCodeExportRenderer {
             Point safePierce = (opt.leadInMm() > 1e-4) ? computeSafeChainLeadIn(first, fx, fy, opt.leadInMm(), ctx) : null;
             double startX = safePierce != null ? safePierce.x() : fx;
             double startY = safePierce != null ? safePierce.y() : fy;
-            cursor.airDist += Math.hypot(startX - cursor.x, startY - cursor.y);
-            sb.append(String.format(Locale.ROOT, "G00 X%.3f Y%.3f Z10.000%nM03 S1%nG04 P200%n", startX, startY));
-
-            double curX = startX, curY = startY;
+            rapidAndPlunge(sb, cursor, startX, startY);
             if (safePierce != null) {
-                cursor.cutDist += Math.hypot(fx - curX, fy - curY);
-                sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f (Lead-In)%n", fx, fy, CUT_FEED));
-                curX = fx;
-                curY = fy;
+                cutTo(sb, cursor, fx, fy, " (Lead-In)");
             }
             for (CutStep step : chain) {
-                double ex = step.getEndX() != null ? step.getEndX() : 0.0;
-                double ey = step.getEndY() != null ? step.getEndY() : 0.0;
-                cursor.cutDist += Math.hypot(ex - curX, ey - curY);
-                sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f%n", ex, ey, CUT_FEED));
-                curX = ex;
-                curY = ey;
+                cutTo(sb, cursor, step.getEndX() != null ? step.getEndX() : 0.0,
+                        step.getEndY() != null ? step.getEndY() : 0.0, "");
             }
 
             if (opt.microJointWidthMm() <= 1e-4 && opt.overcutMm() > 1e-6) {
-                boolean closedLoop = Math.hypot(curX - fx, curY - fy) <= 0.01;
+                boolean closedLoop = Math.hypot(cursor.x - fx, cursor.y - fy) <= 0.01;
                 CutStep ref = closedLoop ? first : chain.get(chain.size() - 1);
                 double rsx = ref.getStartX() != null ? ref.getStartX() : 0.0, rsy = ref.getStartY() != null ? ref.getStartY() : 0.0;
                 double rex = ref.getEndX() != null ? ref.getEndX() : 0.0, rey = ref.getEndY() != null ? ref.getEndY() : 0.0;
-                double segLen = Math.hypot(rex - rsx, rey - rsy);
-                if (segLen > 1e-6) {
-                    double ux = (rex - rsx) / segLen, uy = (rey - rsy) / segLen;
-                    double tMax = clampRayToBounds(curX, curY, ux, uy, Math.min(opt.overcutMm(), segLen), ctx.widthMm(), ctx.bedLengthMm());
-                    if (!closedLoop && tMax > 1e-6) tMax = clampRayAgainstPieces(curX, curY, ux, uy, tMax, ctx.pieces());
-                    if (tMax > 1e-6) {
-                        double ox = curX + ux * tMax, oy = curY + uy * tMax;
-                        cursor.cutDist += Math.hypot(ox - curX, oy - curY);
-                        sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f (Overcut %.2fmm)%n", ox, oy, CUT_FEED, tMax));
-                        curX = ox;
-                        curY = oy;
-                    }
-                }
+                emitLinearOvercut(sb, cursor, rsx, rsy, rex, rey, opt.overcutMm(), ctx, !closedLoop);
             }
             sb.append("M05\nG04 P100\n\n");
-            cursor.x = curX;
-            cursor.y = curY;
+        }
+    }
+
+    private static void rapidAndPlunge(StringBuilder sb, RenderCursor cursor, double x, double y) {
+        cursor.airDist += Math.hypot(x - cursor.x, y - cursor.y);
+        sb.append(String.format(Locale.ROOT, "G00 X%.3f Y%.3f Z10.000%nM03 S1%nG04 P200%n", x, y));
+        cursor.x = x;
+        cursor.y = y;
+    }
+
+    private static void cutTo(StringBuilder sb, RenderCursor cursor, double x, double y, String suffix) {
+        cursor.cutDist += Math.hypot(x - cursor.x, y - cursor.y);
+        sb.append(String.format(Locale.ROOT, "G01 X%.3f Y%.3f Z0.000 F%.0f%s%n", x, y, CUT_FEED, suffix));
+        cursor.x = x;
+        cursor.y = y;
+    }
+
+    private static void emitLinearOvercut(
+            StringBuilder sb, RenderCursor cursor,
+            double rsx, double rsy, double rex, double rey,
+            double requestedOvercut, CamContext ctx, boolean checkPieces
+    ) {
+        double segLen = Math.hypot(rex - rsx, rey - rsy);
+        if (segLen <= 1e-6) return;
+        double ux = (rex - rsx) / segLen, uy = (rey - rsy) / segLen;
+        double tMax = clampRayToBounds(cursor.x, cursor.y, ux, uy, Math.min(requestedOvercut, segLen), ctx.widthMm(), ctx.bedLengthMm());
+        if (checkPieces && tMax > 1e-6) tMax = clampRayAgainstPieces(cursor.x, cursor.y, ux, uy, tMax, ctx.pieces());
+        if (tMax > 1e-6) {
+            cutTo(sb, cursor, cursor.x + ux * tMax, cursor.y + uy * tMax,
+                    String.format(Locale.ROOT, " (Overcut %.2fmm)", tMax));
         }
     }
 

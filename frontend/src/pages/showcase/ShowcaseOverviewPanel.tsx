@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { SHOWCASE_CASES } from '../../lib/model/showcase.js';
 import { SegmentedControl, SegmentedOption } from '../../components/ui/MagpiePrimitives';
+import { SearchInput } from '../../components/ui/PagePrimitives';
 import { GarmentWidthPage } from '../GarmentWidthPage';
 import { ShowcaseInspectionSandbox } from './ShowcaseInspectionSandbox';
 import { ShowcaseKernelBenchmarkPanel } from './ShowcaseKernelBenchmarkPanel';
@@ -262,36 +263,14 @@ export const ShowcaseOverviewPanel: React.FC<ShowcaseOverviewPanelProps> = ({
 
         {(mainTab === 'lab' || mainTab === 'scenario') && (
           <div className="mp-sc-quick-actions">
-            <div className="mp-search-wrap">
-              <span className="mp-search-ico" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="14" height="14">
-                  <circle
-                    cx="7.2"
-                    cy="7.2"
-                    r="4.6"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                  />
-                  <path
-                    d="m10.8 10.8 2.8 2.8"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </span>
-              <input
-                className="mp-search-input mp-sc-top-search"
-                id="case-search"
-                type="search"
-                aria-label="查找用例"
-                placeholder="搜算例、工艺或行业"
-                value={searchQuery}
-                onChange={(e) => onChangeSearchQuery(e.target.value)}
-              />
-            </div>
+            <SearchInput
+              id="case-search"
+              inputClassName="mp-search-input mp-sc-top-search"
+              ariaLabel="查找用例"
+              placeholder="搜算例、工艺或行业"
+              value={searchQuery}
+              onChange={onChangeSearchQuery}
+            />
 
             {verifiedList.length > 0 && (
               <span className="mp-verify-summary num">

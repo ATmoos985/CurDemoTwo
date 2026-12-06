@@ -163,32 +163,11 @@ public class PackingSolverService implements com.example.cutdemotwo.algorithm.ne
     }
 
     private static void logDiagnosticTail(String summary, Path solverLog, int exitCode) {
-        String tail = readLogTail(solverLog, DIAGNOSTIC_LOG_TAIL_BYTES);
-        if (!tail.isEmpty()) {
-            log.warn("{} (code={} / 0x{})，solver.log 尾部 4KB：\n{}", summary, exitCode, Integer.toHexString(exitCode), tail);
-        } else {
-            log.warn("{} (code={} / 0x{})，solver.log 为空或不可读", summary, exitCode, Integer.toHexString(exitCode));
-        }
+        IsolatedProcessRunner.logDiagnosticTail(log, summary, solverLog, exitCode);
     }
 
     static String readLogTail(Path logFile, int maxBytes) {
-        if (logFile == null || maxBytes <= 0 || !Files.isRegularFile(logFile)) {
-            return "";
-        }
-        try (var channel = java.nio.channels.FileChannel.open(logFile, java.nio.file.StandardOpenOption.READ)) {
-            long size = channel.size();
-            if (size <= 0L) return "";
-            long start = Math.max(0L, size - maxBytes);
-            int length = (int) Math.min(maxBytes, size - start);
-            var buffer = java.nio.ByteBuffer.allocate(length);
-            channel.position(start);
-            while (buffer.hasRemaining()) {
-                if (channel.read(buffer) < 0) break;
-            }
-            return new String(buffer.array(), 0, buffer.position(), java.nio.charset.StandardCharsets.UTF_8).trim();
-        } catch (IOException readError) {
-            return "<无法读取 solver.log: " + readError.getMessage() + ">";
-        }
+        return IsolatedProcessRunner.readLogTail(logFile, maxBytes);
     }
 
     /**

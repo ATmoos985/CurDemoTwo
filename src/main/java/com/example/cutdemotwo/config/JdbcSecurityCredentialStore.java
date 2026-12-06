@@ -4,12 +4,10 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -18,7 +16,6 @@ import java.util.Optional;
  * JDBC 模式安全凭据存储（MySQL 8.4 与 H2 MySQL 模式双兼容，读写 {@code sys_user}、{@code sys_token_revocation}、{@code sys_agent_credential}）。
  */
 public final class JdbcSecurityCredentialStore implements SecurityCredentialStore {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String USER_COLUMNS =
             "username, display_name, role, password_hash, enabled, token_version, created_at, updated_at, "
                     + "last_login_at, password_updated_at, is_super_admin, roles_json, permissions_json, "
@@ -108,50 +105,23 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
             long activeAdmins = lockAndCountActiveAdmins();
             UserRecord existing = findUserForUpdate(username)
                     .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + username));
-            List<String> nextRoles = AuthContext.normalizeRoles(role, roles);
-            if (existing.superAdmin()) {
-                if (!AuthContext.ROLE_ADMIN.equals(role) || !nextRoles.contains(AuthContext.ROLE_ADMIN)) {
-                    throw new IllegalStateException("不能降级超级管理员账号（不能降级最后一个活跃管理员账号）");
-                }
-                jdbc.update(
-                        "UPDATE sys_user SET display_name = ?, role = ?, roles_json = ?, permissions_json = NULL, "
-                                + "department = ?, phone = ?, updated_at = ? WHERE username = ?",
-                        displayName,
-                        AuthContext.ROLE_ADMIN,
-                        writeJsonList(List.of(AuthContext.ROLE_ADMIN)),
-                        blankToNull(department),
-                        blankToNull(phone),
-                        updatedAt,
-                        username
-                );
-                return findUser(username).orElseThrow();
-            }
-
-            boolean nextHasAdmin = nextRoles.contains(AuthContext.ROLE_ADMIN)
-                    || (customPermissions != null && customPermissions.contains(AuthContext.PERM_ADMIN_SECURITY));
-            if (existing.hasAdminPrivilege() && existing.enabled() && !nextHasAdmin && activeAdmins <= 1) {
-                throw new IllegalStateException("不能降级最后一个活跃管理员账号");
-            }
-
-            List<String> sanitizedCustom = AuthContext.sanitizeCustomPermissions(customPermissions);
-            boolean authorityChanged = !existing.role().equals(role)
-                    || !existing.roles().equals(nextRoles)
-                    || !Objects.equals(existing.customPermissions(), sanitizedCustom);
-            long nextVer = authorityChanged ? existing.tokenVersion() + 1 : existing.tokenVersion();
+            UserRecord updated = SecurityStoreRules.nextGovernanceUser(
+                    existing, displayName, role, roles, customPermissions, department, phone, updatedAt, activeAdmins
+            );
             jdbc.update(
                     "UPDATE sys_user SET display_name = ?, role = ?, roles_json = ?, permissions_json = ?, "
                             + "department = ?, phone = ?, token_version = ?, updated_at = ? WHERE username = ?",
-                    displayName,
-                    role,
-                    writeJsonList(nextRoles),
-                    sanitizedCustom == null ? null : writeJsonList(sanitizedCustom),
-                    blankToNull(department),
-                    blankToNull(phone),
-                    nextVer,
+                    updated.displayName(),
+                    updated.role(),
+                    ConfigJson.writeList(updated.roles()),
+                    updated.customPermissions() == null ? null : ConfigJson.writeList(updated.customPermissions()),
+                    blankToNull(updated.department()),
+                    blankToNull(updated.phone()),
+                    updated.tokenVersion(),
                     updatedAt,
                     username
             );
-            return findUser(username).orElseThrow();
+            return findUser(username).orElse(updated);
         });
     }
 
@@ -161,13 +131,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
             long activeAdmins = lockAndCountActiveAdmins();
             UserRecord existing = findUserForUpdate(username)
                     .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + username));
-            if (!enabled && existing.superAdmin()) {
-                throw new IllegalStateException("不能禁用超级管理员账号（不能禁用最后一个活跃管理员账号）");
-            }
-            if (!enabled && existing.hasAdminPrivilege() && existing.enabled() && activeAdmins <= 1) {
-                throw new IllegalStateException("不能禁用最后一个活跃管理员账号");
-            }
-            long nextVer = existing.enabled() != enabled ? existing.tokenVersion() + 1 : existing.tokenVersion();
+            long nextVer = SecurityStoreRules.nextStatusTokenVersion(existing, enabled, activeAdmins);
             jdbc.update(
                     "UPDATE sys_user SET enabled = ?, token_version = ?, updated_at = ? WHERE username = ?",
                     enabled, nextVer, updatedAt, username
@@ -209,12 +173,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
             long activeAdmins = lockAndCountActiveAdmins();
             UserRecord existing = findUserForUpdate(username)
                     .orElseThrow(() -> new IllegalArgumentException("用户不存在：" + username));
-            if (existing.superAdmin()) {
-                throw new IllegalStateException("不能删除超级管理员账号");
-            }
-            if (existing.hasAdminPrivilege() && existing.enabled() && activeAdmins <= 1) {
-                throw new IllegalStateException("不能删除最后一个活跃管理员账号");
-            }
+            SecurityStoreRules.validateDeleteUser(existing, activeAdmins);
             jdbc.update("DELETE FROM sys_user WHERE username = ?", username);
             tenantSupport.deleteUserArtifacts(username);
         });
@@ -232,7 +191,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
                 jdbc.update(
                         "UPDATE sys_user SET is_super_admin = TRUE, role = ?, roles_json = ?, permissions_json = NULL, enabled = TRUE, updated_at = ? WHERE username = ?",
                         AuthContext.ROLE_ADMIN,
-                        writeJsonList(List.of(AuthContext.ROLE_ADMIN)),
+                        ConfigJson.writeList(List.of(AuthContext.ROLE_ADMIN)),
                         updatedAt,
                         username
                 );
@@ -329,7 +288,7 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
                     agent.agentId(),
                     agent.name(),
                     agent.ownerUsername(),
-                    JSON.writeValueAsString(agent.scopes()),
+                    ConfigJson.writeList(agent.scopes()),
                     agent.enabled(),
                     agent.tokenVersion(),
                     agent.description(),
@@ -636,8 +595,8 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
                 user.lastLoginAt(),
                 user.passwordUpdatedAt(),
                 user.superAdmin(),
-                writeJsonList(user.roles()),
-                user.customPermissions() == null ? null : writeJsonList(user.customPermissions()),
+                ConfigJson.writeList(user.roles()),
+                user.customPermissions() == null ? null : ConfigJson.writeList(user.customPermissions()),
                 blankToNull(user.department()),
                 blankToNull(user.phone()),
                 user.mustChangePassword()
@@ -646,8 +605,8 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
 
     private static UserRecord mapUser(ResultSet rs) throws SQLException {
         String primaryRole = rs.getString("role");
-        List<String> roles = readJsonList(rs.getString("roles_json"));
-        List<String> customPerms = readNullableJsonList(rs.getString("permissions_json"));
+        List<String> roles = ConfigJson.readList(rs.getString("roles_json"));
+        List<String> customPerms = ConfigJson.readNullableList(rs.getString("permissions_json"));
         return new UserRecord(
                 rs.getString("username"),
                 rs.getString("display_name"),
@@ -668,37 +627,12 @@ public final class JdbcSecurityCredentialStore implements SecurityCredentialStor
         );
     }
 
-    private static String writeJsonList(List<String> values) {
-        return JSON.writeValueAsString(values == null ? List.of() : values);
-    }
-
-    private static List<String> readJsonList(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return List.of();
-        }
-        String[] parsed = JSON.readValue(raw, String[].class);
-        return parsed == null ? List.of() : Arrays.asList(parsed);
-    }
-
-    private static List<String> readNullableJsonList(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String[] parsed = JSON.readValue(raw, String[].class);
-        return parsed == null ? List.of() : Arrays.asList(parsed);
-    }
-
     private static String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
     }
 
     private static AgentRecord mapAgent(ResultSet rs) throws SQLException {
-        String scopesJson = rs.getString("scopes_json");
-        List<String> scopes = List.of();
-        if (scopesJson != null && !scopesJson.isBlank()) {
-            String[] parsed = JSON.readValue(scopesJson, String[].class);
-            scopes = parsed == null ? List.of() : Arrays.asList(parsed);
-        }
+        List<String> scopes = ConfigJson.readList(rs.getString("scopes_json"));
         return new AgentRecord(
                 rs.getString("agent_id"),
                 rs.getString("name"),

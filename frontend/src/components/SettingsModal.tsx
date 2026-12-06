@@ -1,5 +1,6 @@
-import React, { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import '../styles/theme-magpie-settings.css';
+import { useNativeDialog } from '../utils/domHooks';
 import { requestJSON, toast } from '../lib/core/util.js';
 import { fetchAndSyncConstraintPacks } from '../store/constraintPackSettings';
 import {
@@ -56,29 +57,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onCapabilitiesLoaded
 }) => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const tabRefs = useRef<Record<SettingsTabId, HTMLButtonElement | null>>({
-    general: null,
-    craft: null,
-    remnant: null,
-    engines: null,
-    integration: null,
-    'ai-mcp': null,
-    users: null,
-    audit: null
-  });
-  const panelRefs = useRef<Record<SettingsTabId, HTMLDivElement | null>>({
-    general: null,
-    craft: null,
-    remnant: null,
-    engines: null,
-    integration: null,
-    'ai-mcp': null,
-    users: null,
-    audit: null
-  });
+  const tabRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>({});
+  const panelRefs = useRef<Partial<Record<SettingsTabId, HTMLDivElement | null>>>({});
   const titleId = useId();
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   const { settings: storeSettings, updateStudioSettings } = useStudioSettingsStore();
 
@@ -213,75 +194,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return () => cleanups.forEach((fn) => fn());
   }, [activeTab, open, searchQuery]);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      dialog.close();
+  const handleDialogClose = useCallback(() => {
+    if (!savedOnCloseRef.current) {
+      const snap = appearanceSnapshotRef.current;
+      const storeSnap = getStudioSettingsSnapshot();
+      applyAppearanceToDocument(
+        snap ? snap.appearance : storeSnap.appearance,
+        snap ? snap.accentColor : storeSnap.accentColor
+      );
     }
-  }, [open]);
+    savedOnCloseRef.current = false;
+    onClose();
+  }, [onClose]);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    const handleClose = () => {
-      dialog.returnValue = '';
-      if (!savedOnCloseRef.current) {
-        const snap = appearanceSnapshotRef.current;
-        const storeSnap = getStudioSettingsSnapshot();
-        applyAppearanceToDocument(
-          snap ? snap.appearance : storeSnap.appearance,
-          snap ? snap.accentColor : storeSnap.accentColor
-        );
-      }
-      savedOnCloseRef.current = false;
-      onCloseRef.current();
-    };
-    dialog.addEventListener('close', handleClose);
-
-    let cleanupFallback: (() => void) | undefined;
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      let pressedOutside = false;
-      const isOutside = (e: PointerEvent) => {
-        const rect = dialog.getBoundingClientRect();
-        return (
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom
-        );
-      };
-      const onPointerDown = (e: PointerEvent) => {
-        if (e.target !== dialog) {
-          pressedOutside = false;
-          return;
-        }
-        pressedOutside = isOutside(e);
-      };
-      const onPointerUp = (e: PointerEvent) => {
-        if (e.target === dialog && pressedOutside && isOutside(e)) {
-          dialog.close();
-        }
-        pressedOutside = false;
-      };
-      dialog.addEventListener('pointerdown', onPointerDown);
-      dialog.addEventListener('pointerup', onPointerUp);
-      cleanupFallback = () => {
-        dialog.removeEventListener('pointerdown', onPointerDown);
-        dialog.removeEventListener('pointerup', onPointerUp);
-      };
-    }
-
-    return () => {
-      dialog.removeEventListener('close', handleClose);
-      cleanupFallback?.();
-    };
-  }, []);
+  useNativeDialog(dialogRef, open, handleDialogClose);
 
   const patchDraft = (patch: Partial<StudioSettings>) => {
     setValidationError(null);

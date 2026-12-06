@@ -135,6 +135,14 @@ export function triggerBlobDownload(blob: Blob, fileName: string): void {
   }
 }
 
+export function downloadTextFile(
+  content: string,
+  fileName: string,
+  mimeType = 'text/plain;charset=utf-8'
+): void {
+  triggerBlobDownload(new Blob([content], { type: mimeType }), fileName);
+}
+
 export function canReadExports(auth?: AuthSession | null): boolean {
   if (!auth || !auth.enabled) return true;
   if (!auth.authenticated) return false;

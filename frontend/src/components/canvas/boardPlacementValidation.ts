@@ -244,15 +244,23 @@ export function polygonsOverlapOrViolateGap(
   for (const p of polyB) {
     if (pointInPolygonStrict(p.x, p.y, polyA)) return true;
   }
-  const cA = polyA.reduce(
-    (acc, p) => ({ x: acc.x + p.x / polyA.length, y: acc.y + p.y / polyA.length }),
-    { x: 0, y: 0 }
-  );
-  const cB = polyB.reduce(
-    (acc, p) => ({ x: acc.x + p.x / polyB.length, y: acc.y + p.y / polyB.length }),
-    { x: 0, y: 0 }
-  );
-  if (pointInPolygonStrict(cA.x, cA.y, polyB) || pointInPolygonStrict(cB.x, cB.y, polyA)) {
+  let cAx = 0;
+  let cAy = 0;
+  for (const p of polyA) {
+    cAx += p.x;
+    cAy += p.y;
+  }
+  cAx /= polyA.length;
+  cAy /= polyA.length;
+  let cBx = 0;
+  let cBy = 0;
+  for (const p of polyB) {
+    cBx += p.x;
+    cBy += p.y;
+  }
+  cBx /= polyB.length;
+  cBy /= polyB.length;
+  if (pointInPolygonStrict(cAx, cAy, polyB) || pointInPolygonStrict(cBx, cBy, polyA)) {
     return true;
   }
 
@@ -304,6 +312,115 @@ export function shapesCollide(
   const polyA = getWorldVertices(shapeA, wA, hA, xA, yA);
   const polyB = getWorldVertices(shapeB, wB, hB, xB, yB);
   return polygonsOverlapOrViolateGap(polyA, polyB, Math.max(0, gapMm));
+}
+
+interface SpatialPieceGrid {
+  count: number;
+  cellSize: number;
+  cells: Map<number, number[]>;
+  oversized: number[];
+}
+
+const GRID_SPATIAL_THRESHOLD = 16;
+const pieceGridCache = new WeakMap<readonly ValidationPlacedPiece[], SpatialPieceGrid>();
+let stampBuf = new Uint32Array(256);
+let currentStamp = 1;
+
+function cellKey(cx: number, cy: number): number {
+  return (cx + 32768) * 65536 + (cy + 32768);
+}
+
+function getOrBuildSpatialGrid(placedPieces: readonly ValidationPlacedPiece[]): SpatialPieceGrid {
+  const cached = pieceGridCache.get(placedPieces);
+  if (cached && cached.count === placedPieces.length) {
+    return cached;
+  }
+  let sumDim = 0;
+  for (let i = 0; i < placedPieces.length; i++) {
+    const p = placedPieces[i];
+    sumDim += Math.max(p.width, p.height);
+  }
+  const avgDim = sumDim / Math.max(1, placedPieces.length);
+  const cellSize = Math.max(80, Math.min(800, Math.round(avgDim * 1.5) || 200));
+  const cells = new Map<number, number[]>();
+  const oversized: number[] = [];
+
+  for (let i = 0; i < placedPieces.length; i++) {
+    const p = placedPieces[i];
+    const x0 = Math.floor(p.x / cellSize);
+    const x1 = Math.floor((p.x + p.width) / cellSize);
+    const y0 = Math.floor(p.y / cellSize);
+    const y1 = Math.floor((p.y + p.height) / cellSize);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 48) {
+      oversized.push(i);
+      continue;
+    }
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        const key = cellKey(cx, cy);
+        let bucket = cells.get(key);
+        if (!bucket) {
+          bucket = [];
+          cells.set(key, bucket);
+        }
+        bucket.push(i);
+      }
+    }
+  }
+
+  const grid: SpatialPieceGrid = { count: placedPieces.length, cellSize, cells, oversized };
+  pieceGridCache.set(placedPieces, grid);
+  return grid;
+}
+
+function querySpatialCandidates(
+  grid: SpatialPieceGrid,
+  n: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number
+): number[] {
+  if (stampBuf.length < n) {
+    stampBuf = new Uint32Array(Math.max(n, stampBuf.length * 2));
+  }
+  currentStamp += 1;
+  if (currentStamp >= 0xffffffff) {
+    stampBuf.fill(0);
+    currentStamp = 1;
+  }
+  const stamp = currentStamp;
+  const candidates: number[] = [];
+  const cs = grid.cellSize;
+  const x0 = Math.floor(minX / cs);
+  const x1 = Math.floor(maxX / cs);
+  const y0 = Math.floor(minY / cs);
+  const y1 = Math.floor(maxY / cs);
+
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cy = y0; cy <= y1; cy++) {
+      const bucket = grid.cells.get(cellKey(cx, cy));
+      if (!bucket) continue;
+      for (let k = 0; k < bucket.length; k++) {
+        const idx = bucket[k];
+        if (stampBuf[idx] !== stamp) {
+          stampBuf[idx] = stamp;
+          candidates.push(idx);
+        }
+      }
+    }
+  }
+  for (let k = 0; k < grid.oversized.length; k++) {
+    const idx = grid.oversized[k];
+    if (stampBuf[idx] !== stamp) {
+      stampBuf[idx] = stamp;
+      candidates.push(idx);
+    }
+  }
+  if (candidates.length > 1) {
+    candidates.sort((a, b) => a - b);
+  }
+  return candidates;
 }
 
 /** 校验裁片在母卷工位局部坐标系下是否越界、侵占切头区、碰撞疵点或与其他裁片重叠/间距不足。 */
@@ -377,6 +494,40 @@ export function validateRollPlacement(
     if (shapesCollide(shape, w, h, localX, localY, undefined, dw, dh, dx, dy, 0)) {
       return { ok: false, reason: '与母卷疵点禁入区重叠' };
     }
+  }
+  if (placedPieces.length >= GRID_SPATIAL_THRESHOLD) {
+    const grid = getOrBuildSpatialGrid(placedPieces);
+    const padQuery = Math.max(0, Math.max(0, pieceGapMm) - 0.5);
+    const candidates = querySpatialCandidates(
+      grid,
+      placedPieces.length,
+      localX - padQuery,
+      localY - padQuery,
+      localX + w + padQuery,
+      localY + h + padQuery
+    );
+    for (let k = 0; k < candidates.length; k++) {
+      const other = placedPieces[candidates[k]];
+      if (other.index === ignorePieceIndex) continue;
+      if (
+        shapesCollide(
+          shape,
+          w,
+          h,
+          localX,
+          localY,
+          other.shape,
+          other.width,
+          other.height,
+          other.x,
+          other.y,
+          pieceGapMm
+        )
+      ) {
+        return { ok: false, reason: `与裁片「${other.name}」重叠或间距不足` };
+      }
+    }
+    return { ok: true, reason: '' };
   }
   for (const other of placedPieces) {
     if (other.index === ignorePieceIndex) continue;

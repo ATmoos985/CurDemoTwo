@@ -3,6 +3,7 @@ import {
   STUDIO_ACCENT_PRESETS,
   StudioAccentColor
 } from '../../store/studioSettings';
+import { NumberInput } from './NumberInput';
 
 export interface SettingsGroupCardProps {
   id?: string;
@@ -218,6 +219,68 @@ export const AccentColorPicker: React.FC<AccentColorPickerProps> = ({
           />
         );
       })}
+    </div>
+  );
+};
+
+export interface PresetNumberControlProps {
+  id: string;
+  ariaLabel: string;
+  value: number;
+  presets: readonly { value: number; label: string }[];
+  unit: string;
+  min: number;
+  max: number;
+  step?: number;
+  integer?: boolean;
+  inputWidth?: number;
+  customSuffix?: string;
+  onChange: (next: number) => void;
+}
+
+export const PresetNumberControl: React.FC<PresetNumberControlProps> = ({
+  id,
+  ariaLabel,
+  value,
+  presets,
+  unit,
+  min,
+  max,
+  step = 1,
+  integer = true,
+  inputWidth = 58,
+  customSuffix = unit,
+  onChange
+}) => {
+  const isPreset = presets.some((p) => p.value === value);
+  return (
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <SegmentedPill<string>
+        ariaLabel={ariaLabel}
+        size="sm"
+        value={isPreset ? String(value) : 'custom'}
+        options={[
+          ...presets.map((p) => ({ value: String(p.value), label: p.label })),
+          ...(isPreset ? [] : [{ value: 'custom', label: `${value}${customSuffix}` }])
+        ]}
+        onChange={(v) => {
+          if (v !== 'custom') onChange(Number(v));
+        }}
+      />
+      <div className="settings-unit-input">
+        <NumberInput
+          id={id}
+          min={min}
+          max={max}
+          step={step}
+          integer={integer}
+          className="field num"
+          style={{ width: inputWidth }}
+          value={value}
+          onValueChange={onChange}
+        />
+        <span>{unit}</span>
+      </div>
     </div>
   );
 };

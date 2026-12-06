@@ -59,6 +59,11 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
   }
   refs.lastPiecesSigRef.current = sig;
 
+  if (refs.rafDragMoveIdRef?.current != null) {
+    window.cancelAnimationFrame(refs.rafDragMoveIdRef.current);
+    refs.rafDragMoveIdRef.current = null;
+  }
+
   piecesRollGroup.destroyChildren();
   refs.piecesScaleNodesRef.current = [];
   refs.culledPiecesRef.current = [];
@@ -196,14 +201,19 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
         bodyNode.shadowColor('rgba(15, 23, 42, 0.22)');
         bodyNode.shadowBlur(10);
       });
-      pcGroup.on('dragmove', (e: any) => {
-        e.cancelBubble = true;
+      let localDragRafId: number | null = null;
+      const getDragRafId = () => (refs.rafDragMoveIdRef ? refs.rafDragMoveIdRef.current : localDragRafId);
+      const setDragRafId = (id: number | null) => {
+        if (refs.rafDragMoveIdRef) refs.rafDragMoveIdRef.current = id;
+        else localDragRafId = id;
+      };
+      const flushPieceDragOverlay = () => {
+        if (!refs.stageRef.current || !refs.hostRef.current) return;
         const p = propsRef.current;
-        const rawX = pcGroup.x();
-        const rawY = pcGroup.y();
-        const cx = rawX + pc.width / 2;
-        const cy = rawY + pc.height / 2;
-
+        const fx = pcGroup.x();
+        const fy = pcGroup.y();
+        const cx = fx + pc.width / 2;
+        const cy = fy + pc.height / 2;
         const insideRoll = cx >= 0 && cx <= p.rollWidthMm && cy >= 0 && cy <= p.rollLengthMm;
         if (!insideRoll) {
           bodyNode.stroke('#5b61f6');
@@ -212,8 +222,58 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
           refs.dragGuidesRef.current = null;
           renderOverlay(refs, propsRef);
           setDragFeedback({ tone: 'return', text: '松手退回左侧待排区' });
+          return;
+        }
+        bodyNode.dash(pc.gapFill ? [5, 3] : []);
+        refs.dragGuidesRef.current = computeDragAlignGuides(
+          fx,
+          fy,
+          pc.width,
+          pc.height,
+          {
+            ignorePieceIndex: pc.index,
+            rollWidthMm: p.rollWidthMm,
+            rollLengthMm: p.rollLengthMm,
+            trimStartMm: p.trimStartMm,
+            trimLeftMm: p.trimEdgesMm?.left,
+            trimRightMm: p.trimEdgesMm?.right,
+            trimTopMm: p.trimEdgesMm?.top,
+            trimBottomMm: p.trimEdgesMm?.bottom,
+            pieceGapMm: p.pieceGapMm,
+            placedPieces: p.placedPieces
+          }
+        );
+        renderOverlay(refs, propsRef);
+        const check = validateRollPlacement(
+          pc.shape,
+          pc.width,
+          pc.height,
+          fx,
+          fy,
+          pc.index
+        );
+        if (check.ok) {
+          bodyNode.stroke('#10b981');
+          bodyNode.strokeWidth(2.4);
+          setDragFeedback({
+            tone: 'ok',
+            text: `微调落位 · X ${round1(fx)}, Y ${round1(fy)} mm`
+          });
         } else {
-          bodyNode.dash(pc.gapFill ? [5, 3] : []);
+          bodyNode.stroke('#e11d48');
+          bodyNode.strokeWidth(2.4);
+          setDragFeedback({ tone: 'err', text: check.reason });
+        }
+      };
+
+      pcGroup.on('dragmove', (e: any) => {
+        e.cancelBubble = true;
+        const p = propsRef.current;
+        const rawX = pcGroup.x();
+        const rawY = pcGroup.y();
+        const cx = rawX + pc.width / 2;
+        const cy = rawY + pc.height / 2;
+        if (cx >= 0 && cx <= p.rollWidthMm && cy >= 0 && cy <= p.rollLengthMm) {
           const snapped = computeSnappedRollPosition({
             w: pc.width,
             h: pc.height,
@@ -229,49 +289,23 @@ export function renderPiecesLayer(params: RenderPiecesLayerParams): void {
             placedPieces: p.placedPieces
           });
           pcGroup.position(snapped);
-          refs.dragGuidesRef.current = computeDragAlignGuides(
-            snapped.x,
-            snapped.y,
-            pc.width,
-            pc.height,
-            {
-              ignorePieceIndex: pc.index,
-              rollWidthMm: p.rollWidthMm,
-              rollLengthMm: p.rollLengthMm,
-              trimStartMm: p.trimStartMm,
-              trimLeftMm: p.trimEdgesMm?.left,
-              trimRightMm: p.trimEdgesMm?.right,
-              trimTopMm: p.trimEdgesMm?.top,
-              trimBottomMm: p.trimEdgesMm?.bottom,
-              pieceGapMm: p.pieceGapMm,
-              placedPieces: p.placedPieces
-            }
+        }
+        if (getDragRafId() == null) {
+          setDragRafId(
+            window.requestAnimationFrame(() => {
+              setDragRafId(null);
+              flushPieceDragOverlay();
+            })
           );
-          renderOverlay(refs, propsRef);
-          const check = validateRollPlacement(
-            pc.shape,
-            pc.width,
-            pc.height,
-            snapped.x,
-            snapped.y,
-            pc.index
-          );
-          if (check.ok) {
-            bodyNode.stroke('#10b981');
-            bodyNode.strokeWidth(2.4);
-            setDragFeedback({
-              tone: 'ok',
-              text: `微调落位 · X ${round1(snapped.x)}, Y ${round1(snapped.y)} mm`
-            });
-          } else {
-            bodyNode.stroke('#e11d48');
-            bodyNode.strokeWidth(2.4);
-            setDragFeedback({ tone: 'err', text: check.reason });
-          }
         }
       });
       pcGroup.on('dragend', (e: any) => {
         e.cancelBubble = true;
+        const pendingRaf = getDragRafId();
+        if (pendingRaf != null) {
+          window.cancelAnimationFrame(pendingRaf);
+          setDragRafId(null);
+        }
         cullEntry.dragging = false;
         host.style.cursor = '';
         bodyNode.shadowEnabled(false);

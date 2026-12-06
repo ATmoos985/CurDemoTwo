@@ -3,10 +3,13 @@ import '../styles/theme-magpie-results.css';
 import { requestJSON, fmtN, toast } from '../lib/core/util.js';
 import { csvCell } from '../lib/domain/report-model.js';
 import { SegmentedControl, CodeBadge, SegmentedOption } from '../components/ui/MagpiePrimitives';
+import { DataTable } from '../components/ui/PagePrimitives';
+import { SvgIcon } from '../components/ui/LayoutIcons';
 import { NumberInput } from '../components/ui/NumberInput';
 import { OperationFeedbackCard } from '../components/OperationFeedbackCard';
 import { AuthSession, LOCAL_FALLBACK_SESSION } from '../utils/authClient';
-import { downloadProductionSummary, formatExportError } from '../utils/exportApiClient';
+import { runBusyTask } from '../utils/asyncActions';
+import { downloadProductionSummary, downloadTextFile, formatExportError } from '../utils/exportApiClient';
 
 export interface CostSummaryTotals {
   totalReports: number;
@@ -241,38 +244,25 @@ export const CostAnalyticsPage: React.FC<{
 
   const handleExportCsv = () => {
     if (viewTab === 'cost' && costData) {
-      const csv = buildCostSummaryCsvText(costData, costDimension);
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `实绩成本核算-${costDimension === 'task' ? '按任务' : '按品号'}.csv`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadTextFile(buildCostSummaryCsvText(costData, costDimension), `实绩成本核算-${costDimension === 'task' ? '按任务' : '按品号'}.csv`, 'text/csv;charset=utf-8');
       toast('已导出实绩成本明细 CSV');
     } else if (viewTab === 'procurement' && procData) {
-      const csv = buildProcurementCsvText(procData);
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `跨订单采购备料建议-缓冲${procData.safetyBufferPct}pct.csv`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadTextFile(buildProcurementCsvText(procData), `跨订单采购备料建议-缓冲${procData.safetyBufferPct}pct.csv`, 'text/csv;charset=utf-8');
       toast('已导出采购备料建议 CSV');
     }
   };
 
-  const handleDownloadSummary = async (format: 'pdf' | 'xlsx') => {
+  const handleDownloadSummary = (format: 'pdf' | 'xlsx') => {
     if (exportBusy) return;
-    setExportBusy(true);
     setExportError(null);
-    try {
-      const res = await downloadProductionSummary(format);
-      toast(`已下载汇总报表：${res.fileName}`);
-    } catch (err) {
-      setExportError(formatExportError(err));
-    } finally {
-      setExportBusy(false);
-    }
+    void runBusyTask(
+      setExportBusy,
+      async () => {
+        const res = await downloadProductionSummary(format);
+        toast(`已下载汇总报表：${res.fileName}`);
+      },
+      (_m, err) => setExportError(formatExportError(err))
+    );
   };
 
   const tabOptions: SegmentedOption<'cost' | 'procurement'>[] = useMemo(
@@ -344,22 +334,7 @@ export const CostAnalyticsPage: React.FC<{
               aria-controls="cost-params-panel"
               onClick={() => setParamsOpen((prev) => !prev)}
             >
-              <svg
-                viewBox="0 0 16 16"
-                width="14"
-                height="14"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M2.5 4.5h7.5M12.5 4.5h1M2.5 8h3M8 8h5.5M2.5 11.5h6.5M11.5 11.5h2" />
-                <circle cx="11.2" cy="4.5" r="1.3" />
-                <circle cx="6.8" cy="8" r="1.3" />
-                <circle cx="10.2" cy="11.5" r="1.3" />
-              </svg>
+              <SvgIcon><path d="M2.5 4.5h7.5M12.5 4.5h1M2.5 8h3M8 8h5.5M2.5 11.5h6.5M11.5 11.5h2" /><circle cx="11.2" cy="4.5" r="1.3" /><circle cx="6.8" cy="8" r="1.3" /><circle cx="10.2" cy="11.5" r="1.3" /></SvgIcon>
               <span>核算口径</span>
             </button>
             <a className="mp-ghost-btn" href="#/reconciliation">
@@ -388,123 +363,44 @@ export const CostAnalyticsPage: React.FC<{
         )}
 
         <section className="mp-cost-kpi-grid" aria-label="成本与备料关键指标">
-          <article className="mp-demand-card mp-cost-kpi-card">
-            <span className="mp-cost-kpi-label">累计净有效成本（扣残值）</span>
-            <strong className="mp-cost-kpi-value num">
-              {summary ? `${fmtN(summary.netEffectiveCost, 2)} ${currency}` : '—'}
-            </strong>
-            <span className="mp-cost-kpi-sub num">
-              单方良品 {summary ? `${fmtN(summary.avgCostPerGoodSqm, 2)} ${currency}/m²` : '—'}
-            </span>
-          </article>
-          <article className="mp-demand-card mp-cost-kpi-card">
-            <span className="mp-cost-kpi-label">原料总投入 / 有效报工</span>
-            <strong className="mp-cost-kpi-value num">
-              {summary ? `${fmtN(summary.totalMaterialCost, 2)} ${currency}` : '—'}
-            </strong>
-            <span className="mp-cost-kpi-sub num">
-              {summary ? `${fmtN(summary.totalConsumedAreaM2, 2)} m² · ${summary.totalReports} 单` : '—'}
-            </span>
-          </article>
-          <article className="mp-demand-card mp-cost-kpi-card">
-            <span className="mp-cost-kpi-label">废料损失金额 / 占比</span>
-            <strong className={`mp-cost-kpi-value num ${wasteSharePct >= 15 ? 'is-err' : ''}`}>
-              {summary ? `${fmtN(summary.wasteCost, 2)} ${currency}` : '—'}
-            </strong>
-            <span className="mp-cost-kpi-sub num">
-              {summary ? `废料 ${fmtN(summary.wasteAreaM2, 2)} m²（占投入 ${wasteSharePct}%）` : '—'}
-            </span>
-          </article>
-          <article className="mp-demand-card mp-cost-kpi-card">
-            <span className="mp-cost-kpi-label">回收料头残值抵扣</span>
-            <strong className="mp-cost-kpi-value num is-ok">
-              {summary ? `-${fmtN(summary.recoveredResidualValue, 2)} ${currency}` : '—'}
-            </strong>
-            <span className="mp-cost-kpi-sub num">
-              {summary ? `可复用回收 ${fmtN(summary.recoveredRemnantAreaM2, 2)} m²` : '—'}
-            </span>
-          </article>
-          <article className="mp-demand-card mp-cost-kpi-card">
-            <span className="mp-cost-kpi-label">跨订单缺料预警型号</span>
-            <strong
-              className={`mp-cost-kpi-value num ${(procData?.shortageModels || 0) > 0 ? 'is-err' : 'is-ok'}`}
-            >
-              {procData ? `${procData.shortageModels} / ${procData.totalModels} 个` : '—'}
-            </strong>
-            <span className="mp-cost-kpi-sub num">
-              安全缓冲 +{procData?.safetyBufferPct ?? safetyBufferPct}%
-            </span>
-          </article>
+          {[
+            { label: '累计净有效成本（扣残值）', val: summary ? `${fmtN(summary.netEffectiveCost, 2)} ${currency}` : '—', sub: `单方良品 ${summary ? `${fmtN(summary.avgCostPerGoodSqm, 2)} ${currency}/m²` : '—'}`, cls: '' },
+            { label: '原料总投入 / 有效报工', val: summary ? `${fmtN(summary.totalMaterialCost, 2)} ${currency}` : '—', sub: summary ? `${fmtN(summary.totalConsumedAreaM2, 2)} m² · ${summary.totalReports} 单` : '—', cls: '' },
+            { label: '废料损失金额 / 占比', val: summary ? `${fmtN(summary.wasteCost, 2)} ${currency}` : '—', sub: summary ? `废料 ${fmtN(summary.wasteAreaM2, 2)} m²（占投入 ${wasteSharePct}%）` : '—', cls: wasteSharePct >= 15 ? 'is-err' : '' },
+            { label: '回收料头残值抵扣', val: summary ? `-${fmtN(summary.recoveredResidualValue, 2)} ${currency}` : '—', sub: summary ? `可复用回收 ${fmtN(summary.recoveredRemnantAreaM2, 2)} m²` : '—', cls: 'is-ok' },
+            { label: '跨订单缺料预警型号', val: procData ? `${procData.shortageModels} / ${procData.totalModels} 个` : '—', sub: `安全缓冲 +${procData?.safetyBufferPct ?? safetyBufferPct}%`, cls: (procData?.shortageModels || 0) > 0 ? 'is-err' : 'is-ok' },
+          ].map((k) => (
+            <article key={k.label} className="mp-demand-card mp-cost-kpi-card">
+              <span className="mp-cost-kpi-label">{k.label}</span>
+              <strong className={`mp-cost-kpi-value num ${k.cls}`.trim()}>{k.val}</strong>
+              <span className="mp-cost-kpi-sub num">{k.sub}</span>
+            </article>
+          ))}
         </section>
 
         {paramsOpen && (
-          <form
-            id="cost-params-panel"
-            className="mp-demand-card mp-cost-params-card"
-            onSubmit={handleRecalculate}
-          >
+          <form id="cost-params-panel" className="mp-demand-card mp-cost-params-card" onSubmit={handleRecalculate}>
             <div className="mp-cost-params-head">
               <div className="mp-cost-params-title">
                 <strong>核算口径与备料安全系数</strong>
-                <span className="mp-page-summary">
-                  修改参数后点击「按口径重算」即时刷新只读核算，不改动库存或报工实绩
-                </span>
+                <span className="mp-page-summary">修改参数后点击「按口径重算」即时刷新只读核算，不改动库存或报工实绩</span>
               </div>
-              <button
-                type="button"
-                className="mp-ghost-btn mp-ghost-sm"
-                onClick={() => setParamsOpen(false)}
-              >
-                收起
-              </button>
+              <button type="button" className="mp-ghost-btn mp-ghost-sm" onClick={() => setParamsOpen(false)}>收起</button>
             </div>
             <div className="mp-cost-params-grid">
-              <label className="mp-cost-param-field">
-                <span>默认面料单价 ({currency}/m²)</span>
-                <NumberInput
-                  className="field num"
-                  min={0}
-                  fallback={25}
-                  value={unitPrice}
-                  onValueChange={setUnitPrice}
-                />
-              </label>
-              <label className="mp-cost-param-field">
-                <span>料头残值折算系数 (0~1)</span>
-                <NumberInput
-                  className="field num"
-                  min={0}
-                  max={1}
-                  fallback={0.7}
-                  value={residualFactor}
-                  onValueChange={setResidualFactor}
-                />
-              </label>
-              <label className="mp-cost-param-field">
-                <span>采购安全缓冲率 (%)</span>
-                <NumberInput
-                  className="field num"
-                  min={0}
-                  max={200}
-                  fallback={15}
-                  value={safetyBufferPct}
-                  onValueChange={setSafetyBufferPct}
-                />
-              </label>
-              <label className="mp-cost-param-field">
-                <span>标准采购卷长 (m/卷)</span>
-                <NumberInput
-                  className="field num"
-                  min={1}
-                  fallback={50}
-                  value={defaultRollLengthM}
-                  onValueChange={setDefaultRollLengthM}
-                />
-              </label>
+              {[
+                { label: `默认面料单价 (${currency}/m²)`, min: 0, max: undefined, fallback: 25, val: unitPrice, onChange: setUnitPrice },
+                { label: '料头残值折算系数 (0~1)', min: 0, max: 1, fallback: 0.7, val: residualFactor, onChange: setResidualFactor },
+                { label: '采购安全缓冲率 (%)', min: 0, max: 200, fallback: 15, val: safetyBufferPct, onChange: setSafetyBufferPct },
+                { label: '标准采购卷长 (m/卷)', min: 1, max: undefined, fallback: 50, val: defaultRollLengthM, onChange: setDefaultRollLengthM },
+              ].map((f) => (
+                <label key={f.label} className="mp-cost-param-field">
+                  <span>{f.label}</span>
+                  <NumberInput className="field num" min={f.min} max={f.max} fallback={f.fallback} value={f.val} onValueChange={f.onChange} />
+                </label>
+              ))}
               <div className="mp-cost-params-actions">
-                <button type="submit" className="btn pri" disabled={loading}>
-                  {loading ? '核算中…' : '按口径重算'}
-                </button>
+                <button type="submit" className="btn pri" disabled={loading}>{loading ? '核算中…' : '按口径重算'}</button>
               </div>
             </div>
           </form>
@@ -557,69 +453,52 @@ export const CostAnalyticsPage: React.FC<{
                 {currency}/m² · 残值系数 {costData?.remnantResidualFactor ?? residualFactor}）
               </span>
             </div>
-            <div className="mp-table-scroll">
-              <table className="t" style={{ minWidth: 980 }}>
-                <thead>
-                  <tr>
-                    <th>{costDimension === 'task' ? '任务编号 / 名称' : '品号型号'}</th>
-                    <th>报工数 (单)</th>
-                    <th>耗料面积 (m²)</th>
-                    <th>净良品 (m²)</th>
-                    <th>回收料头 (m²)</th>
-                    <th>废料面积 (m²)</th>
-                    <th>原料投入 ({currency})</th>
-                    <th>残值抵扣 ({currency})</th>
-                    <th>净有效成本 ({currency})</th>
-                    <th>废料损失 ({currency})</th>
-                    <th>单方良品 ({currency}/m²)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeCostRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={11} className="muted" style={{ textAlign: 'center', padding: 18 }}>
-                        暂无可核算的已过账实绩报工记录。完成现场裁切报工后将自动归集。
-                      </td>
-                    </tr>
-                  ) : (
-                    activeCostRows.map((row, idx) => (
-                      <tr key={row.taskId || row.materialModel || idx}>
-                        <td>
-                          {costDimension === 'task' ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <CodeBadge>{row.taskId || '—'}</CodeBadge>
-                              <span style={{ fontSize: 12 }}>{row.taskName || '未命名任务'}</span>
-                            </div>
-                          ) : (
-                            <CodeBadge>{row.materialModel || '未分类品号'}</CodeBadge>
-                          )}
-                        </td>
-                        <td className="num">{readRowMetric(row, 'totalReports', 'reportCount')}</td>
-                        <td className="num">
-                          {fmtN(readRowMetric(row, 'totalConsumedAreaM2', 'consumedAreaM2'), 2)}
-                        </td>
-                        <td className="num">{fmtN(readRowMetric(row, 'netGoodAreaM2'), 2)}</td>
-                        <td className="num">{fmtN(readRowMetric(row, 'recoveredRemnantAreaM2'), 2)}</td>
-                        <td className="num">{fmtN(readRowMetric(row, 'wasteAreaM2'), 2)}</td>
-                        <td className="num">
-                          {fmtN(readRowMetric(row, 'totalMaterialCost', 'materialCost'), 2)}
-                        </td>
-                        <td className="num" style={{ color: 'var(--ok, #059669)' }}>
-                          -{fmtN(readRowMetric(row, 'recoveredResidualValue'), 2)}
-                        </td>
-                        <td className="num">
-                          <strong>{fmtN(readRowMetric(row, 'netEffectiveCost'), 2)}</strong>
-                        </td>
-                        <td className="num" style={{ color: 'var(--err, #dc2626)' }}>
-                          {fmtN(readRowMetric(row, 'wasteCost'), 2)}
-                        </td>
-                        <td className="num">{fmtN(readRowMetric(row, 'avgCostPerGoodSqm'), 2)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<CostBreakdownRow>
+              wrapClassName="mp-table-scroll"
+              style={{ minWidth: 980 }}
+              rows={activeCostRows}
+              rowKey={(row, idx) => row.taskId || row.materialModel || idx}
+              empty={
+                <div className="muted" style={{ textAlign: 'center', padding: 18 }}>
+                  暂无可核算的已过账实绩报工记录。完成现场裁切报工后将自动归集。
+                </div>
+              }
+              columns={[
+                {
+                  key: 'dim',
+                  header: costDimension === 'task' ? '任务编号 / 名称' : '品号型号',
+                  render: (row) =>
+                    costDimension === 'task' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <CodeBadge>{row.taskId || '—'}</CodeBadge>
+                        <span style={{ fontSize: 12 }}>{row.taskName || '未命名任务'}</span>
+                      </div>
+                    ) : (
+                      <CodeBadge>{row.materialModel || '未分类品号'}</CodeBadge>
+                    )
+                },
+                { key: 'cnt', header: '报工数 (单)', className: 'num', render: (r) => readRowMetric(r, 'totalReports', 'reportCount') },
+                { key: 'cons', header: '耗料面积 (m²)', className: 'num', render: (r) => fmtN(readRowMetric(r, 'totalConsumedAreaM2', 'consumedAreaM2'), 2) },
+                { key: 'good', header: '净良品 (m²)', className: 'num', render: (r) => fmtN(readRowMetric(r, 'netGoodAreaM2'), 2) },
+                { key: 'rem', header: '回收料头 (m²)', className: 'num', render: (r) => fmtN(readRowMetric(r, 'recoveredRemnantAreaM2'), 2) },
+                { key: 'waste', header: '废料面积 (m²)', className: 'num', render: (r) => fmtN(readRowMetric(r, 'wasteAreaM2'), 2) },
+                { key: 'mcost', header: `原料投入 (${currency})`, className: 'num', render: (r) => fmtN(readRowMetric(r, 'totalMaterialCost', 'materialCost'), 2) },
+                {
+                  key: 'rval',
+                  header: `残值抵扣 (${currency})`,
+                  className: 'num',
+                  render: (r) => <span style={{ color: 'var(--ok, #059669)' }}>-{fmtN(readRowMetric(r, 'recoveredResidualValue'), 2)}</span>
+                },
+                { key: 'net', header: `净有效成本 (${currency})`, className: 'num', render: (r) => <strong>{fmtN(readRowMetric(r, 'netEffectiveCost'), 2)}</strong> },
+                {
+                  key: 'wcost',
+                  header: `废料损失 (${currency})`,
+                  className: 'num',
+                  render: (r) => <span style={{ color: 'var(--err, #dc2626)' }}>{fmtN(readRowMetric(r, 'wasteCost'), 2)}</span>
+                },
+                { key: 'avg', header: `单方良品 (${currency}/m²)`, className: 'num', render: (r) => fmtN(readRowMetric(r, 'avgCostPerGoodSqm'), 2) }
+              ]}
+            />
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -630,17 +509,13 @@ export const CostAnalyticsPage: React.FC<{
                   return (
                     <article
                       key={item.materialModel}
-                      className={`mp-demand-card mp-cost-alert-card ${
-                        badge.tagClass === 'err' ? 'is-err' : 'is-warn'
-                      }`}
+                      className={`mp-demand-card mp-cost-alert-card ${badge.tagClass === 'err' ? 'is-err' : 'is-warn'}`}
                     >
                       <div className="mp-cost-alert-top">
                         <CodeBadge>{item.materialModel}</CodeBadge>
                         <span className={`tag ${badge.tagClass}`}>{badge.label}</span>
                       </div>
-                      <div className="mp-cost-alert-shortage num">
-                        净缺口 {fmtN(item.shortageAreaM2, 2)} m²
-                      </div>
+                      <div className="mp-cost-alert-shortage num">净缺口 {fmtN(item.shortageAreaM2, 2)} m²</div>
                       <div className="mp-cost-alert-plan num">
                         建议补采：门幅 {fmtN(item.recommendedWidthMm, 0)} mm × {fmtN(item.recommendedLengthM, 1)} m ×{' '}
                         <strong>{item.recommendedRolls} 卷</strong>
@@ -663,70 +538,53 @@ export const CostAnalyticsPage: React.FC<{
                   {procData?.defaultRollLengthM ?? defaultRollLengthM} m
                 </span>
               </div>
-              <div className="mp-table-scroll">
-                <table className="t" style={{ minWidth: 940 }}>
-                  <thead>
-                    <tr>
-                      <th>品号型号</th>
-                      <th>预警状态</th>
-                      <th>待排需求 (m²)</th>
-                      <th>含缓冲需求 (m²)</th>
-                      <th>可用母卷 (m²)</th>
-                      <th>可用料头 (m²)</th>
-                      <th>净可用库存 (m²)</th>
-                      <th>缺口面积 (m²)</th>
-                      <th>建议采购规格</th>
-                      <th>待排任务 (单)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(procData?.items || []).length === 0 ? (
-                      <tr>
-                        <td colSpan={10} className="muted" style={{ textAlign: 'center', padding: 18 }}>
-                          当前没有待排需求型号的备料数据。
-                        </td>
-                      </tr>
-                    ) : (
-                      (procData?.items || []).map((item) => {
-                        const badge = normalizeAlertLevel(item.alertLevel);
-                        return (
-                          <tr key={item.materialModel}>
-                            <td>
-                              <CodeBadge>{item.materialModel}</CodeBadge>
-                            </td>
-                            <td>
-                              <span className={`tag ${badge.tagClass}`}>{badge.label}</span>
-                            </td>
-                            <td className="num">{fmtN(item.demandAreaM2, 2)}</td>
-                            <td className="num">{fmtN(item.requiredWithBufferAreaM2, 2)}</td>
-                            <td className="num">{fmtN(item.availableRollAreaM2, 2)}</td>
-                            <td className="num">{fmtN(item.availableRemnantAreaM2, 2)}</td>
-                            <td className="num">{fmtN(item.netAvailableAreaM2, 2)}</td>
-                            <td
-                              className="num"
-                              style={{
-                                fontWeight: item.shortageAreaM2 > 0 ? 700 : 400,
-                                color: item.shortageAreaM2 > 0 ? 'var(--err, #dc2626)' : undefined
-                              }}
-                            >
-                              {fmtN(item.shortageAreaM2, 2)}
-                            </td>
-                            <td className="num">
-                              {item.recommendedRolls > 0
-                                ? `${fmtN(item.recommendedWidthMm, 0)}mm × ${fmtN(
-                                    item.recommendedLengthM,
-                                    0
-                                  )}m × ${item.recommendedRolls}卷`
-                                : '暂无需补采'}
-                            </td>
-                            <td className="num">{item.pendingTaskCount}</td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable<ProcurementSuggestionItem>
+                wrapClassName="mp-table-scroll"
+                style={{ minWidth: 940 }}
+                rows={procData?.items || []}
+                rowKey={(item) => item.materialModel}
+                empty={
+                  <div className="muted" style={{ textAlign: 'center', padding: 18 }}>
+                    当前没有待排需求型号的备料数据。
+                  </div>
+                }
+                columns={[
+                  { key: 'model', header: '品号型号', render: (it) => <CodeBadge>{it.materialModel}</CodeBadge> },
+                  {
+                    key: 'alert',
+                    header: '预警状态',
+                    render: (it) => {
+                      const b = normalizeAlertLevel(it.alertLevel);
+                      return <span className={`tag ${b.tagClass}`}>{b.label}</span>;
+                    }
+                  },
+                  { key: 'dem', header: '待排需求 (m²)', className: 'num', render: (it) => fmtN(it.demandAreaM2, 2) },
+                  { key: 'buf', header: '含缓冲需求 (m²)', className: 'num', render: (it) => fmtN(it.requiredWithBufferAreaM2, 2) },
+                  { key: 'roll', header: '可用母卷 (m²)', className: 'num', render: (it) => fmtN(it.availableRollAreaM2, 2) },
+                  { key: 'rem', header: '可用料头 (m²)', className: 'num', render: (it) => fmtN(it.availableRemnantAreaM2, 2) },
+                  { key: 'net', header: '净可用库存 (m²)', className: 'num', render: (it) => fmtN(it.netAvailableAreaM2, 2) },
+                  {
+                    key: 'short',
+                    header: '缺口面积 (m²)',
+                    className: 'num',
+                    render: (it) => (
+                      <span style={{ fontWeight: it.shortageAreaM2 > 0 ? 700 : 400, color: it.shortageAreaM2 > 0 ? 'var(--err, #dc2626)' : undefined }}>
+                        {fmtN(it.shortageAreaM2, 2)}
+                      </span>
+                    )
+                  },
+                  {
+                    key: 'rec',
+                    header: '建议采购规格',
+                    className: 'num',
+                    render: (it) =>
+                      it.recommendedRolls > 0
+                        ? `${fmtN(it.recommendedWidthMm, 0)}mm × ${fmtN(it.recommendedLengthM, 0)}m × ${it.recommendedRolls}卷`
+                        : '暂无需补采'
+                  },
+                  { key: 'tasks', header: '待排任务 (单)', className: 'num', render: (it) => it.pendingTaskCount }
+                ]}
+              />
             </div>
           </div>
         )}

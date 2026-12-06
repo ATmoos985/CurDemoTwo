@@ -300,15 +300,7 @@ final class GlobalPlanningSolverSupport {
             return NestingResult.failure("NO_SOLUTION_FOUND", "有效加工区不足", "auto", 0);
         }
 
-        List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
-        for (Defect d : defects) {
-            if (d == null || d.getW() <= 0 || d.getH() <= 0) continue;
-            if (isContour) {
-                addContourExclusion(exclusions, d, matW, matL);
-            } else {
-                addRectExclusion(exclusions, d, matW, matL);
-            }
-        }
+        List<NestingProblem.Exclusion> exclusions = buildExclusions(defects, matW, matL, isContour);
 
         if (isContour) {
             if (effTrim > 0 && effTrim < matL) {
@@ -405,15 +397,7 @@ final class GlobalPlanningSolverSupport {
                     || !canFitAny(bw, bh, demands, pieceGapMm, constraintPack)) {
                 continue;
             }
-            List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
-            for (Defect d : rem.defects()) {
-                if (d == null || d.getW() <= 0 || d.getH() <= 0) continue;
-                if (isContour) {
-                    addContourExclusion(exclusions, d, bw, bh);
-                } else {
-                    addRectExclusion(exclusions, d, bw, bh);
-                }
-            }
+            List<NestingProblem.Exclusion> exclusions = buildExclusions(rem.defects(), bw, bh, isContour);
             bins.add(new MultiBinProblem.BinInput(
                     rem.id(), bw, bh, 1, 0.0, true, sortedRemnants.size() - i, false, exclusions, null
             ));
@@ -449,38 +433,28 @@ final class GlobalPlanningSolverSupport {
         }
     }
 
-    private static void addContourExclusion(
-            List<NestingProblem.Exclusion> exclusions, Defect d, double matW, double matL) {
-        double x = GlobalPlanningModels.floor1(Math.max(0.0, d.getX() - d.getMargin()));
-        double y = GlobalPlanningModels.floor1(Math.max(0.0, d.getY() - d.getMargin()));
-        double right = Math.min(matW, GlobalPlanningModels.ceil1(d.getX() + d.getW() + d.getMargin()));
-        double bottom = Math.min(matL, GlobalPlanningModels.ceil1(d.getY() + d.getH() + d.getMargin()));
-        double w = GlobalPlanningModels.round1(right - x);
-        double h = GlobalPlanningModels.round1(bottom - y);
-        if (w > 0 && h > 0 && x < matW && y < matL) {
-            exclusions.add(new NestingProblem.Exclusion(
-                    exclusions.size() + 1, x, y,
-                    NestingProblem.Shape.rectangle(w, h), 0.0
-            ));
+    private static List<NestingProblem.Exclusion> buildExclusions(
+            List<Defect> defects, double matW, double matL, boolean isContour
+    ) {
+        List<NestingProblem.Exclusion> exclusions = new ArrayList<>();
+        if (defects == null) return exclusions;
+        for (Defect d : defects) {
+            if (d == null || d.getW() <= 0 || d.getH() <= 0) continue;
+            double pad = isContour ? d.getMargin() : 0.0;
+            double x = GlobalPlanningModels.floor1(Math.max(0.0, d.getX() - pad));
+            double y = GlobalPlanningModels.floor1(Math.max(0.0, d.getY() - pad));
+            double right = Math.min(matW, GlobalPlanningModels.ceil1(d.getX() + d.getW() + pad));
+            double bottom = Math.min(matL, GlobalPlanningModels.ceil1(d.getY() + d.getH() + pad));
+            double w = GlobalPlanningModels.round1(right - x);
+            double h = GlobalPlanningModels.round1(bottom - y);
+            if (w > 0 && h > 0 && x < matW && y < matL) {
+                exclusions.add(isContour
+                        ? new NestingProblem.Exclusion(exclusions.size() + 1, x, y, NestingProblem.Shape.rectangle(w, h), 0.0)
+                        : new NestingProblem.Exclusion(exclusions.size() + 1, x, y, NestingProblem.Shape.rectangle(w, h),
+                                GlobalPlanningModels.ceil1(Math.max(0.0, d.getMargin())), d.getSeverity(), d.getAvoidanceStrategy()));
+            }
         }
-    }
-
-    private static void addRectExclusion(
-            List<NestingProblem.Exclusion> exclusions, Defect d, double matW, double matL) {
-        double x = GlobalPlanningModels.floor1(Math.max(0.0, d.getX()));
-        double y = GlobalPlanningModels.floor1(Math.max(0.0, d.getY()));
-        double right = Math.min(matW, GlobalPlanningModels.ceil1(d.getX() + d.getW()));
-        double bottom = Math.min(matL, GlobalPlanningModels.ceil1(d.getY() + d.getH()));
-        double w = GlobalPlanningModels.round1(right - x);
-        double h = GlobalPlanningModels.round1(bottom - y);
-        double margin = GlobalPlanningModels.ceil1(Math.max(0.0, d.getMargin()));
-        if (w > 0 && h > 0 && x < matW && y < matL) {
-            exclusions.add(new NestingProblem.Exclusion(
-                    exclusions.size() + 1,
-                    x, y, NestingProblem.Shape.rectangle(w, h), margin,
-                    d.getSeverity(), d.getAvoidanceStrategy()
-            ));
-        }
+        return exclusions;
     }
 
     /** 严格通过 NestingSolver.capabilities() 优先选用自主可控内核，不可用时再降级回退。 */

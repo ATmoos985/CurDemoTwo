@@ -1,14 +1,11 @@
 package com.example.cutdemotwo.config;
 
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -26,8 +23,6 @@ import java.util.function.Supplier;
  * {@code tenants.json}、{@code tenant-memberships.json}、{@code tenant-invites.json}、{@code refresh-tokens.json}）。
  */
 public final class FileSecurityCredentialStore implements SecurityCredentialStore {
-    private static final JsonMapper JSON = JsonMapper.builder().build();
-
     private final Path directory;
     private final Path usersFile;
     private final Path revocationsFile;
@@ -52,20 +47,9 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         loadAll();
     }
 
-    @Override
-    public long countUsers() {
-        return readLocked(delegate::countUsers);
-    }
-
-    @Override
-    public Optional<UserRecord> findUser(String username) {
-        return readLocked(() -> delegate.findUser(username));
-    }
-
-    @Override
-    public List<UserRecord> listUsers() {
-        return readLocked(delegate::listUsers);
-    }
+    @Override public long countUsers() { return readLocked(delegate::countUsers); }
+    @Override public Optional<UserRecord> findUser(String username) { return readLocked(() -> delegate.findUser(username)); }
+    @Override public List<UserRecord> listUsers() { return readLocked(delegate::listUsers); }
 
     @Override
     public void createUserIfAbsent(UserRecord user) {
@@ -80,58 +64,31 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
 
     @Override
     public UserRecord createUser(UserRecord user) {
-        return writeLocked(() -> {
-            UserRecord created = delegate.createUser(user);
-            persistUsersLocked();
-            return created;
-        });
+        return writeAndPersist(usersFile, delegate::snapshotUsers, () -> delegate.createUser(user));
     }
 
     @Override
     public UserRecord updateUserGovernance(
-            String username,
-            String displayName,
-            String role,
-            List<String> roles,
-            List<String> customPermissions,
-            String department,
-            String phone,
-            long updatedAt
+            String username, String displayName, String role, List<String> roles,
+            List<String> customPermissions, String department, String phone, long updatedAt
     ) {
-        return writeLocked(() -> {
-            UserRecord updated = delegate.updateUserGovernance(
-                    username, displayName, role, roles, customPermissions, department, phone, updatedAt
-            );
-            persistUsersLocked();
-            return updated;
-        });
+        return writeAndPersist(usersFile, delegate::snapshotUsers, () -> delegate.updateUserGovernance(
+                username, displayName, role, roles, customPermissions, department, phone, updatedAt));
     }
 
     @Override
     public UserRecord updateUserStatus(String username, boolean enabled, long updatedAt) {
-        return writeLocked(() -> {
-            UserRecord updated = delegate.updateUserStatus(username, enabled, updatedAt);
-            persistUsersLocked();
-            return updated;
-        });
+        return writeAndPersist(usersFile, delegate::snapshotUsers, () -> delegate.updateUserStatus(username, enabled, updatedAt));
     }
 
     @Override
     public UserRecord updatePassword(String username, String newPasswordHash, boolean mustChangePassword, long updatedAt) {
-        return writeLocked(() -> {
-            UserRecord updated = delegate.updatePassword(username, newPasswordHash, mustChangePassword, updatedAt);
-            persistUsersLocked();
-            return updated;
-        });
+        return writeAndPersist(usersFile, delegate::snapshotUsers, () -> delegate.updatePassword(username, newPasswordHash, mustChangePassword, updatedAt));
     }
 
     @Override
     public UserRecord bumpTokenVersion(String username, long updatedAt) {
-        return writeLocked(() -> {
-            UserRecord updated = delegate.bumpTokenVersion(username, updatedAt);
-            persistUsersLocked();
-            return updated;
-        });
+        return writeAndPersist(usersFile, delegate::snapshotUsers, () -> delegate.bumpTokenVersion(username, updatedAt));
     }
 
     @Override
@@ -141,12 +98,8 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
             boolean hadRefresh = delegate.snapshotRefreshTokens().stream().anyMatch(t -> Objects.equals(username, t.username()));
             delegate.deleteUser(username);
             persistUsersLocked();
-            if (hadMemberships) {
-                persistMembershipsLocked();
-            }
-            if (hadRefresh) {
-                persistRefreshTokensLocked();
-            }
+            if (hadMemberships) persistMembershipsLocked();
+            if (hadRefresh) persistRefreshTokensLocked();
             return null;
         });
     }
@@ -156,9 +109,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         writeLocked(() -> {
             Optional<UserRecord> before = delegate.findUser(username);
             delegate.ensureSuperAdminFlag(username, updatedAt);
-            if (before.isPresent() && !before.equals(delegate.findUser(username))) {
-                persistUsersLocked();
-            }
+            if (before.isPresent() && !before.equals(delegate.findUser(username))) persistUsersLocked();
             return null;
         });
     }
@@ -176,60 +127,28 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
 
     @Override
     public void revokeToken(TokenRevocationRecord revocation) {
-        writeLocked(() -> {
-            delegate.revokeToken(revocation);
-            persistRevocationsLocked();
-            return null;
-        });
+        writeAndPersist(revocationsFile, delegate::snapshotRevocations, () -> { delegate.revokeToken(revocation); return null; });
     }
 
-    @Override
-    public boolean isTokenRevoked(String jti) {
-        return readLocked(() -> delegate.isTokenRevoked(jti));
-    }
+    @Override public boolean isTokenRevoked(String jti) { return readLocked(() -> delegate.isTokenRevoked(jti)); }
 
     @Override
     public int purgeExpiredRevocations(long nowEpochMs) {
-        return writeLocked(() -> {
-            int removed = delegate.purgeExpiredRevocations(nowEpochMs);
-            if (removed > 0) {
-                persistRevocationsLocked();
-            }
-            return removed;
-        });
+        return writeIntAndPersist(revocationsFile, delegate::snapshotRevocations, () -> delegate.purgeExpiredRevocations(nowEpochMs));
     }
 
-    @Override
-    public Optional<AgentRecord> findAgent(String agentId) {
-        return readLocked(() -> delegate.findAgent(agentId));
-    }
-
-    @Override
-    public List<AgentRecord> listAgents() {
-        return readLocked(delegate::listAgents);
-    }
-
-    @Override
-    public List<AgentRecord> listAgentsByTenant(String tenantId) {
-        return readLocked(() -> delegate.listAgentsByTenant(tenantId));
-    }
+    @Override public Optional<AgentRecord> findAgent(String agentId) { return readLocked(() -> delegate.findAgent(agentId)); }
+    @Override public List<AgentRecord> listAgents() { return readLocked(delegate::listAgents); }
+    @Override public List<AgentRecord> listAgentsByTenant(String tenantId) { return readLocked(() -> delegate.listAgentsByTenant(tenantId)); }
 
     @Override
     public AgentRecord createAgent(AgentRecord agent) {
-        return writeLocked(() -> {
-            AgentRecord created = delegate.createAgent(agent);
-            persistAgentsLocked();
-            return created;
-        });
+        return writeAndPersist(agentsFile, delegate::snapshotAgents, () -> delegate.createAgent(agent));
     }
 
     @Override
     public AgentRecord revokeAgent(String agentId, long revokedAt) {
-        return writeLocked(() -> {
-            AgentRecord updated = delegate.revokeAgent(agentId, revokedAt);
-            persistAgentsLocked();
-            return updated;
-        });
+        return writeAndPersist(agentsFile, delegate::snapshotAgents, () -> delegate.revokeAgent(agentId, revokedAt));
     }
 
     @Override
@@ -243,23 +162,12 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         });
     }
 
-    @Override
-    public Optional<TenantRecord> findTenant(String tenantId) {
-        return readLocked(() -> delegate.findTenant(tenantId));
-    }
-
-    @Override
-    public List<TenantRecord> listTenants() {
-        return readLocked(delegate::listTenants);
-    }
+    @Override public Optional<TenantRecord> findTenant(String tenantId) { return readLocked(() -> delegate.findTenant(tenantId)); }
+    @Override public List<TenantRecord> listTenants() { return readLocked(delegate::listTenants); }
 
     @Override
     public TenantRecord createTenant(TenantRecord tenant) {
-        return writeLocked(() -> {
-            TenantRecord created = delegate.createTenant(tenant);
-            persistTenantsLocked();
-            return created;
-        });
+        return writeAndPersist(tenantsFile, delegate::snapshotTenants, () -> delegate.createTenant(tenant));
     }
 
     @Override
@@ -273,28 +181,13 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         });
     }
 
-    @Override
-    public Optional<TenantMembershipRecord> findTenantMembership(String tenantId, String username) {
-        return readLocked(() -> delegate.findTenantMembership(tenantId, username));
-    }
-
-    @Override
-    public List<TenantMembershipRecord> listUserMemberships(String username) {
-        return readLocked(() -> delegate.listUserMemberships(username));
-    }
-
-    @Override
-    public List<TenantMembershipRecord> listTenantMemberships(String tenantId) {
-        return readLocked(() -> delegate.listTenantMemberships(tenantId));
-    }
+    @Override public Optional<TenantMembershipRecord> findTenantMembership(String tenantId, String username) { return readLocked(() -> delegate.findTenantMembership(tenantId, username)); }
+    @Override public List<TenantMembershipRecord> listUserMemberships(String username) { return readLocked(() -> delegate.listUserMemberships(username)); }
+    @Override public List<TenantMembershipRecord> listTenantMemberships(String tenantId) { return readLocked(() -> delegate.listTenantMemberships(tenantId)); }
 
     @Override
     public TenantMembershipRecord upsertTenantMembership(TenantMembershipRecord membership) {
-        return writeLocked(() -> {
-            TenantMembershipRecord saved = delegate.upsertTenantMembership(membership);
-            persistMembershipsLocked();
-            return saved;
-        });
+        return writeAndPersist(membershipsFile, delegate::snapshotMemberships, () -> delegate.upsertTenantMembership(membership));
     }
 
     @Override
@@ -310,57 +203,36 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
 
     @Override
     public TenantInviteRecord createTenantInvite(TenantInviteRecord invite) {
-        return writeLocked(() -> {
-            TenantInviteRecord created = delegate.createTenantInvite(invite);
-            persistInvitesLocked();
-            return created;
-        });
+        return writeAndPersist(invitesFile, delegate::snapshotInvites, () -> delegate.createTenantInvite(invite));
     }
 
-    @Override
-    public Optional<TenantInviteRecord> findTenantInvite(String inviteCode) {
-        return readLocked(() -> delegate.findTenantInvite(inviteCode));
-    }
-
-    @Override
-    public List<TenantInviteRecord> listTenantInvites(String tenantId) {
-        return readLocked(() -> delegate.listTenantInvites(tenantId));
-    }
+    @Override public Optional<TenantInviteRecord> findTenantInvite(String inviteCode) { return readLocked(() -> delegate.findTenantInvite(inviteCode)); }
+    @Override public List<TenantInviteRecord> listTenantInvites(String tenantId) { return readLocked(() -> delegate.listTenantInvites(tenantId)); }
 
     @Override
     public TenantInviteRecord consumeTenantInvite(String inviteCode, String usedBy, long nowEpochMs) {
-        return writeLocked(() -> {
-            TenantInviteRecord consumed = delegate.consumeTenantInvite(inviteCode, usedBy, nowEpochMs);
-            persistInvitesLocked();
-            return consumed;
-        });
+        return writeAndPersist(invitesFile, delegate::snapshotInvites, () -> delegate.consumeTenantInvite(inviteCode, usedBy, nowEpochMs));
     }
 
     @Override
-    public TenantRegistrationResult registerTenantAndOwner(
-            UserRecord user, TenantRecord tenant, TenantMembershipRecord membership
-    ) {
+    public TenantRegistrationResult registerTenantAndOwner(UserRecord user, TenantRecord tenant, TenantMembershipRecord membership) {
         return writeAtomicTransaction(() -> {
             TenantRegistrationResult result = delegate.registerTenantAndOwner(user, tenant, membership);
-            persistBatchLocked(
-                    PersistUnit.of(usersFile, delegate.snapshotUsers()),
-                    PersistUnit.of(tenantsFile, delegate.snapshotTenants()),
-                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
-            );
+            ConfigJson.persistBatch(directory,
+                    ConfigJson.PersistUnit.of(usersFile, delegate.snapshotUsers()),
+                    ConfigJson.PersistUnit.of(tenantsFile, delegate.snapshotTenants()),
+                    ConfigJson.PersistUnit.of(membershipsFile, delegate.snapshotMemberships()));
             return result;
         });
     }
 
     @Override
-    public TenantInviteAcceptanceResult acceptTenantInviteForExistingUser(
-            String inviteCode, String username, long nowEpochMs
-    ) {
+    public TenantInviteAcceptanceResult acceptTenantInviteForExistingUser(String inviteCode, String username, long nowEpochMs) {
         return writeAtomicTransaction(() -> {
             TenantInviteAcceptanceResult result = delegate.acceptTenantInviteForExistingUser(inviteCode, username, nowEpochMs);
-            persistBatchLocked(
-                    PersistUnit.of(invitesFile, delegate.snapshotInvites()),
-                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
-            );
+            ConfigJson.persistBatch(directory,
+                    ConfigJson.PersistUnit.of(invitesFile, delegate.snapshotInvites()),
+                    ConfigJson.PersistUnit.of(membershipsFile, delegate.snapshotMemberships()));
             return result;
         });
     }
@@ -372,11 +244,10 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         return writeAtomicTransaction(() -> {
             TenantInviteAcceptanceResult result = delegate.acceptTenantInviteForNewUser(
                     inviteCode, username, displayName, passwordHash, nowEpochMs);
-            persistBatchLocked(
-                    PersistUnit.of(invitesFile, delegate.snapshotInvites()),
-                    PersistUnit.of(usersFile, delegate.snapshotUsers()),
-                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
-            );
+            ConfigJson.persistBatch(directory,
+                    ConfigJson.PersistUnit.of(invitesFile, delegate.snapshotInvites()),
+                    ConfigJson.PersistUnit.of(usersFile, delegate.snapshotUsers()),
+                    ConfigJson.PersistUnit.of(membershipsFile, delegate.snapshotMemberships()));
             return result;
         });
     }
@@ -385,10 +256,9 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
     public TenantRecord createTenantWithMembership(TenantRecord tenant, TenantMembershipRecord membership) {
         return writeAtomicTransaction(() -> {
             TenantRecord created = delegate.createTenantWithMembership(tenant, membership);
-            persistBatchLocked(
-                    PersistUnit.of(tenantsFile, delegate.snapshotTenants()),
-                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
-            );
+            ConfigJson.persistBatch(directory,
+                    ConfigJson.PersistUnit.of(tenantsFile, delegate.snapshotTenants()),
+                    ConfigJson.PersistUnit.of(membershipsFile, delegate.snapshotMemberships()));
             return created;
         });
     }
@@ -397,27 +267,19 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
     public UserRecord createUserWithMembership(UserRecord user, TenantMembershipRecord membership) {
         return writeAtomicTransaction(() -> {
             UserRecord created = delegate.createUserWithMembership(user, membership);
-            persistBatchLocked(
-                    PersistUnit.of(usersFile, delegate.snapshotUsers()),
-                    PersistUnit.of(membershipsFile, delegate.snapshotMemberships())
-            );
+            ConfigJson.persistBatch(directory,
+                    ConfigJson.PersistUnit.of(usersFile, delegate.snapshotUsers()),
+                    ConfigJson.PersistUnit.of(membershipsFile, delegate.snapshotMemberships()));
             return created;
         });
     }
 
     @Override
     public RefreshTokenRecord createRefreshToken(RefreshTokenRecord token) {
-        return writeLocked(() -> {
-            RefreshTokenRecord created = delegate.createRefreshToken(token);
-            persistRefreshTokensLocked();
-            return created;
-        });
+        return writeAndPersist(refreshTokensFile, delegate::snapshotRefreshTokens, () -> delegate.createRefreshToken(token));
     }
 
-    @Override
-    public Optional<RefreshTokenRecord> findRefreshToken(String tokenHash) {
-        return readLocked(() -> delegate.findRefreshToken(tokenHash));
-    }
+    @Override public Optional<RefreshTokenRecord> findRefreshToken(String tokenHash) { return readLocked(() -> delegate.findRefreshToken(tokenHash)); }
 
     @Override
     public RefreshRotationOutcome rotateRefreshToken(String oldTokenHash, RefreshTokenRecord replacement, long nowEpochMs) {
@@ -433,33 +295,31 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
 
     @Override
     public int revokeRefreshToken(String tokenHash, long revokedAt) {
-        return writeLocked(() -> {
-            int count = delegate.revokeRefreshToken(tokenHash, revokedAt);
-            if (count > 0) {
-                persistRefreshTokensLocked();
-            }
-            return count;
-        });
+        return writeIntAndPersist(refreshTokensFile, delegate::snapshotRefreshTokens, () -> delegate.revokeRefreshToken(tokenHash, revokedAt));
     }
 
     @Override
     public int revokeAllRefreshTokensForUser(String username, long revokedAt) {
-        return writeLocked(() -> {
-            int count = delegate.revokeAllRefreshTokensForUser(username, revokedAt);
-            if (count > 0) {
-                persistRefreshTokensLocked();
-            }
-            return count;
-        });
+        return writeIntAndPersist(refreshTokensFile, delegate::snapshotRefreshTokens, () -> delegate.revokeAllRefreshTokensForUser(username, revokedAt));
     }
 
     @Override
     public int purgeExpiredRefreshTokens(long nowEpochMs) {
+        return writeIntAndPersist(refreshTokensFile, delegate::snapshotRefreshTokens, () -> delegate.purgeExpiredRefreshTokens(nowEpochMs));
+    }
+
+    private <T> T writeAndPersist(Path target, Supplier<List<?>> snapshot, Supplier<T> action) {
         return writeLocked(() -> {
-            int count = delegate.purgeExpiredRefreshTokens(nowEpochMs);
-            if (count > 0) {
-                persistRefreshTokensLocked();
-            }
+            T result = action.get();
+            ConfigJson.writeAtomicallyPretty(directory, target, snapshot.get());
+            return result;
+        });
+    }
+
+    private int writeIntAndPersist(Path target, Supplier<List<?>> snapshot, java.util.function.IntSupplier action) {
+        return writeLocked(() -> {
+            int count = action.getAsInt();
+            if (count > 0) ConfigJson.writeAtomicallyPretty(directory, target, snapshot.get());
             return count;
         });
     }
@@ -537,7 +397,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         if (!Files.exists(usersFile)) {
             return list;
         }
-        JsonNode root = JSON.readTree(Files.readAllBytes(usersFile));
+        JsonNode root = ConfigJson.MAPPER.readTree(Files.readAllBytes(usersFile));
         if (root != null && root.isArray()) {
             for (JsonNode node : root) {
                 UserRecord user = parseLegacyCompatibleUser(node);
@@ -583,7 +443,7 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         if (!Files.exists(file)) {
             return List.of();
         }
-        T[] loaded = JSON.readValue(Files.readAllBytes(file), arrayType);
+        T[] loaded = ConfigJson.MAPPER.readValue(Files.readAllBytes(file), arrayType);
         return loaded == null ? List.of() : Arrays.asList(loaded);
     }
 
@@ -639,108 +499,9 @@ public final class FileSecurityCredentialStore implements SecurityCredentialStor
         );
     }
 
-    private void persistUsersLocked() { writeAtomically(usersFile, delegate.snapshotUsers()); }
-    private void persistRevocationsLocked() { writeAtomically(revocationsFile, delegate.snapshotRevocations()); }
-    private void persistAgentsLocked() { writeAtomically(agentsFile, delegate.snapshotAgents()); }
-    private void persistTenantsLocked() { writeAtomically(tenantsFile, delegate.snapshotTenants()); }
-    private void persistMembershipsLocked() { writeAtomically(membershipsFile, delegate.snapshotMemberships()); }
-    private void persistInvitesLocked() { writeAtomically(invitesFile, delegate.snapshotInvites()); }
-    private void persistRefreshTokensLocked() { writeAtomically(refreshTokensFile, delegate.snapshotRefreshTokens()); }
-
-    private record PersistUnit(Path target, Object payload) {
-        static PersistUnit of(Path target, Object payload) {
-            return new PersistUnit(target, payload);
-        }
-    }
-
-    private void persistBatchLocked(PersistUnit... units) {
-        List<Path> stagedTemps = new ArrayList<>(units.length);
-        List<Path> targets = new ArrayList<>(units.length);
-        List<byte[]> backups = new ArrayList<>(units.length);
-        List<Boolean> existedBefore = new ArrayList<>(units.length);
-        int committedCount = 0;
-        try {
-            Files.createDirectories(directory);
-            for (PersistUnit unit : units) {
-                Path tmp = Files.createTempFile(directory, unit.target().getFileName().toString(), ".tmp");
-                stagedTemps.add(tmp);
-                Files.write(tmp, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(unit.payload()));
-                boolean exists = Files.isRegularFile(unit.target());
-                existedBefore.add(exists);
-                backups.add(exists ? Files.readAllBytes(unit.target()) : null);
-                targets.add(unit.target());
-            }
-            for (int i = 0; i < units.length; i++) {
-                moveReplacing(stagedTemps.get(i), targets.get(i));
-                committedCount++;
-            }
-        } catch (IOException | RuntimeException | Error error) {
-            for (int i = committedCount - 1; i >= 0; i--) {
-                try {
-                    if (existedBefore.get(i)) {
-                        writeAtomicallyBytes(targets.get(i), backups.get(i));
-                    } else {
-                        Files.deleteIfExists(targets.get(i));
-                    }
-                } catch (IOException ignored) {
-                    // best-effort rollback
-                }
-            }
-            for (Path tmp : stagedTemps) {
-                try {
-                    Files.deleteIfExists(tmp);
-                } catch (IOException ignored) {
-                    // ignore temp cleanup failure
-                }
-            }
-            if (error instanceof IOException ioError) {
-                throw new UncheckedIOException("原子写入本地安全凭据目录失败：" + directory, ioError);
-            }
-            if (error instanceof RuntimeException re) throw re;
-            throw (Error) error;
-        }
-    }
-
-    private void writeAtomically(Path target, Object payload) {
-        Path tmp = null;
-        try {
-            Files.createDirectories(directory);
-            tmp = Files.createTempFile(directory, target.getFileName().toString(), ".tmp");
-            Files.write(tmp, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(payload));
-            moveReplacing(tmp, target);
-            tmp = null;
-        } catch (IOException error) {
-            throw new UncheckedIOException("写入本地安全凭据文件失败：" + target, error);
-        } finally {
-            if (tmp != null) {
-                try {
-                    Files.deleteIfExists(tmp);
-                } catch (IOException ignored) {
-                    // ignore temp cleanup failure
-                }
-            }
-        }
-    }
-
-    private void writeAtomicallyBytes(Path target, byte[] bytes) throws IOException {
-        Path tmp = null;
-        try {
-            tmp = Files.createTempFile(directory, target.getFileName().toString(), ".rollback.tmp");
-            Files.write(tmp, bytes);
-            moveReplacing(tmp, target);
-            tmp = null;
-        } finally {
-            if (tmp != null) {
-                Files.deleteIfExists(tmp);
-            }
-        }
-    }
-
-    private static void moveReplacing(Path source, Path target) throws IOException {
-        try {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException fallback) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
+    private void persistUsersLocked() { ConfigJson.writeAtomicallyPretty(directory, usersFile, delegate.snapshotUsers()); }
+    private void persistAgentsLocked() { ConfigJson.writeAtomicallyPretty(directory, agentsFile, delegate.snapshotAgents()); }
+    private void persistTenantsLocked() { ConfigJson.writeAtomicallyPretty(directory, tenantsFile, delegate.snapshotTenants()); }
+    private void persistMembershipsLocked() { ConfigJson.writeAtomicallyPretty(directory, membershipsFile, delegate.snapshotMemberships()); }
+    private void persistRefreshTokensLocked() { ConfigJson.writeAtomicallyPretty(directory, refreshTokensFile, delegate.snapshotRefreshTokens()); }
 }

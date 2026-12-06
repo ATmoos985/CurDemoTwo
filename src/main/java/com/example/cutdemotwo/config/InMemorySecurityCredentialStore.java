@@ -63,269 +63,110 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
 
     @Override
     public UserRecord updateUserGovernance(
-            String username,
-            String displayName,
-            String role,
-            List<String> roles,
-            List<String> customPermissions,
-            String department,
-            String phone,
-            long updatedAt
+            String username, String displayName, String role, List<String> roles,
+            List<String> customPermissions, String department, String phone, long updatedAt
     ) {
-        lock.writeLock().lock();
-        try {
-            UserRecord existing = users.get(username);
-            if (existing == null) {
-                throw new IllegalArgumentException("用户不存在：" + username);
-            }
-            List<String> nextRoles = AuthContext.normalizeRoles(role, roles);
-            if (existing.superAdmin()) {
-                if (!AuthContext.ROLE_ADMIN.equals(role) || !nextRoles.contains(AuthContext.ROLE_ADMIN)) {
-                    throw new IllegalStateException("不能降级超级管理员账号（不能降级最后一个活跃管理员账号）");
-                }
-                UserRecord updated = new UserRecord(
-                        existing.username(),
-                        displayName,
-                        AuthContext.ROLE_ADMIN,
-                        existing.passwordHash(),
-                        true,
-                        existing.tokenVersion(),
-                        existing.createdAt(),
-                        updatedAt,
-                        existing.lastLoginAt(),
-                        existing.passwordUpdatedAt(),
-                        true,
-                        List.of(AuthContext.ROLE_ADMIN),
-                        null,
-                        department,
-                        phone,
-                        existing.mustChangePassword()
-                );
-                users.put(username, updated);
-                return updated;
-            }
-            boolean nextHasAdmin = nextRoles.contains(AuthContext.ROLE_ADMIN)
-                    || (customPermissions != null && customPermissions.contains(AuthContext.PERM_ADMIN_SECURITY));
-            if (existing.hasAdminPrivilege() && existing.enabled() && !nextHasAdmin && countActiveAdminsLocked() <= 1) {
-                throw new IllegalStateException("不能降级最后一个活跃管理员账号");
-            }
-            List<String> sanitizedCustom = AuthContext.sanitizeCustomPermissions(customPermissions);
-            boolean authorityChanged = !existing.role().equals(role)
-                    || !existing.roles().equals(nextRoles)
-                    || !Objects.equals(existing.customPermissions(), sanitizedCustom);
-            long nextVer = authorityChanged ? existing.tokenVersion() + 1 : existing.tokenVersion();
-            UserRecord updated = new UserRecord(
-                    existing.username(),
-                    displayName,
-                    role,
-                    existing.passwordHash(),
-                    existing.enabled(),
-                    nextVer,
-                    existing.createdAt(),
-                    updatedAt,
-                    existing.lastLoginAt(),
-                    existing.passwordUpdatedAt(),
-                    false,
-                    nextRoles,
-                    sanitizedCustom,
-                    department,
-                    phone,
-                    existing.mustChangePassword()
+        return writeLocked(() -> {
+            UserRecord existing = requireUserLocked(username);
+            UserRecord updated = SecurityStoreRules.nextGovernanceUser(
+                    existing, displayName, role, roles, customPermissions, department, phone, updatedAt, countActiveAdminsLocked()
             );
             users.put(username, updated);
             return updated;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public UserRecord updateUserStatus(String username, boolean enabled, long updatedAt) {
-        lock.writeLock().lock();
-        try {
-            UserRecord existing = users.get(username);
-            if (existing == null) {
-                throw new IllegalArgumentException("用户不存在：" + username);
-            }
-            if (!enabled && existing.superAdmin()) {
-                throw new IllegalStateException("不能禁用超级管理员账号（不能禁用最后一个活跃管理员账号）");
-            }
-            if (!enabled && existing.hasAdminPrivilege() && existing.enabled() && countActiveAdminsLocked() <= 1) {
-                throw new IllegalStateException("不能禁用最后一个活跃管理员账号");
-            }
-            long nextVer = existing.enabled() != enabled ? existing.tokenVersion() + 1 : existing.tokenVersion();
+        return writeLocked(() -> {
+            UserRecord existing = requireUserLocked(username);
+            long nextVer = SecurityStoreRules.nextStatusTokenVersion(existing, enabled, countActiveAdminsLocked());
             UserRecord updated = new UserRecord(
-                    existing.username(),
-                    existing.displayName(),
-                    existing.role(),
-                    existing.passwordHash(),
-                    enabled,
-                    nextVer,
-                    existing.createdAt(),
-                    updatedAt,
-                    existing.lastLoginAt(),
-                    existing.passwordUpdatedAt(),
-                    existing.superAdmin(),
-                    existing.roles(),
-                    existing.customPermissions(),
-                    existing.department(),
-                    existing.phone(),
-                    existing.mustChangePassword()
+                    existing.username(), existing.displayName(), existing.role(), existing.passwordHash(), enabled, nextVer,
+                    existing.createdAt(), updatedAt, existing.lastLoginAt(), existing.passwordUpdatedAt(), existing.superAdmin(),
+                    existing.roles(), existing.customPermissions(), existing.department(), existing.phone(), existing.mustChangePassword()
             );
             users.put(username, updated);
             return updated;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public UserRecord updatePassword(String username, String newPasswordHash, boolean mustChangePassword, long updatedAt) {
-        lock.writeLock().lock();
-        try {
-            UserRecord existing = users.get(username);
-            if (existing == null) {
-                throw new IllegalArgumentException("用户不存在：" + username);
-            }
+        return writeLocked(() -> {
+            UserRecord existing = requireUserLocked(username);
             UserRecord updated = new UserRecord(
-                    existing.username(),
-                    existing.displayName(),
-                    existing.role(),
-                    newPasswordHash,
-                    existing.enabled(),
-                    existing.tokenVersion() + 1,
-                    existing.createdAt(),
-                    updatedAt,
-                    existing.lastLoginAt(),
-                    updatedAt,
-                    existing.superAdmin(),
-                    existing.roles(),
-                    existing.customPermissions(),
-                    existing.department(),
-                    existing.phone(),
-                    mustChangePassword
+                    existing.username(), existing.displayName(), existing.role(), newPasswordHash, existing.enabled(),
+                    existing.tokenVersion() + 1, existing.createdAt(), updatedAt, existing.lastLoginAt(), updatedAt,
+                    existing.superAdmin(), existing.roles(), existing.customPermissions(), existing.department(), existing.phone(), mustChangePassword
             );
             users.put(username, updated);
             return updated;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public UserRecord bumpTokenVersion(String username, long updatedAt) {
-        lock.writeLock().lock();
-        try {
-            UserRecord existing = users.get(username);
-            if (existing == null) {
-                throw new IllegalArgumentException("用户不存在：" + username);
-            }
+        return writeLocked(() -> {
+            UserRecord existing = requireUserLocked(username);
             UserRecord updated = new UserRecord(
-                    existing.username(),
-                    existing.displayName(),
-                    existing.role(),
-                    existing.passwordHash(),
-                    existing.enabled(),
-                    existing.tokenVersion() + 1,
-                    existing.createdAt(),
-                    updatedAt,
-                    existing.lastLoginAt(),
-                    existing.passwordUpdatedAt(),
-                    existing.superAdmin(),
-                    existing.roles(),
-                    existing.customPermissions(),
-                    existing.department(),
-                    existing.phone(),
-                    existing.mustChangePassword()
+                    existing.username(), existing.displayName(), existing.role(), existing.passwordHash(), existing.enabled(),
+                    existing.tokenVersion() + 1, existing.createdAt(), updatedAt, existing.lastLoginAt(), existing.passwordUpdatedAt(),
+                    existing.superAdmin(), existing.roles(), existing.customPermissions(), existing.department(), existing.phone(), existing.mustChangePassword()
             );
             users.put(username, updated);
             return updated;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public void deleteUser(String username) {
-        lock.writeLock().lock();
-        try {
-            UserRecord existing = users.get(username);
-            if (existing == null) {
-                throw new IllegalArgumentException("用户不存在：" + username);
-            }
-            if (existing.superAdmin()) {
-                throw new IllegalStateException("不能删除超级管理员账号");
-            }
-            if (existing.hasAdminPrivilege() && existing.enabled() && countActiveAdminsLocked() <= 1) {
-                throw new IllegalStateException("不能删除最后一个活跃管理员账号");
-            }
+        writeLocked(() -> {
+            UserRecord existing = requireUserLocked(username);
+            SecurityStoreRules.validateDeleteUser(existing, countActiveAdminsLocked());
             users.remove(username);
             memberships.entrySet().removeIf(e -> username.equals(e.getValue().username()));
             refreshTokens.entrySet().removeIf(e -> username.equals(e.getValue().username()));
-        } finally {
-            lock.writeLock().unlock();
-        }
+            return null;
+        });
     }
 
     @Override
     public void ensureSuperAdminFlag(String username, long updatedAt) {
-        lock.writeLock().lock();
-        try {
+        writeLocked(() -> {
             UserRecord existing = users.get(username);
-            if (existing == null) return;
-            if (!existing.superAdmin() || !AuthContext.ROLE_ADMIN.equals(existing.role()) || !existing.enabled()) {
+            if (existing != null && (!existing.superAdmin() || !AuthContext.ROLE_ADMIN.equals(existing.role()) || !existing.enabled())) {
                 users.put(username, new UserRecord(
-                        existing.username(),
-                        existing.displayName(),
-                        AuthContext.ROLE_ADMIN,
-                        existing.passwordHash(),
-                        true,
-                        existing.tokenVersion(),
-                        existing.createdAt(),
-                        updatedAt,
-                        existing.lastLoginAt(),
-                        existing.passwordUpdatedAt(),
-                        true,
-                        List.of(AuthContext.ROLE_ADMIN),
-                        null,
-                        existing.department(),
-                        existing.phone(),
-                        existing.mustChangePassword()
+                        existing.username(), existing.displayName(), AuthContext.ROLE_ADMIN, existing.passwordHash(), true,
+                        existing.tokenVersion(), existing.createdAt(), updatedAt, existing.lastLoginAt(), existing.passwordUpdatedAt(),
+                        true, List.of(AuthContext.ROLE_ADMIN), null, existing.department(), existing.phone(), existing.mustChangePassword()
                 ));
             }
-        } finally {
-            lock.writeLock().unlock();
-        }
+            return null;
+        });
     }
 
     @Override
     public void touchUserLastLogin(String username, long loginAt) {
-        lock.writeLock().lock();
-        try {
+        writeLocked(() -> {
             UserRecord existing = users.get(username);
             if (existing != null) {
                 users.put(username, new UserRecord(
-                        existing.username(),
-                        existing.displayName(),
-                        existing.role(),
-                        existing.passwordHash(),
-                        existing.enabled(),
-                        existing.tokenVersion(),
-                        existing.createdAt(),
-                        existing.updatedAt(),
-                        loginAt,
-                        existing.passwordUpdatedAt(),
-                        existing.superAdmin(),
-                        existing.roles(),
-                        existing.customPermissions(),
-                        existing.department(),
-                        existing.phone(),
-                        existing.mustChangePassword()
+                        existing.username(), existing.displayName(), existing.role(), existing.passwordHash(), existing.enabled(),
+                        existing.tokenVersion(), existing.createdAt(), existing.updatedAt(), loginAt, existing.passwordUpdatedAt(),
+                        existing.superAdmin(), existing.roles(), existing.customPermissions(), existing.department(), existing.phone(), existing.mustChangePassword()
                 ));
             }
-        } finally {
-            lock.writeLock().unlock();
+            return null;
+        });
+    }
+
+    private UserRecord requireUserLocked(String username) {
+        UserRecord existing = users.get(username);
+        if (existing == null) {
+            throw new IllegalArgumentException("用户不存在：" + username);
         }
+        return existing;
     }
 
     @Override
@@ -385,59 +226,30 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
 
     @Override
     public AgentRecord revokeAgent(String agentId, long revokedAt) {
-        lock.writeLock().lock();
-        try {
+        return writeLocked(() -> {
             AgentRecord existing = agents.get(agentId);
             if (existing == null) {
                 throw new IllegalArgumentException("Agent 不存在：" + agentId);
             }
-            AgentRecord updated = new AgentRecord(
-                    existing.agentId(),
-                    existing.name(),
-                    existing.ownerUsername(),
-                    existing.scopes(),
-                    false,
-                    existing.tokenVersion() + 1,
-                    existing.description(),
-                    existing.createdAt(),
-                    revokedAt,
-                    existing.expiresAt(),
-                    existing.revokedAt() != null ? existing.revokedAt() : revokedAt,
-                    existing.lastUsedAt(),
-                    existing.tenantId()
-            );
+            AgentRecord updated = SecurityStoreRules.revokeAgent(existing, revokedAt);
             agents.put(agentId, updated);
             return updated;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public void touchAgentLastUsed(String agentId, long usedAt) {
-        lock.writeLock().lock();
-        try {
+        writeLocked(() -> {
             AgentRecord existing = agents.get(agentId);
             if (existing != null) {
                 agents.put(agentId, new AgentRecord(
-                        existing.agentId(),
-                        existing.name(),
-                        existing.ownerUsername(),
-                        existing.scopes(),
-                        existing.enabled(),
-                        existing.tokenVersion(),
-                        existing.description(),
-                        existing.createdAt(),
-                        existing.updatedAt(),
-                        existing.expiresAt(),
-                        existing.revokedAt(),
-                        usedAt,
-                        existing.tenantId()
+                        existing.agentId(), existing.name(), existing.ownerUsername(), existing.scopes(),
+                        existing.enabled(), existing.tokenVersion(), existing.description(), existing.createdAt(),
+                        existing.updatedAt(), existing.expiresAt(), existing.revokedAt(), usedAt, existing.tenantId()
                 ));
             }
-        } finally {
-            lock.writeLock().unlock();
-        }
+            return null;
+        });
     }
 
     @Override
@@ -616,57 +428,28 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
             throw new IllegalArgumentException("邀请码不能为空");
         }
         TenantInviteRecord existing = invites.get(inviteCode.trim());
-        if (existing == null) {
-            throw new IllegalArgumentException("邀请链接不存在或无效");
-        }
-        if (existing.usedBy() != null || existing.usedAt() != null) {
-            throw new IllegalStateException("该邀请链接已被使用");
-        }
-        if (existing.expiresAt() <= nowEpochMs) {
-            throw new IllegalStateException("该邀请链接已过期");
-        }
+        SecurityStoreRules.validateInviteUsable(existing, nowEpochMs);
         return existing;
     }
 
     private TenantRecord requireActiveTenantLocked(String tenantId) {
-        TenantRecord tenant = tenants.get(tenantId);
-        if (tenant == null) {
-            throw new IllegalStateException("目标工作区不存在");
-        }
-        if (!"ACTIVE".equalsIgnoreCase(tenant.status())) {
-            throw new IllegalStateException("目标工作区未启用");
-        }
-        return tenant;
+        return SecurityStoreRules.requireActiveTenant(tenants.get(tenantId));
     }
 
     private TenantInviteRecord markInviteConsumedLocked(TenantInviteRecord existing, String usedBy, long nowEpochMs) {
-        TenantInviteRecord consumed = new TenantInviteRecord(
-                existing.inviteCode(), existing.tenantId(), existing.role(), existing.invitedBy(),
-                existing.emailHint(), existing.expiresAt(), usedBy, nowEpochMs, existing.createdAt());
+        TenantInviteRecord consumed = SecurityStoreRules.markInviteConsumed(existing, usedBy, nowEpochMs);
         invites.put(existing.inviteCode(), consumed);
         return consumed;
     }
 
     @Override
     public RefreshTokenRecord createRefreshToken(RefreshTokenRecord token) {
-        lock.writeLock().lock();
-        try {
-            refreshTokens.put(token.tokenHash(), token);
-            return token;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        return writeLocked(() -> { refreshTokens.put(token.tokenHash(), token); return token; });
     }
 
     @Override
     public Optional<RefreshTokenRecord> findRefreshToken(String tokenHash) {
-        if (tokenHash == null || tokenHash.isBlank()) return Optional.empty();
-        lock.readLock().lock();
-        try {
-            return Optional.ofNullable(refreshTokens.get(tokenHash));
-        } finally {
-            lock.readLock().unlock();
-        }
+        return (tokenHash == null || tokenHash.isBlank()) ? Optional.empty() : readLocked(() -> Optional.ofNullable(refreshTokens.get(tokenHash)));
     }
 
     @Override
@@ -674,8 +457,7 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
         if (oldTokenHash == null || oldTokenHash.isBlank()) {
             return new RefreshRotationOutcome(RefreshRotationStatus.NOT_FOUND, null, null);
         }
-        lock.writeLock().lock();
-        try {
+        return writeLocked(() -> {
             RefreshTokenRecord existing = refreshTokens.get(oldTokenHash);
             if (existing == null) {
                 return new RefreshRotationOutcome(RefreshRotationStatus.NOT_FOUND, null, null);
@@ -687,77 +469,40 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
             if (existing.expiresAt() <= nowEpochMs) {
                 return new RefreshRotationOutcome(RefreshRotationStatus.EXPIRED, existing, null);
             }
-            RefreshTokenRecord revokedOld = new RefreshTokenRecord(
-                    existing.tokenHash(),
-                    existing.jti(),
-                    existing.username(),
-                    existing.tenantId(),
-                    existing.tokenVersion(),
-                    existing.issuedAt(),
-                    existing.expiresAt(),
-                    nowEpochMs,
-                    replacement.tokenHash()
-            );
+            RefreshTokenRecord revokedOld = SecurityStoreRules.revokeRefreshToken(existing, nowEpochMs, replacement.tokenHash());
             refreshTokens.put(oldTokenHash, revokedOld);
             refreshTokens.put(replacement.tokenHash(), replacement);
             return new RefreshRotationOutcome(RefreshRotationStatus.ROTATED, revokedOld, replacement);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public int revokeRefreshToken(String tokenHash, long revokedAt) {
         if (tokenHash == null || tokenHash.isBlank()) return 0;
-        lock.writeLock().lock();
-        try {
+        return writeLocked(() -> {
             RefreshTokenRecord existing = refreshTokens.get(tokenHash);
-            if (existing == null || existing.isRevoked()) {
-                return 0;
-            }
-            refreshTokens.put(tokenHash, new RefreshTokenRecord(
-                    existing.tokenHash(),
-                    existing.jti(),
-                    existing.username(),
-                    existing.tenantId(),
-                    existing.tokenVersion(),
-                    existing.issuedAt(),
-                    existing.expiresAt(),
-                    revokedAt,
-                    existing.replacedByHash()
-            ));
+            if (existing == null || existing.isRevoked()) return 0;
+            refreshTokens.put(tokenHash, SecurityStoreRules.revokeRefreshToken(existing, revokedAt, existing.replacedByHash()));
             return 1;
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     @Override
     public int revokeAllRefreshTokensForUser(String username, long revokedAt) {
         if (username == null || username.isBlank()) return 0;
-        lock.writeLock().lock();
-        try {
-            return revokeAllActiveForUserLocked(username.trim(), revokedAt);
-        } finally {
-            lock.writeLock().unlock();
-        }
+        return writeLocked(() -> revokeAllActiveForUserLocked(username.trim(), revokedAt));
     }
 
     @Override
     public int purgeExpiredRefreshTokens(long nowEpochMs) {
-        lock.writeLock().lock();
-        try {
+        return writeLocked(() -> {
             List<String> expired = new ArrayList<>();
             for (var entry : refreshTokens.entrySet()) {
-                if (entry.getValue().expiresAt() <= nowEpochMs) {
-                    expired.add(entry.getKey());
-                }
+                if (entry.getValue().expiresAt() <= nowEpochMs) expired.add(entry.getKey());
             }
             expired.forEach(refreshTokens::remove);
             return expired.size();
-        } finally {
-            lock.writeLock().unlock();
-        }
+        });
     }
 
     private int revokeAllActiveForUserLocked(String username, long revokedAt) {
@@ -765,17 +510,7 @@ public final class InMemorySecurityCredentialStore implements SecurityCredential
         for (var entry : new ArrayList<>(refreshTokens.entrySet())) {
             RefreshTokenRecord token = entry.getValue();
             if (username.equals(token.username()) && !token.isRevoked()) {
-                refreshTokens.put(entry.getKey(), new RefreshTokenRecord(
-                        token.tokenHash(),
-                        token.jti(),
-                        token.username(),
-                        token.tenantId(),
-                        token.tokenVersion(),
-                        token.issuedAt(),
-                        token.expiresAt(),
-                        revokedAt,
-                        token.replacedByHash()
-                ));
+                refreshTokens.put(entry.getKey(), SecurityStoreRules.revokeRefreshToken(token, revokedAt, token.replacedByHash()));
                 count++;
             }
         }

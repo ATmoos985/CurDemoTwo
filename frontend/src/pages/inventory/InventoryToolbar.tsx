@@ -1,5 +1,6 @@
 import React from 'react';
 import { SegmentedControl, SegmentedOption } from '../../components/ui/MagpiePrimitives';
+import { SearchInput } from '../../components/ui/PagePrimitives';
 import { RoleGuardedButton, RoleReadOnlyBanner } from '../../components/RoleGuardedAction';
 import type { AuthSession } from '../../utils/authClient';
 import {
@@ -177,28 +178,13 @@ export const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
             </button>
           </form>
 
-          <div className="mp-search-wrap" style={{ minWidth: 160 }}>
-            <span className="mp-search-ico" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="14" height="14">
-                <circle cx="7.2" cy="7.2" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                <path
-                  d="m10.8 10.8 2.8 2.8"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            <input
-              type="search"
-              className="mp-search-input"
-              aria-label="搜索物料品号、母卷或料头"
-              placeholder="搜品号、卷号、缸号、库位或料头号"
-              value={searchQuery}
-              onChange={(e) => onSearchQueryChange(e.target.value)}
-            />
-          </div>
+          <SearchInput
+            wrapStyle={{ minWidth: 160 }}
+            ariaLabel="搜索物料品号、母卷或料头"
+            placeholder="搜品号、卷号、缸号、库位或料头号"
+            value={searchQuery}
+            onChange={onSearchQueryChange}
+          />
 
           <label
             style={{

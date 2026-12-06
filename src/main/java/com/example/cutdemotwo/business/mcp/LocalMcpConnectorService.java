@@ -4,11 +4,11 @@ import com.example.cutdemotwo.business.mcp.McpClientConfigFileSupport.ClientSpec
 import com.example.cutdemotwo.business.mcp.McpClientConfigFileSupport.McpHostFlags;
 import com.example.cutdemotwo.business.mcp.McpClientConfigFileSupport.ParsedCuttingConfig;
 import com.example.cutdemotwo.business.mcp.McpClientConfigFileSupport.WriteResult;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class LocalMcpConnectorService {
     private static final String ENTRY_REL_PATH = "integrations/mcp/src/index.mjs";
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final tools.jackson.databind.json.JsonMapper JSON = JsonMapperSupport.DEFAULT;
 
     public record ClientStatusView(
             String id,

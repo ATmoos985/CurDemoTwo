@@ -9,6 +9,7 @@ import type { BoardDefect } from '../../components/canvas/canvasTypes';
 import { rectangle, shapeArea } from '../../lib/canvas/nesting-scene.js';
 import { extractPartRule } from '../../lib/domain/nesting-request-adapter.js';
 import { csvCell } from '../../lib/domain/report-model.js';
+import { round1, round2, round3 } from '../../utils/format';
 import { toast } from '../../lib/core/util.js';
 import type {
   MultiMaterialCandidateRollOption,
@@ -124,24 +125,6 @@ export interface BuildMultiMaterialRequestResult {
   effectiveDemands?: DemandItem[];
   usedOrderedFallback?: boolean;
   error?: string;
-}
-
-function round1(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  const r = Math.round(value * 10) / 10;
-  return Object.is(r, -0) ? 0 : r;
-}
-
-function round2(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  const r = Math.round(value * 100) / 100;
-  return Object.is(r, -0) ? 0 : r;
-}
-
-function round3(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  const r = Math.round(value * 1000) / 1000;
-  return Object.is(r, -0) ? 0 : r;
 }
 
 function hasCustomShape(shape?: ShapeGeometry | null): boolean {

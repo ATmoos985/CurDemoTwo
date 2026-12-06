@@ -1,6 +1,7 @@
 import React from 'react';
 import { fmtN } from '../../lib/core/util.js';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { DataTable } from '../../components/ui/PagePrimitives';
 
 export interface ReconciliationLedgerTabProps {
   recon: any;
@@ -32,43 +33,25 @@ export const ReconciliationLedgerTab: React.FC<ReconciliationLedgerTabProps> = (
   return (
     <>
       <div className="mp-rec-kpi-grid">
-        <div className="mp-rec-kpi-card">
-          <small>账实流水平衡状态</small>
-          <b
-            className={`mp-rec-kpi-val ${
-              recon?.status === 'BALANCED' ? 'ok' : recon?.status === 'MISMATCH' ? 'err' : ''
-            }`}
-          >
-            {recon?.status === 'BALANCED'
-              ? 'BALANCED 平衡'
-              : recon?.status === 'MISMATCH'
-              ? '发现差异'
-              : '待首次记账'}
-          </b>
-          <div className="mp-rec-kpi-sub num">版本 v{recon?.revision ?? 0}</div>
-        </div>
-        <div className="mp-rec-kpi-card">
-          <small>累计实耗原料面积</small>
-          <b className="mp-rec-kpi-val num">{fmtN(areaStats.consumed, 3)} m²</b>
-          <div className="mp-rec-kpi-sub">含已切母卷与领用料头</div>
-        </div>
-        <div className="mp-rec-kpi-card">
-          <small>扣除复检净良品面积</small>
-          <b className="mp-rec-kpi-val ok num">{fmtN(areaStats.qualified, 3)} m²</b>
-          <div className="mp-rec-kpi-sub">仅合格成品计入履约</div>
-        </div>
-        <div className="mp-rec-kpi-card">
-          <small>实际净良品产出率</small>
-          <b className="mp-rec-kpi-val num">
-            {areaStats.netRate ? `${areaStats.netRate}%` : '暂无实切'}
-          </b>
-          <div className="mp-rec-kpi-sub">净良品面积 ÷ 实耗总面积</div>
-        </div>
-        <div className="mp-rec-kpi-card">
-          <small>回收可用余料面积</small>
-          <b className="mp-rec-kpi-val num">{fmtN(areaStats.recovered, 3)} m²</b>
-          <div className="mp-rec-kpi-sub">独立入账 · 不虚增利用率</div>
-        </div>
+        {[
+          {
+            label: '账实流水平衡状态',
+            cls: recon?.status === 'BALANCED' ? 'ok' : recon?.status === 'MISMATCH' ? 'err' : '',
+            val: recon?.status === 'BALANCED' ? 'BALANCED 平衡' : recon?.status === 'MISMATCH' ? '发现差异' : '待首次记账',
+            sub: `版本 v${recon?.revision ?? 0}`,
+            subNum: true
+          },
+          { label: '累计实耗原料面积', cls: 'num', val: `${fmtN(areaStats.consumed, 3)} m²`, sub: '含已切母卷与领用料头' },
+          { label: '扣除复检净良品面积', cls: 'ok num', val: `${fmtN(areaStats.qualified, 3)} m²`, sub: '仅合格成品计入履约' },
+          { label: '实际净良品产出率', cls: 'num', val: areaStats.netRate ? `${areaStats.netRate}%` : '暂无实切', sub: '净良品面积 ÷ 实耗总面积' },
+          { label: '回收可用余料面积', cls: 'num', val: `${fmtN(areaStats.recovered, 3)} m²`, sub: '独立入账 · 不虚增利用率' }
+        ].map((k) => (
+          <div key={k.label} className="mp-rec-kpi-card">
+            <small>{k.label}</small>
+            <b className={`mp-rec-kpi-val ${k.cls}`.trim()}>{k.val}</b>
+            <div className={`mp-rec-kpi-sub${k.subNum ? ' num' : ''}`}>{k.sub}</div>
+          </div>
+        ))}
       </div>
 
       <div className="mp-rec-table-card">
@@ -79,44 +62,26 @@ export const ReconciliationLedgerTab: React.FC<ReconciliationLedgerTabProps> = (
             {ledgerHasMore ? '（支持下方游标加载更多）' : '（已加载全部）'}
           </span>
         </div>
-        {filteredLedger.length === 0 ? (
-          <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--cp-ink-3)' }}>
-            暂无匹配的过账流水记录
-          </div>
-        ) : (
-          <div className="mp-table-scroll">
-            <table className="t">
-              <thead>
-                <tr>
-                  <th>序号</th>
-                  <th>事件类型</th>
-                  <th>账本对象</th>
-                  <th>对象编号</th>
-                  <th>操作方</th>
-                  <th className="r">过账时间</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredLedger.map((it) => (
-                  <tr key={it.id ?? it.sequence}>
-                    <td className="num">#{it.sequence}</td>
-                    <td>
-                      <span className="tag kind">{it.eventType}</span>
-                    </td>
-                    <td>{it.aggregateType}</td>
-                    <td>
-                      <CodeBadge>{it.aggregateId}</CodeBadge>
-                    </td>
-                    <td>{it.actor}</td>
-                    <td className="r num" style={{ color: 'var(--cp-ink-3)' }}>
-                      {it.occurredAt ? String(it.occurredAt).replace('T', ' ').slice(0, 19) : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <DataTable<any>
+          wrapClassName="mp-table-scroll"
+          rows={filteredLedger}
+          rowKey={(it) => it.id ?? it.sequence}
+          empty={<div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--cp-ink-3)' }}>暂无匹配的过账流水记录</div>}
+          columns={[
+            { key: 'seq', header: '序号', className: 'num', render: (it) => `#${it.sequence}` },
+            { key: 'evt', header: '事件类型', render: (it) => <span className="tag kind">{it.eventType}</span> },
+            { key: 'type', header: '账本对象', render: (it) => it.aggregateType },
+            { key: 'id', header: '对象编号', render: (it) => <CodeBadge>{it.aggregateId}</CodeBadge> },
+            { key: 'actor', header: '操作方', render: (it) => it.actor },
+            {
+              key: 'at',
+              header: '过账时间',
+              headerClassName: 'r',
+              className: 'r num',
+              render: (it) => <span style={{ color: 'var(--cp-ink-3)' }}>{it.occurredAt ? String(it.occurredAt).replace('T', ' ').slice(0, 19) : '—'}</span>
+            }
+          ]}
+        />
 
         <div
           style={{

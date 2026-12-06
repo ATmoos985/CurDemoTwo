@@ -1,5 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../styles/security-views.css';
+import { SvgIcon } from './ui/LayoutIcons';
+import { IndustryPresetGrid } from './ui/PagePrimitives';
+import { useNativeDialog, usePopoverDismiss } from '../utils/domHooks';
 import { toast } from '../lib/core/util.js';
 import {
   AuthSession,
@@ -118,26 +121,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     canAccessAdminSecurity(auth) ||
     String(currentTenant?.role || auth.role || '').toUpperCase() === 'ADMIN';
 
-  // 点击外部或 ESC 关闭工作区弹出菜单
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [menuOpen]);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const closeInvite = useCallback(() => setInviteOpen(false), []);
+  usePopoverDismiss(wrapRef, menuOpen, closeMenu);
+  useNativeDialog(createDialogRef, createOpen, closeCreate);
+  useNativeDialog(inviteDialogRef, inviteOpen, closeInvite);
 
   // 展开菜单时按需同步最新工作区列表
   useEffect(() => {
@@ -162,40 +151,6 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       cancelled = true;
     };
   }, [menuOpen, auth.enabled, auth.authenticated, auth.isGuest]);
-
-  // 同步两个原生 <dialog> 打开/关闭状态
-  useEffect(() => {
-    const dialog = createDialogRef.current;
-    if (!dialog) return;
-    if (createOpen) {
-      if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [createOpen]);
-
-  useEffect(() => {
-    const dialog = inviteDialogRef.current;
-    if (!dialog) return;
-    if (inviteOpen) {
-      if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [inviteOpen]);
-
-  useEffect(() => {
-    const createDlg = createDialogRef.current;
-    const inviteDlg = inviteDialogRef.current;
-    const onCreateClose = () => setCreateOpen(false);
-    const onInviteClose = () => setInviteOpen(false);
-    createDlg?.addEventListener('close', onCreateClose);
-    inviteDlg?.addEventListener('close', onInviteClose);
-    return () => {
-      createDlg?.removeEventListener('close', onCreateClose);
-      inviteDlg?.removeEventListener('close', onInviteClose);
-    };
-  }, []);
 
   const handleSelectTenant = async (target: TenantSummary) => {
     if (target.id === currentTenantId) {
@@ -315,35 +270,11 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
           onClick={() => setMenuOpen((v) => !v)}
         >
           <span className="mp-workspace-ico" aria-hidden="true">
-            <svg
-              viewBox="0 0 16 16"
-              width="13"
-              height="13"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.45"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M2.5 13.5V4.2L7.5 2.5v11M7.5 6.5h6v7M4.5 6.2h1M4.5 8.8h1M10 9h1.2M10 11.2h1.2M1.8 13.5h12.4" />
-            </svg>
+            <SvgIcon size={13} strokeWidth={1.45} d="M2.5 13.5V4.2L7.5 2.5v11M7.5 6.5h6v7M4.5 6.2h1M4.5 8.8h1M10 9h1.2M10 11.2h1.2M1.8 13.5h12.4" />
           </span>
           <span className="mp-workspace-name">{currentTenantName}</span>
           {planBadge && <span className="mp-workspace-tier num">{planBadge}</span>}
-          <svg
-            className="mp-account-caret"
-            viewBox="0 0 12 12"
-            width="11"
-            height="11"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 4.5 6 7.5l3-3" />
-          </svg>
+          <SvgIcon className="mp-account-caret" size={11} viewBox="0 0 12 12" d="M3 4.5 6 7.5l3-3" />
         </button>
 
         {menuOpen && (
@@ -408,18 +339,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                   setCreateOpen(true);
                 }}
               >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M8 3.2v9.6M3.2 8h9.6" />
-                </svg>
+                <SvgIcon d="M8 3.2v9.6M3.2 8h9.6" />
                 <span>新建企业 / 厂区</span>
               </button>
 
@@ -436,20 +356,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                     setInviteOpen(true);
                   }}
                 >
-                  <svg
-                    viewBox="0 0 16 16"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="6.5" cy="5.5" r="2.3" />
-                    <path d="M2.2 13c.6-2 2.2-3 4.3-3s3.7 1 4.3 3M12 4.8v4.4M9.8 7h4.4" />
-                  </svg>
+                  <SvgIcon><circle cx="6.5" cy="5.5" r="2.3" /><path d="M2.2 13c.6-2 2.2-3 4.3-3s3.7 1 4.3 3M12 4.8v4.4M9.8 7h4.4" /></SvgIcon>
                   <span>邀请成员加入工作区</span>
                 </button>
               )}
@@ -497,25 +404,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
 
             <div className="sec-field-group">
               <label>行业工艺预设</label>
-              <div className="sec-industry-grid" role="radiogroup" aria-label="选择行业工艺预设">
-                {INDUSTRY_PRESET_OPTIONS.map((opt) => {
-                  const active = newIndustryPack === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={`sec-industry-chip ${active ? 'is-active' : ''}`}
-                      data-testid={`workspace-industry-${opt.id}`}
-                      onClick={() => setNewIndustryPack(opt.id)}
-                    >
-                      <strong>{opt.label}</strong>
-                      <span>{opt.subtitle}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <IndustryPresetGrid
+                options={INDUSTRY_PRESET_OPTIONS}
+                value={newIndustryPack}
+                onChange={(v) => setNewIndustryPack(v as IndustryPackPresetId)}
+                testIdPrefix="workspace-industry"
+              />
             </div>
 
             <div className="sec-dialog-foot">

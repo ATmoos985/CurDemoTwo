@@ -598,6 +598,7 @@ int main() {
     testNkB7SparrowConcaveAndLaser();
     testNkB9NonFiniteSanitization();
     testNkEmptyDemandZeroOrDegeneratePlate();
+    testNkNegatedNfpSymmetryEquivalence();
     if (!cutkernel::irregular::p0_tests::testCdeInscribedCirclesProxy()) ++g_failures;
     if (!cutkernel::irregular::p0_tests::testSparrowExploreCompressStrip()) ++g_failures;
     if (!cutkernel::irregular::p0_tests::testDenseAngleFreeRotation36()) ++g_failures;

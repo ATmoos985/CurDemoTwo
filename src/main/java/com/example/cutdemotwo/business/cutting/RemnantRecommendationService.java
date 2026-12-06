@@ -3,8 +3,8 @@ package com.example.cutdemotwo.business.cutting;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SolveRequest;
 import com.example.cutdemotwo.algorithm.api.NestingSolver;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 
@@ -14,7 +14,6 @@ public class RemnantRecommendationService {
     public static final int MAX_CANDIDATES = 8;
     private final RemnantService inventory;
     private final NestingSolver solver;
-    private final ObjectMapper json = new ObjectMapper();
     private final Semaphore running = new Semaphore(1);
 
     public RemnantRecommendationService(RemnantService inventory, NestingSolver solver) {
@@ -51,7 +50,7 @@ public class RemnantRecommendationService {
                     unavailable.add(new Unavailable(stock.getId(), "DEFECTS_UNLOCATED", "带疵料头尚未登记疵点位置，无法验证可切范围"));
                     continue;
                 }
-                SolveRequest trial = json.readValue(json.writeValueAsBytes(input), SolveRequest.class);
+                SolveRequest trial = JsonMapperSupport.DEFAULT.readValue(JsonMapperSupport.DEFAULT.writeValueAsBytes(input), SolveRequest.class);
                 trial.setTaskId(null); trial.setTaskRevision(0);
                 trial.setFeedPortType("remnant"); trial.setSourceRemnantId(stock.getId());
                 trial.setRollId(stock.getSourceRollId()); trial.setRollW(stock.getWidth());

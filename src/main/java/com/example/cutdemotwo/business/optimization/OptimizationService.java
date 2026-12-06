@@ -63,6 +63,8 @@ public class OptimizationService implements AutoCloseable {
 
     /** 仅用于文件模式新作业准入与淘汰的短临界区锁（锁外完成几何校验与哈希，不阻塞只读查询） */
     private final Object fileAdmissionLock = new Object();
+    private final ExecutorService slittingProbeExecutor;
+    private final Map<String, CompletableFuture<Boolean>> slittingAvailabilityProbes;
     private volatile boolean closing;
     private volatile boolean storageFailed;
 
@@ -144,6 +146,8 @@ public class OptimizationService implements AutoCloseable {
         }
         this.terminalRetentionHours = terminalRetentionHours;
         this.terminalRetentionMillis = TimeUnit.HOURS.toMillis(terminalRetentionHours);
+        this.slittingProbeExecutor = startProbeExecutor(this.slittingEngines.size());
+        this.slittingAvailabilityProbes = startSlittingAvailabilityProbes(this.slitting, this.slittingEngines, this.slittingProbeExecutor);
         this.executionPool = new OptimizationExecutionPool(
                 solvers, slitting, this.slittingEngines, shared, sseHub, workers, this.slittingWorkers, queueCapacity, this.telemetry);
 
@@ -167,6 +171,7 @@ public class OptimizationService implements AutoCloseable {
             }
             executionPool.scheduleCleanup(this::cleanupExpiredTerminalJobs, CLEANUP_INTERVAL_MINUTES);
         } catch (RuntimeException error) {
+            this.slittingProbeExecutor.shutdownNow();
             executionPool.shutdownNowAndCloseStore(store);
             throw error;
         }
@@ -176,11 +181,75 @@ public class OptimizationService implements AutoCloseable {
         return OptimizationResultSupport.parseHeapMiB(raw);
     }
 
+    private static ExecutorService startProbeExecutor(int engineCount) {
+        int threads = Math.max(1, Math.min(4, engineCount));
+        var seq = new java.util.concurrent.atomic.AtomicInteger(1);
+        return Executors.newFixedThreadPool(threads, r -> {
+            Thread t = new Thread(r, "slitting-cap-probe-" + seq.getAndIncrement());
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    private static Map<String, CompletableFuture<Boolean>> startSlittingAvailabilityProbes(
+            ISlittingSolverEngine primary,
+            Map<String, ISlittingSolverEngine> engines,
+            ExecutorService executor
+    ) {
+        Map<String, CompletableFuture<Boolean>> probes = new LinkedHashMap<>();
+        for (var entry : engines.entrySet()) {
+            ISlittingSolverEngine engine = entry.getValue();
+            probes.put(entry.getKey(), CompletableFuture.supplyAsync(() -> safeIsAvailable(engine), executor));
+        }
+        if (primary != null && !probes.containsKey(primary.getEngineType())) {
+            probes.put(primary.getEngineType(), CompletableFuture.supplyAsync(() -> safeIsAvailable(primary), executor));
+        }
+        return Collections.unmodifiableMap(probes);
+    }
+
+    private static boolean safeIsAvailable(ISlittingSolverEngine engine) {
+        if (engine == null) return false;
+        try {
+            return engine.isAvailable();
+        } catch (RuntimeException | Error ignored) {
+            return false;
+        }
+    }
+
+    private void awaitFastSlittingProbes(long maxWaitMillis) {
+        List<CompletableFuture<Boolean>> pending = slittingAvailabilityProbes.values().stream()
+                .filter(f -> !f.isDone())
+                .toList();
+        if (pending.isEmpty()) {
+            return;
+        }
+        try {
+            CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new))
+                    .get(maxWaitMillis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (TimeoutException | ExecutionException ignored) {
+            // 超时时绝不阻塞调用线程，未完成探针返回 false 并由后台线程继续完成缓存
+        }
+    }
+
+    boolean isSlittingEngineAvailableNonBlocking(ISlittingSolverEngine engine) {
+        if (engine == null) return false;
+        CompletableFuture<Boolean> probe = slittingAvailabilityProbes.get(engine.getEngineType());
+        return probe != null && probe.getNow(false);
+    }
+
+    public boolean isAnySlittingEngineAvailableNonBlocking() {
+        awaitFastSlittingProbes(30L);
+        return slittingAvailabilityProbes.values().stream().anyMatch(f -> Boolean.TRUE.equals(f.getNow(false)));
+    }
+
     public Map<String, Object> capabilities() {
+        awaitFastSlittingProbes(30L);
         var slittingList = slittingEngines.values().stream()
                 .map(engine -> Map.<String, Object>of(
                         "id", engine.getEngineType(),
-                        "available", engine.isAvailable(),
+                        "available", isSlittingEngineAvailableNonBlocking(engine),
                         "default", engine == slitting || Objects.equals(engine.getEngineType(), slitting.getEngineType()),
                         "cancellation", "isolated-process",
                         "maxOrders", 500,
@@ -195,7 +264,7 @@ public class OptimizationService implements AutoCloseable {
                 Map.entry("inputProfiles", List.of("nesting-v1", "slitting-v1")),
                 Map.entry("slittingEngine", Map.of(
                         "id", slitting.getEngineType(),
-                        "available", slitting.isAvailable(),
+                        "available", isSlittingEngineAvailableNonBlocking(slitting),
                         "cancellation", "isolated-process",
                         "maxOrders", 500,
                         "maxTotalProducedRolls", 100000,
@@ -786,6 +855,7 @@ public class OptimizationService implements AutoCloseable {
                 }
             }
         }
+        slittingProbeExecutor.shutdownNow();
         executionPool.shutdownAndCloseStore(store);
     }
 }

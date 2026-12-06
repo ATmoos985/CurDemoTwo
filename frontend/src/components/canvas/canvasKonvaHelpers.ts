@@ -111,6 +111,7 @@ export interface BoardCanvasRefs {
   lastFitSigRef: MutableRefObject<string>;
   rafCamIdRef: MutableRefObject<number | null>;
   rafRulerIdRef: MutableRefObject<number | null>;
+  rafDragMoveIdRef?: MutableRefObject<number | null>;
   hatchCacheRef: MutableRefObject<HatchCache>;
   measureLineRef: MutableRefObject<{ p1: BoardPoint; p2: BoardPoint } | null>;
   defectDraftRef: MutableRefObject<{ p1: BoardPoint; p2: BoardPoint } | null>;

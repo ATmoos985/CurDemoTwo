@@ -1,10 +1,10 @@
 package com.example.cutdemotwo.persistence;
 
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,12 +26,10 @@ final class JdbcSchemeIndexSupport {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate readOnlyTransaction;
-    private final ObjectMapper json;
 
-    JdbcSchemeIndexSupport(JdbcTemplate jdbc, TransactionTemplate readOnlyTransaction, ObjectMapper json) {
+    JdbcSchemeIndexSupport(JdbcTemplate jdbc, TransactionTemplate readOnlyTransaction) {
         this.jdbc = jdbc;
         this.readOnlyTransaction = readOnlyTransaction;
-        this.json = json;
     }
 
     void maintainSchemeLinks(String schemeId, SchedulingScheme scheme) {
@@ -99,7 +97,7 @@ final class JdbcSchemeIndexSupport {
                 List<SchedulingScheme> found = jdbc.query(
                         "SELECT data_json FROM scheduling_scheme WHERE tenant_id = ? AND id IN (SELECT scheme_id FROM scheduling_scheme_plan_link WHERE tenant_id = ? AND plan_id IN ("
                                 + placeholders + ")) ORDER BY sort_order ASC",
-                        (rs, idx) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                        (rs, idx) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                         args.toArray()
                 );
                 for (SchedulingScheme sc : found) {
@@ -123,7 +121,7 @@ final class JdbcSchemeIndexSupport {
                             "SELECT data_json FROM scheduling_scheme WHERE tenant_id = ? AND (task_id IN (" + placeholders
                                     + ") OR id IN (SELECT scheme_id FROM scheduling_scheme_task_link WHERE tenant_id = ? AND task_id IN ("
                                     + placeholders + "))) ORDER BY sort_order ASC",
-                            (rs, idx) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                            (rs, idx) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                             args.toArray()
                     );
                     for (SchedulingScheme sc : found) {
@@ -140,7 +138,7 @@ final class JdbcSchemeIndexSupport {
                         "SELECT data_json FROM scheduling_scheme WHERE tenant_id = ? AND NOT EXISTS (SELECT 1 FROM scheduling_scheme_plan_link l WHERE l.tenant_id = scheduling_scheme.tenant_id AND l.scheme_id = scheduling_scheme.id) AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
                         (org.springframework.jdbc.core.ResultSetExtractor<SchedulingScheme>) rs -> {
                             while (rs.next()) {
-                                SchedulingScheme sc = json.readValue(rs.getString(1), SchedulingScheme.class);
+                                SchedulingScheme sc = JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class);
                                 if (sc.linkedPlanIds().contains(pid)) return sc;
                             }
                             return null;
@@ -163,7 +161,7 @@ final class JdbcSchemeIndexSupport {
         String clean = planId.trim();
         List<SchedulingScheme> indexed = jdbc.query(
                 "SELECT data_json FROM scheduling_scheme WHERE tenant_id = ? AND state NOT IN ('CANCELLED','REVERSED') AND id IN (SELECT scheme_id FROM scheduling_scheme_plan_link WHERE tenant_id = ? AND plan_id = ?) ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                 tenantId, tenantId, clean
         );
         if (!indexed.isEmpty()) {
@@ -171,7 +169,7 @@ final class JdbcSchemeIndexSupport {
         }
         List<SchedulingScheme> legacy = jdbc.query(
                 "SELECT data_json FROM scheduling_scheme WHERE tenant_id = ? AND state NOT IN ('CANCELLED','REVERSED') AND NOT EXISTS (SELECT 1 FROM scheduling_scheme_plan_link l WHERE l.tenant_id = scheduling_scheme.tenant_id AND l.scheme_id = scheduling_scheme.id) AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                 tenantId,
                 JdbcColdArchiveQueries.escapeLikeJsonQuoted(clean)
         );
@@ -191,7 +189,7 @@ final class JdbcSchemeIndexSupport {
         if (cleanTaskId == null) {
             base.append(" ORDER BY sort_order ASC");
             return jdbc.query(base.toString(),
-                    (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                    (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                     baseArgs.toArray());
         }
         List<Object> indexedArgs = new ArrayList<>(baseArgs);
@@ -200,7 +198,7 @@ final class JdbcSchemeIndexSupport {
         indexedArgs.add(cleanTaskId);
         List<SchedulingScheme> indexed = jdbc.query(
                 base + " AND (task_id = ? OR id IN (SELECT scheme_id FROM scheduling_scheme_task_link WHERE tenant_id = ? AND task_id = ?)) ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                 indexedArgs.toArray()
         );
         if (!indexed.isEmpty()) {
@@ -210,7 +208,7 @@ final class JdbcSchemeIndexSupport {
         legacyArgs.add(JdbcColdArchiveQueries.escapeLikeJsonQuoted(cleanTaskId));
         List<SchedulingScheme> legacy = jdbc.query(
                 base + " AND NOT EXISTS (SELECT 1 FROM scheduling_scheme_task_link l WHERE l.tenant_id = scheduling_scheme.tenant_id AND l.scheme_id = scheduling_scheme.id) AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                 legacyArgs.toArray()
         );
         return legacy.stream().filter(s -> s.involvesTask(cleanTaskId)).toList();

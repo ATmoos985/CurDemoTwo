@@ -1,3 +1,5 @@
+import { CONSTRAINT_PACK_PROPS, PREVIEW_DIMENSION_PROPS } from './schemas.mjs';
+
 /**
  * MCP 阶段二扩展工具：
  * 1) list_draft_schemes (businessRead)
@@ -80,20 +82,13 @@ export function registerPhase2DraftTools({
     const batchInput = object(
       {
         ...multiReqSchema.properties,
-        constraintPackId: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 64,
-          description: '可选行业契约包标识（内置或自定义，可通过 list_constraint_packs 查询）'
-        },
-        constraintPack: ref('ConstraintPack'),
+        ...CONSTRAINT_PACK_PROPS(),
         continueAcrossRolls: { type: 'boolean', default: true },
         note: { type: 'string', maxLength: 500 },
         ttlSeconds: { type: 'integer', minimum: 60, maximum: 86400, default: 1800 },
         includePreview: { type: 'boolean', default: true },
         previewMaxCount: { type: 'integer', minimum: 1, maximum: 5, default: 3 },
-        previewWidthPx: { type: 'integer', minimum: 320, maximum: 2000, default: 800 },
-        previewHeightPx: { type: 'integer', minimum: 200, maximum: 1600, default: 420 }
+        ...PREVIEW_DIMENSION_PROPS
       },
       []
     );

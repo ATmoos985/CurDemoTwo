@@ -121,18 +121,7 @@ public class SecurityManagementController {
         detail.put("role", created.role());
         detail.put("roles", created.roles());
         detail.put("effectivePermissions", created.effectivePermissions());
-        auditService.record(
-                AuthContext.current(),
-                "USER_CREATE",
-                "USER",
-                created.username(),
-                "POST",
-                "/api/v2/users",
-                "SUCCESS",
-                201,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                detail
-        );
+        audit(AuthContext.current(), "USER_CREATE", "USER", created.username(), "POST", "/api/v2/users", "SUCCESS", 201, httpRequest, detail);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -172,18 +161,7 @@ public class SecurityManagementController {
         detail.put("roles", updated.roles());
         detail.put("displayName", updated.displayName());
         detail.put("effectivePermissions", updated.effectivePermissions());
-        auditService.record(
-                AuthContext.current(),
-                "USER_UPDATE",
-                "USER",
-                updated.username(),
-                "PUT",
-                "/api/v2/users/" + updated.username(),
-                "SUCCESS",
-                200,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                detail
-        );
+        audit(AuthContext.current(), "USER_UPDATE", "USER", updated.username(), "PUT", "/api/v2/users/" + updated.username(), "SUCCESS", 200, httpRequest, detail);
         return updated;
     }
 
@@ -197,18 +175,8 @@ public class SecurityManagementController {
             throw new IllegalArgumentException("必须指定 enabled 状态字段");
         }
         SecurityAdminService.UserAccountView updated = adminService.updateUserStatus(username, request.enabled());
-        auditService.record(
-                AuthContext.current(),
-                "USER_STATUS_CHANGE",
-                "USER",
-                updated.username(),
-                "POST",
-                "/api/v2/users/" + updated.username() + "/status",
-                "SUCCESS",
-                200,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                Map.of("enabled", updated.enabled(), "tokenVersion", updated.tokenVersion())
-        );
+        audit(AuthContext.current(), "USER_STATUS_CHANGE", "USER", updated.username(), "POST", "/api/v2/users/" + updated.username() + "/status", "SUCCESS", 200, httpRequest,
+                Map.of("enabled", updated.enabled(), "tokenVersion", updated.tokenVersion()));
         return updated;
     }
 
@@ -226,18 +194,8 @@ public class SecurityManagementController {
         }
         boolean mustChange = Boolean.TRUE.equals(request.mustChangePassword());
         long tokenVersion = adminService.resetUserPassword(username, request.newPassword(), mustChange);
-        auditService.record(
-                AuthContext.current(),
-                "USER_PASSWORD_RESET",
-                "USER",
-                username,
-                "POST",
-                "/api/v2/users/" + username + "/reset-password",
-                "SUCCESS",
-                200,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                Map.of("tokenVersion", tokenVersion, "mustChangePassword", mustChange)
-        );
+        audit(AuthContext.current(), "USER_PASSWORD_RESET", "USER", username, "POST", "/api/v2/users/" + username + "/reset-password", "SUCCESS", 200, httpRequest,
+                Map.of("tokenVersion", tokenVersion, "mustChangePassword", mustChange));
         return Map.of("updated", true, "tokenVersion", tokenVersion, "mustChangePassword", mustChange);
     }
 
@@ -250,18 +208,8 @@ public class SecurityManagementController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可对超级管理员执行强制下线");
         }
         SecurityAdminService.UserAccountView updated = adminService.forceLogoutUser(username);
-        auditService.record(
-                AuthContext.current(),
-                "USER_FORCE_LOGOUT",
-                "USER",
-                updated.username(),
-                "POST",
-                "/api/v2/users/" + updated.username() + "/force-logout",
-                "SUCCESS",
-                200,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                Map.of("tokenVersion", updated.tokenVersion())
-        );
+        audit(AuthContext.current(), "USER_FORCE_LOGOUT", "USER", updated.username(), "POST", "/api/v2/users/" + updated.username() + "/force-logout", "SUCCESS", 200, httpRequest,
+                Map.of("tokenVersion", updated.tokenVersion()));
         return updated;
     }
 
@@ -274,18 +222,8 @@ public class SecurityManagementController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅超级管理员（admin）可操作超级管理员账户");
         }
         adminService.deleteUser(username, AuthContext.username());
-        auditService.record(
-                AuthContext.current(),
-                "USER_DELETE",
-                "USER",
-                username,
-                "DELETE",
-                "/api/v2/users/" + username,
-                "SUCCESS",
-                200,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                Map.of("deleted", true)
-        );
+        audit(AuthContext.current(), "USER_DELETE", "USER", username, "DELETE", "/api/v2/users/" + username, "SUCCESS", 200, httpRequest,
+                Map.of("deleted", true));
         return Map.of("deleted", true, "username", username);
     }
 
@@ -309,18 +247,7 @@ public class SecurityManagementController {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("name", issued.agent().name());
         detail.put("scopes", issued.agent().scopes());
-        auditService.record(
-                AuthContext.current(),
-                "AGENT_ISSUE",
-                "AGENT",
-                issued.agent().agentId(),
-                "POST",
-                "/api/v2/agents",
-                "SUCCESS",
-                201,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                detail
-        );
+        audit(AuthContext.current(), "AGENT_ISSUE", "AGENT", issued.agent().agentId(), "POST", "/api/v2/agents", "SUCCESS", 201, httpRequest, detail);
         return ResponseEntity.status(HttpStatus.CREATED).body(issued);
     }
 
@@ -336,18 +263,7 @@ public class SecurityManagementController {
         if (request != null && request.reason() != null && !request.reason().isBlank()) {
             detail.put("reason", request.reason().trim());
         }
-        auditService.record(
-                AuthContext.current(),
-                "AGENT_REVOKE",
-                "AGENT",
-                revoked.agentId(),
-                "POST",
-                "/api/v2/agents/" + revoked.agentId() + "/revoke",
-                "SUCCESS",
-                200,
-                httpRequest == null ? null : httpRequest.getRemoteAddr(),
-                detail
-        );
+        audit(AuthContext.current(), "AGENT_REVOKE", "AGENT", revoked.agentId(), "POST", "/api/v2/agents/" + revoked.agentId() + "/revoke", "SUCCESS", 200, httpRequest, detail);
         return revoked;
     }
 
@@ -366,7 +282,6 @@ public class SecurityManagementController {
         if (request == null) {
             throw new IllegalArgumentException("请求正文不能为空");
         }
-        String clientIp = httpRequest == null ? null : httpRequest.getRemoteAddr();
         try {
             SecurityAdminService.IssueAgentResult issued = adminService.issueAgent(
                     request.name(), request.scopes(), request.description(), request.ttlHours(), principal.username()
@@ -375,35 +290,13 @@ public class SecurityManagementController {
             detail.put("name", issued.agent().name());
             detail.put("ownerUsername", issued.agent().ownerUsername());
             detail.put("scopes", issued.agent().scopes());
-            auditService.record(
-                    principal,
-                    "MY_AGENT_ISSUE",
-                    "AGENT",
-                    issued.agent().agentId(),
-                    "POST",
-                    "/api/v2/auth/my-agents",
-                    "SUCCESS",
-                    201,
-                    clientIp,
-                    detail
-            );
+            audit(principal, "MY_AGENT_ISSUE", "AGENT", issued.agent().agentId(), "POST", "/api/v2/auth/my-agents", "SUCCESS", 201, httpRequest, detail);
             return ResponseEntity.status(HttpStatus.CREATED).body(issued);
         } catch (IllegalArgumentException ex) {
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("ownerUsername", principal.username());
             detail.put("error", ex.getMessage());
-            auditService.record(
-                    principal,
-                    "MY_AGENT_ISSUE",
-                    "AGENT",
-                    null,
-                    "POST",
-                    "/api/v2/auth/my-agents",
-                    "FAILED",
-                    400,
-                    clientIp,
-                    detail
-            );
+            audit(principal, "MY_AGENT_ISSUE", "AGENT", null, "POST", "/api/v2/auth/my-agents", "FAILED", 400, httpRequest, detail);
             throw ex;
         }
     }
@@ -419,37 +312,15 @@ public class SecurityManagementController {
         if (cleanId.isEmpty()) {
             throw new IllegalArgumentException("agentId 不能为空");
         }
-        String clientIp = httpRequest == null ? null : httpRequest.getRemoteAddr();
         SecurityAdminService.AgentCredentialView existing = adminService.findAgent(cleanId).orElse(null);
         if (existing == null) {
-            auditService.record(
-                    principal,
-                    "MY_AGENT_REVOKE",
-                    "AGENT",
-                    cleanId,
-                    "POST",
-                    "/api/v2/auth/my-agents/" + cleanId + "/revoke",
-                    "FAILED",
-                    404,
-                    clientIp,
-                    Map.of("ownerUsername", principal.username(), "reason", "NOT_FOUND")
-            );
+            audit(principal, "MY_AGENT_REVOKE", "AGENT", cleanId, "POST", "/api/v2/auth/my-agents/" + cleanId + "/revoke", "FAILED", 404, httpRequest,
+                    Map.of("ownerUsername", principal.username(), "reason", "NOT_FOUND"));
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "AI Agent 凭证不存在：" + cleanId);
         }
         if (!Objects.equals(principal.username(), existing.ownerUsername())) {
-            auditService.record(
-                    principal,
-                    "MY_AGENT_REVOKE",
-                    "AGENT",
-                    existing.agentId(),
-                    "POST",
-                    "/api/v2/auth/my-agents/" + existing.agentId() + "/revoke",
-                    "FAILED",
-                    403,
-                    clientIp,
-                    Map.of("ownerUsername", principal.username(), "targetOwnerUsername", existing.ownerUsername(),
-                            "reason", "CROSS_OWNER_DENIED")
-            );
+            audit(principal, "MY_AGENT_REVOKE", "AGENT", existing.agentId(), "POST", "/api/v2/auth/my-agents/" + existing.agentId() + "/revoke", "FAILED", 403, httpRequest,
+                    Map.of("ownerUsername", principal.username(), "targetOwnerUsername", existing.ownerUsername(), "reason", "CROSS_OWNER_DENIED"));
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅允许吊销归属本人的 AI Agent 凭证");
         }
         SecurityAdminService.AgentCredentialView revoked = adminService.revokeAgent(cleanId);
@@ -459,19 +330,13 @@ public class SecurityManagementController {
         if (request != null && request.reason() != null && !request.reason().isBlank()) {
             detail.put("reason", request.reason().trim());
         }
-        auditService.record(
-                principal,
-                "MY_AGENT_REVOKE",
-                "AGENT",
-                revoked.agentId(),
-                "POST",
-                "/api/v2/auth/my-agents/" + revoked.agentId() + "/revoke",
-                "SUCCESS",
-                200,
-                clientIp,
-                detail
-        );
+        audit(principal, "MY_AGENT_REVOKE", "AGENT", revoked.agentId(), "POST", "/api/v2/auth/my-agents/" + revoked.agentId() + "/revoke", "SUCCESS", 200, httpRequest, detail);
         return revoked;
+    }
+
+    private void audit(AuthContext.Principal principal, String action, String targetType, String targetId,
+                       String method, String path, String outcome, int status, HttpServletRequest req, Map<String, Object> detail) {
+        ControllerSupport.recordAudit(auditService, principal, action, targetType, targetId, method, path, outcome, status, req, detail);
     }
 
     private static boolean isCallerSuperAdmin() {

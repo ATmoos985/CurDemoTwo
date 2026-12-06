@@ -9,6 +9,8 @@ import {
   ref,
   TERMINAL_JOB_STATES,
   PREVIEW_SUMMARY_SCHEMA,
+  PREVIEW_DIMENSION_PROPS,
+  CONSTRAINT_PACK_PROPS,
   extractResultId,
   buildWorkbenchUrl,
   resolveWorkbenchUrl,
@@ -53,17 +55,10 @@ export function registerPlanningAndDraftTools({
           trimStartMm: { type: 'number', minimum: 0, maximum: 10000 },
           avoidDefects: { type: 'boolean' },
           timeLimitSeconds: { type: 'integer', minimum: 1, maximum: 60 },
-          constraintPackId: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 64,
-            description: '可选行业契约包标识（内置或自定义，可通过 list_constraint_packs 查询）'
-          },
-          constraintPack: ref('ConstraintPack'),
+          ...CONSTRAINT_PACK_PROPS(),
           waitForResult: { type: 'boolean', default: true },
           includePreview: { type: 'boolean', default: true },
-          previewWidthPx: { type: 'integer', minimum: 320, maximum: 2000, default: 800 },
-          previewHeightPx: { type: 'integer', minimum: 200, maximum: 1600, default: 420 }
+          ...PREVIEW_DIMENSION_PROPS
         },
         ['taskId', 'materialType']
       ),

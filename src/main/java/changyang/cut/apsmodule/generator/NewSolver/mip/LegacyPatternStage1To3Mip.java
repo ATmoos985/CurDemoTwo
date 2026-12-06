@@ -57,20 +57,7 @@ final class LegacyPatternStage1To3Mip {
                 underVars.put(width, solver.makeIntVar(0, totalDemand, "under_" + width));
             }
 
-            for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
-                int width = demandEntry.getKey();
-                int demand = demandEntry.getValue();
-                MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
-
-                for (int i = 0; i < patterns.size(); i++) {
-                    int count = patterns.get(i).getPattern().getOrDefault(width, 0);
-                    if (count > 0) {
-                        constraint.setCoefficient(xVars.get(i), count);
-                    }
-                }
-                constraint.setCoefficient(underVars.get(width), 1);
-                constraint.setCoefficient(overVars.get(width), -1);
-            }
+            LegacyPatternMipSupport.addDemandConstraints(solver, patterns, demands, xVars, underVars, overVars);
 
             MPConstraint overCap = solver.makeConstraint(0, params.getTotalOverCap(), "overCap");
             for (MPVariable overVar : overVars.values()) {
@@ -147,20 +134,7 @@ final class LegacyPatternStage1To3Mip {
                 underVars.put(width, solver.makeIntVar(0, totalDemand, "under_" + width));
             }
 
-            for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
-                int width = demandEntry.getKey();
-                int demand = demandEntry.getValue();
-                MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
-
-                for (int i = 0; i < patterns.size(); i++) {
-                    int count = patterns.get(i).getPattern().getOrDefault(width, 0);
-                    if (count > 0) {
-                        constraint.setCoefficient(xVars.get(i), count);
-                    }
-                }
-                constraint.setCoefficient(underVars.get(width), 1);
-                constraint.setCoefficient(overVars.get(width), -1);
-            }
+            LegacyPatternMipSupport.addDemandConstraints(solver, patterns, demands, xVars, underVars, overVars);
 
             MPConstraint overCap = solver.makeConstraint(0, maxTotalOver, "overCap");
             for (MPVariable overVar : overVars.values()) {
@@ -181,20 +155,7 @@ final class LegacyPatternStage1To3Mip {
             }
             objective.setMinimization();
 
-            if (incumbent != null && !incumbent.isEmpty()) {
-                Map<String, Integer> incBySig = new LinkedHashMap<>();
-                for (Map.Entry<PatternCandidate, Integer> entry : incumbent.entrySet()) {
-                    if (entry.getValue() != null && entry.getValue() > 0) {
-                        incBySig.merge(entry.getKey().signature(), entry.getValue(), Integer::sum);
-                    }
-                }
-                MPVariable[] hintVars = xVars.toArray(new MPVariable[0]);
-                double[] hintValues = new double[hintVars.length];
-                for (int i = 0; i < patterns.size(); i++) {
-                    hintValues[i] = incBySig.getOrDefault(patterns.get(i).signature(), 0);
-                }
-                solver.setHint(hintVars, hintValues);
-            }
+            LegacyPatternMipSupport.applyWarmHint(solver, patterns, xVars, incumbent);
 
             solver.setTimeLimit(Math.max(1000, timeLimitMs));
             long startedAt = System.currentTimeMillis();
@@ -244,17 +205,7 @@ final class LegacyPatternStage1To3Mip {
                 xVars.add(solver.makeIntVar(0, totalDemand, "x_" + i));
             }
 
-            for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
-                int width = demandEntry.getKey();
-                int demand = demandEntry.getValue();
-                MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
-                for (int i = 0; i < patterns.size(); i++) {
-                    int count = patterns.get(i).getPattern().getOrDefault(width, 0);
-                    if (count > 0) {
-                        constraint.setCoefficient(xVars.get(i), count);
-                    }
-                }
-            }
+            LegacyPatternMipSupport.addDemandConstraints(solver, patterns, demands, xVars, null, null);
 
             MPObjective objective = solver.objective();
             for (MPVariable xVar : xVars) {
@@ -315,19 +266,7 @@ final class LegacyPatternStage1To3Mip {
                 overVars.put(width, solver.makeIntVar(0, overUpperBound, "over_" + width));
             }
 
-            for (Map.Entry<Integer, Integer> demandEntry : demands.entrySet()) {
-                int width = demandEntry.getKey();
-                int demand = demandEntry.getValue();
-                MPConstraint constraint = solver.makeConstraint(demand, demand, "demand_" + width);
-
-                for (int i = 0; i < patterns.size(); i++) {
-                    int count = patterns.get(i).getPattern().getOrDefault(width, 0);
-                    if (count > 0) {
-                        constraint.setCoefficient(xVars.get(i), count);
-                    }
-                }
-                constraint.setCoefficient(overVars.get(width), -1);
-            }
+            LegacyPatternMipSupport.addDemandConstraints(solver, patterns, demands, xVars, null, overVars);
 
             MPConstraint overCap = solver.makeConstraint(0, maxTotalOver, "overCap");
             for (MPVariable overVar : overVars.values()) {
@@ -345,20 +284,7 @@ final class LegacyPatternStage1To3Mip {
             }
             objective.setMinimization();
 
-            if (warmStart != null && !warmStart.isEmpty()) {
-                Map<String, Integer> warmBySig = new LinkedHashMap<>();
-                for (Map.Entry<PatternCandidate, Integer> entry : warmStart.entrySet()) {
-                    if (entry.getValue() != null && entry.getValue() > 0) {
-                        warmBySig.merge(entry.getKey().signature(), entry.getValue(), Integer::sum);
-                    }
-                }
-                MPVariable[] hintVars = xVars.toArray(new MPVariable[0]);
-                double[] hintValues = new double[hintVars.length];
-                for (int i = 0; i < patterns.size(); i++) {
-                    hintValues[i] = warmBySig.getOrDefault(patterns.get(i).signature(), 0);
-                }
-                solver.setHint(hintVars, hintValues);
-            }
+            LegacyPatternMipSupport.applyWarmHint(solver, patterns, xVars, warmStart);
 
             solver.setTimeLimit(Math.max(1000, timeLimitMs));
             long startedAt = System.currentTimeMillis();

@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import '../styles/theme-magpie-inventory.css';
-import { requestJSON, fmtM, fmtN, toast, createUuid } from '../lib/core/util.js';
-import { validateDefect, advance, round } from '../lib/domain/inspection-model.js';
-import { WorkbenchBoardHandle, BoardDefect, BoardZone } from '../components/WorkbenchBoardCanvas';
+import { requestJSON, fmtM, fmtN, toast } from '../lib/core/util.js';
+import type { BoardZone } from '../components/WorkbenchBoardCanvas';
 import { SegmentedControl, CodeBadge, SegmentedOption } from '../components/ui/MagpiePrimitives';
 import { NextStepBanner } from '../components/ui/NextStepBanner';
 import { RoleGuardedButton, RoleReadOnlyBanner } from '../components/RoleGuardedAction';
@@ -12,15 +11,21 @@ import {
   RollFilterScope,
   SAVED_EVENT,
   computeRollStats,
-  defectAttrs,
-  defectKey,
   draftKey,
   withoutSubmitted
 } from './inspection/inspectionTypes';
+import { useRollDefectWorkspace } from './inspection/useRollDefectWorkspace';
 import { InspectionRollBoard } from './inspection/InspectionRollBoard';
 import { InspectionCanvasWorkspace } from './inspection/InspectionCanvasWorkspace';
 import { InspectionDecisionModal } from './inspection/InspectionDecisionModal';
 import { InspectionBatchDefectModal } from './inspection/InspectionBatchDefectModal';
+
+const persistInspectionDraft = (r: any, nextPending: any[], nextPos: number) => {
+  if (!r?.rollId) return;
+  try {
+    localStorage.setItem(draftKey(r.rollId), JSON.stringify({ pending: nextPending, pos: nextPos }));
+  } catch {}
+};
 
 export const InspectionPage: React.FC<{
   params?: string[];
@@ -34,20 +39,7 @@ export const InspectionPage: React.FC<{
   const [roll, setRoll] = useState<any>(null);
   const [pending, setPending] = useState<any[]>([]);
   const [history, setHistory] = useState<any[][]>([]);
-  const [pos, setPos] = useState<number>(0);
-  const [posInputText, setPosInputText] = useState<string>('0.000');
-  const [step, setStep] = useState<number>(1);
-  const [speed, setSpeed] = useState<number>(3);
-  const [running, setRunning] = useState<boolean>(false);
-  const [tool, setTool] = useState<'mark' | 'select' | 'measure'>('mark');
-  const [sel, setSel] = useState<number | null>(null);
-  const [overview, setOverview] = useState<boolean>(false);
-  const [panelCollapsed, setPanelCollapsed] = useState<boolean>(false);
-  const [margin, setMargin] = useState<number>(20);
-  const [defaultType, setDefaultType] = useState<string>('STAIN');
   const [saving, setSaving] = useState<boolean>(false);
-  const [pointerText, setPointerText] = useState<string>('距右 / 距卷头 · mm');
-  const [voidReason, setVoidReason] = useState<string>('');
   const [inspectModalAction, setInspectModalAction] = useState<'PASSED' | 'FAILED' | null>(null);
   const [inspectorName, setInspectorName] = useState<string>('');
   const [inspectRemarks, setInspectRemarks] = useState<string>('');
@@ -55,35 +47,17 @@ export const InspectionPage: React.FC<{
   const [justPassedRollId, setJustPassedRollId] = useState<string | null>(null);
   const [batchDefectModalOpen, setBatchDefectModalOpen] = useState<boolean>(false);
 
-  const [fRight, setFRight] = useState<string | number>(0);
-  const [fY, setFY] = useState<string | number>(0);
-  const [fW, setFW] = useState<string | number>(50);
-  const [fH, setFH] = useState<string | number>(50);
-  const [fType, setFType] = useState<string>('STAIN');
-  const [fMargin, setFMargin] = useState<string | number>(20);
-
-  const canvasRef = useRef<WorkbenchBoardHandle | null>(null);
-  const stateRef = useRef({
-    roll, pending, history, pos, step, speed, running, tool, sel, overview, margin, defaultType, saving
+  const ws = useRollDefectWorkspace({
+    roll,
+    pending,
+    setPending,
+    history,
+    setHistory,
+    disabled: saving,
+    syncDefaultsOnManualApply: true,
+    onPersist: persistInspectionDraft,
+    onReachedEnd: () => toast('已到卷尾（仅表示位置到达末端）')
   });
-  stateRef.current = {
-    roll, pending, history, pos, step, speed, running, tool, sel, overview, margin, defaultType, saving
-  };
-
-  const persistDraft = (r: any, nextPending: any[], nextPos: number) => {
-    if (!r?.rollId) return;
-    try {
-      localStorage.setItem(draftKey(r.rollId), JSON.stringify({ pending: nextPending, pos: nextPos }));
-    } catch {}
-  };
-
-  const allDefects = useMemo(() => {
-    if (!roll) return [];
-    return [
-      ...(roll.defects || []).map((d: any) => ({ ...d, saved: true })),
-      ...pending.map((d: any) => ({ ...d, saved: false }))
-    ];
-  }, [roll, pending]);
 
   const filteredRolls = useMemo(() => {
     const base = rolls.filter((x) => {
@@ -130,30 +104,6 @@ export const InspectionPage: React.FC<{
   );
 
   useEffect(() => {
-    if (!roll) return;
-    const d = sel != null ? allDefects[sel] : null;
-    if (d) {
-      setFRight(round(roll.width - d.x - d.w));
-      setFY(d.y);
-      setFW(d.w);
-      setFH(d.h);
-      setFType(d.defectType || defaultType);
-      setFMargin(d.margin ?? margin);
-    } else {
-      setFRight(0);
-      setFY(Math.round(pos));
-      setFW(50);
-      setFH(50);
-      setFType(defaultType);
-      setFMargin(margin);
-    }
-  }, [sel, roll, allDefects.length]);
-
-  useEffect(() => {
-    setPosInputText((pos / 1000).toFixed(3));
-  }, [pos]);
-
-  useEffect(() => {
     requestJSON('/api/v2/rolls')
       .then((r) => setRolls(r || []))
       .catch((e) => setError(e.message || '读取母卷列表失败'));
@@ -161,12 +111,12 @@ export const InspectionPage: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
-    setRunning(false);
+    ws.setRunning(false);
     if (!rollParam) {
       setRoll(null);
       setPending([]);
       setHistory([]);
-      setSel(null);
+      ws.setSel(null);
       return;
     }
     requestJSON('/api/v2/rolls/' + encodeURIComponent(rollParam))
@@ -181,8 +131,8 @@ export const InspectionPage: React.FC<{
         setRoll(r);
         setPending(initPending);
         setHistory([]);
-        setPos(initPos);
-        setSel(null);
+        ws.setPos(initPos);
+        ws.setSel(null);
       })
       .catch((e) => {
         if (!cancelled) {
@@ -194,21 +144,6 @@ export const InspectionPage: React.FC<{
       cancelled = true;
     };
   }, [rollParam]);
-
-  const inspectionDefects: BoardDefect[] = useMemo(() => {
-    if (!roll) return [];
-    return allDefects.map((d: any) => ({
-      id: defectKey(d),
-      x: Number(d.x) || 0,
-      y: Number(d.y) || 0,
-      w: Math.max(0.5, Number(d.w) || 10),
-      h: Math.max(0.5, Number(d.h) || 10),
-      margin: Number(d.margin ?? 0),
-      label: d.typeName || d.defectType || '疵点',
-      editable: !d.saved,
-      fresh: !d.saved
-    }));
-  }, [roll, allDefects]);
 
   const inspectionZones: BoardZone[] = useMemo(() => {
     if (!roll) return [];
@@ -226,144 +161,17 @@ export const InspectionPage: React.FC<{
     ];
   }, [roll?.rollId, roll?.usedLength, roll?.totalLength]);
 
-  const emptyDemands = useMemo(() => [], []);
-  const emptyPlaced = useMemo(() => [], []);
-  const selectedDefectKey = useMemo(() => {
-    const curD = sel != null ? allDefects[sel] : null;
-    return curD ? String(defectKey(curD)) : null;
-  }, [sel, allDefects]);
-
-  const prevOverviewRef = useRef(overview);
-  useEffect(() => {
-    if (!roll) return;
-    const prevOverview = prevOverviewRef.current;
-    prevOverviewRef.current = overview;
-    if (!overview) {
-      canvasRef.current?.followPosition(pos);
-    } else if (!prevOverview && overview) {
-      canvasRef.current?.fit();
-    }
-  }, [roll?.rollId, overview, pos]);
-
-  const handleCanvasInteract = () => {
-    if (stateRef.current.running) {
-      setRunning(false);
-      persistDraft(stateRef.current.roll, stateRef.current.pending, stateRef.current.pos);
-    }
-  };
-
-  const handleCanvasCursor = (pt: { x: number; y: number } | null) => {
-    const curRoll = stateRef.current.roll;
-    if (!curRoll) return;
-    setPointerText(pt ? `距右 ${round(curRoll.width - pt.x)} · 距卷头 ${round(pt.y)} mm` : '距右 / 距卷头 · mm');
-  };
-
-  const handleCanvasDefectSelect = (key: string) => {
-    const st = stateRef.current;
-    if (!st.roll) return;
-    const list = [
-      ...(st.roll.defects || []).map((d: any) => ({ ...d, saved: true })),
-      ...st.pending.map((d: any) => ({ ...d, saved: false }))
-    ];
-    const i = list.findIndex((d) => defectKey(d) === key);
-    setSel(i < 0 ? null : i);
-  };
-
-  const handleCanvasDefectDraw = (box: { u: number; v: number; du: number; dv: number }) => {
-    const st = stateRef.current;
-    if (st.saving || !st.roll) return;
-    try {
-      const d = validateDefect({ x: box.v, y: box.u, w: box.dv, h: box.du, margin: st.margin }, st.roll);
-      const nextHistory = [...st.history.slice(-49), structuredClone(st.pending)];
-      const newItem = { ...d, ...defectAttrs(st.defaultType), captureId: createUuid() };
-      const nextPending = [...st.pending, newItem];
-      const savedLen = (st.roll.defects || []).length;
-      setHistory(nextHistory);
-      setPending(nextPending);
-      setSel(savedLen + nextPending.length - 1);
-      persistDraft(st.roll, nextPending, st.pos);
-    } catch (e: any) {
-      toast(e.message, true);
-    }
-  };
-
-  const handleCanvasDefectEdit = (key: string, box: { u: number; v: number; du: number; dv: number }) => {
-    const st = stateRef.current;
-    if (st.saving || !st.roll) return;
-    const k = st.pending.findIndex((d: any) => d.captureId === key);
-    if (k < 0) return;
-    try {
-      const next = validateDefect({ ...st.pending[k], x: box.v, y: box.u, w: box.dv, h: box.du }, st.roll);
-      if (JSON.stringify(next) !== JSON.stringify(st.pending[k])) {
-        const nextHistory = [...st.history.slice(-49), structuredClone(st.pending)];
-        const nextPending = st.pending.map((it: any, idx: number) => (idx === k ? next : it));
-        setHistory(nextHistory);
-        setPending(nextPending);
-        persistDraft(st.roll, nextPending, st.pos);
-      }
-    } catch (e: any) {
-      toast(e.message, true);
-    }
-  };
-
-  useEffect(() => {
-    if (!running || !roll) return;
-    let last = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      const st = stateRef.current;
-      if (!st.roll) return;
-      try {
-        const nextPos = advance(st.pos, st.speed, (now - last) / 1000, st.roll.totalLength);
-        last = now;
-        setPos(nextPos);
-        if (nextPos >= st.roll.totalLength) {
-          setRunning(false);
-          persistDraft(st.roll, st.pending, nextPos);
-          toast('已到卷尾（仅表示位置到达末端）');
-        }
-      } catch (e: any) {
-        toast(e.message, true);
-        setRunning(false);
-      }
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [running, roll?.rollId]);
-
-  const handleUndo = () => {
-    const st = stateRef.current;
-    if (st.saving || !st.history.length || !st.roll) return;
-    const prev = st.history[st.history.length - 1];
-    setHistory((h) => h.slice(0, -1));
-    setPending(prev);
-    setSel(null);
-    persistDraft(st.roll, prev, st.pos);
-  };
-
-  const handleRemoveSelected = () => {
-    const st = stateRef.current;
-    if (st.saving || st.sel == null || !st.roll) return;
-    const savedCount = (st.roll.defects || []).length;
-    const k = st.sel - savedCount;
-    if (k < 0) return;
-    const nextHistory = [...st.history.slice(-49), structuredClone(st.pending)];
-    const nextPending = st.pending.filter((_, idx) => idx !== k);
-    setHistory(nextHistory);
-    setPending(nextPending);
-    setSel(null);
-    persistDraft(st.roll, nextPending, st.pos);
-  };
-
   useEffect(() => {
     const onVisibility = () => {
-      if (document.hidden && stateRef.current.running) {
-        setRunning(false);
-        persistDraft(stateRef.current.roll, stateRef.current.pending, stateRef.current.pos);
+      const st = ws.stateRef.current;
+      if (document.hidden && st.running) {
+        ws.setRunning(false);
+        persistInspectionDraft(st.roll, st.pending, st.pos);
       }
     };
     const onSaved = (ev: any) => {
       const { saved, submitted } = ev.detail || {};
-      const st = stateRef.current;
+      const st = ws.stateRef.current;
       if (!st.roll || st.roll.rollId !== saved?.rollId) return;
       const captures = new Set((submitted || []).map((d: any) => d.captureId));
       const known = new Set([
@@ -380,33 +188,33 @@ export const InspectionPage: React.FC<{
       const cleanedPending = withoutSubmitted(st.pending, submitted);
       setRoll(mergedRoll);
       setPending(cleanedPending);
-      setSel(null);
-      persistDraft(mergedRoll, cleanedPending, st.pos);
+      ws.setSel(null);
+      persistInspectionDraft(mergedRoll, cleanedPending, st.pos);
     };
     const onKey = (e: KeyboardEvent) => {
-      const st = stateRef.current;
+      const st = ws.stateRef.current;
       const target = e.target as HTMLElement | null;
       const isTyping =
         target && (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable);
-      if (!st.roll || st.saving || isTyping) return;
+      if (!st.roll || st.disabled || isTyping) return;
       if (e.code === 'Space') {
         e.preventDefault();
-        setRunning((r) => {
-          if (r) persistDraft(st.roll, st.pending, st.pos);
-          else setOverview(false);
+        ws.setRunning((r) => {
+          if (r) persistInspectionDraft(st.roll, st.pending, st.pos);
+          else ws.setOverview(false);
           return !r;
         });
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        handleUndo();
+        ws.handleUndo();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.sel != null) {
         const k = st.sel - (st.roll.defects || []).length;
         if (k >= 0) {
           e.preventDefault();
-          handleRemoveSelected();
+          ws.handleRemoveSelected();
         }
       } else if (e.key === 'Escape' && st.sel != null) {
-        setSel(null);
+        ws.setSel(null);
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -421,7 +229,7 @@ export const InspectionPage: React.FC<{
 
   const handleSaveToRoll = async () => {
     if (!roll || !pending.length || saving) return;
-    setRunning(false);
+    ws.setRunning(false);
     const rollId = roll.rollId;
     const submitted = structuredClone(pending);
     setSaving(true);
@@ -455,7 +263,7 @@ export const InspectionPage: React.FC<{
   const handleSubmitInspectionDecision = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roll || !inspectModalAction || inspectSubmitting) return;
-    setRunning(false);
+    ws.setRunning(false);
     const rollId = roll.rollId;
     setInspectSubmitting(true);
     try {
@@ -503,44 +311,11 @@ export const InspectionPage: React.FC<{
     }
   };
 
-  const handleApplyManualDefect = () => {
-    if (saving || !roll) return;
-    try {
-      const wNum = Number(fW);
-      const rightNum = Number(fRight);
-      const d = validateDefect(
-        { x: round(roll.width - rightNum - wNum), y: Number(fY), w: wNum, h: Number(fH), margin: Number(fMargin) },
-        roll
-      );
-      const item = { ...d, ...defectAttrs(fType) };
-      const nextHistory = [...history.slice(-49), structuredClone(pending)];
-      const savedCount = (roll.defects || []).length;
-      let nextPending: any[];
-      let nextSel: number;
-      if (sel != null && sel >= savedCount) {
-        const k = sel - savedCount;
-        nextPending = pending.map((it, idx) => (idx === k ? { ...it, ...item } : it));
-        nextSel = sel;
-      } else {
-        nextPending = [...pending, { ...item, captureId: createUuid() }];
-        nextSel = savedCount + nextPending.length - 1;
-      }
-      setHistory(nextHistory);
-      setPending(nextPending);
-      setSel(nextSel);
-      setMargin(d.margin);
-      setDefaultType(item.defectType);
-      persistDraft(roll, nextPending, pos);
-    } catch (e: any) {
-      toast(e.message, true);
-    }
-  };
-
   const handleVoidDefect = async () => {
-    if (!roll || sel == null || saving) return;
-    const d = allDefects[sel];
+    if (!roll || ws.sel == null || saving) return;
+    const d = ws.allDefects[ws.sel];
     if (!d?.saved) return;
-    if (!voidReason.trim()) {
+    if (!ws.voidReason.trim()) {
       toast('请填写作废原因', true);
       return;
     }
@@ -548,11 +323,11 @@ export const InspectionPage: React.FC<{
     try {
       const updated = await requestJSON(
         `/api/v2/rolls/${encodeURIComponent(roll.rollId)}/defects/${encodeURIComponent(d.id)}/void`,
-        { reason: voidReason.trim() }
+        { reason: ws.voidReason.trim() }
       );
       setRoll(updated);
-      setSel(null);
-      setVoidReason('');
+      ws.setSel(null);
+      ws.setVoidReason('');
       toast('疵点已作废并留痕；该卷候选方案需重新计算');
     } catch (e: any) {
       toast('作废失败：' + e.message, true);
@@ -585,10 +360,8 @@ export const InspectionPage: React.FC<{
     );
   }
 
-  const selectedDefect = sel != null ? allDefects[sel] : null;
-  const editable = Boolean(selectedDefect && !selectedDefect.saved);
   const inCutArea = Boolean(
-    selectedDefect && selectedDefect.saved && selectedDefect.y + selectedDefect.h <= (roll?.usedLength || 0)
+    ws.selectedDefect && ws.selectedDefect.saved && ws.selectedDefect.y + ws.selectedDefect.h <= (roll?.usedLength || 0)
   );
   const [rollStatusText, rollStatusCls] = roll
     ? ROLL_STATUS_LABEL[roll.inspectionStatus] || [roll.inspectionStatus || '待检', 'warn']
@@ -756,45 +529,28 @@ export const InspectionPage: React.FC<{
         />
       ) : (
         <InspectionCanvasWorkspace
-          auth={auth} roll={roll} pending={pending} allDefects={allDefects}
-          historyLength={history.length} pos={pos} posInputText={posInputText}
-          onSetPosInputText={setPosInputText}
-          onUpdatePos={(nextPos) => { setPos(nextPos); persistDraft(roll, pending, nextPos); }}
-          step={step} onSetStep={setStep} speed={speed} onSetSpeed={setSpeed} running={running}
-          onToggleRunning={() => {
-            if (running) {
-              setRunning(false);
-              persistDraft(roll, pending, pos);
-            } else {
-              setOverview(false);
-              setRunning(true);
-              canvasRef.current?.followPosition(pos);
-            }
-          }}
-          tool={tool} onSetTool={setTool} overview={overview}
-          onSetFollowMode={() => { setOverview(false); setTimeout(() => canvasRef.current?.followPosition(stateRef.current.pos), 0); }}
-          onSetOverviewMode={() => { setRunning(false); setOverview(true); setTimeout(() => canvasRef.current?.fit(), 0); }}
-          panelCollapsed={panelCollapsed} onTogglePanelCollapsed={() => setPanelCollapsed((c) => !c)}
-          saving={saving} pointerText={pointerText} sel={sel} onSelectIndex={setSel}
-          selectedDefect={selectedDefect} editable={editable} inCutArea={inCutArea}
-          voidReason={voidReason} onSetVoidReason={setVoidReason} onVoidDefect={handleVoidDefect}
-          fRight={fRight} setFRight={setFRight} fY={fY} setFY={setFY} fW={fW} setFW={setFW}
-          fH={fH} setFH={setFH} fType={fType} setFType={setFType} fMargin={fMargin} setFMargin={setFMargin}
-          onUndo={handleUndo} onRemoveSelected={handleRemoveSelected} onApplyManualDefect={handleApplyManualDefect}
-          onJumpToDefectRow={(d, i) => {
-            setRunning(false);
-            setSel(i);
-            const nextPos = Math.min(roll.totalLength, d.y + 300);
-            setPos(nextPos);
-            setOverview(false);
-            persistDraft(roll, pending, nextPos);
-            setTimeout(() => canvasRef.current?.followPosition(nextPos), 0);
-          }}
-          canvasRef={canvasRef} inspectionDefects={inspectionDefects} inspectionZones={inspectionZones}
-          emptyDemands={emptyDemands} emptyPlaced={emptyPlaced} selectedDefectKey={selectedDefectKey}
-          onCanvasInteract={handleCanvasInteract} onCanvasCursor={handleCanvasCursor}
-          onCanvasDefectSelect={handleCanvasDefectSelect} onCanvasDefectDraw={handleCanvasDefectDraw}
-          onCanvasDefectEdit={handleCanvasDefectEdit}
+          auth={auth} roll={roll} pending={pending} allDefects={ws.allDefects}
+          historyLength={history.length} pos={ws.pos} posInputText={ws.posInputText}
+          onSetPosInputText={ws.setPosInputText}
+          onUpdatePos={ws.handleUpdatePos}
+          step={ws.step} onSetStep={ws.setStep} speed={ws.speed} onSetSpeed={ws.setSpeed} running={ws.running}
+          onToggleRunning={ws.handleToggleRunning}
+          tool={ws.tool} onSetTool={ws.setTool} overview={ws.overview}
+          onSetFollowMode={ws.handleSetFollowMode}
+          onSetOverviewMode={ws.handleSetOverviewMode}
+          panelCollapsed={ws.panelCollapsed} onTogglePanelCollapsed={() => ws.setPanelCollapsed((c) => !c)}
+          saving={saving} pointerText={ws.pointerText} sel={ws.sel} onSelectIndex={ws.setSel}
+          selectedDefect={ws.selectedDefect} editable={ws.editable} inCutArea={inCutArea}
+          voidReason={ws.voidReason} onSetVoidReason={ws.setVoidReason} onVoidDefect={handleVoidDefect}
+          fRight={ws.fRight} setFRight={ws.setFRight} fY={ws.fY} setFY={ws.setFY} fW={ws.fW} setFW={ws.setFW}
+          fH={ws.fH} setFH={ws.setFH} fType={ws.fType} setFType={ws.setFType} fMargin={ws.fMargin} setFMargin={ws.setFMargin}
+          onUndo={ws.handleUndo} onRemoveSelected={ws.handleRemoveSelected} onApplyManualDefect={ws.handleApplyManualDefect}
+          onJumpToDefectRow={ws.handleJumpToDefectRow}
+          canvasRef={ws.canvasRef} inspectionDefects={ws.inspectionDefects} inspectionZones={inspectionZones}
+          emptyDemands={ws.emptyDemands} emptyPlaced={ws.emptyPlaced} selectedDefectKey={ws.selectedDefectKey}
+          onCanvasInteract={ws.handleCanvasInteract} onCanvasCursor={ws.handleCanvasCursor}
+          onCanvasDefectSelect={ws.handleCanvasDefectSelect} onCanvasDefectDraw={ws.handleCanvasDefectDraw}
+          onCanvasDefectEdit={ws.handleCanvasDefectEdit}
         />
       )}
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { fmtN } from '../../lib/core/util.js';
-import { ModalDialog } from '../../components/ModalDialog';
+import { ActionModal, DataTable } from '../../components/ui/PagePrimitives';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
 import { NumberInput } from '../../components/ui/NumberInput';
 import { MAX_REVERSAL_REASON_LENGTH } from './reportReversalUtils';
@@ -82,11 +82,14 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
 }) => {
   return (
     <>
-      <ModalDialog
+      <ActionModal
         open={showCompleteModal}
         title="实切完工核销登记（支持实切长度微调、异常废片剔除与余料入库）"
         onClose={onCloseCompleteModal}
+        onConfirm={() => onCompleteScheme(true)}
         maxWidth={680}
+        busy={busy}
+        submitLabel="确认过账记账"
       >
         {activeScheme && (
           <div>
@@ -98,22 +101,12 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
               {activeScheme.dimension !== 'SLITTING_1D' && !activeScheme.remnantId && (
                 <>
                   <label>实切耗用长度 mm</label>
-                  <NumberInput
-                    className="field num"
-                    min={0}
-                    value={actualCutLenInput}
-                    onValueChange={setActualCutLenInput}
-                  />
+                  <NumberInput className="field num" min={0} value={actualCutLenInput} onValueChange={setActualCutLenInput} />
                 </>
               )}
               <label>余料自动入库</label>
               <label className="mp-modal-switch-row">
-                <input
-                  type="checkbox"
-                  className="ux-switch"
-                  checked={recoverRems}
-                  onChange={(e) => setRecoverRems(e.target.checked)}
-                />
+                <input type="checkbox" className="ux-switch" checked={recoverRems} onChange={(e) => setRecoverRems(e.target.checked)} />
                 <span>将满足最小回收尺寸的预计余料自动登记入库</span>
               </label>
               <label>余料存放库位</label>
@@ -126,70 +119,62 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
                   逐件质检结果（默认全部合格；若切坏勾选判废，缺口将自动退回需求池补排）
                 </div>
                 <div className="mp-modal-table-box">
-                  <div className="mp-table-scroll">
-                    <table className="t">
-                      <thead>
-                        <tr>
-                          <th>件号</th>
-                          <th>名称</th>
-                          <th className="r">尺寸 mm</th>
-                          <th>当场判废</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeScheme.layout2D.placements.map((p: any) => {
+                  <DataTable<any>
+                    wrapClassName="mp-table-scroll"
+                    rows={activeScheme.layout2D.placements}
+                    rowKey={(p) => p.id}
+                    columns={[
+                      { key: 'id', header: '件号', className: 'num', render: (p) => `#${p.id}` },
+                      { key: 'name', header: '名称', render: (p) => p.name },
+                      {
+                        key: 'size',
+                        header: '尺寸 mm',
+                        headerClassName: 'r',
+                        className: 'r num',
+                        render: (p) => `${fmtN(p.shape?.width || p.w)} × ${fmtN(p.shape?.height || p.l)}`
+                      },
+                      {
+                        key: 'rej',
+                        header: '当场判废',
+                        render: (p) => {
                           const isRej = rejectedIds.has(p.id);
                           return (
-                            <tr key={p.id}>
-                              <td className="num">#{p.id}</td>
-                              <td>{p.name}</td>
-                              <td className="r num">
-                                {fmtN(p.shape?.width || p.w)} × {fmtN(p.shape?.height || p.l)}
-                              </td>
-                              <td>
-                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={isRej}
-                                    onChange={(e) => {
-                                      const next = new Set(rejectedIds);
-                                      if (e.target.checked) next.add(p.id);
-                                      else next.delete(p.id);
-                                      setRejectedIds(next);
-                                    }}
-                                  />
-                                  <span style={{ color: isRej ? 'var(--err)' : 'var(--ok)' }}>
-                                    {isRej ? '异常报废' : '合格'}
-                                  </span>
-                                </label>
-                              </td>
-                            </tr>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                              <input
+                                type="checkbox"
+                                checked={isRej}
+                                onChange={(e) => {
+                                  const next = new Set(rejectedIds);
+                                  if (e.target.checked) next.add(p.id);
+                                  else next.delete(p.id);
+                                  setRejectedIds(next);
+                                }}
+                              />
+                              <span style={{ color: isRej ? 'var(--err)' : 'var(--ok)' }}>
+                                {isRej ? '异常报废' : '合格'}
+                              </span>
+                            </label>
                           );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                        }
+                      }
+                    ]}
+                  />
                 </div>
               </>
             )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-              <button type="button" className="btn" onClick={onCloseCompleteModal}>
-                取消
-              </button>
-              <button type="button" className="btn pri" disabled={busy} onClick={() => onCompleteScheme(true)}>
-                确认过账记账
-              </button>
-            </div>
           </div>
         )}
-      </ModalDialog>
+      </ActionModal>
 
-      <ModalDialog
+      <ActionModal
         open={showQuickCompleteConfirm}
         title="确认一键完工记账"
         onClose={onCloseQuickCompleteConfirm}
+        onConfirm={() => onCompleteScheme(false)}
         maxWidth={520}
+        busy={busy}
+        submitLabel="确认一键完工记账"
+        busyLabel="过账中…"
       >
         {activeScheme && (
           <div>
@@ -204,7 +189,7 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
                 background: 'var(--panel-2)',
                 borderRadius: 8,
                 border: '1px solid var(--line-2)',
-                marginBottom: 14
+                marginBottom: 4
               }}
             >
               <label>排程方案号</label>
@@ -229,46 +214,39 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
               <label>派生余料处理</label>
               <span>自动回收达标余料至「裁床余料架 A-01」</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={onCloseQuickCompleteConfirm}>
-                取消
-              </button>
-              <button type="button" className="btn pri" disabled={busy} onClick={() => onCompleteScheme(false)}>
-                {busy ? '过账中…' : '确认一键完工记账'}
-              </button>
-            </div>
           </div>
         )}
-      </ModalDialog>
+      </ActionModal>
 
-      <ModalDialog open={showCancelConfirm} title="确认作废排程方案" onClose={onCloseCancelConfirm} maxWidth={460}>
-        {activeScheme && (
-          <div>
-            <p style={{ margin: '0 0 14px', fontSize: 13 }}>
-              确认作废方案「<b>{activeScheme.id}</b>」并将预占需求退回待排需求池吗？作废后将释放关联母卷或料头的预占区段。
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={onCloseCancelConfirm}>
-                取消
-              </button>
-              <button type="button" className="btn pri" disabled={busy} onClick={onCancelScheme}>
-                {busy ? '处理中…' : '确认作废'}
-              </button>
-            </div>
-          </div>
-        )}
-      </ModalDialog>
-
-      <ModalDialog
-        open={showReplenishModal}
-        title="一键生成同缸加急补片单（防色差）"
-        onClose={() => {
-          if (!busy) onCloseReplenishModal();
-        }}
-        maxWidth={520}
+      <ActionModal
+        open={showCancelConfirm}
+        title="确认作废排程方案"
+        onClose={onCloseCancelConfirm}
+        onConfirm={onCancelScheme}
+        maxWidth={460}
+        busy={busy}
+        submitLabel="确认作废"
+        busyLabel="处理中…"
       >
         {activeScheme && (
-          <form onSubmit={onGenerateReplenishTask}>
+          <p style={{ margin: '0 0 6px', fontSize: 13 }}>
+            确认作废方案「<b>{activeScheme.id}</b>」并将预占需求退回待排需求池吗？作废后将释放关联母卷或料头的预占区段。
+          </p>
+        )}
+      </ActionModal>
+
+      <ActionModal
+        open={showReplenishModal}
+        title="一键生成同缸加急补片单（防色差）"
+        onClose={onCloseReplenishModal}
+        onSubmit={onGenerateReplenishTask}
+        maxWidth={520}
+        busy={busy}
+        submitLabel="确认生成同缸补片单"
+        busyLabel="正在生成…"
+      >
+        {activeScheme && (
+          <>
             <p style={{ margin: '0 0 10px', fontSize: 12.5 }}>
               系统将按源方案的缺口/判废明细自动新建一张 <b>URGENT 加急</b> 且启用 <b>同单同缸强约束</b>{' '}
               的补片需求任务，自动继承原母卷品号与缸色属性：
@@ -288,49 +266,31 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
                 {taskOpenMap[activeScheme.taskId] ?? 0}
               </div>
             </div>
-            <div className="form" style={{ gridTemplateColumns: '90px 1fr', padding: '4px 0 14px' }}>
+            <div className="form" style={{ gridTemplateColumns: '90px 1fr', padding: '4px 0 6px' }}>
               <label htmlFor="rep-operator">经办人</label>
-              <input
-                id="rep-operator"
-                className="field"
-                required
-                value={replenishOperator}
-                onChange={(e) => setReplenishOperator(e.target.value)}
-              />
+              <input id="rep-operator" className="field" required value={replenishOperator} onChange={(e) => setReplenishOperator(e.target.value)} />
               <label htmlFor="rep-reason">补片原因</label>
-              <input
-                id="rep-reason"
-                className="field"
-                required
-                value={replenishReason}
-                onChange={(e) => setReplenishReason(e.target.value)}
-              />
+              <input id="rep-reason" className="field" required value={replenishReason} onChange={(e) => setReplenishReason(e.target.value)} />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={onCloseReplenishModal}>
-                取消
-              </button>
-              <button type="submit" className="btn pri" disabled={busy}>
-                {busy ? '正在生成…' : '确认生成同缸补片单'}
-              </button>
-            </div>
-          </form>
+          </>
         )}
-      </ModalDialog>
+      </ActionModal>
 
-      <ModalDialog
+      <ActionModal
         open={showReverseModal}
         title="冲销完工报工（回滚母卷消耗与订单完成量）"
         onClose={() => {
-          if (!busy) {
-            onCloseReverseModal();
-            clearReverseError();
-          }
+          onCloseReverseModal();
+          clearReverseError();
         }}
+        onSubmit={onReverseScheme}
         maxWidth={540}
+        busy={busy}
+        submitLabel="确认冲销报工"
+        busyLabel="正在冲销…"
       >
         {activeScheme && (
-          <form onSubmit={onReverseScheme}>
+          <>
             <div
               role="alert"
               style={{
@@ -390,7 +350,7 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
               <div
                 role="alert"
                 style={{
-                  marginBottom: 10,
+                  marginBottom: 4,
                   padding: '6px 10px',
                   borderRadius: 4,
                   fontSize: 12,
@@ -401,25 +361,9 @@ export const ResultsActionModals: React.FC<ResultsActionModalsProps> = ({
                 {reverseError}
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => {
-                  onCloseReverseModal();
-                  clearReverseError();
-                }}
-              >
-                取消
-              </button>
-              <button type="submit" className="btn pri" disabled={busy}>
-                {busy ? '正在冲销…' : '确认冲销报工'}
-              </button>
-            </div>
-          </form>
+          </>
         )}
-      </ModalDialog>
+      </ActionModal>
     </>
   );
 };

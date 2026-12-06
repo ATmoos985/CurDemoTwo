@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { DataTable } from '../../components/ui/PagePrimitives';
+import { formatTs } from '../../utils/format';
 import { AuthSession, roleDisplayName } from '../../utils/authClient';
 import { CAPABILITY_DEFINITIONS } from '../../utils/rbacPermissions';
 import {
@@ -30,11 +32,6 @@ const SHORT_PERM_LABEL: Record<string, string> = {
   WAREHOUSE_WRITE: '仓储',
   ADMIN_SECURITY: '治理'
 };
-
-function formatTs(ts: number | null | undefined): string {
-  if (!ts) return '—';
-  return new Date(ts).toLocaleString('zh-CN', { hour12: false });
-}
 
 export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
   auth,
@@ -186,178 +183,126 @@ export const UserAccountsPanel: React.FC<UserAccountsPanelProps> = ({
 
       {loading ? (
         <div className="loading">正在读取用户台账…</div>
-      ) : filteredUsers.length === 0 ? (
-        <div className="empty">暂无匹配的账户记录</div>
       ) : (
-        <div className="sec-table-wrap">
-          <table className="t">
-            <thead>
-              <tr>
-                <th>账号与身份</th>
-                <th>显示名称 / 部门</th>
-                <th>岗位角色组合</th>
-                <th>生效能力域</th>
-                <th>状态</th>
-                <th>版本 / 最近登录</th>
-                <th>治理操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredUsers.map((u) => {
-                const roles =
-                  Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role];
-                const effectivePerms = Array.isArray(u.effectivePermissions)
-                  ? u.effectivePermissions
-                  : [];
+        <DataTable<UserAccountView>
+          wrapClassName="sec-table-wrap"
+          rows={filteredUsers}
+          rowKey={(u) => u.username}
+          empty={<div className="empty">暂无匹配的账户记录</div>}
+          columns={[
+            {
+              key: 'user',
+              header: '账号与身份',
+              render: (u) => (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <CodeBadge>{u.username}</CodeBadge>
+                  {u.superAdmin && <span className="sec-super-badge">超级管理员</span>}
+                  {u.mustChangePassword && <span className="tag warn">待改密</span>}
+                </div>
+              )
+            },
+            {
+              key: 'name',
+              header: '显示名称 / 部门',
+              render: (u) => (
+                <>
+                  <div style={{ fontWeight: 600 }}>{u.displayName}</div>
+                  {(u.department || u.phone) && (
+                    <div className="muted" style={{ fontSize: 11 }}>{[u.department, u.phone].filter(Boolean).join(' · ')}</div>
+                  )}
+                </>
+              )
+            },
+            {
+              key: 'roles',
+              header: '岗位角色组合',
+              render: (u) => {
+                const roles = Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role];
+                return (
+                  <div className="sec-role-pills">
+                    {roles.map((r) => (
+                      <span key={r} className="tag kind">{roleDisplayName(r)} ({r})</span>
+                    ))}
+                  </div>
+                );
+              }
+            },
+            {
+              key: 'perms',
+              header: '生效能力域',
+              render: (u) => {
+                const effectivePerms = Array.isArray(u.effectivePermissions) ? u.effectivePermissions : [];
                 const isCustom = Array.isArray(u.customPermissions);
+                const superProtected = Boolean(u.superAdmin);
+                return (
+                  <div className="sec-perm-pills">
+                    {CAPABILITY_DEFINITIONS.map((def) => {
+                      const granted = superProtected || effectivePerms.includes(def.domain);
+                      const cls = granted ? (def.domain === 'ADMIN_SECURITY' ? 'sec-perm-pill is-admin' : 'sec-perm-pill is-granted') : 'sec-perm-pill';
+                      return (
+                        <span key={def.domain} className={cls} title={`${def.label}：${granted ? '已授权' : '无权'}`}>
+                          {SHORT_PERM_LABEL[def.domain] || def.domain}
+                        </span>
+                      );
+                    })}
+                    {isCustom && !superProtected && <span className="tag warn" title="已启用用户级自定义权限覆写">特批</span>}
+                  </div>
+                );
+              }
+            },
+            {
+              key: 'status',
+              header: '状态',
+              render: (u) => <span className={`tag ${u.enabled ? 'ok' : 'err'}`}>{u.enabled ? '启用中' : '已禁用'}</span>
+            },
+            {
+              key: 'ver',
+              header: '版本 / 最近登录',
+              render: (u) => (
+                <>
+                  <div className="num" style={{ fontSize: 12 }}>v{u.tokenVersion}</div>
+                  <div className="muted num" style={{ fontSize: 11 }}>{formatTs(u.lastLoginAt)}</div>
+                </>
+              )
+            },
+            {
+              key: 'actions',
+              header: '治理操作',
+              render: (u) => {
                 const superProtected = Boolean(u.superAdmin);
                 const isSelf = Boolean(currentUsername && currentUsername === u.username);
                 const blockedForNonSuper = superProtected && !callerIsSuperAdmin;
-
                 return (
-                  <tr key={u.username}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <CodeBadge>{u.username}</CodeBadge>
-                        {superProtected && <span className="sec-super-badge">超级管理员</span>}
-                        {u.mustChangePassword && <span className="tag warn">待改密</span>}
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{u.displayName}</div>
-                      {(u.department || u.phone) && (
-                        <div className="muted" style={{ fontSize: 11 }}>
-                          {[u.department, u.phone].filter(Boolean).join(' · ')}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <div className="sec-role-pills">
-                        {roles.map((r) => (
-                          <span key={r} className="tag kind">
-                            {roleDisplayName(r)} ({r})
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="sec-perm-pills">
-                        {CAPABILITY_DEFINITIONS.map((def) => {
-                          const granted = superProtected || effectivePerms.includes(def.domain);
-                          const cls = granted
-                            ? def.domain === 'ADMIN_SECURITY'
-                              ? 'sec-perm-pill is-admin'
-                              : 'sec-perm-pill is-granted'
-                            : 'sec-perm-pill';
-                          return (
-                            <span
-                              key={def.domain}
-                              className={cls}
-                              title={`${def.label}：${granted ? '已授权' : '无权'}`}
-                            >
-                              {SHORT_PERM_LABEL[def.domain] || def.domain}
-                            </span>
-                          );
-                        })}
-                        {isCustom && !superProtected && (
-                          <span className="tag warn" title="已启用用户级自定义权限覆写">
-                            特批
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`tag ${u.enabled ? 'ok' : 'err'}`}>
-                        {u.enabled ? '启用中' : '已禁用'}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="num" style={{ fontSize: 12 }}>v{u.tokenVersion}</div>
-                      <div className="muted num" style={{ fontSize: 11 }}>
-                        {formatTs(u.lastLoginAt)}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="sec-table-actions">
-                        <button
-                          type="button"
-                          className="btn sm"
-                          disabled={blockedForNonSuper}
-                          title={blockedForNonSuper ? '仅超级管理员可配置超管权限' : '配置多角色与细粒度权限'}
-                          onClick={() => setPermTarget(u)}
-                        >
-                          权限配置
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm"
-                          disabled={blockedForNonSuper}
-                          onClick={() => setEditTarget(u)}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm"
-                          disabled={blockedForNonSuper}
-                          onClick={() => setResetTarget(u)}
-                        >
-                          重置密码
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm"
-                          disabled={blockedForNonSuper}
-                          title="递增令牌版本，立即使该账号所有在线会话失效"
-                          onClick={() => setConfirmAction({ kind: 'force-logout', user: u })}
-                        >
-                          强制下线
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm"
-                          disabled={superProtected}
-                          title={superProtected ? '超级管理员账号受系统保护，不可禁用' : u.enabled ? '禁用账号' : '启用账号'}
-                          onClick={() =>
-                            setConfirmAction({
-                              kind: 'toggle-status',
-                              user: u,
-                              nextEnabled: !u.enabled
-                            })
-                          }
-                        >
-                          {u.enabled ? '禁用' : '启用'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm mp-btn-danger"
-                          disabled={superProtected || isSelf}
-                          title={
-                            superProtected
-                              ? '超级管理员不可删除'
-                              : isSelf
-                              ? '不能删除当前正在登录的本人账号'
-                              : '永久删除该操作员账号'
-                          }
-                          onClick={() => setConfirmAction({ kind: 'delete', user: u })}
-                        >
-                          删除
-                        </button>
-                        <a
-                          className="btn sm"
-                          href={`#/audit-logs?actor=${encodeURIComponent(u.username)}`}
-                          title={`查看 ${u.username} 的操作审计流水`}
-                        >
-                          审计流水
-                        </a>
-                      </div>
-                    </td>
-                  </tr>
+                  <div className="sec-table-actions">
+                    <button type="button" className="btn sm" disabled={blockedForNonSuper} title={blockedForNonSuper ? '仅超级管理员可配置超管权限' : '配置多角色与细粒度权限'} onClick={() => setPermTarget(u)}>权限配置</button>
+                    <button type="button" className="btn sm" disabled={blockedForNonSuper} onClick={() => setEditTarget(u)}>编辑</button>
+                    <button type="button" className="btn sm" disabled={blockedForNonSuper} onClick={() => setResetTarget(u)}>重置密码</button>
+                    <button type="button" className="btn sm" disabled={blockedForNonSuper} title="递增令牌版本，立即使该账号所有在线会话失效" onClick={() => setConfirmAction({ kind: 'force-logout', user: u })}>强制下线</button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={superProtected}
+                      title={superProtected ? '超级管理员账号受系统保护，不可禁用' : u.enabled ? '禁用账号' : '启用账号'}
+                      onClick={() => setConfirmAction({ kind: 'toggle-status', user: u, nextEnabled: !u.enabled })}
+                    >
+                      {u.enabled ? '禁用' : '启用'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm mp-btn-danger"
+                      disabled={superProtected || isSelf}
+                      title={superProtected ? '超级管理员不可删除' : isSelf ? '不能删除当前正在登录的本人账号' : '永久删除该操作员账号'}
+                      onClick={() => setConfirmAction({ kind: 'delete', user: u })}
+                    >
+                      删除
+                    </button>
+                    <a className="btn sm" href={`#/audit-logs?actor=${encodeURIComponent(u.username)}`} title={`查看 ${u.username} 的操作审计流水`}>审计流水</a>
+                  </div>
                 );
-              })}
-            </tbody>
-          </table>
-        </div>
+              }
+            }
+          ]}
+        />
       )}
 
       <CreateUserModal

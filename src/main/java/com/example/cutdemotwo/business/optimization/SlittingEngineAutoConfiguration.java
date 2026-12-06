@@ -11,6 +11,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 
 import com.example.cutdemotwo.algorithm.api.SlittingRangeProbe;
+import org.springframework.core.env.Environment;
+import java.util.List;
 import java.util.ServiceLoader;
 
 /**
@@ -49,22 +51,51 @@ public class SlittingEngineAutoConfiguration {
 
     @Bean
     public ApplicationRunner slittingWorkerPrewarmer(
-            ISlittingSolverEngine linearSlittingSolverEngine,
+            List<ISlittingSolverEngine> slittingEngines,
             @Autowired(required = false) NestingSolver nestingSolver,
             @Value("${cutdemo.slitting.prewarm:true}") boolean prewarm,
             @Value("${cutkernel.daemon.prewarm:true}") boolean nativePrewarm) {
         return args -> {
             if (prewarm) {
-                linearSlittingSolverEngine.warmUpAsync();
+                for (ISlittingSolverEngine engine : slittingEngines) {
+                    engine.warmUpAsync();
+                }
             }
             if (nativePrewarm && nestingSolver != null) {
                 nestingSolver.warmUpAsync();
+            }
+            if (prewarm || nativePrewarm) {
+                startCapabilitiesWarmup(slittingEngines, nestingSolver);
             }
         };
     }
 
     @Bean(destroyMethod = "close")
-    public ISlittingSolverEngine highsSlittingSolverEngine() {
-        return loadProvider().createHighsEngine(null);
+    public ISlittingSolverEngine highsSlittingSolverEngine(Environment env) {
+        ISlittingSolverEngine engine = loadProvider().createHighsEngine(null);
+        boolean prewarm = env == null || env.getProperty("cutdemo.slitting.prewarm", Boolean.class, true);
+        if (prewarm) {
+            startCapabilitiesWarmup(List.of(engine), null);
+        }
+        return engine;
+    }
+
+    private static void startCapabilitiesWarmup(List<ISlittingSolverEngine> slittingEngines, NestingSolver nestingSolver) {
+        Thread capWarmup = new Thread(() -> {
+            for (ISlittingSolverEngine engine : slittingEngines) {
+                try {
+                    engine.isAvailable();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            if (nestingSolver != null) {
+                try {
+                    nestingSolver.capabilities();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }, "solver-capabilities-warmup");
+        capWarmup.setDaemon(true);
+        capWarmup.start();
     }
 }

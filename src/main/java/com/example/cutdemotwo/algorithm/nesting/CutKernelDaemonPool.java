@@ -844,6 +844,9 @@ public class CutKernelDaemonPool implements AutoCloseable {
         if (rawJson == null || rawJson.isEmpty()) {
             return "{}";
         }
+        if (rawJson.indexOf('\n') < 0 && rawJson.indexOf('\r') < 0) {
+            return rawJson;
+        }
         StringBuilder sb = new StringBuilder(rawJson.length());
         for (int i = 0; i < rawJson.length(); i++) {
             char ch = rawJson.charAt(i);

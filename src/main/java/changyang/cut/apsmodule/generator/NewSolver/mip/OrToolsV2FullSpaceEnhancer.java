@@ -226,9 +226,22 @@ public final class OrToolsV2FullSpaceEnhancer {
         boolean l1Proven = overTierOptimal && ((l1.proven() && bestRolls == l1.rollsLowerBound()) || l1MipExactProven);
         int rollsLb = l1Proven ? bestRolls : (l1.proven() ? l1.rollsLowerBound() : 0);
         String lpBackend = l1.proven() ? l1.backend() : "NONE";
+        int maxDistinctPerPattern = Math.max(1,
+                params.getMaxDistinctWidths() > 0 ? params.getMaxDistinctWidths() : space.widthCount());
+        int l2CardinalityLowerBound = Math.max(1,
+                (space.widthCount() + maxDistinctPerPattern - 1) / maxDistinctPerPattern);
+        boolean provenOptimalAlready = l1Proven && actualOver == 0 && best.size() <= l2CardinalityLowerBound;
 
         // 2. 通道 A：中小规模 |P| <= 2,000 直达全局绝对最优与数学证明
         if (space.patternCount() <= SmallPoolExactCardinalityProver.MAX_SMALL_POOL_SIZE) {
+            if (provenOptimalAlready) {
+                long elapsed = System.currentTimeMillis() - startedAt;
+                String backendTag = "NONE".equals(lpBackend) ? "SCIP" : lpBackend + "+SCIP";
+                return new EnhancementOutcome(
+                        best, improved,
+                        new SolveDiagnostics(rollsLb, true, best.size(), true,
+                                "SMALL_EXACT", backendTag, space.patternCount(), true, elapsed));
+            }
             long smallBudget = Math.max(2_000L, deadlineMs - System.currentTimeMillis());
             SmallPoolExactCardinalityProver.ExactCardinalityResult exact =
                     SmallPoolExactCardinalityProver.solveAndProve(
@@ -256,6 +269,13 @@ public final class OrToolsV2FullSpaceEnhancer {
         }
 
         // 3. 通道 B：中大规模 |P| in (2000, maxFullPatterns] — Full-Space IR-L1 + SCIP 强化 Stage4 + 残差归并
+        if (provenOptimalAlready) {
+            long elapsed = System.currentTimeMillis() - startedAt;
+            return new EnhancementOutcome(
+                    best, improved,
+                    new SolveDiagnostics(rollsLb, true, best.size(), true,
+                            "FULL_SPACE_IR_L1", lpBackend + "+SCIP", space.patternCount(), true, elapsed));
+        }
         long remMs = deadlineMs - System.currentTimeMillis();
         if (remMs < 2_200L) {
             long elapsed = System.currentTimeMillis() - startedAt;
@@ -307,10 +327,12 @@ public final class OrToolsV2FullSpaceEnhancer {
             }
         }
 
+        boolean pass1AOptimalStop = l1Proven && actualOver == 0 && best.size() <= l2CardinalityLowerBound;
+
         // Pass 1B（保底融合压组）：仅当 Pass 1A 未改进（例如纯 IR-L1 池整数不可行或持平）时启用，
         // 将基线列与骨架列合并做确定性节点压组，确保 100% 有解且零劣化。
         long remForPass1B = deadlineMs - System.currentTimeMillis();
-        if (!pass1AImproved && remForPass1B >= 2_500L) {
+        if (!pass1AImproved && !pass1AOptimalStop && remForPass1B >= 2_500L) {
             List<PatternCandidate> fallbackPool = skeletonPool.size() > best.size() ? skeletonPool : elitePool;
             long pass1BMipBudget = Math.min(15_000L, Math.max(2_000L, remForPass1B * 65 / 100));
             if (fallbackPool.size() > best.size()) {
@@ -336,7 +358,8 @@ public final class OrToolsV2FullSpaceEnhancer {
 
         // Pass 3：基于最新解做定向残差归并（从全量紧凑空间吸纳残差可行替换列，收尾压组）
         long remForResidual = deadlineMs - System.currentTimeMillis();
-        if (remForResidual >= 1_500L && best.size() >= 14) {
+        boolean postPass1Optimal = l1Proven && actualOver == 0 && best.size() <= l2CardinalityLowerBound;
+        if (!postPass1Optimal && remForResidual >= 1_500L && best.size() >= 14) {
             Map<PatternCandidate, Integer> afterResidual = runFullSpaceResidualPolish(
                     params, space, best, demands, effectiveAllowOver,
                     actualOver, bestRolls, bestWaste, l1Proven, Math.min(remForResidual, 3_500L));

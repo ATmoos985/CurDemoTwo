@@ -542,3 +542,81 @@ test('超大文件体检覆盖 integrations/mcp/src/*.mjs 模块', () => {
     }
   );
 });
+
+test('边界回归：1000 vs 1001 行精确阈值与 WorkbenchBoardCanvas 通过 @/ 别名越界引用 store/pages', () => {
+  const exact1000 = Array.from({ length: 1000 }, (_, i) => `export const ok${i} = ${i};`).join('\n');
+  const over1001 = Array.from({ length: 1001 }, (_, i) => `export const bad${i} = ${i};`).join('\n');
+  withTempFixture(
+    {
+      'frontend/tsconfig.json': JSON.stringify({
+        compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'] } }
+      }),
+      'frontend/src/store/useStudioStore.ts': 'export const useStudioStore = () => ({});\n',
+      'frontend/src/pages/DemoPage.tsx': 'export const helper = () => 1;\n',
+      'frontend/src/lib/exact1000.ts': exact1000,
+      'frontend/src/lib/over1001.ts': over1001,
+      'frontend/src/components/WorkbenchBoardCanvas.tsx': [
+        'import { useStudioStore } from "@/store/useStudioStore";',
+        'import { helper } from "@/pages/DemoPage";',
+        'export const Canvas = () => [useStudioStore, helper];'
+      ].join('\n')
+    },
+    (tmpDir) => {
+      const report = auditRepository(tmpDir);
+      assert.deepEqual(
+        report.hotspots.largeFiles.map((f) => ({ file: f.file, lines: f.lines })),
+        [{ file: 'frontend/src/lib/over1001.ts', lines: 1001 }]
+      );
+      assert.equal(report.summary.canvasBoundaryPassed, false);
+      assert.equal(report.hotspots.canvasBoundary.importsStore, true);
+      assert.equal(report.hotspots.canvasBoundary.importsPages, true);
+      assert.deepEqual(
+        report.hotspots.canvasBoundary.violations.map((v) => ({ line: v.line, rule: v.rule })),
+        [
+          { line: 1, rule: 'canvas-no-store-import' },
+          { line: 2, rule: 'canvas-no-pages-import' }
+        ]
+      );
+    }
+  );
+});
+
+test('边界回归：WorkbenchBoardCanvas 动态 import store/pages 与 window/globalThis/self.fetch 绕过拦截', () => {
+  withTempFixture(
+    {
+      'frontend/tsconfig.json': JSON.stringify({
+        compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'] } }
+      }),
+      'frontend/src/store/useStudioStore.ts': 'export const useStudioStore = () => ({});\n',
+      'frontend/src/pages/DemoPage.tsx': 'export const helper = () => 1;\n',
+      'frontend/src/components/WorkbenchBoardCanvas.tsx': [
+        'export async function sneaky() {',
+        '  // window.fetch("ignored")',
+        '  const s = await import("@/store/useStudioStore");',
+        '  const p = await import("../pages/DemoPage");',
+        '  await window.fetch("https://example.invalid");',
+        '  await globalThis.fetch("https://example.invalid");',
+        '  await self.fetch("https://example.invalid");',
+        '  return [s, p];',
+        '}'
+      ].join('\n')
+    },
+    (tmpDir) => {
+      const report = auditRepository(tmpDir);
+      assert.equal(report.summary.canvasBoundaryPassed, false);
+      assert.equal(report.hotspots.canvasBoundary.importsStore, true);
+      assert.equal(report.hotspots.canvasBoundary.importsPages, true);
+      assert.equal(report.hotspots.canvasBoundary.callsApi, true);
+      assert.deepEqual(
+        report.hotspots.canvasBoundary.violations.map((v) => ({ line: v.line, rule: v.rule })),
+        [
+          { line: 3, rule: 'canvas-no-store-import' },
+          { line: 4, rule: 'canvas-no-pages-import' },
+          { line: 5, rule: 'canvas-no-direct-network' },
+          { line: 6, rule: 'canvas-no-direct-network' },
+          { line: 7, rule: 'canvas-no-direct-network' }
+        ]
+      );
+    }
+  );
+});

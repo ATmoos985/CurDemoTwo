@@ -19,12 +19,14 @@ import {
   receiptSummary
 } from '../lib/model/quality.js';
 import { SegmentedControl, SegmentedOption } from '../components/ui/MagpiePrimitives';
+import { SearchInput } from '../components/ui/PagePrimitives';
 import { OperationFeedbackCard } from '../components/OperationFeedbackCard';
 import { RoleReadOnlyBanner } from '../components/RoleGuardedAction';
 import { useDemandPoolStore } from '../store/selectors';
 import type { DemandFamilySummary } from '../store/studioTypes';
 import { AuthSession, LOCAL_FALLBACK_SESSION, idempotentJsonPost } from '../utils/authClient';
 import { downloadProductionSummary, formatExportError } from '../utils/exportApiClient';
+import { pulseLocateElement } from '../utils/domHooks';
 import {
   NormalizedReconciliationReportRow,
   buildLedgerCsvText,
@@ -143,24 +145,12 @@ export const ReconciliationPage: React.FC<{
     };
   }, []);
 
-  const highlightLocatedRow = (reportId: string) => {
-    window.setTimeout(() => {
-      const container = qualityWrapRef.current;
-      if (!container) return;
-      const badge = container.querySelector<HTMLElement>(`[title="${CSS.escape(reportId)}"]`);
-      const rowEl = badge?.closest('tr') as HTMLElement | null;
-      if (!rowEl) return;
-      rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      rowEl.removeAttribute('data-locate');
-      void rowEl.offsetWidth;
-      rowEl.setAttribute('data-locate', '1');
-      if (locateTimerRef.current !== null) window.clearTimeout(locateTimerRef.current);
-      locateTimerRef.current = window.setTimeout(() => {
-        rowEl.removeAttribute('data-locate');
-        locateTimerRef.current = null;
-      }, 1300);
-    }, 90);
-  };
+  const highlightLocatedRow = (reportId: string) =>
+    pulseLocateElement(
+      () => qualityWrapRef.current?.querySelector<HTMLElement>(`[title="${CSS.escape(reportId)}"]`)?.closest('tr') as HTMLElement | null,
+      locateTimerRef,
+      90
+    );
 
   useEffect(() => {
     const cleanScheme = (initialSchemeId || '').trim();
@@ -536,22 +526,12 @@ export const ReconciliationPage: React.FC<{
             ariaLabel="对账子视图"
           />
 
-          <div className="mp-search-wrap">
-            <span className="mp-search-ico" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="14" height="14">
-                <circle cx="7.2" cy="7.2" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                <path d="m10.8 10.8 2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
-            </span>
-            <input
-              type="search"
-              className="mp-search-input"
-              aria-label={tab === 'quality' ? '搜索报工回执' : '搜索对账流水'}
-              placeholder={tab === 'quality' ? '筛选报工单号、需求族、缸号或母卷/料头号' : '筛选事件类型、对象编号或操作方'}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          <SearchInput
+            ariaLabel={tab === 'quality' ? '搜索报工回执' : '搜索对账流水'}
+            placeholder={tab === 'quality' ? '筛选报工单号、需求族、缸号或母卷/料头号' : '筛选事件类型、对象编号或操作方'}
+            value={search}
+            onChange={setSearch}
+          />
 
           <span className="mp-toolbar-count num">
             显示 {visibleCount} / {totalCount}

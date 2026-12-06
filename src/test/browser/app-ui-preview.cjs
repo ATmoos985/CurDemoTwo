@@ -81,19 +81,24 @@ const LEGACY_REDIRECTS = [
       assert.equal(await page.locator('#nav-sub-analytics').isHidden(), true);
       assert.equal(await page.locator('#nav-sub-governance').isHidden(), false);
 
-      // 点击左上角 CutPlan 徽标（展开态）直达产品全景概览
+      // 点击左上角 CutPlan 徽标（展开态）直达独立产品介绍页（AppPresentationStage，无侧栏 nav）
       await page.locator('.mp-nav-brand').click();
       await page.waitForFunction(() => location.hash === '#/overview');
       await page.getByRole('heading', { name: 'CutPlan 智能排样与下料优化平台', exact: true, level: 1 }).waitFor();
-      assert.equal(await page.locator('.mp-nav-brand').getAttribute('aria-current'), 'page');
+      await page.getByTestId('overview-dashboard-page').waitFor();
+      await page.getByRole('link', { name: '返回工作台', exact: true }).waitFor();
+      assert.equal(await page.locator('nav').count(), 0);
 
-      // 切回工作台并收起侧栏后，再次点击左上角 CutPlan 徽标仍直达产品全景概览
+      // 切回工作台并收起侧栏后，再次点击左上角 CutPlan 徽标仍直达独立产品介绍页，并可通过返回工作台链接回退展开侧栏
       await page.goto(base + '/app/#/workbench');
       await page.getByTestId('topbar-nav-toggle').click();
       await page.locator('.app.nav-collapsed').waitFor();
       await page.locator('.mp-nav-brand').click();
       await page.waitForFunction(() => location.hash === '#/overview');
       await page.getByRole('heading', { name: 'CutPlan 智能排样与下料优化平台', exact: true, level: 1 }).waitFor();
+      await page.getByTestId('overview-dashboard-page').waitFor();
+      await page.getByRole('link', { name: '返回工作台', exact: true }).click();
+      await page.waitForFunction(() => location.hash === '#/workbench');
       await page.getByTestId('topbar-nav-toggle').click();
       assert.deepEqual(errors, []);
     });
@@ -103,7 +108,13 @@ const LEGACY_REDIRECTS = [
         await page.goto(base + '/app/#/' + route);
         await page.getByRole('heading', { name: heading, exact: true, level: 1 }).waitFor();
         assert.deepEqual(errors, []);
-        assert.equal(await page.locator('nav [aria-current="page"]').count(), 1);
+        if (route === 'overview') {
+          await page.getByTestId('overview-dashboard-page').waitFor();
+          await page.getByRole('link', { name: '返回工作台', exact: true }).waitFor();
+          assert.equal(await page.locator('nav').count(), 0);
+        } else {
+          assert.equal(await page.locator('nav [aria-current="page"]').count(), 1);
+        }
       });
     }
 

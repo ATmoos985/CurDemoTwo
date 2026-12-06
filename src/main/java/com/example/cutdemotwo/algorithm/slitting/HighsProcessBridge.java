@@ -65,6 +65,7 @@ final class HighsProcessBridge implements AutoCloseable {
     private static final long KILL_GRACE_MS = 2_000L;
     private static final long WARM_READY_TIMEOUT_MS = 12_000L;
     private static final long WARM_IDLE_TTL_NANOS = TimeUnit.SECONDS.toNanos(120L);
+    static final int INLINE_IPC_LIMIT_BYTES = 8_388_608;
 
     enum BackendMode {
         AUTO("auto"),
@@ -558,70 +559,30 @@ final class HighsProcessBridge implements AutoCloseable {
     }
 
     static List<String> buildPythonCandidates(
-            String explicitPythonPath,
-            String sysPropPath,
-            String envPath,
-            Path baseDir,
-            boolean windowsOs
-    ) {
+            String explicitPythonPath, String sysPropPath, String envPath, Path baseDir, boolean windowsOs) {
         return HighsBackendLocator.buildPythonCandidates(
-                explicitPythonPath,
-                sysPropPath,
-                envPath,
-                baseDir,
-                windowsOs,
-                VENV_WINDOWS_PYTHON_REL,
-                VENV_UNIX_PYTHON_REL
-        );
+                explicitPythonPath, sysPropPath, envPath, baseDir, windowsOs,
+                VENV_WINDOWS_PYTHON_REL, VENV_UNIX_PYTHON_REL);
     }
 
-    /** 构造独立原生 highs 二进制标准命令行（确定性单线程 + 固定随机种子）。 */
     static List<String> buildNativeCommand(
-            Path binary,
-            Path mpsFile,
-            Path solFile,
-            double timeLimitSec,
-            boolean isMip
-    ) {
+            Path binary, Path mpsFile, Path solFile, double timeLimitSec, boolean isMip) {
         return HighsMpsCodec.buildNativeCommand(binary, mpsFile, solFile, timeLimitSec, null);
     }
 
-    /** 构造独立原生 highs 二进制标准命令行（MIP 选项通过 {@code --options_file} 传递）。 */
     static List<String> buildNativeCommand(
-            Path binary,
-            Path mpsFile,
-            Path solFile,
-            double timeLimitSec,
-            Path optionsFile
-    ) {
+            Path binary, Path mpsFile, Path solFile, double timeLimitSec, Path optionsFile) {
         return HighsMpsCodec.buildNativeCommand(binary, mpsFile, solFile, timeLimitSec, optionsFile);
     }
 
-    /** 写出标准 Free MPS 文件（支持连续 LP 与含 INTORG/INTEND + BV/UP 界的 MIP）。 */
     static void writeMps(Path mpsFile, MpsModel model) throws IOException {
         String[] senseCodes = new String[model.numRows()];
-        for (int r = 0; r < model.numRows(); r++) {
-            senseCodes[r] = model.rowSense()[r].code;
-        }
-        HighsMpsCodec.writeMps(
-                mpsFile,
-                model.name(),
-                model.numVars(),
-                model.numRows(),
-                model.obj(),
-                model.lb(),
-                model.ub(),
-                model.integerVar(),
-                senseCodes,
-                model.rhs(),
-                model.colPtr(),
-                model.rowIdx(),
-                model.rowVal(),
-                model.mip()
-        );
+        for (int r = 0; r < model.numRows(); r++) senseCodes[r] = model.rowSense()[r].code;
+        HighsMpsCodec.writeMps(mpsFile, model.name(), model.numVars(), model.numRows(),
+                model.obj(), model.lb(), model.ub(), model.integerVar(), senseCodes,
+                model.rhs(), model.colPtr(), model.rowIdx(), model.rowVal(), model.mip());
     }
 
-    /** 解析 HiGHS {@code --solution_file} 标准解文件。 */
     static NativeSolution parseHighsSolution(String content, int numVars) {
         HighsMpsCodec.ParsedSolution parsed = HighsMpsCodec.parseHighsSolution(content, numVars);
         return new NativeSolution(parsed.status(), parsed.optimal(), parsed.feasible(), parsed.objective(), parsed.values());
@@ -673,13 +634,13 @@ final class HighsProcessBridge implements AutoCloseable {
 
     /** 通过双并发温热常驻 SciPy HiGHS Worker 池完成单个工艺组求解（支持硬超时强杀与动态预算刷新）。 */
     GroupSolveResponse solveGroupViaSciPy(GroupSolveRequest request, long deadlineNanos) {
-        return executeWithWarmWorker(deadlineNanos, "cutdemo-highs-req-", (reqFile, remAfterAcquireMs) -> {
+        return executeWithWarmWorker(deadlineNanos, "cutdemo-highs-req-", remAfterAcquireMs -> {
             long safetyMarginMs = Math.min(2_500L, remAfterAcquireMs / 6);
             double effectiveSec = Math.min(
                     request.timeLimitSec(),
                     Math.max(0.5, (remAfterAcquireMs - safetyMarginMs) / 1000.0));
-            Files.write(reqFile, SlittingInternalJson.writeHighsRequest(request.withTimeLimitSec(effectiveSec)));
-        }, respFile -> SlittingInternalJson.readHighsResponse(Files.readAllBytes(respFile)), "SciPy HiGHS 温热求解失败");
+            return SlittingInternalJson.writeHighsRequest(request.withTimeLimitSec(effectiveSec));
+        }, SlittingInternalJson::readHighsResponse, "SciPy HiGHS 温热求解失败");
     }
 
     /** 通用稀疏 LP / 节点受限 MIP 求解：优先走原生 highs 二进制，否则复用双并发温热 SciPy Worker 池。 */
@@ -695,29 +656,57 @@ final class HighsProcessBridge implements AutoCloseable {
         if (backend != Backend.SCIPY_HIGHS) {
             throw new IllegalStateException("未检测到可用 HiGHS 后端");
         }
-        return executeWithWarmWorker(deadlineNanos, "cutdemo-highs-gen-", (reqFile, remAfterAcquireMs) -> {
+        return executeWithWarmWorker(deadlineNanos, "cutdemo-highs-gen-", remAfterAcquireMs -> {
             double effectiveSec = Math.min(
                     request.timeLimitSec(),
                     Math.max(0.05, remAfterAcquireMs / 1000.0));
-            Files.write(reqFile, SlittingInternalJson.writeGenericHighsRequest(request.withTimeLimitSec(effectiveSec)));
-        }, respFile -> SlittingInternalJson.readGenericHighsResponse(Files.readAllBytes(respFile), request.numVars()), "SciPy HiGHS 通用求解失败");
+            return SlittingInternalJson.writeGenericHighsRequest(request.withTimeLimitSec(effectiveSec));
+        }, respBytes -> SlittingInternalJson.readGenericHighsResponse(respBytes, request.numVars()), "SciPy HiGHS 通用求解失败");
+    }
+
+    /** 同一稀疏矩阵下的多目标 LP 批量求解（单次 IPC 往返 + Python 侧总截止时间检查）。 */
+    List<NativeSolution> solveLpBatch(List<GenericSolveRequest> requests, long deadlineNanos) {
+        if (requests == null || requests.isEmpty()) {
+            return List.of();
+        }
+        if (requests.size() == 1) {
+            return List.of(solveGeneric(requests.get(0), deadlineNanos, false));
+        }
+        Backend backend = detectBackend();
+        if (backend == Backend.NATIVE_HIGHS) {
+            List<NativeSolution> out = new java.util.ArrayList<>(requests.size());
+            for (GenericSolveRequest req : requests) {
+                ComputationCancellation.check();
+                out.add(solveGenericNative(req, deadlineNanos, false));
+            }
+            return out;
+        }
+        if (backend != Backend.SCIPY_HIGHS) {
+            throw new IllegalStateException("未检测到可用 HiGHS 后端");
+        }
+        GenericSolveRequest template = requests.get(0);
+        return executeWithWarmWorker(deadlineNanos, "cutdemo-highs-batch-", remAfterAcquireMs -> {
+            double totalSec = Math.max(0.05, remAfterAcquireMs / 1000.0);
+            return SlittingInternalJson.writeGenericHighsBatchLpRequest(template, requests, totalSec);
+        }, respBytes -> SlittingInternalJson.readGenericHighsBatchLpResponse(respBytes, template.numVars()),
+                "SciPy HiGHS 批量 LP 求解失败");
     }
 
     @FunctionalInterface
-    private interface WarmRequestWriter {
-        void write(Path reqFile, long remAfterAcquireMs) throws IOException;
+    private interface WarmPayloadBuilder {
+        byte[] build(long remAfterAcquireMs) throws IOException;
     }
 
     @FunctionalInterface
-    private interface WarmResponseReader<T> {
-        T read(Path respFile) throws IOException;
+    private interface WarmResponseParser<T> {
+        T parse(byte[] respBytes) throws IOException;
     }
 
     private <T> T executeWithWarmWorker(
             long deadlineNanos,
             String tempPrefix,
-            WarmRequestWriter reqWriter,
-            WarmResponseReader<T> respReader,
+            WarmPayloadBuilder payloadBuilder,
+            WarmResponseParser<T> respParser,
             String failurePrefix
     ) {
         if (closed.get()) {
@@ -747,10 +736,31 @@ final class HighsProcessBridge implements AutoCloseable {
             }
             worker = acquireWarmWorker(pythonCmd, deadlineNanos);
             long remAfterAcquireMs = remainingMillis(deadlineNanos);
+            byte[] reqBytes = payloadBuilder.build(remAfterAcquireMs);
+
+            if (reqBytes.length <= INLINE_IPC_LIMIT_BYTES) {
+                worker.writer.write("INLINE ");
+                worker.writer.write(new String(reqBytes, StandardCharsets.UTF_8));
+                worker.writer.write('\n');
+                worker.writer.flush();
+
+                String ack = awaitLineWithDeadline(worker.reader, deadlineNanos);
+                if (ack != null && ack.startsWith("INLINE_OK ")) {
+                    worker.lastUsedNanos = System.nanoTime();
+                    T result = respParser.parse(ack.substring(10).getBytes(StandardCharsets.UTF_8));
+                    healthy = true;
+                    return result;
+                }
+                if (!"INLINE_TOO_LARGE".equals(ack)) {
+                    String errTail = HighsMpsCodec.readTail(worker.logFile);
+                    throw new IllegalStateException(failurePrefix + " ack=" + ack + ", log=" + errTail);
+                }
+            }
+
             reqDir = Files.createTempDirectory(tempPrefix);
             Path reqFile = reqDir.resolve("request.json");
             Path respFile = reqDir.resolve("response.json");
-            reqWriter.write(reqFile, remAfterAcquireMs);
+            Files.write(reqFile, reqBytes);
 
             worker.writer.write(reqFile.toAbsolutePath() + "\t" + respFile.toAbsolutePath() + "\n");
             worker.writer.flush();
@@ -761,7 +771,7 @@ final class HighsProcessBridge implements AutoCloseable {
                 throw new IllegalStateException(failurePrefix + " ack=" + ack + ", log=" + errTail);
             }
             worker.lastUsedNanos = System.nanoTime();
-            T result = respReader.read(respFile);
+            T result = respParser.parse(Files.readAllBytes(respFile));
             healthy = true;
             return result;
         } catch (IOException error) {

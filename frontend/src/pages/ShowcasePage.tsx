@@ -3,6 +3,7 @@ import '../styles/theme-magpie-showcase.css';
 import '../styles/theme-showcase-benchmark.css';
 import '../styles/theme-magpie-inventory.css';
 import { fmtN } from '../lib/core/util.js';
+import { downloadTextFile } from '../utils/exportApiClient';
 import { OptimizationSession } from '../lib/domain/job-client.js';
 import {
   SHOWCASE_CASES,
@@ -310,14 +311,11 @@ export const ShowcasePage: React.FC<{
 
   const handleDownloadJson = (suffix: string, value: any) => {
     if (!selected || !value) return;
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
+    downloadTextFile(
+      JSON.stringify(value, null, 2),
+      `${selected.id}-${suffix}.json`,
+      'application/json'
     );
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${selected.id}-${suffix}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const smokeCases = useMemo(

@@ -415,6 +415,85 @@ test('维度 B 反例：漏写 OpenAPI v2 接口、路径参数名漂移、未�
       assert.ok(report.violations.some((v) => v.rule === 'infra-endpoint-missing-in-openapi'));
     }
   );
+
+  // 4. OpenAPI Schema 缺口、悬空 $ref、v2 JSON 响应缺少 schema、AuthSecurityFilter 遗漏写路径域前缀 -> 全拦截
+  withTempFixture(
+    createHealthyFixtureFiles({
+      'src/main/resources/static/api-v2/openapi.json': JSON.stringify({
+        openapi: '3.1.0',
+        paths: {
+          '/api/health': { get: { summary: 'health' } },
+          '/api/v2/capabilities': {
+            get: {
+              responses: {
+                '200': {
+                  content: {
+                    'application/json': { schema: { $ref: '#/components/schemas/MissingSchema' } }
+                  }
+                }
+              }
+            }
+          },
+          '/api/v2/orders/{orderId}/items': {
+            post: {
+              responses: {
+                '200': {
+                  content: {
+                    'application/json': { description: 'missing schema' }
+                  }
+                }
+              }
+            }
+          },
+          '/api/v2/optimization-jobs/{jobId}/events': { get: { summary: 'events' } }
+        },
+        components: {
+          schemas: {
+            EmptyObj: { type: 'object' }
+          }
+        }
+      }, null, 2),
+      'src/main/java/com/example/cutdemotwo/config/AuthSecurityFilter.java': `
+        package com.example.cutdemotwo.config;
+        public class AuthSecurityFilter {
+          static boolean ok(String path) { return path.startsWith("/api/v2/capabilities"); }
+        }
+      `
+    }),
+    (tmpDir) => {
+      const report = auditWorkflowClosure(tmpDir);
+      assert.equal(report.summary.passed, false);
+      const rules = new Set(report.violations.map((v) => v.rule));
+      assert.ok(rules.has('openapi-incomplete-schema'));
+      assert.ok(rules.has('openapi-broken-schema-ref'));
+      assert.ok(rules.has('openapi-missing-response-schema'));
+      assert.ok(rules.has('auth-filter-uncovered-v2-write-route'));
+    }
+  );
+
+  // 5. AuthSecurityFilter 子串前缀碰撞（orders-legacy）与只读 if (read) 分支掩盖 -> 均须精准拦截
+  withTempFixture(
+    createHealthyFixtureFiles({
+      'src/main/java/com/example/cutdemotwo/config/AuthSecurityFilter.java': `
+        package com.example.cutdemotwo.config;
+        public class AuthSecurityFilter {
+          static String resolveAgentRequiredScope(boolean read, String path) {
+            if (read) {
+              if (path.startsWith("/api/v2/orders/")) return "READ";
+              return null;
+            }
+            if (path.equals("/api/v2/orders-legacy")) return "WRITE";
+            return null;
+          }
+        }
+      `
+    }),
+    (tmpDir) => {
+      const report = auditWorkflowClosure(tmpDir);
+      assert.equal(report.summary.passed, false);
+      assert.ok(report.violations.some((v) => v.rule === 'auth-filter-uncovered-v2-write-route'));
+    }
+  );
 });
 
 test('维度 C 反例与零误报：新增超千行生产文件、测试文件超千行豁免、循环依赖拦截', () => {
@@ -548,40 +627,104 @@ test('维度 E（可选）正反向：最小沙盒缺失可选目录时优雅跳
     assert.equal(report.dimensions.docAndUiHygiene.stylesChecked, false);
   });
 
-  // 2. 合规 AGENTS.md + tokens.css + 无 backdrop-filter 的 CSS -> 通过
+  // 2. 合规 AGENTS.md (<=1500B) + docs/logs 0 .md + tokens.css + 无 backdrop-filter 的 CSS -> 通过
   withTempFixture(
     createHealthyFixtureFiles({
       'AGENTS.md': '# Minimal\n- Keep boundaries.\n',
-      'docs/logs/2026-12-01_sample.md': '# log\n',
+      'docs/logs/assets/preview.webp': 'binary-placeholder',
       'frontend/src/styles/tokens.css': ':root { --cp-bg: #fff; --cp-surface: #fff; --cp-ink: #111; --cp-accent: #0284c7; }\n',
       'frontend/src/styles/clean.css': '.card { backdrop-filter: none; }\n'
     }),
     (tmpDir) => {
-      const report = auditWorkflowClosure(tmpDir, { agentsMdMaxBytes: 2500, docsLogsMaxCount: 1 });
+      const report = auditWorkflowClosure(tmpDir);
       assert.equal(report.summary.passed, true, JSON.stringify(report.violations));
       assert.equal(report.dimensions.docAndUiHygiene.agentsMdChecked, true);
       assert.equal(report.dimensions.docAndUiHygiene.docsLogsChecked, true);
+      assert.equal(report.dimensions.docAndUiHygiene.docsLogsCount, 0);
       assert.equal(report.dimensions.docAndUiHygiene.stylesChecked, true);
     }
   );
 
-  // 3. 负向：AGENTS.md 超限、docs/logs 超限、tokens.css 缺变量、CSS 含 backdrop-filter: blur(...) -> 全拦截
+  // 3. 负向：AGENTS.md >1500B、docs/logs 存在 .md (>0)、tokens.css 缺变量、CSS 含 backdrop-filter: blur(...) -> 全拦截
   withTempFixture(
     createHealthyFixtureFiles({
-      'AGENTS.md': 'x'.repeat(2600),
+      'AGENTS.md': 'x'.repeat(1600),
       'docs/logs/a.md': '1',
-      'docs/logs/b.md': '2',
       'frontend/src/styles/tokens.css': ':root { --cp-bg: #fff; }\n',
       'frontend/src/styles/bad.css': '.glass { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }\n'
     }),
     (tmpDir) => {
-      const report = auditWorkflowClosure(tmpDir, { agentsMdMaxBytes: 2500, docsLogsMaxCount: 1 });
+      const report = auditWorkflowClosure(tmpDir);
       assert.equal(report.summary.passed, false);
       const rules = new Set(report.violations.map((v) => v.rule));
       assert.ok(rules.has('agents-md-size-exceeded'));
       assert.ok(rules.has('unauthorized-docs-logs-growth'));
       assert.ok(rules.has('tokens-css-missing-required-token'));
       assert.ok(rules.has('css-backdrop-filter-forbidden'));
+    }
+  );
+});
+
+test('边界回归：AGENTS.md UTF-8 字节精确边界(1500 vs 1501/多字节)、嵌套 docs/logs/*.md、注释伪装 AuthFilter 与 requestBody 断链 $ref', () => {
+  // 1. 恰好 1500 字节 (500 个 3 字节中文字符) 通过；1501 字节 / 501 中文字符 (1503 B) 均拦截
+  withTempFixture(
+    createHealthyFixtureFiles({
+      'AGENTS.md': '中'.repeat(500)
+    }),
+    (tmpDir) => {
+      const report = auditWorkflowClosure(tmpDir);
+      assert.equal(report.summary.passed, true, JSON.stringify(report.violations));
+      assert.equal(report.dimensions.docAndUiHygiene.agentsMdBytes, 1500);
+    }
+  );
+
+  withTempFixture(
+    createHealthyFixtureFiles({
+      'AGENTS.md': '中'.repeat(501),
+      'docs/logs/nested/2026-12-06.md': '# recreated nested log\n',
+      'src/main/resources/static/api-v2/openapi.json': JSON.stringify({
+        openapi: '3.1.0',
+        paths: {
+          '/api/health': { get: { summary: 'health' } },
+          '/api/v2/capabilities': { get: { summary: 'caps' } },
+          '/api/v2/orders/{orderId}/items': {
+            post: {
+              requestBody: {
+                content: {
+                  'application/json': { schema: { $ref: '#/components/schemas/MissingReq' } }
+                }
+              },
+              responses: {
+                '200': { content: { 'application/json': { schema: { $ref: '#/components/schemas/OkResp' } } } }
+              }
+            }
+          },
+          '/api/v2/optimization-jobs/{jobId}/events': { get: { summary: 'events' } }
+        },
+        components: {
+          schemas: {
+            OkResp: { type: 'object', properties: { ok: { type: 'boolean' } } }
+          }
+        }
+      }, null, 2),
+      'src/main/java/com/example/cutdemotwo/config/AuthSecurityFilter.java': `
+        package com.example.cutdemotwo.config;
+        public class AuthSecurityFilter {
+          // 注释里的 "/api/v2/orders" 不得豁免写路由鉴权检查
+          static boolean ok(String path) { return path.startsWith("/api/v2/capabilities"); }
+        }
+      `
+    }),
+    (tmpDir) => {
+      const report = auditWorkflowClosure(tmpDir);
+      assert.equal(report.summary.passed, false);
+      assert.equal(report.dimensions.docAndUiHygiene.agentsMdBytes, 1503);
+      assert.equal(report.dimensions.docAndUiHygiene.docsLogsCount, 1);
+      const rules = new Set(report.violations.map((v) => v.rule));
+      assert.ok(rules.has('agents-md-size-exceeded'));
+      assert.ok(rules.has('unauthorized-docs-logs-growth'));
+      assert.ok(rules.has('openapi-broken-schema-ref'));
+      assert.ok(rules.has('auth-filter-uncovered-v2-write-route'));
     }
   );
 });

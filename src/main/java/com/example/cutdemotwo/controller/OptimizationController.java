@@ -1,13 +1,12 @@
 package com.example.cutdemotwo.controller;
 
 import com.example.cutdemotwo.business.optimization.OptimizationService;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.jobs.*;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-import tools.jackson.databind.*;
-import tools.jackson.databind.json.JsonMapper;
 import java.io.*;
 import java.net.URI;
 import java.util.*;
@@ -16,10 +15,6 @@ import java.util.*;
 @RequestMapping("/api/v2")
 public class OptimizationController {
     private final OptimizationService jobs;
-    private final JsonMapper json = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
-            DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-            .enable(tools.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT).disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
 
     public OptimizationController(OptimizationService jobs) { this.jobs = jobs; }
 
@@ -57,9 +52,10 @@ public class OptimizationController {
 
     private OptimizationRequest decode(InputStream input) {
         try {
-            byte[] bytes = input.readNBytes(262145);
-            if (bytes.length > 262144) throw new OptimizationService.Failure("PAYLOAD_TOO_LARGE", "请求正文最多 262144 字节", 413, false);
-            return json.readValue(bytes, OptimizationRequest.class);
+            byte[] bytes = ControllerSupport.readBoundedBytes(input, 262144, "");
+            return JsonMapperSupport.STRICT_API.readValue(bytes, OptimizationRequest.class);
+        } catch (IllegalArgumentException tooLarge) {
+            throw new OptimizationService.Failure("PAYLOAD_TOO_LARGE", "请求正文最多 262144 字节", 413, false);
         } catch (OptimizationService.Failure error) {
             throw error;
         } catch (IOException | RuntimeException error) {

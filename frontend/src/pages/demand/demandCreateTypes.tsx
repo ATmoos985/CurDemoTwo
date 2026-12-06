@@ -15,11 +15,6 @@ export function canWriteDemandPlan(auth?: AuthSession): boolean {
   return canPerformAction(auth, 'PLAN_WRITE');
 }
 
-/** 返回当前会话的角色中文显示名称（供只读权限提示条展示） */
-export function formatDemandRoleLabel(auth?: AuthSession): string {
-  return auth?.role ? roleDisplayName(auth.role) : '访客';
-}
-
 export const DIMENSION_HINTS: Record<DimensionKey, string> = {
   RECT_2D: '适合窗帘、板材、标准矩形料件，按长×宽自动紧密排入卷材或板材。',
   CONTOUR_2D: '适合服装衣片、不规则轮廓件，支持 DXF 轮廓与内孔自动避让排样。',

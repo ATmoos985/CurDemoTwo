@@ -159,8 +159,15 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
             else if (d == 180) has180 = true;
         }
     const bool alt0180 = (!has90or270 && has180);
+    int noImprove = 0;
+    const int maxNoImprove = (!ctx.isStripMode && ctx.totalRequested <= 20) ? 12 : (ctx.isStripMode ? 40 : 24);
+    int64_t bestObservedLen = bestSol.usedLength64;
     for (int iter = 0; !ctx.shouldStopAt(deadline); ++iter) {
         syncSharedBest(sharedBest, bestSol);
+        if (bestSol.usedLength64 < bestObservedLen) {
+            bestObservedLen = bestSol.usedLength64;
+            noImprove = 0;
+        }
         if (bestSol.usedLength64 < curLen && iter % 8 == 0) {
             curSeq = extractSeq(bestSol);
             curLen = bestSol.usedLength64;
@@ -277,10 +284,14 @@ bool stripOrderIls(const PreparedContext& ctx, NfpCache& nfp, SolutionState& bes
         if (better && validateSolutionExact(ctx, s.placements)) {
             bestSol = std::move(s);
             improved = true;
+            noImprove = 0;
+            bestObservedLen = bestSol.usedLength64;
             curSeq = extractSeq(bestSol);
             curLen = bestSol.usedLength64;
             if (!laserActive) publishSharedBest(sharedBest, bestSol);
             reportIrregularProgress(ctx, bestSol);
+        } else if (++noImprove >= maxNoImprove) {
+            break;
         }
     }
     return improved;

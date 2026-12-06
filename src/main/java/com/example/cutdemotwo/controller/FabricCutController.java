@@ -2,6 +2,7 @@ package com.example.cutdemotwo.controller;
 
 import com.example.cutdemotwo.algorithm.api.ISlittingSolverEngine;
 import com.example.cutdemotwo.business.model.QualityDisposition;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -16,23 +17,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api")
 public class FabricCutController {
-    private final tools.jackson.databind.json.JsonMapper reportJson = tools.jackson.databind.json.JsonMapper.builder()
-            .enable(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .disable(tools.jackson.databind.DeserializationFeature.ACCEPT_FLOAT_AS_INT,
-                    tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
-
-    private final tools.jackson.databind.json.JsonMapper qualityJson = tools.jackson.databind.json.JsonMapper.builder()
-            .enable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
-                    tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-                    tools.jackson.databind.DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
-                    tools.jackson.databind.DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
-            .disable(tools.jackson.databind.DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-            .disable(tools.jackson.databind.MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
-
     private final com.example.cutdemotwo.algorithm.api.NestingSolver solverFactory;
     private final com.example.cutdemotwo.business.cutting.RemnantService remnantService;
     private final com.example.cutdemotwo.business.cutting.CuttingWorkflowService workflowService;
     private final List<ISlittingSolverEngine> slittingEngines;
+    private final com.example.cutdemotwo.business.optimization.OptimizationService optimizationService;
 
     @Value("${cutdemo.demo.endpoints-enabled:true}")
     private boolean demoEndpointsEnabled = true;
@@ -40,18 +29,27 @@ public class FabricCutController {
     public FabricCutController(com.example.cutdemotwo.algorithm.api.NestingSolver solverFactory,
                                com.example.cutdemotwo.business.cutting.RemnantService remnantService,
                                com.example.cutdemotwo.business.cutting.CuttingWorkflowService workflowService) {
-        this(solverFactory, remnantService, workflowService, List.of());
+        this(solverFactory, remnantService, workflowService, List.of(), null);
+    }
+
+    public FabricCutController(com.example.cutdemotwo.algorithm.api.NestingSolver solverFactory,
+                               com.example.cutdemotwo.business.cutting.RemnantService remnantService,
+                               com.example.cutdemotwo.business.cutting.CuttingWorkflowService workflowService,
+                               List<ISlittingSolverEngine> slittingEngines) {
+        this(solverFactory, remnantService, workflowService, slittingEngines, null);
     }
 
     @Autowired
     public FabricCutController(com.example.cutdemotwo.algorithm.api.NestingSolver solverFactory,
                                com.example.cutdemotwo.business.cutting.RemnantService remnantService,
                                com.example.cutdemotwo.business.cutting.CuttingWorkflowService workflowService,
-                               @Autowired(required = false) List<ISlittingSolverEngine> slittingEngines) {
+                               @Autowired(required = false) List<ISlittingSolverEngine> slittingEngines,
+                               @Autowired(required = false) com.example.cutdemotwo.business.optimization.OptimizationService optimizationService) {
         this.solverFactory = solverFactory;
         this.remnantService = remnantService;
         this.workflowService = workflowService;
         this.slittingEngines = slittingEngines == null ? List.of() : List.copyOf(slittingEngines);
+        this.optimizationService = optimizationService;
     }
 
     @GetMapping("/v2/cutting/tasks/{id}")
@@ -75,9 +73,10 @@ public class FabricCutController {
 
     @PostMapping(value = "/v2/cutting/report-confirm", consumes = "application/json")
     public Map<String, Object> confirmCut(@RequestBody String body) {
-        com.example.cutdemotwo.business.model.CutReport report;
-        try { report = reportJson.readValue(body, com.example.cutdemotwo.business.model.CutReport.class); }
-        catch (RuntimeException invalid) { throw new IllegalArgumentException("报工格式无效：裁片编号和件数必须为整数，请核对输入"); }
+        var report = ControllerSupport.decodeString(
+                JsonMapperSupport.STRICT_REPORT, body, com.example.cutdemotwo.business.model.CutReport.class,
+                "报工格式无效：裁片编号和件数必须为整数，请核对输入"
+        );
         return workflowService.confirm(report);
     }
 
@@ -86,9 +85,10 @@ public class FabricCutController {
 
     @PostMapping(value = "/v2/cutting/reports/{id}/quality-dispositions", consumes = "application/json")
     public QualityDisposition disposeQuality(@PathVariable String id, @RequestBody String body) {
-        QualityDisposition.Command command;
-        try { command = qualityJson.readValue(body, QualityDisposition.Command.class); }
-        catch (RuntimeException invalid) { throw new IllegalArgumentException("复检格式无效：请核对完整字段、整数编号及毫米数值；报废的 recovery 填 null"); }
+        QualityDisposition.Command command = ControllerSupport.decodeString(
+                JsonMapperSupport.STRICT_QUALITY, body, QualityDisposition.Command.class,
+                "复检格式无效：请核对完整字段、整数编号及毫米数值；报废的 recovery 填 null"
+        );
         return remnantService.disposeQuality(id, command);
     }
 
@@ -224,7 +224,9 @@ public class FabricCutController {
         boolean storageHealthy = Boolean.TRUE.equals(storage.get("storageHealthy"));
         var capabilities = solverFactory != null ? solverFactory.capabilities() : List.<com.example.cutdemotwo.contracts.nesting.EngineCapabilities>of();
         boolean any2DAvailable = capabilities.stream().anyMatch(com.example.cutdemotwo.contracts.nesting.EngineCapabilities::available);
-        boolean slittingAvailable = slittingEngines.stream().anyMatch(ISlittingSolverEngine::isAvailable);
+        boolean slittingAvailable = optimizationService != null
+                ? optimizationService.isAnySlittingEngineAvailableNonBlocking()
+                : slittingEngines.stream().anyMatch(ISlittingSolverEngine::isAvailable);
 
         map.put("cutkernelGuillotineAvailable", capabilities.stream().anyMatch(e -> "cutkernel-guillotine".equals(e.id()) && e.available()));
         map.put("cutkernelIrregularAvailable", capabilities.stream().anyMatch(e -> "cutkernel-irregular".equals(e.id()) && e.available()));

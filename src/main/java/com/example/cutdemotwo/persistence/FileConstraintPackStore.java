@@ -1,24 +1,18 @@
 package com.example.cutdemotwo.persistence;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.stream.Stream;
 
 /**
  * 文件模式企业自定义契约包持久化存储：
@@ -29,9 +23,6 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
 
     private final Path directory;
     private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
-    private final JsonMapper json = JsonMapper.builder()
-            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .build();
 
     private record StoredCustomPack(
             ConstraintPackDescriptor descriptor,
@@ -51,11 +42,7 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
     }
 
     private Path resolveDirectory() {
-        String tenantId = TenantContext.currentTenantId();
-        if (TenantContext.DEFAULT_TENANT_ID.equals(tenantId)) {
-            return directory;
-        }
-        return directory.resolve("tenants").resolve(tenantId);
+        return FileStoreSupport.resolveTenantDirectory(directory, TenantContext.currentTenantId());
     }
 
     @Override
@@ -63,22 +50,18 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         Path activeDir = resolveDirectory();
         rwLock.readLock().lock();
         try {
-            if (!Files.isDirectory(activeDir)) {
-                return List.of();
-            }
-            List<StoredCustomPack> records = new ArrayList<>();
-            try (Stream<Path> stream = Files.list(activeDir)) {
-                List<Path> files = stream
-                        .filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".json"))
-                        .toList();
-                for (Path file : files) {
-                    StoredCustomPack stored = readRecord(file);
-                    if (stored != null && stored.descriptor() != null) {
-                        records.add(stored);
-                    }
-                }
+            List<Path> files;
+            try {
+                files = FileStoreSupport.listJsonFiles(activeDir);
             } catch (IOException error) {
                 throw new IllegalStateException("读取自定义契约包目录失败", error);
+            }
+            List<StoredCustomPack> records = new ArrayList<>();
+            for (Path file : files) {
+                StoredCustomPack stored = readRecord(file);
+                if (stored != null && stored.descriptor() != null) {
+                    records.add(stored);
+                }
             }
             records.sort(Comparator.comparingLong(StoredCustomPack::updatedAt).reversed()
                     .thenComparing(r -> r.descriptor().packId()));
@@ -127,7 +110,6 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         Path activeDir = resolveDirectory();
         rwLock.writeLock().lock();
         try {
-            Files.createDirectories(activeDir);
             Path target = activeDir.resolve(packId + ".json");
             StoredCustomPack existing = Files.exists(target) ? readRecord(target) : null;
             StoredCustomPack next = new StoredCustomPack(
@@ -137,22 +119,10 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
                     cleanActor,
                     now
             );
-            Path temp = null;
-            try {
-                temp = Files.createTempFile(activeDir, "pack-", ".tmp");
-                Files.write(temp, json.writeValueAsBytes(next));
-                try (FileChannel out = FileChannel.open(temp, StandardOpenOption.WRITE)) {
-                    out.force(true);
-                }
-                replaceAtomically(temp, target);
-            } finally {
-                if (temp != null) {
-                    try {
-                        Files.deleteIfExists(temp);
-                    } catch (IOException ignored) {
-                    }
-                }
-            }
+            FileStoreSupport.writeAtomically(
+                    activeDir, target, "pack-", ".tmp",
+                    JsonMapperSupport.STRICT_PERSISTENCE.writeValueAsBytes(next), true, false, null
+            );
             return normalized;
         } catch (IOException error) {
             throw new IllegalStateException("写入自定义契约包失败: " + packId, error);
@@ -169,8 +139,7 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         Path activeDir = resolveDirectory();
         rwLock.writeLock().lock();
         try {
-            Path target = activeDir.resolve(packId + ".json");
-            return Files.deleteIfExists(target);
+            return Files.deleteIfExists(activeDir.resolve(packId + ".json"));
         } catch (IOException error) {
             throw new IllegalStateException("删除自定义契约包失败: " + packId, error);
         } finally {
@@ -180,7 +149,7 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
 
     private StoredCustomPack readRecord(Path file) {
         try {
-            return json.readValue(file.toFile(), StoredCustomPack.class);
+            return JsonMapperSupport.STRICT_PERSISTENCE.readValue(file.toFile(), StoredCustomPack.class);
         } catch (RuntimeException error) {
             throw new IllegalStateException("解析自定义契约包文件失败: " + file.getFileName(), error);
         }
@@ -190,13 +159,5 @@ public final class FileConstraintPackStore implements ConstraintPackStore {
         return new ConstraintPackDescriptor(
                 d.packId(), d.name(), d.description(), d.supportedModes(), d.pack(), Boolean.FALSE
         );
-    }
-
-    private static void replaceAtomically(Path source, Path target) throws IOException {
-        try {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AccessDeniedException | UnsupportedOperationException error) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-        }
     }
 }

@@ -1,3 +1,4 @@
+import { useWorkbenchRightPanelState } from '../../store/selectors';
 import type { SlittingProbeRequest } from './solverRequestBuilders';
 import React, { RefObject } from 'react';
 import type {
@@ -25,7 +26,13 @@ import {
   SCENARIOS_2D,
   SolverStrategyDef
 } from './workbenchTypes';
-import { openEngineSettings } from './workbenchUtils';
+import {
+  DIRECTION_MODE_LABELS,
+  DIRECTION_MODE_OPTIONS,
+  openEngineSettings,
+  resolveUniformDirectionMode
+} from './workbenchUtils';
+import { SegmentedRadioGroup } from '../../components/ui/PagePrimitives';
 import { WorkbenchConstraintPackBar } from './WorkbenchConstraintPackBar';
 import { CollapseRightIcon } from '../../components/ui/LayoutIcons';
 import { RoleGuardedButton } from '../../components/RoleGuardedAction';
@@ -67,7 +74,7 @@ export interface WorkbenchRightPanelProps {
   activeScheme2D: SavedScheme2D | null;
   activeScheme1D: SlittingSchemeRun | null;
   setActiveScheme2D: (id: string) => void;
-  strategyRuns2D: StrategyJobRun[];
+  strategyRuns2D?: StrategyJobRun[];
   runningSolve: boolean;
   solveElapsedMs: number;
   confirmingScheme: boolean;
@@ -102,7 +109,7 @@ export interface WorkbenchRightPanelProps {
 
   // 1D config
   slitMaterialMode: 'VIRTUAL_ROLL' | 'STOCK_ROLL';
-  slitProfile: SlittingProfile;
+  slitProfile?: SlittingProfile;
   slitWidthMode: SlittingWidthMode;
   slitMotherWidthMm: number;
   slitLeftTrimMm: number;
@@ -110,18 +117,18 @@ export interface WorkbenchRightPanelProps {
   slitMinWidthMm: number;
   slitMaxWidthMm: number;
   getProbeRequest: () => SlittingProbeRequest;
-  slitWidthStepMm: number;
-  slitSoftMinWidthMm: number | null;
-  slitMaxTailRolls: number;
-  slitOverCap: number;
-  slitMaxKnives: number;
-  slitMinBladeSpacingMm: number;
-  slitKerfMm: number;
-  slitForbiddenNarrowEdgeMinMm: number;
-  slitForbiddenNarrowEdgeMaxMm: number;
-  slitBatchRegularizationMode: SlittingBatchRegularizationMode;
-  slitMinRepetitionsPerPattern: number;
-  slitMaxExtraRolls: number;
+  slitWidthStepMm?: number;
+  slitSoftMinWidthMm?: number | null;
+  slitMaxTailRolls?: number;
+  slitOverCap?: number;
+  slitMaxKnives?: number;
+  slitMinBladeSpacingMm?: number;
+  slitKerfMm?: number;
+  slitForbiddenNarrowEdgeMinMm?: number;
+  slitForbiddenNarrowEdgeMaxMm?: number;
+  slitBatchRegularizationMode?: SlittingBatchRegularizationMode;
+  slitMinRepetitionsPerPattern?: number;
+  slitMaxExtraRolls?: number;
   slitOrders: SlittingOrderLine[];
   slitFixedLengthMm: number;
   currentRoll1D: any;
@@ -141,34 +148,37 @@ export interface WorkbenchRightPanelProps {
 
 export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = React.memo(({
   auth, rightPaneRef, collapsed = false, onCollapse, is2D, schemes2D, activeScheme2D, activeScheme1D,
-  setActiveScheme2D, strategyRuns2D, runningSolve, solveElapsedMs, confirmingScheme, validatingLayout,
+  setActiveScheme2D, strategyRuns2D: propStrategyRuns2D, runningSolve, solveElapsedMs, confirmingScheme, validatingLayout,
   lastConfirmSummary, onContinueAfterConfirm, onValidateAndRebuildLayout, onConfirmSelectedScheme2D,
   onConfirmSelectedScheme1D, onQuickExportCam, onExportMultiMaterialCsv, onGenerateMultiMaterialDrafts,
   generatingMultiMaterialDrafts = false, activeDraftBlockedReason = null, onStopSolve, onRunSolve2D,
   onRunSolve1D, canvasMode, multiPreferRemnants = true, multiMaxRemnants = 6,
-  multiCandidateRollCount = 0, multiMaterialSummary = null, scenario2D, setScenario2D, scenario1D,
-  setScenario1D, overviewStats, effectiveRollWidthMm, activeAlgos, slitMaterialMode, slitProfile,
+  multiCandidateRollCount = 0, multiMaterialSummary: propMultiMaterialSummary, scenario2D, setScenario2D, scenario1D,
+  setScenario1D, overviewStats, effectiveRollWidthMm, activeAlgos, slitMaterialMode, slitProfile: propSlitProfile,
   slitWidthMode, slitMotherWidthMm, slitLeftTrimMm, slitRightTrimMm, slitMinWidthMm, slitMaxWidthMm,
-  slitSoftMinWidthMm, slitMaxTailRolls, getProbeRequest,
-  slitWidthStepMm, slitOverCap, slitMaxKnives, slitMinBladeSpacingMm, slitKerfMm,
-  slitForbiddenNarrowEdgeMinMm, slitForbiddenNarrowEdgeMaxMm, slitBatchRegularizationMode,
-  slitMinRepetitionsPerPattern, slitMaxExtraRolls, slitOrders, slitFixedLengthMm, currentRoll1D,
+  slitSoftMinWidthMm: propSlitSoftMinWidthMm, slitMaxTailRolls: propSlitMaxTailRolls, getProbeRequest,
+  slitWidthStepMm: propSlitWidthStepMm, slitOverCap: propSlitOverCap, slitMaxKnives: propSlitMaxKnives, slitMinBladeSpacingMm: propSlitMinBladeSpacingMm, slitKerfMm: propSlitKerfMm,
+  slitForbiddenNarrowEdgeMinMm: propSlitForbiddenNarrowEdgeMinMm, slitForbiddenNarrowEdgeMaxMm: propSlitForbiddenNarrowEdgeMaxMm, slitBatchRegularizationMode: propSlitBatchRegularizationMode,
+  slitMinRepetitionsPerPattern: propSlitMinRepetitionsPerPattern, slitMaxExtraRolls: propSlitMaxExtraRolls, slitOrders, slitFixedLengthMm, currentRoll1D,
   setSlitSpec, settings, updateStudioSettings, activeDemands2D = [], onApplyDirectionMode2D, activeSchemeExecutionSummary, activeTaskId = null
 }) => {
-  const workbenchDirState: DefaultDirectionMode | 'MIXED' = (() => {
-    if (!activeDemands2D.length) return settings.defaultDirectionMode;
-    let first: DefaultDirectionMode | null = null;
-    for (const d of activeDemands2D) {
-      const cur: DefaultDirectionMode = d.allowRotation
-        ? 'ROTATE_90'
-        : d.allowHalfTurn
-        ? 'HALF_180'
-        : 'FIXED';
-      if (first === null) first = cur;
-      else if (first !== cur) return 'MIXED';
-    }
-    return first ?? settings.defaultDirectionMode;
-  })();
+  const rightSlice = useWorkbenchRightPanelState();
+  const strategyRuns2D = propStrategyRuns2D ?? rightSlice.strategyRuns2D;
+  const multiMaterialSummary = propMultiMaterialSummary !== undefined ? propMultiMaterialSummary : rightSlice.multiMaterialSummary;
+  const slitProfile = propSlitProfile ?? rightSlice.slitProfile;
+  const slitWidthStepMm = propSlitWidthStepMm ?? rightSlice.slitWidthStepMm;
+  const slitSoftMinWidthMm = propSlitSoftMinWidthMm !== undefined ? propSlitSoftMinWidthMm : rightSlice.slitSoftMinWidthMm;
+  const slitMaxTailRolls = propSlitMaxTailRolls ?? rightSlice.slitMaxTailRolls;
+  const slitOverCap = propSlitOverCap ?? rightSlice.slitOverCap;
+  const slitMaxKnives = propSlitMaxKnives ?? rightSlice.slitMaxKnives;
+  const slitMinBladeSpacingMm = propSlitMinBladeSpacingMm ?? rightSlice.slitMinBladeSpacingMm;
+  const slitKerfMm = propSlitKerfMm ?? rightSlice.slitKerfMm;
+  const slitForbiddenNarrowEdgeMinMm = propSlitForbiddenNarrowEdgeMinMm ?? rightSlice.slitForbiddenNarrowEdgeMinMm;
+  const slitForbiddenNarrowEdgeMaxMm = propSlitForbiddenNarrowEdgeMaxMm ?? rightSlice.slitForbiddenNarrowEdgeMaxMm;
+  const slitBatchRegularizationMode = propSlitBatchRegularizationMode ?? rightSlice.slitBatchRegularizationMode;
+  const slitMinRepetitionsPerPattern = propSlitMinRepetitionsPerPattern ?? rightSlice.slitMinRepetitionsPerPattern;
+  const slitMaxExtraRolls = propSlitMaxExtraRolls ?? rightSlice.slitMaxExtraRolls;
+  const workbenchDirState = resolveUniformDirectionMode(activeDemands2D, settings.defaultDirectionMode);
 
   const handleSelectWorkbenchDir = (mode: DefaultDirectionMode) => {
     if (onApplyDirectionMode2D) {
@@ -186,39 +196,15 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = React.mem
     <>
       <div className="wb-param-head" style={{ marginTop: topMargin }}>
         <span>裁切方向</span>
-        <span className="wb-param-badge">
-          {workbenchDirState === 'MIXED'
-            ? '按件混排'
-            : workbenchDirState === 'HALF_180'
-            ? '允许 180°'
-            : workbenchDirState === 'ROTATE_90'
-            ? '允许 90°'
-            : '0° 单向'}
-        </span>
+        <span className="wb-param-badge">{DIRECTION_MODE_LABELS[workbenchDirState]}</span>
       </div>
-      <div className="seg" role="radiogroup" aria-label="工作台裁切方向" style={{ width: '100%' }}>
-        {([
-          { value: 'FIXED', label: '0° 单向', tip: '严格保持 0° 经向单向裁切' },
-          { value: 'HALF_180', label: '允许 180°', tip: '允许 0°/180° 经向对倒套裁，禁止 90° 横转' },
-          { value: 'ROTATE_90', label: '允许 90°', tip: '允许 90° 自由旋转寻求更高利用率' }
-        ] as const).map((opt) => {
-          const checked = workbenchDirState === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              title={opt.tip}
-              style={{ flex: 1, justifyContent: 'center' }}
-              className={checked ? 'on' : ''}
-              onClick={() => handleSelectWorkbenchDir(opt.value)}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedRadioGroup
+        ariaLabel="工作台裁切方向"
+        stretch
+        value={workbenchDirState === 'MIXED' ? null : workbenchDirState}
+        options={DIRECTION_MODE_OPTIONS}
+        onChange={handleSelectWorkbenchDir}
+      />
       {workbenchDirState === 'HALF_180' && (
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.4, marginTop: 4 }}>
           矩形 180° 宽高不变（不横转 90°），画布选中按 R 可 180° 掉头；异形自动 0°/180° 互补。
@@ -585,110 +571,58 @@ export const WorkbenchRightPanel: React.FC<WorkbenchRightPanelProps> = React.mem
                   {settings.rectProcessMode === 'ORTHOGONAL' ? '非通切 · 激光/振动刀' : '通切 · 直刀/剪板'}
                 </span>
               </div>
-              <div className="seg" role="radiogroup" aria-label="二维矩形切割工艺" style={{ width: '100%' }}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={settings.rectProcessMode !== 'ORTHOGONAL'}
-                  className={settings.rectProcessMode !== 'ORTHOGONAL' ? 'on' : ''}
-                  style={{ flex: 1, justifyContent: 'center' }}
-                  title="传统通切直刀（GUILLOTINE）：每刀贯通当前子板"
-                  onClick={() => updateStudioSettings({ ...settings, rectProcessMode: 'GUILLOTINE' })}
-                >
-                  直刀通切
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={settings.rectProcessMode === 'ORTHOGONAL'}
-                  className={settings.rectProcessMode === 'ORTHOGONAL' ? 'on' : ''}
-                  style={{ flex: 1, justifyContent: 'center' }}
-                  title="非通切正交（ORTHOGONAL）：允许风车嵌套，适合激光/振动刀，突破通切利用率上限"
-                  onClick={() => updateStudioSettings({ ...settings, rectProcessMode: 'ORTHOGONAL' })}
-                >
-                  非通切正交
-                </button>
-              </div>
+              <SegmentedRadioGroup
+                ariaLabel="二维矩形切割工艺"
+                stretch
+                value={settings.rectProcessMode === 'ORTHOGONAL' ? 'ORTHOGONAL' : 'GUILLOTINE'}
+                options={[
+                  { value: 'GUILLOTINE', label: '直刀通切', title: '传统通切直刀（GUILLOTINE）：每刀贯通当前子板' },
+                  { value: 'ORTHOGONAL', label: '非通切正交', title: '非通切正交（ORTHOGONAL）：允许风车嵌套，适合激光/振动刀，突破通切利用率上限' }
+                ]}
+                onChange={(mode) => updateStudioSettings({ ...settings, rectProcessMode: mode })}
+              />
               {renderDirectionControl(10)}
             </div>
           )
         ) : (
           <div className="wb-param-card">
             <div className="wb-param-head"><span>求解策略</span></div>
-            <div className="seg" role="radiogroup" aria-label="一维求解档位">
-              {(['FAST', 'QUALITY'] as const).map((prof) => {
-                const active = !settings.slitRunBothProfiles && slitProfile === prof;
-                return (
-                  <button
-                    key={prof}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    title={prof === 'FAST' ? '快捷预览：几秒内验证能否搭切与是否需要超产（跳过批量规整）' : '精确优化解：最终生产优化方案（支持深度压车与批量规整）'}
-                    className={active ? 'on' : ''}
-                    onClick={() => {
-                      setSlitSpec({ slitProfile: prof });
-                      if (settings.slitRunBothProfiles) {
-                        updateStudioSettings({ ...settings, slitRunBothProfiles: false, slitProfile: prof });
-                      }
-                    }}
-                  >
-                    {prof === 'FAST' ? '快捷' : '精确'}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={settings.slitRunBothProfiles}
-                title="并行运行快捷预览与精确优化解"
-                className={settings.slitRunBothProfiles ? 'on' : ''}
-                onClick={() => updateStudioSettings({ ...settings, slitRunBothProfiles: true })}
-              >
-                双档
-              </button>
-            </div>
-            <div className="seg" role="radiogroup" aria-label="一维求解引擎">
-              {(['ortools-1d', 'highs-1d'] as const).map((eng) => {
-                const isHighs = eng === 'highs-1d';
-                const active = (settings.slitEngine || 'ortools-1d') === eng;
-                return (
-                  <button
-                    key={eng}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    title={isHighs ? '可选切换：1D2.0 一维分切高精度求解引擎' : '默认主引擎：1D1.0（快捷预览与精确优化）'}
-                    className={active ? 'on' : ''}
-                    onClick={() => updateStudioSettings({ ...settings, slitEngine: eng })}
-                  >
-                    {isHighs ? '1D2.0' : '1D1.0'}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="seg" role="radiogroup" aria-label="一维求解目标">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={scenario1D === 'MIN_CARS'}
-                title="控制超产上限，减少上机换刀车数"
-                className={scenario1D === 'MIN_CARS' ? 'on' : ''}
-                onClick={() => setScenario1D('MIN_CARS')}
-              >
-                最少车数
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={scenario1D === 'MAX_UTIL'}
-                title="适度放宽超产以提升幅宽利用率"
-                className={scenario1D === 'MAX_UTIL' ? 'on' : ''}
-                onClick={() => setScenario1D('MAX_UTIL')}
-              >
-                最高利用
-              </button>
-            </div>
+            <SegmentedRadioGroup
+              ariaLabel="一维求解档位"
+              value={settings.slitRunBothProfiles ? 'BOTH' : slitProfile}
+              options={[
+                { value: 'FAST', label: '快捷', title: '快捷预览：几秒内验证能否搭切与是否需要超产（跳过批量规整）' },
+                { value: 'QUALITY', label: '精确', title: '精确优化解：最终生产优化方案（支持深度压车与批量规整）' },
+                { value: 'BOTH', label: '双档', title: '并行运行快捷预览与精确优化解' }
+              ]}
+              onChange={(v) => {
+                if (v === 'BOTH') updateStudioSettings({ ...settings, slitRunBothProfiles: true });
+                else {
+                  setSlitSpec({ slitProfile: v });
+                  if (settings.slitRunBothProfiles) {
+                    updateStudioSettings({ ...settings, slitRunBothProfiles: false, slitProfile: v });
+                  }
+                }
+              }}
+            />
+            <SegmentedRadioGroup
+              ariaLabel="一维求解引擎"
+              value={settings.slitEngine || 'ortools-1d'}
+              options={[
+                { value: 'ortools-1d', label: '1D1.0', title: '默认主引擎：1D1.0（快捷预览与精确优化）' },
+                { value: 'highs-1d', label: '1D2.0', title: '可选切换：1D2.0 一维分切高精度求解引擎' }
+              ]}
+              onChange={(eng) => updateStudioSettings({ ...settings, slitEngine: eng })}
+            />
+            <SegmentedRadioGroup
+              ariaLabel="一维求解目标"
+              value={scenario1D}
+              options={[
+                { value: 'MIN_CARS', label: '最少车数', title: '控制超产上限，减少上机换刀车数' },
+                { value: 'MAX_UTIL', label: '最高利用', title: '适度放宽超产以提升幅宽利用率' }
+              ]}
+              onChange={setScenario1D}
+            />
           </div>
         )}
       </div>

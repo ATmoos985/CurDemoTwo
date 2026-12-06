@@ -162,7 +162,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
                     rawOutput, problem, bins, itemTypes, getEngineType()));
         } catch (CancellationException cancelled) {
             throw cancelled;
-        } catch (NativeExecException execErr) {
+        } catch (CutKernelGuillotineEngine.NativeExecException execErr) {
             return Optional.of(MultiBinResult.failure("FAILED", execErr.getMessage(), getEngineType(), 0L));
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
@@ -204,7 +204,7 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             return parseResponse(rawOutput, problem, itemTypes);
         } catch (CancellationException cancelled) {
             throw cancelled;
-        } catch (NativeExecException execErr) {
+        } catch (CutKernelGuillotineEngine.NativeExecException execErr) {
             return failure("FAILED", execErr.getMessage());
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
@@ -220,109 +220,22 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
             int timeLimitSeconds,
             boolean streamIncumbents,
             String modeTag
-    ) throws IOException, NativeExecException {
-        long acquireWaitMs = Math.max(2000L, Math.min(30_000L, timeLimitSeconds * 2000L));
-        int poolLimit = CutKernelGuillotineEngine.effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
-
-        if (daemonEnabled && daemonPool != null) {
-            try {
-                long timeLimitMs = nativeTimeLimitMs(timeLimitSeconds);
-                return daemonPool.execute(
-                        new CutKernelDaemonPool.DaemonRequest(
-                                CutKernelDaemonPool.KernelKind.IRREGULAR,
-                                solverPath,
-                                memoryLimitMb,
-                                poolLimit,
-                                acquireWaitMs,
-                                "",
-                                timeLimitMs,
-                                streamIncumbents
-                        ),
-                        remainingMs -> {
-                            try {
-                                int threads = CutKernelGuillotineEngine.resolveThreads(
-                                        Math.max(1, CutKernelGuillotineEngine.activeProcessCount()));
-                                return jsonBuilder.build(threads, remainingMs);
-                            } catch (IOException e) {
-                                throw new java.io.UncheckedIOException(e);
-                            }
-                        },
-                        streamIncumbents ? IncumbentStreamContext.current() : null
-                );
-            } catch (java.io.UncheckedIOException ioWrap) {
-                throw ioWrap.getCause();
-            } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
-                log.warn("cutkernel-irregular ({}) 常驻进程池回退至 -i/-o 一次性运行路径：{}", modeTag, fallback.getMessage());
-            } catch (CancellationException cancelled) {
-                throw cancelled;
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                log.error("cutkernel-irregular daemon execution error", e);
-                throw new NativeExecException("自主异形内核执行异常: " + e.getMessage());
-            }
-        }
-
-        Semaphore semaphore = CutKernelGuillotineEngine.resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
-        if (!CutKernelGuillotineEngine.acquirePermit(semaphore, acquireWaitMs)) {
-            throw new NativeExecException("自主异形内核并发队列繁忙，等待超时；请稍后重试");
-        }
-
-        int activeCount = CutKernelGuillotineEngine.incrementActiveProcesses();
-        Path tmpDir = null;
-        Path solverLog = null;
-        try {
-            tmpDir = Files.createTempDirectory("ck_irregular_").toAbsolutePath();
-            solverLog = tmpDir.resolve("solver.log");
-            Path inputFile = tmpDir.resolve("input.json");
-            Path outputFile = tmpDir.resolve("output.json");
-
-            int threads = CutKernelGuillotineEngine.resolveThreads(activeCount);
-            String inputJson = jsonBuilder.build(threads, nativeTimeLimitMs(timeLimitSeconds));
-            Files.writeString(inputFile, inputJson, StandardCharsets.UTF_8);
-
-            ProcessBuilder pb = new ProcessBuilder(CutKernelGuillotineEngine.buildNativeCommand(
-                    solverPath, inputFile, outputFile, memoryLimitMb, System.getProperty("os.name", "")));
-            pb.directory(tmpDir.toFile());
-            pb.redirectErrorStream(true);
-            pb.redirectOutput(solverLog.toFile());
-
-            IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(
-                    pb, (timeLimitSeconds + 5L) * 1000L, IsolatedProcessRunner.DEFAULT_POLL_MILLIS, true);
-            if (run.timedOut()) {
-                logDiagnosticTail("cutkernel-irregular timed out", solverLog, -1);
-                throw new NativeExecException("自主异形内核求解超过时限，已终止；库存未变更");
-            }
-            int exitCode = run.exitCode();
-            log.info("cutkernel-irregular ({}) finished with code {}", modeTag, exitCode);
-
-            if (exitCode != 0 || !Files.isRegularFile(outputFile) || Files.size(outputFile) == 0L) {
-                logDiagnosticTail("cutkernel-irregular failure", solverLog, exitCode);
-                throw new NativeExecException(exitCode == -1073741515
-                        ? "自主异形内核缺少运行库（0xC0000135），请检查服务器 C++ 运行环境；库存未变更"
-                        : "自主异形内核退出码 " + exitCode + "，未生成有效输出；请检查输入与运行环境");
-            }
-
-            return Files.readString(outputFile, StandardCharsets.UTF_8);
-        } catch (CancellationException | NativeExecException e) {
-            throw e;
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            String tail = PackingSolverService.readLogTail(solverLog, DIAGNOSTIC_LOG_TAIL_BYTES);
-            if (!tail.isEmpty()) {
-                log.error("cutkernel-irregular error, solver.log 尾部 4KB：\n{}", tail, e);
-            } else {
-                log.error("cutkernel-irregular execution error", e);
-            }
-            throw new NativeExecException("自主异形内核执行异常: " + e.getMessage());
-        } finally {
-            CutKernelGuillotineEngine.decrementActiveProcesses();
-            semaphore.release();
-            IsolatedProcessRunner.deleteTempDirectory(tmpDir);
-        }
+    ) throws IOException, CutKernelGuillotineEngine.NativeExecException {
+        return CutKernelGuillotineEngine.executeNativeJson(
+                CutKernelDaemonPool.KernelKind.IRREGULAR,
+                solverPath,
+                memoryLimitMb,
+                maxConcurrentProcesses,
+                daemonEnabled,
+                daemonPool,
+                permitPoolRef,
+                "cutkernel-irregular (" + modeTag + ")",
+                "ck_irregular_",
+                "自主异形内核",
+                jsonBuilder,
+                timeLimitSeconds,
+                nativeTimeLimitMs(timeLimitSeconds),
+                streamIncumbents);
     }
 
     static long nativeTimeLimitMs(int requestedSeconds) {
@@ -563,21 +476,6 @@ public class CutKernelIrregularEngine implements ICutSolverEngine, StripSearchCa
         err.setFailureStatus(status);
         err.setMessage(message);
         return err;
-    }
-
-    private static final class NativeExecException extends Exception {
-        NativeExecException(String message) {
-            super(message);
-        }
-    }
-
-    private static void logDiagnosticTail(String summary, Path solverLog, int exitCode) {
-        String tail = PackingSolverService.readLogTail(solverLog, DIAGNOSTIC_LOG_TAIL_BYTES);
-        if (!tail.isEmpty()) {
-            log.warn("{} (code={} / 0x{})，solver.log 尾部 4KB：\n{}", summary, exitCode, Integer.toHexString(exitCode), tail);
-        } else {
-            log.warn("{} (code={} / 0x{})，solver.log 为空或不可读", summary, exitCode, Integer.toHexString(exitCode));
-        }
     }
 
     private record ProtocolRequest(

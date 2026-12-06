@@ -1,6 +1,7 @@
 import React from 'react';
 import { fmtM, fmtN } from '../../lib/core/util.js';
 import { ModalDialog } from '../../components/ModalDialog';
+import { DataTable } from '../../components/ui/PagePrimitives';
 import { AuthSession } from '../../utils/authClient';
 import {
   ACTION_TITLES,
@@ -110,6 +111,13 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
   operator,
   setOperator
 }) => {
+  const modalFoot = (submitLabel: string, submitId?: string, submitDisabled = false) => (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+      <button type="button" className="btn" disabled={busy} onClick={onClose}>取消</button>
+      <button id={submitId} type="submit" className="btn pri" disabled={busy || submitDisabled}>{submitLabel}</button>
+    </div>
+  );
+
   return (
     <ModalDialog
       open={action !== null}
@@ -121,142 +129,70 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
     >
       {action === 'receive' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div
-            className="seg-ctl sm"
-            role="tablist"
-            aria-label="入库模式切换"
-            data-testid="inv-receive-mode-tabs"
-            style={{ alignSelf: 'flex-start' }}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={receiveMode === 'single'}
-              className={`seg-btn ${receiveMode === 'single' ? 'active' : ''}`}
-              data-testid="inv-receive-tab-single"
-              onClick={() => onReceiveModeChange('single')}
-            >
-              单卷登记
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={receiveMode === 'batch_rolls'}
-              className={`seg-btn ${receiveMode === 'batch_rolls' ? 'active' : ''}`}
-              data-testid="inv-receive-tab-batch-rolls"
-              onClick={() => onReceiveModeChange('batch_rolls')}
-            >
-              批量导入母卷 (mm)
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={receiveMode === 'batch_remnants'}
-              className={`seg-btn ${receiveMode === 'batch_remnants' ? 'active' : ''}`}
-              data-testid="inv-receive-tab-batch-remnants"
-              onClick={() => onReceiveModeChange('batch_remnants')}
-            >
-              批量导入料头 (mm)
-            </button>
+          <div className="seg-ctl sm" role="tablist" aria-label="入库模式切换" data-testid="inv-receive-mode-tabs" style={{ alignSelf: 'flex-start' }}>
+            {(
+              [
+                ['single', '单卷登记', 'inv-receive-tab-single'],
+                ['batch_rolls', '批量导入母卷 (mm)', 'inv-receive-tab-batch-rolls'],
+                ['batch_remnants', '批量导入料头 (mm)', 'inv-receive-tab-batch-remnants']
+              ] as const
+            ).map(([mode, label, tid]) => (
+              <button
+                key={mode}
+                type="button"
+                role="tab"
+                aria-selected={receiveMode === mode}
+                className={`seg-btn ${receiveMode === mode ? 'active' : ''}`}
+                data-testid={tid}
+                onClick={() => onReceiveModeChange(mode)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {receiveMode === 'single' ? (
             <form onSubmit={onSubmit}>
               <div className="form" style={{ gridTemplateColumns: '100px 1fr', padding: '4px 0 8px' }}>
-                <label htmlFor="inv-rec-rollid">母卷卷号</label>
-                <input
-                  id="inv-rec-rollid"
-                  data-form="rollId"
-                  className="field"
-                  required
-                  placeholder="如 ROLL-2026-1101"
-                  value={rollIdInput}
-                  onChange={(e) => setRollIdInput(e.target.value)}
-                />
-                <label htmlFor="inv-rec-model">物料品号</label>
-                <input
-                  id="inv-rec-model"
-                  data-form="rollModel"
-                  className="field"
-                  required
-                  list="inv-models-datalist"
-                  value={rollModelInput}
-                  onChange={(e) => setRollModelInput(e.target.value)}
-                />
+                {(
+                  [
+                    ['inv-rec-rollid', '母卷卷号', rollIdInput, setRollIdInput, { form: 'rollId', req: true, ph: '如 ROLL-2026-1101' }],
+                    ['inv-rec-model', '物料品号', rollModelInput, setRollModelInput, { form: 'rollModel', req: true, list: 'inv-models-datalist' }],
+                    ['inv-rec-width', '幅宽 mm', widthInput, setWidthInput, { form: 'width', type: 'number', step: 'any', req: true, cls: 'field num' }],
+                    ['inv-rec-len', '整卷长度 m', lengthInput, setLengthInput, { form: 'length', type: 'number', step: 'any', req: true, cls: 'field num' }],
+                    ['inv-rec-batch', '缸号 / 批次', batchNoInput, setBatchNoInput, { cls: 'field num', ph: '如 BAT-202611-A1（防色差校验用）' }],
+                    ['inv-rec-color', '色号', colorInput, setColorInput, { ph: '如 藏青 / PANTONE 19-4024' }],
+                    ['inv-rec-shrink', '预缩水率 %', shrinkageInput, setShrinkageInput, { type: 'number', step: '0.1', min: '0', cls: 'field num', ph: '如 1.5' }],
+                    ['inv-rec-loc', '初始库位', locationInput, setLocationInput, { ph: '如 原料库位 R-01-A03' }]
+                  ] as const
+                ).map(([id, label, val, onCh, cfg]: readonly any[]) => (
+                  <React.Fragment key={id}>
+                    <label htmlFor={id}>{label}</label>
+                    <input
+                      id={id}
+                      data-form={cfg.form}
+                      type={cfg.type || 'text'}
+                      step={cfg.step}
+                      min={cfg.min}
+                      required={cfg.req}
+                      list={cfg.list}
+                      placeholder={cfg.ph}
+                      className={cfg.cls || 'field'}
+                      value={val}
+                      onChange={(e) => onCh(e.target.value)}
+                    />
+                  </React.Fragment>
+                ))}
                 <datalist id="inv-models-datalist">
                   {productGroups.map((g) => (
                     <option key={g.modelKey} value={g.modelKey} />
                   ))}
                 </datalist>
-                <label htmlFor="inv-rec-width">幅宽 mm</label>
-                <input
-                  id="inv-rec-width"
-                  data-form="width"
-                  type="number"
-                  step="any"
-                  required
-                  className="field num"
-                  value={widthInput}
-                  onChange={(e) => setWidthInput(e.target.value)}
-                />
-                <label htmlFor="inv-rec-len">整卷长度 m</label>
-                <input
-                  id="inv-rec-len"
-                  data-form="length"
-                  type="number"
-                  step="any"
-                  required
-                  className="field num"
-                  value={lengthInput}
-                  onChange={(e) => setLengthInput(e.target.value)}
-                />
-                <label htmlFor="inv-rec-batch">缸号 / 批次</label>
-                <input
-                  id="inv-rec-batch"
-                  className="field num"
-                  placeholder="如 BAT-202611-A1（防色差校验用）"
-                  value={batchNoInput}
-                  onChange={(e) => setBatchNoInput(e.target.value)}
-                />
-                <label htmlFor="inv-rec-color">色号</label>
-                <input
-                  id="inv-rec-color"
-                  className="field"
-                  placeholder="如 藏青 / PANTONE 19-4024"
-                  value={colorInput}
-                  onChange={(e) => setColorInput(e.target.value)}
-                />
-                <label htmlFor="inv-rec-shrink">预缩水率 %</label>
-                <input
-                  id="inv-rec-shrink"
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  className="field num"
-                  placeholder="如 1.5"
-                  value={shrinkageInput}
-                  onChange={(e) => setShrinkageInput(e.target.value)}
-                />
-                <label htmlFor="inv-rec-loc">初始库位</label>
-                <input
-                  id="inv-rec-loc"
-                  className="field"
-                  placeholder="如 原料库位 R-01-A03"
-                  value={locationInput}
-                  onChange={(e) => setLocationInput(e.target.value)}
-                />
               </div>
               <p className="muted" style={{ fontSize: 12, margin: '4px 0 14px' }}>
                 新母卷入库后默认处于“待检”状态，确认登记后直接进入跑布验疵定位画布，检验放行后方可投产锁料。
               </p>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="btn" disabled={busy} onClick={onClose}>
-                  取消
-                </button>
-                <button id="act-submit" type="submit" className="btn pri" disabled={busy}>
-                  登记并去验布 →
-                </button>
-              </div>
+              {modalFoot('登记并去验布 →', 'act-submit')}
             </form>
           ) : (
             <InventoryBatchImportTab
@@ -285,46 +221,29 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
                 </div>
               </div>
               <div className="form" style={{ gridTemplateColumns: '100px 1fr', padding: '4px 0 12px' }}>
-                <label htmlFor="inv-edit-batch">缸号 / 批次</label>
-                <input
-                  id="inv-edit-batch"
-                  className="field num"
-                  value={batchNoInput}
-                  onChange={(e) => setBatchNoInput(e.target.value)}
-                />
-                <label htmlFor="inv-edit-color">色号</label>
-                <input
-                  id="inv-edit-color"
-                  className="field"
-                  value={colorInput}
-                  onChange={(e) => setColorInput(e.target.value)}
-                />
-                <label htmlFor="inv-edit-shrink">预缩水率 %</label>
-                <input
-                  id="inv-edit-shrink"
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  className="field num"
-                  value={shrinkageInput}
-                  onChange={(e) => setShrinkageInput(e.target.value)}
-                />
-                <label htmlFor="inv-edit-loc">存放库位</label>
-                <input
-                  id="inv-edit-loc"
-                  className="field"
-                  value={locationInput}
-                  onChange={(e) => setLocationInput(e.target.value)}
-                />
+                {(
+                  [
+                    ['inv-edit-batch', '缸号 / 批次', batchNoInput, setBatchNoInput, 'field num', 'text'],
+                    ['inv-edit-color', '色号', colorInput, setColorInput, 'field', 'text'],
+                    ['inv-edit-shrink', '预缩水率 %', shrinkageInput, setShrinkageInput, 'field num', 'number'],
+                    ['inv-edit-loc', '存放库位', locationInput, setLocationInput, 'field', 'text']
+                  ] as const
+                ).map(([id, label, val, onCh, cls, type]: readonly any[]) => (
+                  <React.Fragment key={id}>
+                    <label htmlFor={id}>{label}</label>
+                    <input
+                      id={id}
+                      type={type}
+                      step={type === 'number' ? '0.1' : undefined}
+                      min={type === 'number' ? '0' : undefined}
+                      className={cls}
+                      value={val}
+                      onChange={(e) => onCh(e.target.value)}
+                    />
+                  </React.Fragment>
+                ))}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="btn" disabled={busy} onClick={onClose}>
-                  取消
-                </button>
-                <button type="submit" className="btn pri" disabled={busy}>
-                  保存母卷档案
-                </button>
-              </div>
+              {modalFoot('保存母卷档案')}
             </>
           )}
         </form>
@@ -382,14 +301,7 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
                 <p className="muted" style={{ fontSize: 12, margin: '0 0 14px' }}>
                   本次放行/判废将生成不可变质量放行单并写入 `QUALITY_RELEASE` 账本流水（支持跨刷新幂等防重）。
                 </p>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                  <button type="button" className="btn" disabled={busy} onClick={onClose}>
-                    取消
-                  </button>
-                  <button type="submit" className="btn pri" disabled={busy}>
-                    {releaseDecision === 'RELEASE_AVAILABLE' ? '确认放行转可用' : '确认复验判废'}
-                  </button>
-                </div>
+                {modalFoot(releaseDecision === 'RELEASE_AVAILABLE' ? '确认放行转可用' : '确认复验判废')}
               </>
             );
           })()}
@@ -453,14 +365,7 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
                     onChange={(e) => setReason(e.target.value)}
                   />
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                  <button type="button" className="btn" disabled={busy} onClick={onClose}>
-                    取消
-                  </button>
-                  <button type="submit" className="btn pri" disabled={busy}>
-                    二次确认母卷报废
-                  </button>
-                </div>
+                {modalFoot('二次确认母卷报废')}
               </>
             );
           })()}
@@ -493,14 +398,7 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
                     onChange={(e) => setReason(e.target.value)}
                   />
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                  <button type="button" className="btn" disabled={busy} onClick={onClose}>
-                    取消
-                  </button>
-                  <button type="submit" className="btn pri" disabled={busy}>
-                    确认报废
-                  </button>
-                </div>
+                {modalFoot('确认报废')}
               </>
             );
           })()}
@@ -509,78 +407,56 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
         <div className="loading">正在校验已选母卷与料头可操作状态…</div>
       ) : (
         <form onSubmit={onSubmit}>
-          <div className="mp-table-scroll" style={{ marginBottom: 12 }}>
-            <table className="t">
-              <thead>
-                <tr>
-                  <th>类型</th>
-                  <th>实物编号</th>
-                  <th>当前库位</th>
-                  {action === 'count' && (
-                    <>
-                      <th>实物在库</th>
-                      <th className="r">实测宽 mm</th>
-                      <th className="r">实测长 mm</th>
-                    </>
-                  )}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {selectedMaterials.map(({ type, id, m }) => {
-                  const rowKey = `${type}:${id}`;
-                  const c = getCountRow(rowKey);
-                  return (
-                    <tr key={rowKey}>
-                      <td>
-                        <span className="tag kind">{type === 'roll' ? '母卷' : '料头'}</span>
-                      </td>
-                      <td className="num">{id}</td>
-                      <td>{m?.location || '—'}</td>
-                      {action === 'count' && (
-                        <>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={c.present}
-                              onChange={(e) => updateCountRow(rowKey, { present: e.target.checked })}
-                            />
-                          </td>
-                          <td className="r">
-                            <input
-                              type="number"
-                              className="field num"
-                              value={c.width}
-                              style={{ width: 72, textAlign: 'right' }}
-                              disabled={type === 'roll' || !c.present}
-                              onChange={(e) => updateCountRow(rowKey, { width: e.target.value })}
-                            />
-                          </td>
-                          <td className="r">
-                            <input
-                              type="number"
-                              className="field num"
-                              value={c.length}
-                              style={{ width: 82, textAlign: 'right' }}
-                              disabled={!c.present}
-                              onChange={(e) => updateCountRow(rowKey, { length: e.target.value })}
-                            />
-                          </td>
-                        </>
-                      )}
-                      <td>
-                        {!m?.allowed && (
-                          <span className="tag err" title={m?.reason || '不可操作'}>
-                            不可操作
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<{ type: string; id: string; m: any }>
+            wrapClassName="mp-table-scroll"
+            style={{ marginBottom: 12 }}
+            rows={selectedMaterials}
+            rowKey={(x) => `${x.type}:${x.id}`}
+            columns={[
+              { key: 'type', header: '类型', render: (x) => <span className="tag kind">{x.type === 'roll' ? '母卷' : '料头'}</span> },
+              { key: 'id', header: '实物编号', className: 'num', render: (x) => x.id },
+              { key: 'loc', header: '当前库位', render: (x) => x.m?.location || '—' },
+              ...(action === 'count'
+                ? [
+                    {
+                      key: 'pres',
+                      header: '实物在库',
+                      render: (x: { type: string; id: string; m: any }) => {
+                        const rowKey = `${x.type}:${x.id}`;
+                        return <input type="checkbox" checked={getCountRow(rowKey).present} onChange={(e) => updateCountRow(rowKey, { present: e.target.checked })} />;
+                      }
+                    },
+                    {
+                      key: 'w',
+                      header: '实测宽 mm',
+                      headerClassName: 'r',
+                      className: 'r',
+                      render: (x: { type: string; id: string; m: any }) => {
+                        const rowKey = `${x.type}:${x.id}`;
+                        const c = getCountRow(rowKey);
+                        return <input type="number" className="field num" value={c.width} style={{ width: 72, textAlign: 'right' }} disabled={x.type === 'roll' || !c.present} onChange={(e) => updateCountRow(rowKey, { width: e.target.value })} />;
+                      }
+                    },
+                    {
+                      key: 'l',
+                      header: '实测长 mm',
+                      headerClassName: 'r',
+                      className: 'r',
+                      render: (x: { type: string; id: string; m: any }) => {
+                        const rowKey = `${x.type}:${x.id}`;
+                        const c = getCountRow(rowKey);
+                        return <input type="number" className="field num" value={c.length} style={{ width: 82, textAlign: 'right' }} disabled={!c.present} onChange={(e) => updateCountRow(rowKey, { length: e.target.value })} />;
+                      }
+                    }
+                  ]
+                : []),
+              {
+                key: 'err',
+                header: '',
+                render: (x) => (!x.m?.allowed ? <span className="tag err" title={x.m?.reason || '不可操作'}>不可操作</span> : null)
+              }
+            ]}
+          />
 
           {blockedMaterials.length > 0 && (
             <div className="notice" style={{ marginBottom: 10 }}>
@@ -596,50 +472,20 @@ export const InventoryActionModal: React.FC<InventoryActionModalProps> = ({
             {action === 'transfer' && (
               <>
                 <label htmlFor="inv-dest">目标库位</label>
-                <input
-                  id="inv-dest"
-                  className="field"
-                  required
-                  value={destination}
-                  placeholder="如：裁床待料区 A-02"
-                  onChange={(e) => setDestination(e.target.value)}
-                />
+                <input id="inv-dest" className="field" required value={destination} placeholder="如：裁床待料区 A-02" onChange={(e) => setDestination(e.target.value)} />
               </>
             )}
             <label htmlFor="inv-reason">变更原因</label>
-            <input
-              id="inv-reason"
-              className="field"
-              required
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
+            <input id="inv-reason" className="field" required value={reason} onChange={(e) => setReason(e.target.value)} />
             <label htmlFor="inv-operator">经办人</label>
-            <input
-              id="inv-operator"
-              className="field"
-              required
-              value={operator}
-              onChange={(e) => setOperator(e.target.value)}
-            />
+            <input id="inv-operator" className="field" required value={operator} onChange={(e) => setOperator(e.target.value)} />
           </div>
           <p className="muted" style={{ fontSize: 12, margin: '4px 0 14px' }}>
             {action === 'count'
               ? '母卷按实测剩余长度核对（幅宽不变）；料头核对实测宽×长；实物不在库请取消勾选。盘点差异独立入账，不计入生产耗用。'
               : '移库仅变更存放库位并生成不可变移库单，不改变数量、质量状态与母卷谱系。'}
           </p>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="btn" disabled={busy} onClick={onClose}>
-              取消
-            </button>
-            <button
-              type="submit"
-              className="btn pri"
-              disabled={busy || blockedMaterials.length > 0 || selectedMaterials.length === 0}
-            >
-              确认{ACTION_TITLES[action]}
-            </button>
-          </div>
+          {modalFoot(`确认${ACTION_TITLES[action]}`, undefined, blockedMaterials.length > 0 || selectedMaterials.length === 0)}
         </form>
       )}
     </ModalDialog>

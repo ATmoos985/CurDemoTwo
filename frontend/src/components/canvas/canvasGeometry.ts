@@ -57,9 +57,8 @@ export function styleForDemand(
   return palette[seed % palette.length];
 }
 
-export function round1(v: number): number {
-  return Math.round(v * 10) / 10;
-}
+import { round1 } from '../../utils/format';
+export { round1 };
 
 export interface StagingRenderItem {
   instanceKey: string;

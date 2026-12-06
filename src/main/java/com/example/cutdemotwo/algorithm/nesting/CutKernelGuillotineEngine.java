@@ -222,6 +222,39 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             long initialNativeBudgetMs,
             boolean streamIncumbents
     ) throws IOException, NativeExecException {
+        return executeNativeJson(
+                CutKernelDaemonPool.KernelKind.GUILLOTINE,
+                solverPath,
+                memoryLimitMb,
+                maxConcurrentProcesses,
+                daemonEnabled,
+                daemonPool,
+                permitPoolRef,
+                "cutkernel-guillotine",
+                "ck_guillotine_",
+                "自主直刀内核",
+                jsonBuilder,
+                timeLimitSeconds,
+                initialNativeBudgetMs,
+                streamIncumbents);
+    }
+
+    static String executeNativeJson(
+            CutKernelDaemonPool.KernelKind kind,
+            String solverPath,
+            int memoryLimitMb,
+            int maxConcurrentProcesses,
+            boolean daemonEnabled,
+            CutKernelDaemonPool daemonPool,
+            AtomicReference<PermitPool> permitPoolRef,
+            String logLabel,
+            String tempPrefix,
+            String chineseLabel,
+            ProtocolJsonBuilder jsonBuilder,
+            int timeLimitSeconds,
+            long initialNativeBudgetMs,
+            boolean streamIncumbents
+    ) throws IOException, NativeExecException {
         long acquireWaitMs = Math.max(2000L, Math.min(30_000L, timeLimitSeconds * 2000L));
         int poolLimit = effectiveMaxConcurrentProcesses(maxConcurrentProcesses);
 
@@ -229,8 +262,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             try {
                 return daemonPool.execute(
                         new CutKernelDaemonPool.DaemonRequest(
-                                CutKernelDaemonPool.KernelKind.GUILLOTINE,
-                                solverPath, memoryLimitMb, poolLimit, acquireWaitMs,
+                                kind, solverPath, memoryLimitMb, poolLimit, acquireWaitMs,
                                 "", initialNativeBudgetMs, streamIncumbents),
                         remainingMs -> {
                             try {
@@ -244,26 +276,26 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
             } catch (java.io.UncheckedIOException ioWrap) {
                 throw ioWrap.getCause();
             } catch (CutKernelDaemonPool.DaemonFallbackException fallback) {
-                log.warn("cutkernel-guillotine 常驻进程池回退至 -i/-o 一次性运行路径：{}", fallback.getMessage());
+                log.warn("{} 常驻进程池回退至 -i/-o 一次性运行路径：{}", logLabel, fallback.getMessage());
             } catch (CancellationException cancelled) {
                 throw cancelled;
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                log.error("cutkernel-guillotine daemon execution error", e);
-                throw new NativeExecException("自主直刀内核执行异常: " + e.getMessage());
+                log.error("{} daemon execution error", logLabel, e);
+                throw new NativeExecException(chineseLabel + "执行异常: " + e.getMessage());
             }
         }
 
         Semaphore semaphore = resolvePermitSemaphore(maxConcurrentProcesses, permitPoolRef);
         if (!acquirePermit(semaphore, acquireWaitMs)) {
-            throw new NativeExecException("自主直刀内核并发队列繁忙，等待超时；请稍后重试");
+            throw new NativeExecException(chineseLabel + "并发队列繁忙，等待超时；请稍后重试");
         }
 
         int activeCount = ACTIVE_PROCESSES.incrementAndGet();
         Path tmpDir = null;
         Path solverLog = null;
         try {
-            tmpDir = Files.createTempDirectory("ck_guillotine_");
+            tmpDir = Files.createTempDirectory(tempPrefix).toAbsolutePath();
             solverLog = tmpDir.resolve("solver.log");
             Path inputFile = tmpDir.resolve("input.json");
             Path outputFile = tmpDir.resolve("output.json");
@@ -272,35 +304,36 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
 
             ProcessBuilder pb = new ProcessBuilder(buildNativeCommand(
                     solverPath, inputFile, outputFile, memoryLimitMb, System.getProperty("os.name", "")));
+            pb.directory(tmpDir.toFile());
             pb.redirectErrorStream(true);
             pb.redirectOutput(solverLog.toFile());
 
             IsolatedProcessRunner.RunResult run = IsolatedProcessRunner.run(
                     pb, (timeLimitSeconds + 5L) * 1000L, IsolatedProcessRunner.DEFAULT_POLL_MILLIS, true);
             if (run.timedOut()) {
-                logDiagnosticTail("cutkernel-guillotine timed out", solverLog, -1);
-                throw new NativeExecException("自主直刀内核求解超过时限，已终止；库存未变更");
+                logDiagnosticTail(logLabel + " timed out", solverLog, -1);
+                throw new NativeExecException(chineseLabel + "求解超过时限，已终止；库存未变更");
             }
             int exitCode = run.exitCode();
-            log.info("cutkernel-guillotine finished with code {}", exitCode);
+            log.info("{} finished with code {}", logLabel, exitCode);
             if (exitCode != 0 || !Files.isRegularFile(outputFile) || Files.size(outputFile) == 0L) {
-                logDiagnosticTail("cutkernel-guillotine failure", solverLog, exitCode);
+                logDiagnosticTail(logLabel + " failure", solverLog, exitCode);
                 throw new NativeExecException(exitCode == -1073741515
-                        ? "自主直刀内核缺少运行库（0xC0000135），请检查服务器 C++ 运行环境；库存未变更"
-                        : "自主直刀内核退出码 " + exitCode + "，未生成有效输出；请检查输入与运行环境");
+                        ? chineseLabel + "缺少运行库（0xC0000135），请检查服务器 C++ 运行环境；库存未变更"
+                        : chineseLabel + "退出码 " + exitCode + "，未生成有效输出；请检查输入与运行环境");
             }
             return Files.readString(outputFile, StandardCharsets.UTF_8);
         } catch (CancellationException | NativeExecException e) {
             throw e;
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            String tail = PackingSolverService.readLogTail(solverLog, DIAGNOSTIC_LOG_TAIL_BYTES);
+            String tail = IsolatedProcessRunner.readLogTail(solverLog, IsolatedProcessRunner.DIAGNOSTIC_LOG_TAIL_BYTES);
             if (!tail.isEmpty()) {
-                log.error("cutkernel-guillotine error, solver.log 尾部 4KB：\n{}", tail, e);
+                log.error("{} error, solver.log 尾部 4KB：\n{}", logLabel, tail, e);
             } else {
-                log.error("cutkernel-guillotine execution error", e);
+                log.error("{} execution error", logLabel, e);
             }
-            throw new NativeExecException("自主直刀内核执行异常: " + e.getMessage());
+            throw new NativeExecException(chineseLabel + "执行异常: " + e.getMessage());
         } finally {
             ACTIVE_PROCESSES.decrementAndGet();
             semaphore.release();
@@ -316,7 +349,7 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
         return err;
     }
 
-    private static final class NativeExecException extends Exception {
+    static final class NativeExecException extends Exception {
         NativeExecException(String message) { super(message); }
     }
 
@@ -623,11 +656,6 @@ public class CutKernelGuillotineEngine implements ICutSolverEngine {
     }
 
     private static void logDiagnosticTail(String summary, Path solverLog, int exitCode) {
-        String tail = PackingSolverService.readLogTail(solverLog, DIAGNOSTIC_LOG_TAIL_BYTES);
-        if (!tail.isEmpty()) {
-            log.warn("{} (code={} / 0x{})，solver.log 尾部 4KB：\n{}", summary, exitCode, Integer.toHexString(exitCode), tail);
-        } else {
-            log.warn("{} (code={} / 0x{})，solver.log 为空或不可读", summary, exitCode, Integer.toHexString(exitCode));
-        }
+        IsolatedProcessRunner.logDiagnosticTail(log, summary, solverLog, exitCode);
     }
 }

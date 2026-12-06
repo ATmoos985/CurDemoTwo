@@ -7,6 +7,7 @@ import {
   parseDemandWorkbook
 } from '../../lib/domain/demand-import-model.js';
 import { ModalDialog } from '../../components/ModalDialog';
+import { DIMENSION_UNIT_OPTIONS } from '../../components/ui/PagePrimitives';
 import { OperationFeedbackCard } from '../../components/OperationFeedbackCard';
 import {
   DEMAND_MAPPING_FIELDS,
@@ -214,11 +215,9 @@ export const DemandImportWizardModal: React.FC<DemandImportWizardModalProps> = (
               value={defaultUnit}
               onChange={(e) => setDefaultUnit(e.target.value as any)}
             >
-              <option value="mm">毫米 (mm)</option>
-              <option value="cm">厘米 (cm)</option>
-              <option value="m">米 (m)</option>
-              <option value="inch">英寸 (inch)</option>
-              <option value="ft">英尺 (ft)</option>
+              {DIMENSION_UNIT_OPTIONS.map(([v, label]) => (
+                <option key={v} value={v}>{label}</option>
+              ))}
             </select>
           </div>
 

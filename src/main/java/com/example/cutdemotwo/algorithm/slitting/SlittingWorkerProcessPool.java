@@ -22,7 +22,7 @@ import java.util.function.BooleanSupplier;
 final class SlittingWorkerProcessPool implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(SlittingWorkerProcessPool.class);
     static final int STDERR_RING_CAPACITY_BYTES = 4096;
-    private static final long WORKER_READY_TIMEOUT_MS = 15_000L;
+    private static final long WORKER_READY_TIMEOUT_MS = 25_000L;
 
     @FunctionalInterface
     interface WorkerCommandFactory {
@@ -138,7 +138,33 @@ final class SlittingWorkerProcessPool implements AutoCloseable {
         return evicted;
     }
 
+    static final int INLINE_IPC_LIMIT_BYTES = 8_388_608;
+
+    @FunctionalInterface
+    private interface WorkerCall {
+        String invoke(WarmWorker worker) throws IOException;
+    }
+
     String executeOnWarmWorker(Path input, Path output, long deadlineNanos) throws IOException {
+        return executeWithWarmWorker(
+                worker -> worker.solve(input, output, deadlineNanos),
+                resp -> "OK".equals(resp) || "INVALID".equals(resp),
+                deadlineNanos);
+    }
+
+    String executeInlineOnWarmWorker(String singleLineProblemJson, long deadlineNanos) throws IOException {
+        return executeWithWarmWorker(
+                worker -> worker.solveInline(singleLineProblemJson, deadlineNanos),
+                resp -> resp != null && (resp.startsWith("{\"status\":\"OK\"")
+                        || resp.startsWith("{\"status\":\"INVALID\"")
+                        || resp.startsWith("{\"status\":\"TOO_LARGE\"")),
+                deadlineNanos);
+    }
+
+    private String executeWithWarmWorker(
+            WorkerCall call,
+            java.util.function.Predicate<String> keepWarmPredicate,
+            long deadlineNanos) throws IOException {
         acquireActivePermit(deadlineNanos);
         try {
             for (int attempt = 0; attempt < 2; attempt++) {
@@ -154,9 +180,10 @@ final class SlittingWorkerProcessPool implements AutoCloseable {
                 boolean abnormalExit = false;
                 String response = null;
                 try {
-                    response = worker.solve(input, output, deadlineNanos);
-                    keepWarm = ("OK".equals(response) || "INVALID".equals(response)) && worker.isAlive() && !closed.get();
-                    if (!keepWarm && !"OK".equals(response) && !"INVALID".equals(response)) {
+                    response = call.invoke(worker);
+                    boolean validProtocol = keepWarmPredicate.test(response);
+                    keepWarm = validProtocol && worker.isAlive() && !closed.get();
+                    if (!keepWarm && !validProtocol) {
                         abnormalExit = true;
                     }
                     return response;
@@ -382,6 +409,20 @@ final class SlittingWorkerProcessPool implements AutoCloseable {
                     + encoder.encodeToString(output.toString().getBytes(StandardCharsets.UTF_8)) + " "
                     + workerBudgetMs + "ms";
             stdin.write(commandLine);
+            stdin.newLine();
+            stdin.flush();
+            return awaitLine(deadlineNanos);
+        }
+
+        String solveInline(String singleLineProblemJson, long deadlineNanos) throws IOException {
+            stderrBuffer.reset();
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+            if (remainingMs <= 0L) throw new ComputationTimeout();
+            long workerBudgetMs = Math.max(250L, remainingMs - computeIoAndValidationMarginMs(remainingMs));
+            stdin.write("SOLVE_INLINE ");
+            stdin.write(Long.toString(workerBudgetMs));
+            stdin.write("ms ");
+            stdin.write(singleLineProblemJson);
             stdin.newLine();
             stdin.flush();
             return awaitLine(deadlineNanos);

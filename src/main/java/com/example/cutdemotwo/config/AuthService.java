@@ -6,7 +6,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -53,7 +52,6 @@ public class AuthService {
     private static final byte[] JWT_HEADER_BYTES =
             "{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8);
     private static final String JWT_HEADER_B64 = Base64.getUrlEncoder().withoutPadding().encodeToString(JWT_HEADER_BYTES);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public record UserAccount(String username, String password, String role, String displayName) {}
 
@@ -669,7 +667,7 @@ public class AuthService {
             if (!Base64.getUrlEncoder().withoutPadding().encodeToString(payloadBytes).equals(parts[1])) {
                 return Optional.empty();
             }
-            JsonNode payload = JSON.readTree(payloadBytes);
+            JsonNode payload = ConfigJson.MAPPER.readTree(payloadBytes);
             if (payload == null || !payload.isObject()) {
                 return Optional.empty();
             }
@@ -856,7 +854,7 @@ public class AuthService {
     }
 
     private String encodeJwt(Map<String, Object> claims) {
-        byte[] payloadBytes = JSON.writeValueAsBytes(claims);
+        byte[] payloadBytes = ConfigJson.MAPPER.writeValueAsBytes(claims);
         String payloadB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(payloadBytes);
         String signingInput = JWT_HEADER_B64 + "." + payloadB64;
         String sigB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(hmacSha256(signingInput));

@@ -1,12 +1,11 @@
 package com.example.cutdemotwo.persistence;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.jobs.OptimizationFailure;
 import com.example.cutdemotwo.contracts.jobs.StoredOptimizationJob;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -25,7 +24,6 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
     private static final String TERMINAL_STATES_SQL = "'SUCCEEDED','FAILED','CANCELLED','TIMED_OUT','LEASE_LOST'";
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
-    private final JsonMapper json = JsonMapper.builder().build();
     private final boolean mysql;
     private final long terminalRetentionMillis;
     private int workers, queue, archive;
@@ -44,12 +42,10 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
     public JdbcOptimizationJobStore(DataSource source, long terminalRetentionHours) {
         if (terminalRetentionHours < 0) throw new IllegalArgumentException("终态作业保留时长不能为负数");
         this.terminalRetentionMillis = java.util.concurrent.TimeUnit.HOURS.toMillis(terminalRetentionHours);
-        jdbc = new JdbcTemplate(source);
-        String product = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>) connection -> connection.getMetaData().getDatabaseProductName());
-        mysql = "MySQL".equals(product);
-        if (!mysql && !"H2".equals(product)) throw new IllegalArgumentException("计算作业存储仅支持 MySQL，H2 仅用于兼容测试");
-        transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
-        transaction.setTimeout(5);
+        JdbcStoreSupport.DbHandle db = JdbcStoreSupport.init(source, "计算作业存储仅支持 MySQL，H2 仅用于兼容测试", 5);
+        this.jdbc = db.jdbc();
+        this.transaction = db.tx();
+        this.mysql = db.mysql();
     }
 
     private <T> T locked(Supplier<T> operation) {
@@ -60,10 +56,7 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
     }
 
     private long now() {
-        // MySQL DATETIME has no offset: ask the server for epoch time instead of interpreting
-        // its wall clock in each worker connection's possibly different time zone.
-        if (mysql) return Objects.requireNonNull(jdbc.queryForObject("SELECT UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000", Long.class));
-        return Objects.requireNonNull(jdbc.queryForObject("SELECT CURRENT_TIMESTAMP(3)", java.sql.Timestamp.class)).getTime();
+        return JdbcStoreSupport.databaseNowMillis(jdbc, mysql);
     }
 
     private long ownerActiveCount(String owner) {
@@ -89,6 +82,34 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
         });
     }
 
+    private StoredOptimizationJob checkIdempotentOrPrepareWriteLocked(
+            String tenantId, String digest, StoredOptimizationJob scoped, long nowMs, boolean checkActiveQueue
+    ) {
+        var old = jdbc.query("SELECT id FROM optimization_job WHERE tenant_id=? AND key_digest=?",
+                (rs, n) -> rs.getString(1), tenantId, digest);
+        if (!old.isEmpty()) {
+            var found = find(old.get(0));
+            if (!found.job().inputHash().equals(scoped.job().inputHash())) {
+                throw new OptimizationFailure("IDEMPOTENCY_CONFLICT", "同一幂等键已绑定不同请求", 409, false);
+            }
+            return found;
+        }
+        if (checkActiveQueue) {
+            long active = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM optimization_job WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')", Long.class);
+            if (active >= workers + queue) throw new OptimizationFailure("QUOTA_EXCEEDED", "共享作业并发/排队限额已满", 429, true);
+        }
+        long stored = jdbc.queryForObject("SELECT COUNT(*) FROM optimization_job", Long.class);
+        if (stored >= archive) {
+            int minToFree = (int) Math.min(Integer.MAX_VALUE, stored - archive + 1);
+            stored -= evictTerminalLocked(nowMs, terminalRetentionMillis, minToFree);
+        }
+        if (stored >= archive) {
+            throw new OptimizationFailure("QUOTA_EXCEEDED", "共享作业归档限额已满且无可清理的终态作业", 429, true);
+        }
+        return null;
+    }
+
     @Override
     public StoredOptimizationJob submitOrGet(StoredOptimizationJob document) {
         if (workers < 1) throw new IllegalStateException("作业存储尚未配置");
@@ -96,26 +117,11 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
         StoredOptimizationJob scoped = bindTenant(document, tenantId);
         return locked(() -> {
             String digest = digest(tenantId, scoped.idempotencyKey());
-            var old = jdbc.query("SELECT id FROM optimization_job WHERE tenant_id=? AND key_digest=?",
-                    (rs, n) -> rs.getString(1), tenantId, digest);
-            if (!old.isEmpty()) {
-                var found = find(old.get(0));
-                if (!found.job().inputHash().equals(scoped.job().inputHash()))
-                    throw new OptimizationFailure("IDEMPOTENCY_CONFLICT", "同一幂等键已绑定不同请求", 409, false);
-                return found;
-            }
             long nowMs = now();
-            // 全局排队与在途作业总量上限（防积压）；单节点并发执行槽在 claim() 按 owner_id 独立核算以支持集群水平扩容。
-            long active = jdbc.queryForObject("SELECT COUNT(*) FROM optimization_job WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')", Long.class);
-            if (active >= workers + queue) throw new OptimizationFailure("QUOTA_EXCEEDED", "共享作业并发/排队限额已满", 429, true);
-            long stored = jdbc.queryForObject("SELECT COUNT(*) FROM optimization_job", Long.class);
-            if (stored >= archive) {
-                int minToFree = (int) Math.min(Integer.MAX_VALUE, stored - archive + 1);
-                stored -= evictTerminalLocked(nowMs, terminalRetentionMillis, minToFree);
-            }
-            if (stored >= archive) throw new OptimizationFailure("QUOTA_EXCEEDED", "共享作业归档限额已满且无可清理的终态作业", 429, true);
+            StoredOptimizationJob existing = checkIdempotentOrPrepareWriteLocked(tenantId, digest, scoped, nowMs, true);
+            if (existing != null) return existing;
             jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,problem_type,created_at,token,document_json) VALUES(?,?,?,?,?,?,0,?)",
-                    scoped.job().id(), tenantId, digest, "QUEUED", resolveProblemType(scoped), nowMs, json.writeValueAsString(scoped));
+                    scoped.job().id(), tenantId, digest, "QUEUED", resolveProblemType(scoped), nowMs, JsonMapperSupport.DEFAULT.writeValueAsString(scoped));
             return scoped;
         });
     }
@@ -128,32 +134,17 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
         StoredOptimizationJob scoped = bindTenant(document, tenantId);
         return locked(() -> {
             String digest = digest(tenantId, scoped.idempotencyKey());
-            var old = jdbc.query("SELECT id FROM optimization_job WHERE tenant_id=? AND key_digest=?",
-                    (rs, n) -> rs.getString(1), tenantId, digest);
-            if (!old.isEmpty()) {
-                var found = find(old.get(0));
-                if (!found.job().inputHash().equals(scoped.job().inputHash())) {
-                    throw new OptimizationFailure("IDEMPOTENCY_CONFLICT", "同一幂等键已绑定不同请求", 409, false);
-                }
-                return found;
-            }
             long nowMs = now();
-            long stored = jdbc.queryForObject("SELECT COUNT(*) FROM optimization_job", Long.class);
-            if (stored >= archive) {
-                int minToFree = (int) Math.min(Integer.MAX_VALUE, stored - archive + 1);
-                stored -= evictTerminalLocked(nowMs, terminalRetentionMillis, minToFree);
-            }
-            if (stored >= archive) {
-                throw new OptimizationFailure("QUOTA_EXCEEDED", "共享作业归档限额已满且无可清理的终态作业", 429, true);
-            }
+            StoredOptimizationJob existing = checkIdempotentOrPrepareWriteLocked(tenantId, digest, scoped, nowMs, false);
+            if (existing != null) return existing;
             var j = scoped.job();
             jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,problem_type,created_at,token,document_json) VALUES(?,?,?,?,?,?,0,?)",
-                    j.id(), tenantId, digest, j.state(), resolveProblemType(scoped), nowMs, json.writeValueAsString(scoped));
+                    j.id(), tenantId, digest, j.state(), resolveProblemType(scoped), nowMs, JsonMapperSupport.DEFAULT.writeValueAsString(scoped));
             jdbc.update("INSERT INTO optimization_attempt(job_id,token,owner_id,started_at,finished_at,outcome) VALUES(?,0,'workbench-sync-archive',?,?,'COMPLETED')",
                     j.id(), nowMs, nowMs);
             if (scoped.result() != null) {
                 jdbc.update("INSERT INTO optimization_result(job_id,token,result_json) VALUES(?,0,?)",
-                        j.id(), json.writeValueAsString(scoped.result()));
+                        j.id(), JsonMapperSupport.DEFAULT.writeValueAsString(scoped.result()));
             }
             return scoped;
         });
@@ -211,7 +202,7 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
 
     private Row row(String id) {
         var rows = jdbc.query("SELECT document_json,token,owner_id,lease_until,deadline_at FROM optimization_job WHERE id=?",
-                (rs, n) -> new Row(json.readValue(rs.getString(1), StoredOptimizationJob.class), rs.getLong(2),
+                (rs, n) -> new Row(JsonMapperSupport.DEFAULT.readValue(rs.getString(1), StoredOptimizationJob.class), rs.getLong(2),
                         rs.getString(3), rs.getObject(4, Long.class), rs.getObject(5, Long.class)), id);
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -221,7 +212,7 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
         if (id == null || id.isBlank()) return null;
         String tenantId = TenantContext.currentTenantId();
         var rows = jdbc.query("SELECT document_json FROM optimization_job WHERE tenant_id=? AND id=?",
-                (rs, n) -> json.readValue(rs.getString(1), StoredOptimizationJob.class), tenantId, id);
+                (rs, n) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), StoredOptimizationJob.class), tenantId, id);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -235,7 +226,7 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
     public StoredOptimizationJob findByKey(String key) {
         String tenantId = TenantContext.currentTenantId();
         var found = jdbc.query("SELECT document_json FROM optimization_job WHERE tenant_id=? AND key_digest=?",
-                (rs, n) -> json.readValue(rs.getString(1), StoredOptimizationJob.class), tenantId, digest(tenantId, key));
+                (rs, n) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), StoredOptimizationJob.class), tenantId, digest(tenantId, key));
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -243,7 +234,7 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
     public List<StoredOptimizationJob> load() {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query("SELECT document_json FROM optimization_job WHERE tenant_id=? ORDER BY created_at,id",
-                (rs, n) -> json.readValue(rs.getString(1), StoredOptimizationJob.class), tenantId);
+                (rs, n) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), StoredOptimizationJob.class), tenantId);
     }
 
     @Override
@@ -253,13 +244,13 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
 
     private void write(StoredOptimizationJob d) {
         if (jdbc.update("UPDATE optimization_job SET state=?,document_json=? WHERE id=?",
-                d.job().state(), json.writeValueAsString(d), d.job().id()) != 1)
+                d.job().state(), JsonMapperSupport.DEFAULT.writeValueAsString(d), d.job().id()) != 1)
             throw new IllegalStateException("计算作业写入丢失");
     }
 
     private void writeForTenant(StoredOptimizationJob d, String tenantId) {
         if (jdbc.update("UPDATE optimization_job SET state=?,document_json=? WHERE tenant_id=? AND id=?",
-                d.job().state(), json.writeValueAsString(d), tenantId, d.job().id()) != 1)
+                d.job().state(), JsonMapperSupport.DEFAULT.writeValueAsString(d), tenantId, d.job().id()) != 1)
             throw new IllegalStateException("计算作业写入丢失");
     }
 
@@ -451,7 +442,7 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
                 if ("CANCEL_REQUESTED".equals(current.job().state()) && !required.equals(next.job().state()))
                     throw new IllegalArgumentException("最终写入不能丢弃已持久化取消意图");
                 if (next.result() != null) jdbc.update("INSERT INTO optimization_result(job_id,token,result_json) VALUES(?,?,?)",
-                        next.job().id(), lease.token(), json.writeValueAsString(next.result()));
+                        next.job().id(), lease.token(), JsonMapperSupport.DEFAULT.writeValueAsString(next.result()));
                 jdbc.update("UPDATE optimization_attempt SET finished_at=?,outcome=? WHERE job_id=? AND token=?",
                         completedAt, next.job().state(), next.job().id(), lease.token());
                 jdbc.update("UPDATE optimization_job SET owner_id=NULL,lease_until=NULL WHERE id=?", next.job().id());
@@ -518,12 +509,12 @@ public final class JdbcOptimizationJobStore implements LeasedOptimizationJobStor
                 var scoped = bindTenant(document, docTenant);
                 var j = scoped.job();
                 jdbc.update("INSERT INTO optimization_job(id,tenant_id,key_digest,state,problem_type,created_at,token,document_json) VALUES(?,?,?,?,?,?,0,?)",
-                        j.id(), docTenant, digest(docTenant, scoped.idempotencyKey()), j.state(), resolveProblemType(scoped), Instant.parse(j.createdAt()).toEpochMilli(), json.writeValueAsString(scoped));
+                        j.id(), docTenant, digest(docTenant, scoped.idempotencyKey()), j.state(), resolveProblemType(scoped), Instant.parse(j.createdAt()).toEpochMilli(), JsonMapperSupport.DEFAULT.writeValueAsString(scoped));
                 // Token zero is an imported snapshot, explicitly not a fabricated worker execution.
                 jdbc.update("INSERT INTO optimization_attempt(job_id,token,owner_id,started_at,finished_at,outcome) VALUES(?,0,'archive-import',?,?,'IMPORTED')",
                         j.id(), time, time);
                 if (scoped.result() != null) jdbc.update("INSERT INTO optimization_result(job_id,token,result_json) VALUES(?,0,?)",
-                        j.id(), json.writeValueAsString(scoped.result()));
+                        j.id(), JsonMapperSupport.DEFAULT.writeValueAsString(scoped.result()));
                 jdbc.update("INSERT INTO optimization_archive_entry(import_id,job_id,original_json) VALUES(?,?,?)",
                         archive.fingerprint(), j.id(), archive.originals().get(j.id()));
             }

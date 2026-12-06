@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import '../styles/theme-magpie-results.css';
 import { SegmentedControl, SegmentedOption } from '../components/ui/MagpiePrimitives';
+import { SearchInput } from '../components/ui/PagePrimitives';
 import { gcodeText, dxfText } from '../lib/domain/cam-format.js';
 import { requestJSON, idempotentPost, toast, fmtN, loadSheetLib } from '../lib/core/util.js';
 import { useStudioSettings } from '../store/selectors';
@@ -10,8 +11,11 @@ import {
   ExportSlittingFormat,
   downloadSchemeSlittingExport,
   downloadSchemeTicketPdf,
+  downloadTextFile,
   formatExportError
 } from '../utils/exportApiClient';
+import { isAbortError, runBusyTask, useAbortableLoader } from '../utils/asyncActions';
+import { useAltSShortcut } from '../utils/domHooks';
 import { buildCompleteSchemeIdempotencyKey } from './workbench/schemeConfirmUtils';
 import {
   buildCutTicketModel,
@@ -90,45 +94,28 @@ export const ResultsCenterPage: React.FC<{
 
   const canvasRef = useRef<any>(null);
   const scanRef = useRef<HTMLInputElement | null>(null);
-  const loadSeqRef = useRef(0);
-  const loadAbortRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      loadSeqRef.current += 1;
-      loadAbortRef.current?.abort();
-      loadAbortRef.current = null;
-    };
-  }, []);
+  const loader = useAbortableLoader();
+  useAltSShortcut(scanRef);
 
   const loadAll = async () => {
-    const seq = ++loadSeqRef.current;
-    loadAbortRef.current?.abort();
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    loadAbortRef.current = controller;
-    const reqOptions = controller ? { signal: controller.signal } : {};
+    const req = loader.begin();
+    const reqOptions = { signal: req.signal };
     setLoading(true);
     try {
       const q = taskIdQuery ? `?taskId=${encodeURIComponent(taskIdQuery)}` : '';
       const [list, allRolls, demandPool] = await Promise.all([
         requestJSON('/api/v2/schemes' + q, undefined, {}, reqOptions),
         requestJSON('/api/v2/rolls', undefined, {}, reqOptions).catch((err) => {
-          if (err?.name === 'AbortError') throw err;
+          if (isAbortError(err)) throw err;
           return [];
         }),
         requestJSON('/api/v2/demand-pool', undefined, {}, reqOptions).catch((err) => {
-          if (err?.name === 'AbortError') throw err;
+          if (isAbortError(err)) throw err;
           return [];
         })
       ]);
-      if (!mountedRef.current || seq !== loadSeqRef.current || controller?.signal.aborted) {
-        return;
-      }
-      const arr = Array.isArray(list) ? list : [];
-      setEntries(arr);
+      if (!req.isCurrent() || req.signal.aborted) return;
+      setEntries(Array.isArray(list) ? list : []);
       setRolls(Array.isArray(allRolls) ? allRolls : []);
       const openMap: Record<string, number> = {};
       if (Array.isArray(demandPool)) {
@@ -138,28 +125,12 @@ export const ResultsCenterPage: React.FC<{
       }
       setTaskOpenMap(openMap);
     } catch (err: any) {
-      if (err?.name === 'AbortError' || !mountedRef.current || seq !== loadSeqRef.current) {
-        return;
-      }
-      toast('读取结果管理列表失败：' + err.message, true);
+      if (isAbortError(err) || !req.isCurrent()) return;
+      toast('读取结果管理列表失败：' + (err?.message || '请求失败'), true);
     } finally {
-      if (mountedRef.current && seq === loadSeqRef.current) {
-        setLoading(false);
-      }
+      if (req.isCurrent()) setLoading(false);
     }
   };
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && (e.key === 's' || e.key === 'S')) {
-        e.preventDefault();
-        scanRef.current?.focus();
-        scanRef.current?.select();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   const handleScanWorkOrder = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -271,10 +242,13 @@ export const ResultsCenterPage: React.FC<{
     [activeScheme, settings.startCorner, boundRoll]
   );
 
-  const handleBindStockRoll = async (autoCreate: boolean) => {
+  const runSchemeAction = (label: string, fn: () => Promise<void>) => {
     if (!activeScheme || busy) return;
-    setBusy(true);
-    try {
+    return runBusyTask(setBusy, fn, (msg) => toast(`${label}：${msg}`, true));
+  };
+
+  const handleBindStockRoll = (autoCreate: boolean) =>
+    runSchemeAction('绑定实卷失败', async () => {
       const updated = await requestJSON(`/api/v2/schemes/${encodeURIComponent(activeScheme.id)}/bind-roll`, autoCreate
         ? { rollId: newRollCode.trim() || undefined, autoCreateRoll: true, storageLocation: '裁床线边备料区' }
         : { rollId: bindRollId, autoCreateRoll: false });
@@ -284,126 +258,69 @@ export const ResultsCenterPage: React.FC<{
         toast(updated?.message || `已按方案规格新建待检母卷 ${createdId || ''}（PENDING），请先验疵放行`);
       } else {
         setPendingCreatedRollId('');
-        toast(
-          `已成功锁卷绑定：${updated.scheme.rollId}（区间 Y=${fmtN(updated.scheme.windowStartY)}~${fmtN(
-            updated.scheme.windowStartY + updated.scheme.occupiedLengthMm
-          )}mm）`
-        );
+        toast(`已成功锁卷绑定：${updated.scheme.rollId}（区间 Y=${fmtN(updated.scheme.windowStartY)}~${fmtN(updated.scheme.windowStartY + updated.scheme.occupiedLengthMm)}mm）`);
       }
       setNewRollCode('');
       await loadAll();
-    } catch (err: any) {
-      toast('绑定实卷失败：' + err.message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
-  const handleCompleteScheme = async (customMode = false) => {
-    if (!activeScheme || busy) return;
-    setBusy(true);
-    try {
+  const handleCompleteScheme = (customMode = false) =>
+    runSchemeAction('完工记账失败', async () => {
       const rejectedList = customMode ? [...rejectedIds] : [];
       const effRecover = customMode ? recoverRems : true;
       const effRemLoc = customMode ? remnantLoc : '裁床余料架 A-01';
       const completeBody = customMode
-        ? {
-            actualCutLenMm: actualCutLenInput,
-            rejectedPieceIds: rejectedList,
-            recoverRemnants: effRecover,
-            remnantLocation: effRemLoc,
-            operator: '现场排料员'
-          }
+        ? { actualCutLenMm: actualCutLenInput, rejectedPieceIds: rejectedList, recoverRemnants: effRecover, remnantLocation: effRemLoc, operator: '现场排料员' }
         : { recoverRemnants: effRecover, remnantLocation: effRemLoc, operator: '一键完工核销' };
       const idemKey = buildCompleteSchemeIdempotencyKey({
-        schemeId: activeScheme.id,
-        customMode,
+        schemeId: activeScheme.id, customMode,
         actualCutLenMm: customMode ? actualCutLenInput : undefined,
-        rejectedPieceIds: rejectedList,
-        recoverRemnants: effRecover,
-        remnantLocation: effRemLoc
+        rejectedPieceIds: rejectedList, recoverRemnants: effRecover, remnantLocation: effRemLoc
       });
       const res = await idempotentPost(`complete-${idemKey}`, `/api/v2/schemes/${encodeURIComponent(activeScheme.id)}/complete`, completeBody);
       setShowCompleteModal(false);
       setShowQuickCompleteConfirm(false);
       const openRem = res.demandFamily?.openTotal ?? 0;
-      toast(
-        openRem > 0
-          ? `完工已记账！库存与良品量已更新（产生异常缺口 ${openRem} 件已退回需求池待补排）`
-          : '完工已记账！母卷切割区段、派生余料与订单良品履约已全部过账'
-      );
+      toast(openRem > 0 ? `完工已记账！库存与良品量已更新（产生异常缺口 ${openRem} 件已退回需求池待补排）` : '完工已记账！母卷切割区段、派生余料与订单良品履约已全部过账');
       await loadAll();
-    } catch (err: any) {
-      toast('完工记账失败：' + err.message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
-  const handleCancelScheme = async () => {
-    if (!activeScheme || busy) return;
-    setBusy(true);
-    try {
-      await requestJSON(`/api/v2/schemes/${encodeURIComponent(activeScheme.id)}/cancel`, {
-        reason: '结果管理手动取消重排'
-      });
+  const handleCancelScheme = () =>
+    runSchemeAction('作废失败', async () => {
+      await requestJSON(`/api/v2/schemes/${encodeURIComponent(activeScheme.id)}/cancel`, { reason: '结果管理手动取消重排' });
       setShowCancelConfirm(false);
       toast('方案已作废，母卷预占已释放，待排需求量已恢复');
       await loadAll();
-    } catch (err: any) {
-      toast('作废失败：' + err.message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
-  const handleDispatchMes = async () => {
-    if (!activeScheme || busy) return;
-    setBusy(true);
-    try {
+  const handleDispatchMes = () =>
+    runSchemeAction('下发 MES 失败', async () => {
       const pkg = await requestJSON(`/api/v2/mes/schemes/${encodeURIComponent(activeScheme.id)}/dispatch`, {
         mesWorkOrderNo: activeScheme.externalOrderNo || `MES-${activeScheme.id}`
       });
-      const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `MES派工指令包-${activeScheme.id}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      downloadTextFile(JSON.stringify(pkg, null, 2), `MES派工指令包-${activeScheme.id}.json`, 'application/json;charset=utf-8');
       toast(`已下发 MES 工单「${pkg.mesWorkOrderNo}」并导出标准派工载荷 JSON`);
       await loadAll();
-    } catch (err: any) {
-      toast('下发 MES 失败：' + err.message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
-  const handleGenerateReplenishTask = async (e: React.FormEvent) => {
+  const handleGenerateReplenishTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeScheme || busy) return;
     if (!replenishOperator.trim() || !replenishReason.trim()) {
       toast('请填写经办人与补片原因', true);
       return;
     }
-    setBusy(true);
-    try {
-      const res = await idempotentJsonPost(
-        `replenish-${activeScheme.id}`,
-        `/api/v2/schemes/${encodeURIComponent(activeScheme.id)}/replenish-task`,
-        { operator: replenishOperator.trim(), reason: replenishReason.trim() }
-      );
+    return runSchemeAction('生成同缸加急补片单失败', async () => {
+      const res = await idempotentJsonPost(`replenish-${activeScheme.id}`, `/api/v2/schemes/${encodeURIComponent(activeScheme.id)}/replenish-task`, {
+        operator: replenishOperator.trim(), reason: replenishReason.trim()
+      });
       const taskId = res?.task?.id || '';
       const taskName = res?.task?.name || '';
       setCreatedReplenishTask(taskId ? { id: taskId, name: taskName } : null);
       setShowReplenishModal(false);
       toast(taskId ? `已生成同缸加急补片任务「${taskName || taskId}」（URGENT · 同缸强约束）` : '同缸加急补片任务已生成');
       await loadAll();
-    } catch (err: any) {
-      toast('生成同缸加急补片单失败：' + err.message, true);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const schemeReversal = useMemo(() => evaluateSchemeReversalEligibility(activeEntry), [activeEntry]);
@@ -491,24 +408,16 @@ export const ResultsCenterPage: React.FC<{
       }))
     };
     const content = kind === 'nc' ? gcodeText(data, extractCncPostOptions(settings)) : dxfText(data);
-    const blob = new Blob([content], { type: kind === 'nc' ? 'text/plain;charset=utf-8' : 'application/dxf' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${settings.exportPrefix || 'CutPlan'}-${activeScheme.id}-${activeScheme.widthMm}x${Math.round(
-      activeScheme.occupiedLengthMm
-    )}.${kind}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadTextFile(
+      content,
+      `${settings.exportPrefix || 'CutPlan'}-${activeScheme.id}-${activeScheme.widthMm}x${Math.round(activeScheme.occupiedLengthMm)}.${kind}`,
+      kind === 'nc' ? 'text/plain;charset=utf-8' : 'application/dxf'
+    );
   };
 
   const handleExportSlitLocalCsv = () => {
     if (!activeScheme?.slitting1D?.patterns?.length) return;
-    const csv = buildSlittingCsvText(activeScheme);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `分切机PLC排刀配方-${activeScheme.id}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadTextFile(buildSlittingCsvText(activeScheme), `分切机PLC排刀配方-${activeScheme.id}.csv`, 'text/csv;charset=utf-8');
   };
 
   const handleExportExcelLocal = async () => {
@@ -571,33 +480,23 @@ export const ResultsCenterPage: React.FC<{
     }
   };
 
-  const handleDownloadSlittingServer = async () => {
+  const runServerExport = (fn: () => Promise<void>) => {
     if (!activeScheme || busy) return;
-    setBusy(true);
     setExportError(null);
-    try {
-      const res = await downloadSchemeSlittingExport(activeScheme.id, slitExportFormat);
-      toast(`已下载服务端分切配方：${res.fileName}`);
-    } catch (err) {
-      setExportError(formatExportError(err));
-    } finally {
-      setBusy(false);
-    }
+    return runBusyTask(setBusy, fn, (_msg, err) => setExportError(formatExportError(err)));
   };
 
-  const handleDownloadTicketPdfServer = async () => {
-    if (!activeScheme || busy) return;
-    setBusy(true);
-    setExportError(null);
-    try {
+  const handleDownloadSlittingServer = () =>
+    runServerExport(async () => {
+      const res = await downloadSchemeSlittingExport(activeScheme.id, slitExportFormat);
+      toast(`已下载服务端分切配方：${res.fileName}`);
+    });
+
+  const handleDownloadTicketPdfServer = () =>
+    runServerExport(async () => {
       const res = await downloadSchemeTicketPdf(activeScheme.id);
       toast(`已下载随工单 PDF：${res.fileName}`);
-    } catch (err) {
-      setExportError(formatExportError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   const toggleSchemeCheck = (id: string, checked: boolean) => {
     setCheckedIds((prev) => {
@@ -685,22 +584,13 @@ export const ResultsCenterPage: React.FC<{
             </button>
           </form>
 
-          <div className="mp-search-wrap" style={{ minWidth: 160 }}>
-            <span className="mp-search-ico" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="14" height="14">
-                <circle cx="7.2" cy="7.2" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                <path d="m10.8 10.8 2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
-            </span>
-            <input
-              type="search"
-              className="mp-search-input"
-              aria-label="搜索排程方案"
-              placeholder="筛选方案号、标题、需求族、品号或实卷号"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          <SearchInput
+            wrapStyle={{ minWidth: 160 }}
+            ariaLabel="搜索排程方案"
+            placeholder="筛选方案号、标题、需求族、品号或实卷号"
+            value={search}
+            onChange={setSearch}
+          />
 
           <span className="mp-toolbar-count num">
             显示 {filteredEntries.length} / {entries.length}

@@ -160,23 +160,24 @@ class RasterCanvas {
     }
   }
 
-  blendPixel(x, y, color) {
-    const ix = Math.round(x);
-    const iy = Math.round(y);
-    if (ix < 0 || ix >= this.width || iy < 0 || iy >= this.height) return;
-    const idx = (iy * this.width + ix) * 3;
-    const a = (color[3] ?? 255) / 255;
-    if (a <= 0) return;
+  setIdx(idx, color, a = (color[3] ?? 255) / 255, inv = 1 - a) {
     if (a >= 1) {
       this.rgb[idx] = color[0];
       this.rgb[idx + 1] = color[1];
       this.rgb[idx + 2] = color[2];
-      return;
+    } else {
+      this.rgb[idx] = Math.round(color[0] * a + this.rgb[idx] * inv);
+      this.rgb[idx + 1] = Math.round(color[1] * a + this.rgb[idx + 1] * inv);
+      this.rgb[idx + 2] = Math.round(color[2] * a + this.rgb[idx + 2] * inv);
     }
-    const inv = 1 - a;
-    this.rgb[idx] = Math.round(color[0] * a + this.rgb[idx] * inv);
-    this.rgb[idx + 1] = Math.round(color[1] * a + this.rgb[idx + 1] * inv);
-    this.rgb[idx + 2] = Math.round(color[2] * a + this.rgb[idx + 2] * inv);
+  }
+
+  blendPixel(x, y, color) {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (ix < 0 || ix >= this.width || iy < 0 || iy >= this.height) return;
+    const a = (color[3] ?? 255) / 255;
+    if (a > 0) this.setIdx((iy * this.width + ix) * 3, color, a, 1 - a);
   }
 
   fillRect(x, y, w, h, color) {
@@ -190,18 +191,7 @@ class RasterCanvas {
     const inv = 1 - a;
     for (let py = y0; py < y1; py++) {
       let idx = (py * this.width + x0) * 3;
-      for (let px = x0; px < x1; px++) {
-        if (a >= 1) {
-          this.rgb[idx] = color[0];
-          this.rgb[idx + 1] = color[1];
-          this.rgb[idx + 2] = color[2];
-        } else {
-          this.rgb[idx] = Math.round(color[0] * a + this.rgb[idx] * inv);
-          this.rgb[idx + 1] = Math.round(color[1] * a + this.rgb[idx + 1] * inv);
-          this.rgb[idx + 2] = Math.round(color[2] * a + this.rgb[idx + 2] * inv);
-        }
-        idx += 3;
-      }
+      for (let px = x0; px < x1; px++, idx += 3) this.setIdx(idx, color, a, inv);
     }
   }
 
@@ -287,16 +277,7 @@ class RasterCanvas {
         const xStart = Math.max(0, Math.ceil(xs[i] - 0.5));
         const xEnd = Math.min(this.width - 1, Math.floor(xs[i + 1] - 0.5));
         for (let px = xStart; px <= xEnd; px++) {
-          const idx = (py * this.width + px) * 3;
-          if (a >= 1) {
-            this.rgb[idx] = color[0];
-            this.rgb[idx + 1] = color[1];
-            this.rgb[idx + 2] = color[2];
-          } else {
-            this.rgb[idx] = Math.round(color[0] * a + this.rgb[idx] * inv);
-            this.rgb[idx + 1] = Math.round(color[1] * a + this.rgb[idx + 1] * inv);
-            this.rgb[idx + 2] = Math.round(color[2] * a + this.rgb[idx + 2] * inv);
-          }
+          this.setIdx((py * this.width + px) * 3, color, a, inv);
         }
       }
     }
@@ -609,44 +590,65 @@ function render2D(canvas, { result, input, source, taskSummary }) {
   canvas.strokeRect(ox, oy, drawW, drawH, [30, 58, 138, 255], 2);
 
   // 底部图例栏
-  const legendY = canvas.height - footerH + 6;
-  canvas.fillRect(0, canvas.height - footerH, canvas.width, footerH, [241, 245, 249, 255]);
-  canvas.drawLine(0, canvas.height - footerH, canvas.width, canvas.height - footerH, [203, 213, 225, 255], 1);
-
-  let lx = 12;
-  const drawLegend = (fill, stroke, label, dashed = false) => {
-    canvas.fillRect(lx, legendY, 12, 10, fill);
-    canvas.strokeRect(lx, legendY, 12, 10, stroke, 1, dashed ? 2 : 0, dashed ? 2 : 0);
-    canvas.drawText(lx + 16, legendY + 2, label, [51, 65, 85, 255], 1);
-    lx += 24 + canvas.measureText(label, 1) + 12;
-  };
-  drawLegend([219, 234, 254, 255], [30, 58, 138, 255], `PIECES(${placements.length})`);
-  drawLegend([34, 197, 94, 70], [21, 128, 61, 255], `LEFTOVERS(${leftovers.length})`, true);
-  drawLegend([220, 38, 38, 95], [185, 28, 28, 255], `DEFECTS(${exclusions.length})`);
-
   const sourceTag = source?.materialId || taskSummary?.materialModel || layout.materialId || '';
-  if (sourceTag) {
-    const cleanTag = String(sourceTag).replace(/[^A-Za-z0-9._:/ -]/g, '').slice(0, 28);
-    if (cleanTag) {
-      const tw = canvas.measureText(cleanTag, 1);
-      if (canvas.width - tw - 12 > lx) {
-        canvas.drawText(canvas.width - tw - 12, legendY + 2, cleanTag, [100, 116, 139, 255], 1);
-      }
-    }
-  }
+  const cleanTag = sourceTag ? String(sourceTag).replace(/[^A-Za-z0-9._:/ -]/g, '').slice(0, 28) : '';
+  drawFooterBar(
+    canvas,
+    footerH,
+    [
+      { fill: [219, 234, 254, 255], stroke: [30, 58, 138, 255], label: `PIECES(${placements.length})` },
+      { fill: [34, 197, 94, 70], stroke: [21, 128, 61, 255], label: `LEFTOVERS(${leftovers.length})`, dashed: true },
+      { fill: [220, 38, 38, 95], stroke: [185, 28, 28, 255], label: `DEFECTS(${exclusions.length})` }
+    ],
+    cleanTag
+  );
 
   return {
     mode: 'NESTING_2D',
-    summary: {
+    summary: buildSummary({
       materialWidthMm: Math.round(matW * 10) / 10,
       materialLengthMm: Math.round(matH * 10) / 10,
       occupiedLengthMm: Math.round(occupiedLengthMm * 10) / 10,
       placementCount: placements.length,
       leftoverCount: leftovers.length,
       defectCount: exclusions.length,
-      patternCount: 0,
       utilizationPct: utilPct
+    })
+  };
+}
+
+function drawFooterBar(canvas, footerH, legendItems, rightNote = '', extraText = '') {
+  const legendY = canvas.height - footerH + 6;
+  canvas.fillRect(0, canvas.height - footerH, canvas.width, footerH, [241, 245, 249, 255]);
+  canvas.drawLine(0, canvas.height - footerH, canvas.width, canvas.height - footerH, [203, 213, 225, 255], 1);
+  let lx = 12;
+  for (const { fill, stroke, label, dashed = false } of legendItems) {
+    canvas.fillRect(lx, legendY, 12, 10, fill);
+    canvas.strokeRect(lx, legendY, 12, 10, stroke, 1, dashed ? 2 : 0, dashed ? 2 : 0);
+    canvas.drawText(lx + 16, legendY + 2, label, [51, 65, 85, 255], 1);
+    lx += 24 + canvas.measureText(label, 1) + 12;
+  }
+  if (extraText) {
+    canvas.drawText(lx, legendY + 2, extraText, [100, 116, 139, 255], 1);
+  } else if (rightNote) {
+    const tw = canvas.measureText(rightNote, 1);
+    if (canvas.width - tw - 12 > lx) {
+      canvas.drawText(canvas.width - tw - 12, legendY + 2, rightNote, [100, 116, 139, 255], 1);
     }
+  }
+}
+
+function buildSummary(overrides = {}) {
+  return {
+    materialWidthMm: 0,
+    materialLengthMm: 0,
+    occupiedLengthMm: 0,
+    placementCount: 0,
+    leftoverCount: 0,
+    defectCount: 0,
+    patternCount: 0,
+    utilizationPct: null,
+    ...overrides
   };
 }
 
@@ -765,34 +767,24 @@ function render1D(canvas, { result, input }) {
   }
 
   // 底部图例栏
-  const legendY = canvas.height - footerH + 6;
-  canvas.fillRect(0, canvas.height - footerH, canvas.width, footerH, [241, 245, 249, 255]);
-  canvas.drawLine(0, canvas.height - footerH, canvas.width, canvas.height - footerH, [203, 213, 225, 255], 1);
-  let lx = 12;
-  const drawLegend = (fill, stroke, label) => {
-    canvas.fillRect(lx, legendY, 12, 10, fill);
-    canvas.strokeRect(lx, legendY, 12, 10, stroke, 1);
-    canvas.drawText(lx + 16, legendY + 2, label, [51, 65, 85, 255], 1);
-    lx += 24 + canvas.measureText(label, 1) + 12;
-  };
-  drawLegend([59, 130, 246, 235], [15, 23, 42, 255], 'SLIT STRIPS');
-  drawLegend([254, 226, 226, 220], [185, 28, 28, 255], 'EDGE/TRIM WASTE');
-  if (patterns.length > shown.length) {
-    canvas.drawText(lx, legendY + 2, `+${patterns.length - shown.length} MORE PATTERNS`, [100, 116, 139, 255], 1);
-  }
+  drawFooterBar(
+    canvas,
+    footerH,
+    [
+      { fill: [59, 130, 246, 235], stroke: [15, 23, 42, 255], label: 'SLIT STRIPS' },
+      { fill: [254, 226, 226, 220], stroke: [185, 28, 28, 255], label: 'EDGE/TRIM WASTE' }
+    ],
+    '',
+    patterns.length > shown.length ? `+${patterns.length - shown.length} MORE PATTERNS` : ''
+  );
 
   return {
     mode: 'SLITTING_1D',
-    summary: {
+    summary: buildSummary({
       materialWidthMm: Math.round(maxMotherW),
-      materialLengthMm: 0,
-      occupiedLengthMm: 0,
-      placementCount: 0,
-      leftoverCount: 0,
-      defectCount: 0,
       patternCount: patterns.length,
       utilizationPct: utilPct
-    }
+    })
   };
 }
 
@@ -802,19 +794,7 @@ function renderEmpty(canvas, result) {
   const msg = `RESULT ${String(result?.id || 'UNKNOWN').replace(/[^A-Za-z0-9._-]/g, '')} HAS NO 2D OR 1D LAYOUT`;
   const tw = canvas.measureText(msg, 1);
   canvas.drawText(Math.max(12, (canvas.width - tw) / 2), Math.floor(canvas.height / 2) - 4, msg, [71, 85, 105, 255], 1);
-  return {
-    mode: 'EMPTY',
-    summary: {
-      materialWidthMm: 0,
-      materialLengthMm: 0,
-      occupiedLengthMm: 0,
-      placementCount: 0,
-      leftoverCount: 0,
-      defectCount: 0,
-      patternCount: 0,
-      utilizationPct: null
-    }
-  };
+  return { mode: 'EMPTY', summary: buildSummary() };
 }
 
 /**

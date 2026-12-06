@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingResponseWrapper;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,7 +33,6 @@ import java.util.regex.Pattern;
 public class OperationAuditFilter extends OncePerRequestFilter {
     private static final Set<String> WRITE_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
     private static final int MAX_RESPONSE_SNIPPET_BYTES = 32 * 1024;
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final Pattern P_TEMPLATE_DEL = Pattern.compile("^/api/v2/demand-templates/([^/]+)$");
     private static final Pattern P_DRAFT_CONFIRM = Pattern.compile("^/api/v2/workbench/drafts/([^/]+)/confirm$");
@@ -274,7 +272,7 @@ public class OperationAuditFilter extends OncePerRequestFilter {
             try {
                 String text = new String(bodyBytes, StandardCharsets.UTF_8).trim();
                 if (text.startsWith("{")) {
-                    JsonNode root = JSON.readTree(text);
+                    JsonNode root = ConfigJson.MAPPER.readTree(text);
                     String extracted = switch (spec.action()) {
                         case "SCHEME_CONFIRM" -> firstNonBlank(root.path("scheme").path("id").asString(""), root.path("id").asString(""));
                         case "SCHEME_REPLENISH_TASK" -> firstNonBlank(root.path("task").path("id").asString(""), root.path("id").asString(""));
@@ -339,7 +337,7 @@ public class OperationAuditFilter extends OncePerRequestFilter {
             try {
                 String text = new String(bodyBytes, StandardCharsets.UTF_8).trim();
                 if (text.startsWith("{")) {
-                    JsonNode root = JSON.readTree(text);
+                    JsonNode root = ConfigJson.MAPPER.readTree(text);
                     if (root.has("dryRun")) detail.put("dryRun", root.path("dryRun").asBoolean());
                     if (root.has("totalRows")) detail.put("totalRows", root.path("totalRows").asInt());
                     if (root.has("validRows")) detail.put("validRows", root.path("validRows").asInt());

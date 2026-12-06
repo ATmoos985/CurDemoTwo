@@ -162,3 +162,140 @@ void testNkEmptyDemandOnZeroUsablePlate() {
     }
     std::cout << "[PASS] nk-empty-demand-on-zero-usable-plate\n";
 }
+
+void testNkPartialPlacementBeamAndGuideProbe() {
+    // 1. Adversarial partial-placement problem (demand >> bin area) where ALL 6 greedy heuristics
+    //    get trapped by a square decoy piece (550x550 > 500x500 > 100x100 on every sort key,
+    //    leaving 50mm unusable strips), while beam search recovers 100% fill under single-thread
+    //    (nThreads=1) and nThreads < 4 configurations and exercises all 4 GuideRules at maxBeam=256.
+    for (int threads : {1, 2, 3}) {
+        SolveRequest req;
+        req.timeLimitMs = 1500;
+        req.threads = threads;
+        req.rollW = 1000 * UNITS_PER_MM;
+        req.rollH = 1000 * UNITS_PER_MM;
+        req.horizontalFirst = true;
+        req.maxStages = 4;
+
+        // All squares => RATIO_EXTREME_DESC ties at 1000 and falls back to area DESC, so EVERY
+        // greedy sort places 550x550 first (max ~90.25% fill). Optimal partial subset places 4 x 500x500 (100%).
+        req.itemTypes.push_back(makeItem(1, 550, 550, 1, false, req.rollW));
+        req.itemTypes.push_back(makeItem(2, 500, 500, 4, false, req.rollW));
+        req.itemTypes.push_back(makeItem(3, 100, 100, 1200, false, req.rollW)); // totalDemandPieces >= 1200 -> maxBeam=256
+
+        // Verify greedy baseline alone is strictly suboptimal (< 95%)
+        {
+            guillotine::ProblemContext ctx(req);
+            ctx.deadline = guillotine::Clock::now() + std::chrono::milliseconds(1000);
+            guillotine::SearchOutcome greedyOnly;
+            guillotine::runMultiStartGreedy(ctx, greedyOnly);
+            if (!greedyOnly.hasSolution || greedyOnly.bestArea >= 950000LL * UNITS_PER_MM * UNITS_PER_MM) {
+                throw std::runtime_error("nk-partial-beam: expected greedy baseline < 95%, got " +
+                                         std::to_string(greedyOnly.bestArea / (UNITS_PER_MM * UNITS_PER_MM)));
+            }
+        }
+
+        auto res = guillotine::solve(req);
+        assertValidSolution(req, res, "nk-partial-beam-threads-" + std::to_string(threads));
+        double util = utilizationPct(req, res);
+        if (util < 99.99) {
+            throw std::runtime_error("nk-partial-beam-threads-" + std::to_string(threads) +
+                                     ": expected 100% partial-placement fill, got " + std::to_string(util) + "%");
+        }
+        if (threads == 1 && (res.beamWidthReached < 256 || res.exploredNodes < 13)) {
+            throw std::runtime_error("nk-partial-beam-threads-1: expected beamWidthReached >= 256 and exploredNodes >= 13 (all 4 GuideRules), got beam=" +
+                                     std::to_string(res.beamWidthReached) + ", nodes=" + std::to_string(res.exploredNodes));
+        }
+        std::cout << "[PASS] nk-partial-beam(threads=" << threads << "): util=" << std::fixed
+                  << std::setprecision(2) << util << "%, placed=" << res.pieces.size()
+                  << ", beam=" << res.beamWidthReached << ", nodes=" << res.exploredNodes << "\n";
+    }
+
+    // 2. Partial placement with continuesAfterRegion = true where greedy gets <= 905,000 mm2
+    //    and beam search improves bestNoSoftArea + bestNoSoftUsedLen to 1,005,000 mm2 (nThreads=1).
+    {
+        SolveRequest req;
+        req.timeLimitMs = 1500;
+        req.threads = 1;
+        req.rollW = 1000 * UNITS_PER_MM;
+        req.rollH = 1200 * UNITS_PER_MM;
+        req.horizontalFirst = true;
+        req.continuesAfterRegion = true;
+        req.itemTypes.push_back(makeItem(1, 550, 550, 1, false, req.rollW)); // decoy
+        req.itemTypes.push_back(makeItem(2, 500, 400, 4, false, req.rollW)); // 3 pcs = 600,000 mm2
+        req.itemTypes.push_back(makeItem(3, 450, 450, 4, false, req.rollW)); // 2 pcs = 405,000 mm2
+
+        guillotine::ProblemContext ctx(req);
+        ctx.deadline = guillotine::Clock::now() + std::chrono::milliseconds(1000);
+        guillotine::SearchOutcome greedyOnly;
+        guillotine::runMultiStartGreedy(ctx, greedyOnly);
+
+        auto res = guillotine::solve(req);
+        assertValidSolution(req, res, "nk-partial-beam-continues");
+        int64_t placedArea = 0;
+        for (const auto& p : res.pieces) placedArea += p.w * p.h;
+        int64_t expectedArea = 1005000LL * UNITS_PER_MM * UNITS_PER_MM;
+        if (placedArea < expectedArea || placedArea <= greedyOnly.bestArea) {
+            throw std::runtime_error("nk-partial-beam-continues: expected beam > greedy (" +
+                                     std::to_string(greedyOnly.bestArea) + ") and >= 1,005,000 mm2, got " +
+                                     std::to_string(placedArea / (UNITS_PER_MM * UNITS_PER_MM)));
+        }
+        std::cout << "[PASS] nk-partial-beam-continues: greedy=" << (greedyOnly.bestArea / (UNITS_PER_MM * UNITS_PER_MM))
+                  << " -> beam=" << (placedArea / (UNITS_PER_MM * UNITS_PER_MM))
+                  << "mm2, beam=" << res.beamWidthReached << ", nodes=" << res.exploredNodes << "\n";
+    }
+}
+
+void testNkSinglePieceTransposedContinuesAfterRegion() {
+    // Adversarial single-piece rotatable transposed test with continuesAfterRegion = true:
+    // Greedy Depth-1 minimizes dv * U - area (preferring du=800, dv=200 => usedY=800mm),
+    // whereas rotated orientation (du=200, dv=800 => usedY=200mm) yields 4x tighter usedV.
+    for (int threads : {0, 1}) {
+        {
+            SolveRequest req;
+            req.timeLimitMs = 1000;
+            req.threads = threads;
+            req.rollW = 1000 * UNITS_PER_MM;
+            req.rollH = 1000 * UNITS_PER_MM;
+            req.horizontalFirst = false; // transposed: U=rollH, V=rollW, usedV = pu + du = y + h
+            req.continuesAfterRegion = true;
+            req.itemTypes.push_back(makeItem(1, 200, 800, 1, true, req.rollW));
+
+            auto res = guillotine::solve(req);
+            assertValidSolution(req, res, "nk-single-transposed-1000");
+            if (res.pieces.size() != 1) {
+                throw std::runtime_error("nk-single-transposed-1000: expected 1 piece");
+            }
+            const auto& p = res.pieces[0];
+            int64_t usedY = p.y + p.h;
+            if (!p.rotated || p.w != 800 * UNITS_PER_MM || p.h != 200 * UNITS_PER_MM || usedY != 200 * UNITS_PER_MM) {
+                throw std::runtime_error("nk-single-transposed-1000(t=" + std::to_string(threads) +
+                                         "): expected rotated 800x200 with usedY=200mm, got " +
+                                         std::to_string(p.w / UNITS_PER_MM) + "x" +
+                                         std::to_string(p.h / UNITS_PER_MM) + " usedY=" +
+                                         std::to_string(usedY / UNITS_PER_MM) + "mm");
+            }
+        }
+        {
+            SolveRequest req;
+            req.timeLimitMs = 1000;
+            req.threads = threads;
+            req.rollW = 800 * UNITS_PER_MM;
+            req.rollH = 1200 * UNITS_PER_MM;
+            req.horizontalFirst = false;
+            req.continuesAfterRegion = true;
+            req.itemTypes.push_back(makeItem(1, 200, 800, 1, true, req.rollW));
+
+            auto res = guillotine::solve(req);
+            assertValidSolution(req, res, "nk-single-transposed-800x1200");
+            if (res.pieces.size() != 1) {
+                throw std::runtime_error("nk-single-transposed-800x1200: expected 1 piece");
+            }
+            const auto& p = res.pieces[0];
+            if (!p.rotated || (p.y + p.h) != 200 * UNITS_PER_MM) {
+                throw std::runtime_error("nk-single-transposed-800x1200: failed to find tighter usedY=200mm");
+            }
+        }
+    }
+    std::cout << "[PASS] nk-single-piece-transposed-continues-after-region\n";
+}

@@ -8,6 +8,7 @@ import {
   SegmentedControl,
   SegmentedOption
 } from '../../components/ui/MagpiePrimitives';
+import { DataTable } from '../../components/ui/PagePrimitives';
 import { DetailSideTab, getCaseMeta } from './showcaseCaseMeta';
 import {
   CaseInputSummary,
@@ -242,27 +243,16 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
             })}
             <div id="demo-compare">
               <div className="sec">同一输入对比</div>
-              <div className="mp-table-scroll">
-                <table className="t">
-                  <thead>
-                    <tr>
-                      <th>方法</th>
-                      <th>车数</th>
-                      <th>缺口</th>
-                      <th>超产</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {compareRows.map((row, rIdx) => (
-                      <tr key={rIdx}>
-                        {row.map((v: any, cIdx: number) => (
-                          <td key={cIdx}>{v}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                wrapClassName="mp-table-scroll"
+                rows={compareRows}
+                rowKey={(_, i) => i}
+                columns={['方法', '车数', '缺口', '超产'].map((header, cIdx) => ({
+                  key: header,
+                  header,
+                  render: (row: any[]) => row[cIdx]
+                }))}
+              />
             </div>
           </>
         )}
@@ -505,60 +495,37 @@ export const ShowcaseDetailPanel: React.FC<ShowcaseDetailPanelProps> = ({
                   图示段长 {fmtN(currentSc.roll.total)} mm；订单卷长见下表，图示不展开整卷。
                 </div>
               )}
-              <div className="mp-table-scroll">
-                <table className="t">
-                  <thead>
-                    <tr>
-                      <th>需求</th>
-                      <th>宽×长 mm</th>
-                      <th>数量</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {inputRows.map((r: any, idx: number) => (
-                      <tr key={idx}>
-                        <td className="wrap">{r[0]}</td>
-                        <td className="num">
-                          {fmtN(r[1])}×{fmtN(r[2])}
-                        </td>
-                        <td className="num">{r[3]}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                wrapClassName="mp-table-scroll"
+                rows={inputRows}
+                rowKey={(_, i) => i}
+                columns={[
+                  { key: 'name', header: '需求', className: 'wrap', render: (r: any) => r[0] },
+                  { key: 'dim', header: '宽×长 mm', className: 'num', render: (r: any) => `${fmtN(r[1])}×${fmtN(r[2])}` },
+                  { key: 'qty', header: '数量', className: 'num', render: (r: any) => r[3] }
+                ]}
+              />
               {!slit && Array.isArray(p.material?.exclusions) && p.material.exclusions.length > 0 && (
                 <>
                   <div className="sec" style={{ marginTop: 10 }}>
                     疵点禁入区记录 ({p.material.exclusions.length})
                   </div>
-                  <div className="mp-table-scroll">
-                    <table className="t">
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>X / Y mm</th>
-                          <th>宽×长 mm</th>
-                          <th>外扩</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {p.material.exclusions.map((ex: any, idx: number) => (
-                          <tr key={ex.id ?? idx}>
-                            <td className="num">#{ex.id ?? idx + 1}</td>
-                            <td className="num">
-                              {fmtN(ex.x, 0)} / {fmtN(ex.y, 0)}
-                            </td>
-                            <td className="num">
-                              {fmtN(ex.shape?.width ?? ex.w ?? 0, 0)}×
-                              {fmtN(ex.shape?.height ?? ex.h ?? 0, 0)}
-                            </td>
-                            <td className="num">{fmtN(ex.clearance ?? 0, 0)} mm</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <DataTable
+                    wrapClassName="mp-table-scroll"
+                    rows={p.material.exclusions}
+                    rowKey={(ex: any, i: number) => ex.id ?? i}
+                    columns={[
+                      { key: 'id', header: '#', className: 'num', render: (ex: any, i: number) => `#${ex.id ?? i + 1}` },
+                      { key: 'xy', header: 'X / Y mm', className: 'num', render: (ex: any) => `${fmtN(ex.x, 0)} / ${fmtN(ex.y, 0)}` },
+                      {
+                        key: 'wh',
+                        header: '宽×长 mm',
+                        className: 'num',
+                        render: (ex: any) => `${fmtN(ex.shape?.width ?? ex.w ?? 0, 0)}×${fmtN(ex.shape?.height ?? ex.h ?? 0, 0)}`
+                      },
+                      { key: 'clr', header: '外扩', className: 'num', render: (ex: any) => `${fmtN(ex.clearance ?? 0, 0)} mm` }
+                    ]}
+                  />
                 </>
               )}
             </div>

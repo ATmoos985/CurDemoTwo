@@ -904,6 +904,29 @@ export function extractStaticFrontendImports(source) {
   return results;
 }
 
+/** 从已剥离注释的前端源码中提取动态 import('...') 语句与精确行号（支持单引号、双引号与无插值模板字面量）。 */
+export function extractDynamicFrontendImports(source) {
+  const clean = stripJsComments(source);
+  const offsets = buildLineOffsets(clean);
+  const results = [];
+  const dynRegex = /(?<![.\w$])import\s*\(\s*(['"`])([^'"`]+)\1\s*(?:,|\))/g;
+
+  let match;
+  while ((match = dynRegex.exec(clean)) !== null) {
+    const specifier = match[2];
+    if (!specifier) continue;
+    const line = offsetToLine(offsets, match.index);
+    results.push({
+      specifier,
+      line,
+      kind: 'dynamic-import',
+      isTypeOnly: false
+    });
+  }
+
+  return results;
+}
+
 function tryResolveFileCandidate(candidatePath, existingFilesSet) {
   const normalized = path.resolve(candidatePath);
   if (existingFilesSet.has(normalized)) return normalized;
@@ -1195,8 +1218,11 @@ function checkWorkbenchCanvasBoundary(rootDir) {
   let importsPages = false;
   let callsApi = false;
 
-  // 检查静态 import/re-export 是否直接引用 store 或上层 pages
-  const imports = extractStaticFrontendImports(raw);
+  // 检查静态及动态 import/re-export 是否直接引用 store 或上层 pages
+  const imports = [
+    ...extractStaticFrontendImports(raw),
+    ...extractDynamicFrontendImports(raw)
+  ];
   for (const imp of imports) {
     const normalizedSpec = imp.specifier.replace(/\\/g, '/');
     const resolvedDir = toPosixPath(path.resolve(path.dirname(fullPath), normalizedSpec));
@@ -1241,10 +1267,10 @@ function checkWorkbenchCanvasBoundary(rootDir) {
     }
   }
 
-  // 检查非注释、非字符串代码中的直接网络调用原语 fetch / XMLHttpRequest / EventSource
+  // 检查非注释、非字符串代码中的直接网络调用原语 fetch / window.fetch / globalThis.fetch / self.fetch / XMLHttpRequest / EventSource
   const codeOnlyLines = stripJsCommentsAndStrings(raw).replace(/\r\n/g, '\n').split('\n');
   for (let idx = 0; idx < codeOnlyLines.length; idx += 1) {
-    if (/(?<![.\w$])(?:fetch\s*\(|XMLHttpRequest\b|EventSource\b)/.test(codeOnlyLines[idx])) {
+    if (/(?<![.\w$])(?:(?:window|globalThis|self)\s*\.\s*)?(?:fetch\s*\(|XMLHttpRequest\b|EventSource\b)/.test(codeOnlyLines[idx])) {
       callsApi = true;
       if (!violations.some((v) => v.line === idx + 1 && v.rule === 'canvas-no-api-call')) {
         violations.push({

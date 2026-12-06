@@ -14,7 +14,6 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -55,7 +54,6 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
             ".html", ".js", ".mjs", ".css", ".svg", ".png", ".jpg", ".jpeg",
             ".gif", ".ico", ".webp", ".woff", ".woff2", ".ttf", ".json", ".map"
     );
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final AuthService authService;
     private final OperationAuditService auditService;
@@ -683,7 +681,7 @@ public class AuthSecurityFilter extends OncePerRequestFilter {
         body.put("message", message);
         body.put("traceId", traceId);
         body.put("retryable", retryable);
-        response.getOutputStream().write(JSON.writeValueAsBytes(body));
+        response.getOutputStream().write(ConfigJson.MAPPER.writeValueAsBytes(body));
     }
 
     public static boolean containsPayloadTooLarge(Throwable error) {

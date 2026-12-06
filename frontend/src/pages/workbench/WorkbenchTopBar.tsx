@@ -4,7 +4,13 @@ import type { DefaultDirectionMode, SlittingWidthMode } from '../../store/studio
 import { NumberInput } from '../../components/ui/NumberInput';
 import { FocusCanvasIcon } from '../../components/ui/LayoutIcons';
 import { fmtM } from '../../lib/core/util.js';
-import { openCraftSettings } from './workbenchUtils';
+import {
+  DIRECTION_MODE_LABELS,
+  DIRECTION_MODE_OPTIONS,
+  openCraftSettings,
+  resolveUniformDirectionMode
+} from './workbenchUtils';
+import { SegmentedRadioGroup } from '../../components/ui/PagePrimitives';
 import type { MultiMaterialCandidateRollOption, MultiMaterialFilterContext } from './workbenchTypes';
 
 export type WorkbenchFlowStep = 1 | 2 | 3 | 4;
@@ -94,28 +100,9 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = React.memo(({
     : 0;
   const eligibleMultiRollsCount = multiCandidateRollOptions.filter((r) => r.eligible).length;
   const selectedRollSet = new Set(multiCandidateRollIds);
-  const topDirState: DefaultDirectionMode | 'MIXED' = (() => {
-    if (!activeDemands2D.length) return defaultDirectionMode;
-    let first: DefaultDirectionMode | null = null;
-    for (const d of activeDemands2D) {
-      const cur: DefaultDirectionMode = d.allowRotation
-        ? 'ROTATE_90'
-        : d.allowHalfTurn
-        ? 'HALF_180'
-        : 'FIXED';
-      if (first === null) first = cur;
-      else if (first !== cur) return 'MIXED';
-    }
-    return first ?? defaultDirectionMode;
-  })();
+  const topDirState = resolveUniformDirectionMode(activeDemands2D, defaultDirectionMode);
   const topDirShort =
-    topDirState === 'MIXED'
-      ? '混排'
-      : topDirState === 'HALF_180'
-      ? '180°'
-      : topDirState === 'ROTATE_90'
-      ? '90°'
-      : '单向';
+    topDirState === 'MIXED' ? '混排' : topDirState === 'HALF_180' ? '180°' : topDirState === 'ROTATE_90' ? '90°' : '单向';
   const toggleMultiCandidateRoll = (rollId: string) => {
     const next = selectedRollSet.has(rollId)
       ? multiCandidateRollIds.filter((id) => id !== rollId)
@@ -164,51 +151,28 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = React.memo(({
           {is2D ? (
             <>
               <div className="seg" role="group" aria-label="母卷投料来源" style={{ flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className={canvasMode === 'FREE_CANVAS' ? 'on' : ''}
-                  aria-pressed={canvasMode === 'FREE_CANVAS'}
-                  onClick={() =>
-                    canvasMode !== 'FREE_CANVAS' &&
-                    onRequestChangeMaterial2D({ canvasMode: 'FREE_CANVAS', windowStartY2D: null }, '切换至「默认新母卷」')
-                  }
-                >
-                  默认新母卷
-                </button>
-                <button
-                  type="button"
-                  className={canvasMode === 'STOCK_ROLL' ? 'on' : ''}
-                  aria-pressed={canvasMode === 'STOCK_ROLL'}
-                  onClick={() =>
-                    canvasMode !== 'STOCK_ROLL' &&
-                    onRequestChangeMaterial2D({ canvasMode: 'STOCK_ROLL', windowStartY2D: null }, '切换至「现有母卷」')
-                  }
-                >
-                  现有母卷 ({passedRolls.length})
-                </button>
-                <button
-                  type="button"
-                  className={canvasMode === 'REMNANT' ? 'on' : ''}
-                  aria-pressed={canvasMode === 'REMNANT'}
-                  onClick={() =>
-                    canvasMode !== 'REMNANT' &&
-                    onRequestChangeMaterial2D({ canvasMode: 'REMNANT', windowStartY2D: null }, '切换至「在库料头」')
-                  }
-                >
-                  在库料头 ({availableRemnants.length})
-                </button>
-                <button
-                  type="button"
-                  className={canvasMode === 'MULTI_MATERIAL' ? 'on' : ''}
-                  aria-pressed={canvasMode === 'MULTI_MATERIAL'}
-                  title="跨多块在库料头接力消化 + 多卷在库母卷对比联合排产"
-                  onClick={() =>
-                    canvasMode !== 'MULTI_MATERIAL' &&
-                    onRequestChangeMaterial2D({ canvasMode: 'MULTI_MATERIAL', windowStartY2D: null }, '切换至「多料联排」')
-                  }
-                >
-                  多料联排
-                </button>
+                {(
+                  [
+                    ['FREE_CANVAS', '默认新母卷', undefined],
+                    ['STOCK_ROLL', `现有母卷 (${passedRolls.length})`, undefined],
+                    ['REMNANT', `在库料头 (${availableRemnants.length})`, undefined],
+                    ['MULTI_MATERIAL', '多料联排', '跨多块在库料头接力消化 + 多卷在库母卷对比联合排产']
+                  ] as const
+                ).map(([mode, label, title]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={canvasMode === mode ? 'on' : ''}
+                    aria-pressed={canvasMode === mode}
+                    title={title}
+                    onClick={() =>
+                      canvasMode !== mode &&
+                      onRequestChangeMaterial2D({ canvasMode: mode, windowStartY2D: null }, `切换至「${label.replace(/\s*\(.*/, '')}」`)
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
 
               {canvasMode === 'FREE_CANVAS' ? (
@@ -559,27 +523,15 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = React.memo(({
                       }}
                     >
                       <span style={{ fontSize: 11, color: 'var(--cp-ink-3, #8e929b)' }}>
-                        裁切方向（{topDirState === 'MIXED' ? '按件混排' : topDirState === 'HALF_180' ? '允许 180°' : topDirState === 'ROTATE_90' ? '允许 90°' : '0° 单向'}）
+                        裁切方向（{DIRECTION_MODE_LABELS[topDirState]}）
                       </span>
-                      <div className="seg" role="radiogroup" aria-label="顶栏工作台裁切方向" style={{ width: '100%' }}>
-                        {([
-                          { value: 'FIXED', label: '0° 单向' },
-                          { value: 'HALF_180', label: '允许 180°' },
-                          { value: 'ROTATE_90', label: '允许 90°' }
-                        ] as const).map((opt) => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="radio"
-                            aria-checked={topDirState === opt.value}
-                            style={{ flex: 1, justifyContent: 'center' }}
-                            className={topDirState === opt.value ? 'on' : ''}
-                            onClick={() => onApplyDirectionMode2D(opt.value)}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
+                      <SegmentedRadioGroup
+                        ariaLabel="顶栏工作台裁切方向"
+                        stretch
+                        value={topDirState === 'MIXED' ? null : topDirState}
+                        options={DIRECTION_MODE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+                        onChange={onApplyDirectionMode2D}
+                      />
                     </div>
                   )}
                   <button

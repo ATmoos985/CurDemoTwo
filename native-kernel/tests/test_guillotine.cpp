@@ -599,6 +599,8 @@ int main() {
         testNkB8ProgressAndDaemonError();
         testNkB9LargeDemandArena();
         testNkEmptyDemandOnZeroUsablePlate();
+        testNkPartialPlacementBeamAndGuideProbe();
+        testNkSinglePieceTransposedContinuesAfterRegion();
         benchScenario4();
         benchSynthetic(200, 5000, 98.15);
         benchSynthetic(2000, 8000, 98.80);

@@ -4,6 +4,7 @@ import com.example.cutdemotwo.business.cutting.BatchImportValidationException.Ro
 import com.example.cutdemotwo.business.model.InventoryBatchImportDocument;
 import com.example.cutdemotwo.business.model.MotherRollInfo;
 import com.example.cutdemotwo.business.model.RemnantStock;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.geometry.Defect;
 import com.example.cutdemotwo.persistence.InventoryConflictException;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,7 @@ public class InventoryImportService {
     private static final DateTimeFormatter REM_TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final CuttingStatePort statePort;
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = JsonMapperSupport.DEFAULT;
 
     public InventoryImportService(RemnantService remnantService) {
         this.statePort = Objects.requireNonNull(remnantService, "remnantService");
@@ -92,6 +93,31 @@ public class InventoryImportService {
 
     // ==================== 1. 母卷批量导入 ====================
 
+    @FunctionalInterface
+    private interface CommitExecutor<R> {
+        BatchImportResult execute(CuttingStatePort.WriteTx tx, List<R> rows, String key, String requestHash, String operator);
+    }
+
+    private <R> BatchImportResult commitBatch(
+            String importType, String eventType,
+            BatchImportRequest<R> request, String idempotencyKey, String resolvedOperator,
+            CommitExecutor<R> executor
+    ) {
+        List<R> rows = validateRequestRows(request);
+        String key = requireIdempotencyKey(idempotencyKey);
+        String operator = normalizeOperator(request.operator(), resolvedOperator);
+        String requestHash = computeRequestHash(importType, rows);
+        return statePort.inWrite(
+                eventType, key, actorTag(operator),
+                view -> checkReplay(view, importType, key, requestHash),
+                tx -> executor.execute(tx, rows, key, requestHash, operator)
+        );
+    }
+
+    private static BatchImportValidationException validationFailed(String type, String label, List<RowError> errors) {
+        return new BatchImportValidationException(type, label + "存在 " + errors.size() + " 处校验错误，整批已原子回滚", errors);
+    }
+
     public BatchImportResult previewRolls(BatchImportRequest<RollRowInput> request, String resolvedOperator) {
         List<RollRowInput> rows = validateRequestRows(request);
         String operator = normalizeOperator(request.operator(), resolvedOperator);
@@ -102,30 +128,20 @@ public class InventoryImportService {
     }
 
     public BatchImportResult commitRolls(BatchImportRequest<RollRowInput> request, String idempotencyKey, String resolvedOperator) {
-        List<RollRowInput> rows = validateRequestRows(request);
-        String key = requireIdempotencyKey(idempotencyKey);
-        String operator = normalizeOperator(request.operator(), resolvedOperator);
-        String requestHash = computeRequestHash(TYPE_ROLLS, rows);
-
-        return statePort.inWrite(
-                "INVENTORY_IMPORT_ROLLS", key, actorTag(operator),
-                view -> checkReplay(view, TYPE_ROLLS, key, requestHash),
-                tx -> {
-                    RollValidationOutcome outcome = validateRollRows(tx, rows, operator);
+        return commitBatch(TYPE_ROLLS, "INVENTORY_IMPORT_ROLLS", request, idempotencyKey, resolvedOperator,
+                (tx, rows, key, requestHash, op) -> {
+                    RollValidationOutcome outcome = validateRollRows(tx, rows, op);
                     if (!outcome.errors().isEmpty()) {
-                        throw new BatchImportValidationException(TYPE_ROLLS,
-                                "母卷批量导入存在 " + outcome.errors().size() + " 处校验错误，整批已原子回滚",
-                                outcome.errors());
+                        throw validationFailed(TYPE_ROLLS, "母卷批量导入", outcome.errors());
                     }
                     List<String> createdIds = new ArrayList<>(outcome.rolls().size());
                     for (MotherRollInfo roll : outcome.rolls()) {
                         tx.saveRoll(roll);
                         createdIds.add(roll.getRollId());
                     }
-                    return recordImportDocument(tx, TYPE_ROLLS, key, requestHash, operator,
+                    return recordImportDocument(tx, TYPE_ROLLS, key, requestHash, op,
                             rows.size(), createdIds.size(), 0, createdIds);
-                }
-        );
+                });
     }
 
     // ==================== 2. 料头批量导入 ====================
@@ -139,30 +155,19 @@ public class InventoryImportService {
     }
 
     public BatchImportResult commitRemnants(BatchImportRequest<RemnantRowInput> request, String idempotencyKey, String resolvedOperator) {
-        List<RemnantRowInput> rows = validateRequestRows(request);
-        String key = requireIdempotencyKey(idempotencyKey);
-        String operator = normalizeOperator(request.operator(), resolvedOperator);
-        String requestHash = computeRequestHash(TYPE_REMNANTS, rows);
-
-        return statePort.inWrite(
-                "INVENTORY_IMPORT_REMNANTS", key, actorTag(operator),
-                view -> checkReplay(view, TYPE_REMNANTS, key, requestHash),
-                tx -> {
+        return commitBatch(TYPE_REMNANTS, "INVENTORY_IMPORT_REMNANTS", request, idempotencyKey, resolvedOperator,
+                (tx, rows, key, requestHash, op) -> {
                     RemnantValidationOutcome outcome = validateRemnantRows(tx, rows);
                     if (!outcome.errors().isEmpty()) {
-                        throw new BatchImportValidationException(TYPE_REMNANTS,
-                                "料头批量导入存在 " + outcome.errors().size() + " 处校验错误，整批已原子回滚",
-                                outcome.errors());
+                        throw validationFailed(TYPE_REMNANTS, "料头批量导入", outcome.errors());
                     }
                     List<String> createdIds = new ArrayList<>(outcome.remnants().size());
                     for (RemnantStock remnant : outcome.remnants()) {
-                        RemnantStock saved = tx.registerRemnant(remnant);
-                        createdIds.add(saved.getId());
+                        createdIds.add(tx.registerRemnant(remnant).getId());
                     }
-                    return recordImportDocument(tx, TYPE_REMNANTS, key, requestHash, operator,
+                    return recordImportDocument(tx, TYPE_REMNANTS, key, requestHash, op,
                             rows.size(), createdIds.size(), 0, createdIds);
-                }
-        );
+                });
     }
 
     // ==================== 3. 瑕疵批量导入 ====================
@@ -176,20 +181,11 @@ public class InventoryImportService {
     }
 
     public BatchImportResult commitDefects(BatchImportRequest<DefectRowInput> request, String idempotencyKey, String resolvedOperator) {
-        List<DefectRowInput> rows = validateRequestRows(request);
-        String key = requireIdempotencyKey(idempotencyKey);
-        String operator = normalizeOperator(request.operator(), resolvedOperator);
-        String requestHash = computeRequestHash(TYPE_DEFECTS, rows);
-
-        return statePort.inWrite(
-                "INVENTORY_IMPORT_DEFECTS", key, actorTag(operator),
-                view -> checkReplay(view, TYPE_DEFECTS, key, requestHash),
-                tx -> {
+        return commitBatch(TYPE_DEFECTS, "INVENTORY_IMPORT_DEFECTS", request, idempotencyKey, resolvedOperator,
+                (tx, rows, key, requestHash, op) -> {
                     DefectValidationOutcome outcome = validateDefectRows(tx, rows);
                     if (!outcome.errors().isEmpty()) {
-                        throw new BatchImportValidationException(TYPE_DEFECTS,
-                                "瑕疵批量导入存在 " + outcome.errors().size() + " 处校验错误，整批已原子回滚",
-                                outcome.errors());
+                        throw validationFailed(TYPE_DEFECTS, "瑕疵批量导入", outcome.errors());
                     }
                     List<String> createdIds = new ArrayList<>();
                     int skipped = 0;
@@ -201,7 +197,7 @@ public class InventoryImportService {
                         Defect added = tx.appendDefectToRoll(item.rollId(), item.defect());
                         createdIds.add(item.rollId() + "#" + added.getId());
                     }
-                    return recordImportDocument(tx, TYPE_DEFECTS, key, requestHash, operator,
+                    return recordImportDocument(tx, TYPE_DEFECTS, key, requestHash, op,
                             rows.size(), createdIds.size(), skipped, createdIds);
                 }
         );

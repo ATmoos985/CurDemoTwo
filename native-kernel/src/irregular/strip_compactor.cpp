@@ -411,8 +411,16 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
 
     double stepRatio = (ctx.isStripMode || bestSol.placements.size() >= 24) ? 0.024 : 0.0625;
     int bandPhase = static_cast<int>(seedBase % 3);
+    int noImprove = 0;
+    const int maxNoImprove = (!ctx.isStripMode && ctx.totalRequested <= 20) ? 5 : (ctx.isStripMode ? 14 : 9);
+    int64_t lastGlobalRefLen = bestSol.usedLength64;
     while (!ctx.shouldStopAt(deadline)) {
         syncSharedBest(sharedBest, bestSol);
+        if (bestSol.usedLength64 <= minPossibleLen) break;
+        if (bestSol.usedLength64 < lastGlobalRefLen) {
+            lastGlobalRefLen = bestSol.usedLength64;
+            noImprove = 0;
+        }
         int64_t globalRefLen = bestSol.usedLength64;
         int64_t delta = std::max<int64_t>(50, static_cast<int64_t>(globalRefLen * stepRatio));
         int64_t rawTarget = std::max(minPossibleLen, globalRefLen - delta);
@@ -620,12 +628,15 @@ bool glsCompactStrip(const PreparedContext& ctx, NfpCache& nfp, SolutionState& b
             int64_t newLen = computeUsedLength64(ctx, cand);
             if (newLen < bestSol.usedLength64 && validateSolutionExact(ctx, cand)) {
                 bestSol.placements = std::move(cand); bestSol.usedLength64 = newLen; improved = true;
+                lastGlobalRefLen = newLen;
+                noImprove = 0;
                 publishSharedBest(sharedBest, bestSol);
                 reportIrregularProgress(ctx, bestSol);
                 stepRatio = std::min(0.045, std::max(0.012, stepRatio * 1.1));
                 continue;
             }
         }
+        if (++noImprove >= maxNoImprove) break;
         stepRatio *= 0.65;
         if (stepRatio < 0.002) stepRatio = 0.022;
     }

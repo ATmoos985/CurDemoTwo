@@ -324,11 +324,24 @@ NfpEntry NfpCache::buildEntry(Clipper2Lib::Paths64&& ps) {
     return entry;
 }
 
+static Clipper2Lib::Paths64 negatePaths(const Clipper2Lib::Paths64& src) {
+    Clipper2Lib::Paths64 out;
+    out.reserve(src.size());
+    for (const auto& ring : src) {
+        Clipper2Lib::Path64 nr;
+        nr.reserve(ring.size());
+        for (const auto& p : ring) nr.emplace_back(-p.x, -p.y);
+        out.push_back(std::move(nr));
+    }
+    return out;
+}
 const NfpEntry& NfpCache::getOuterNfpEntry(int typeA, int rotA, int typeB, int rotB) const {
     if (sharedPairSrc_) return sharedPairSrc_->getOuterNfpEntry(typeA, rotA, typeB, rotB);
     uint64_t k = outerKey(typeA, rotA, typeB, rotB);
     if (const NfpEntry* hit = outerCache_.findPtr(k)) return *hit;
-
+    if (typeA > typeB || (typeA == typeB && rotA > rotB)) {
+        return outerCache_.insertOrGet(k, buildEntry(negatePaths(getOuterNfpEntry(typeB, rotB, typeA, rotA).paths)));
+    }
     const auto& oriA = ctx_.itemTypes[typeA].orientations[rotA];
     const auto& oriB = ctx_.itemTypes[typeB].orientations[rotB];
     auto nfp = computeOuterNfpPaths(oriA.collOuter, oriA.collConvex, oriB.collOuter, oriB.collConvex);
@@ -336,7 +349,6 @@ const NfpEntry& NfpCache::getOuterNfpEntry(int typeA, int rotA, int typeB, int r
         auto shrunk = Clipper2Lib::InflatePaths(nfp, -1.0, Clipper2Lib::JoinType::Miter, Clipper2Lib::EndType::Polygon, 2.0);
         if (!shrunk.empty()) nfp = std::move(shrunk);
     }
-
     if (!nfp.empty() && !oriA.collHoles.empty()) {
         for (size_t hi = 0; hi < oriA.collHoles.size(); ++hi) {
             auto hIfp = getHoleIfp(typeA, rotA, static_cast<int>(hi), typeB, rotB);
@@ -351,13 +363,7 @@ const NfpEntry& NfpCache::getOuterNfpEntry(int typeA, int rotA, int typeB, int r
         for (size_t hi = 0; hi < oriB.collHoles.size(); ++hi) {
             const auto& hIfpBA = getHoleIfp(typeB, rotB, static_cast<int>(hi), typeA, rotA);
             if (!hIfpBA.empty()) {
-                Clipper2Lib::Paths64 inverted;
-                for (const auto& ring : hIfpBA) {
-                    Clipper2Lib::Path64 ir;
-                    ir.reserve(ring.size());
-                    for (const auto& p : ring) ir.emplace_back(-p.x, -p.y);
-                    inverted.push_back(std::move(ir));
-                }
+                auto inverted = negatePaths(hIfpBA);
                 if (ctx_.effectiveGapMm <= 1e-6) {
                     auto exp = Clipper2Lib::InflatePaths(inverted, 1.0, Clipper2Lib::JoinType::Miter, Clipper2Lib::EndType::Polygon, 2.0);
                     if (!exp.empty()) inverted = std::move(exp);
@@ -463,13 +469,14 @@ void NfpCache::prewarmAll(bool includeSoftStaticIfp, int workers) {
     }
     if (!sharedPairSrc_ && !ctx_.denseAngleMode && totalOris <= 96 && totalOris > 0) {
         std::vector<std::array<int, 4>> pairs;
-        pairs.reserve(static_cast<size_t>(totalOris * totalOris));
+        pairs.reserve(static_cast<size_t>(totalOris * (totalOris + 1) / 2));
         for (int tA = 0; tA < nTypes; ++tA) {
             int rA = static_cast<int>(ctx_.itemTypes[tA].orientations.size());
             for (int a = 0; a < rA; ++a)
-                for (int tB = 0; tB < nTypes; ++tB) {
+                for (int tB = tA; tB < nTypes; ++tB) {
                     int rB = static_cast<int>(ctx_.itemTypes[tB].orientations.size());
-                    for (int b = 0; b < rB; ++b) pairs.push_back({tA, a, tB, b});
+                    int startB = (tB == tA) ? a : 0;
+                    for (int b = startB; b < rB; ++b) pairs.push_back({tA, a, tB, b});
                 }
         }
         auto budget = (ctx_.deadline - ctx_.startTime) / 5;

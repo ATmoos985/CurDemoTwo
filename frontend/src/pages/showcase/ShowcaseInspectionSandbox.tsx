@@ -1,16 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createUuid, fmtM, fmtN, toast } from '../../lib/core/util.js';
-import { advance, round, validateDefect } from '../../lib/domain/inspection-model.js';
+import { fmtM, fmtN, toast } from '../../lib/core/util.js';
 import { OptimizationSession } from '../../lib/domain/job-client.js';
 import { rectangle } from '../../lib/canvas/nesting-scene.js';
 import { markerExample } from '../../lib/nesting/marker-demo.js';
 import { showcaseScene } from '../../lib/model/showcase.js';
 import { CadCanvasView } from '../../components/CadCanvasView';
-import { BoardDefect, BoardZone, WorkbenchBoardHandle } from '../../components/WorkbenchBoardCanvas';
+import type { BoardZone } from '../../components/WorkbenchBoardCanvas';
 import { CodeBadge, SegmentedControl } from '../../components/ui/MagpiePrimitives';
 import { LOCAL_FALLBACK_SESSION } from '../../utils/authClient';
 import { InspectionCanvasWorkspace } from '../inspection/InspectionCanvasWorkspace';
-import { defectAttrs, defectKey, withoutSubmitted } from '../inspection/inspectionTypes';
+import { defectKey, withoutSubmitted } from '../inspection/inspectionTypes';
+import { useRollDefectWorkspace } from '../inspection/useRollDefectWorkspace';
 
 type SandboxPresetKey = 'curtain' | 'garment';
 type SandboxSubView = 'inspect' | 'result';
@@ -218,26 +218,6 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
   const [roll, setRoll] = useState<any>(() => createInitialSandboxRoll('curtain'));
   const [pending, setPending] = useState<any[]>([]);
   const [history, setHistory] = useState<any[][]>([]);
-  const [pos, setPos] = useState<number>(0);
-  const [posInputText, setPosInputText] = useState<string>('0.000');
-  const [step, setStep] = useState<number>(1);
-  const [speed, setSpeed] = useState<number>(3);
-  const [running, setRunning] = useState<boolean>(false);
-  const [tool, setTool] = useState<'mark' | 'select' | 'measure'>('mark');
-  const [sel, setSel] = useState<number | null>(null);
-  const [overview, setOverview] = useState<boolean>(false);
-  const [panelCollapsed, setPanelCollapsed] = useState<boolean>(false);
-  const [margin] = useState<number>(20);
-  const [defaultType] = useState<string>('STAIN');
-  const [pointerText, setPointerText] = useState<string>('距右 / 距卷头 · mm');
-  const [voidReason, setVoidReason] = useState<string>('');
-
-  const [fRight, setFRight] = useState<string | number>(0);
-  const [fY, setFY] = useState<string | number>(0);
-  const [fW, setFW] = useState<string | number>(50);
-  const [fH, setFH] = useState<string | number>(50);
-  const [fType, setFType] = useState<string>('STAIN');
-  const [fMargin, setFMargin] = useState<string | number>(20);
 
   const [solving, setSolving] = useState<boolean>(false);
   const [solveStatus, setSolveStatus] = useState<string>('支持标记疵点、调整外扩缓冲并一键真机避疵试排');
@@ -248,23 +228,20 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
   const [vertical, setVertical] = useState<boolean>(true);
   const [showPath, setShowPath] = useState<boolean>(false);
 
-  const inspCanvasRef = useRef<WorkbenchBoardHandle | null>(null);
+  const ws = useRollDefectWorkspace({
+    roll,
+    pending,
+    setPending,
+    history,
+    setHistory,
+    onReachedEnd: () => toast('沙盒跑布已到达卷尾')
+  });
+
   const resultCanvasRef = useRef<any>(null);
   const sessionRef = useRef<any>(null);
   const runTokenRef = useRef<number>(0);
 
   const preset = SANDBOX_PRESETS[presetKey];
-
-  const allDefects = useMemo(
-    () => [
-      ...(roll.defects || []).map((d: any) => ({ ...d, saved: true })),
-      ...pending.map((d: any) => ({ ...d, saved: false }))
-    ],
-    [roll, pending]
-  );
-
-  const stateRef = useRef({ roll, pending, history, pos, speed, running, sel, margin, defaultType });
-  stateRef.current = { roll, pending, history, pos, speed, running, sel, margin, defaultType };
 
   useEffect(() => {
     sessionRef.current = new (OptimizationSession as any)(undefined, 120);
@@ -274,73 +251,18 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    setPosInputText((pos / 1000).toFixed(3));
-  }, [pos]);
-
-  useEffect(() => {
-    const d = sel != null ? allDefects[sel] : null;
-    if (d) {
-      setFRight(round(roll.width - d.x - d.w));
-      setFY(d.y);
-      setFW(d.w);
-      setFH(d.h);
-      setFType(d.defectType || defaultType);
-      setFMargin(d.margin ?? margin);
-    } else {
-      setFRight(0);
-      setFY(Math.round(pos));
-      setFW(50);
-      setFH(50);
-      setFType(defaultType);
-      setFMargin(margin);
-    }
-  }, [sel, roll.width, allDefects.length]);
-
-  useEffect(() => {
-    if (!running) return;
-    let last = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      const st = stateRef.current;
-      try {
-        const nextPos = advance(st.pos, st.speed, (now - last) / 1000, st.roll.totalLength);
-        last = now;
-        setPos(nextPos);
-        if (nextPos >= st.roll.totalLength) {
-          setRunning(false);
-          toast('沙盒跑布已到达卷尾');
-        }
-      } catch {
-        setRunning(false);
-      }
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [running]);
-
-  const prevOverviewRef = useRef(overview);
-  useEffect(() => {
-    const prevOverview = prevOverviewRef.current;
-    prevOverviewRef.current = overview;
-    if (!overview) {
-      inspCanvasRef.current?.followPosition(pos);
-    } else if (!prevOverview && overview) {
-      inspCanvasRef.current?.fit();
-    }
-  }, [overview, pos, roll.rollId]);
-
   const switchPreset = (nextKey: SandboxPresetKey) => {
     runTokenRef.current++;
     sessionRef.current?.cancel();
     setSolving(false);
-    setRunning(false);
+    ws.setRunning(false);
     setPresetKey(nextKey);
     setRoll(createInitialSandboxRoll(nextKey));
     setPending([]);
     setHistory([]);
-    setPos(0);
-    setSel(null);
-    setOverview(false);
+    ws.setPos(0);
+    ws.setSel(null);
+    ws.setOverview(false);
     setSubView('inspect');
     setSolvedRequest(null);
     setSolvedResult(null);
@@ -358,15 +280,15 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
     }));
     setRoll((prev: any) => ({ ...prev, defects: [...(prev.defects || []), ...promoted] }));
     setPending((prev) => withoutSubmitted(prev, submitted));
-    setSel(null);
+    ws.setSel(null);
     toast(`已入档 ${promoted.length} 处示例疵点（仅沙盒内存演示，不改正式库存）`);
   };
 
   const handleVoidDefect = () => {
-    if (sel == null) return;
-    const target = allDefects[sel];
+    if (ws.sel == null) return;
+    const target = ws.allDefects[ws.sel];
     if (!target?.saved) return;
-    if (!voidReason.trim()) {
+    if (!ws.voidReason.trim()) {
       toast('请填写作废原因', true);
       return;
     }
@@ -375,47 +297,22 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
       defects: (prev.defects || []).filter((d: any) => d.id !== target.id),
       voidedDefects: [
         ...(prev.voidedDefects || []),
-        { defect: target, reason: voidReason.trim(), voidedAt: new Date().toLocaleTimeString('zh-CN') }
+        { defect: target, reason: ws.voidReason.trim(), voidedAt: new Date().toLocaleTimeString('zh-CN') }
       ]
     }));
-    setSel(null);
-    setVoidReason('');
+    ws.setSel(null);
+    ws.setVoidReason('');
     toast('已在沙盒中作废该疵点并留痕');
   };
 
-  const handleApplyManualDefect = () => {
-    try {
-      const wNum = Number(fW);
-      const rightNum = Number(fRight);
-      const d = validateDefect(
-        { x: round(roll.width - rightNum - wNum), y: Number(fY), w: wNum, h: Number(fH), margin: Number(fMargin) },
-        roll
-      );
-      const item = { ...d, ...defectAttrs(fType) };
-      const nextHistory = [...history.slice(-49), structuredClone(pending)];
-      const savedCount = (roll.defects || []).length;
-      if (sel != null && sel >= savedCount) {
-        const k = sel - savedCount;
-        setPending(pending.map((it, idx) => (idx === k ? { ...it, ...item } : it)));
-      } else {
-        const nextPending = [...pending, { ...item, captureId: createUuid() }];
-        setPending(nextPending);
-        setSel(savedCount + nextPending.length - 1);
-      }
-      setHistory(nextHistory);
-    } catch (e: any) {
-      toast(e.message, true);
-    }
-  };
-
   const defectsInBed = useMemo(
-    () => allDefects.filter((d) => Number(d.y) < preset.bedLengthMm),
-    [allDefects, preset.bedLengthMm]
+    () => ws.allDefects.filter((d) => Number(d.y) < preset.bedLengthMm),
+    [ws.allDefects, preset.bedLengthMm]
   );
 
   const handleSolveWithDefects = async () => {
     if (solving) return;
-    setRunning(false);
+    ws.setRunning(false);
     const mine = ++runTokenRef.current;
     const req = buildSandboxSolveRequest(presetKey, defectsInBed);
     setSolvedRequest(req);
@@ -453,22 +350,6 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
     }
   };
 
-  const inspectionDefects: BoardDefect[] = useMemo(
-    () =>
-      allDefects.map((d: any) => ({
-        id: defectKey(d),
-        x: Number(d.x) || 0,
-        y: Number(d.y) || 0,
-        w: Math.max(0.5, Number(d.w) || 10),
-        h: Math.max(0.5, Number(d.h) || 10),
-        margin: Number(d.margin ?? 0),
-        label: d.typeName || d.defectType || '疵点',
-        editable: !d.saved,
-        fresh: !d.saved
-      })),
-    [allDefects]
-  );
-
   const inspectionZones: BoardZone[] = useMemo(
     () => [
       {
@@ -481,12 +362,6 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
     ],
     [preset.bedLengthMm]
   );
-
-  const emptyDemands = useMemo(() => [], []);
-  const emptyPlaced = useMemo(() => [], []);
-  const selectedDefect = sel != null ? allDefects[sel] : null;
-  const selectedDefectKey = selectedDefect ? String(defectKey(selectedDefect)) : null;
-  const editable = Boolean(selectedDefect && !selectedDefect.saved);
 
   const resultScene = useMemo(() => {
     if (!solvedRequest) return null;
@@ -528,7 +403,7 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
             value={subView}
             onChange={setSubView}
             options={[
-              { value: 'inspect', label: '跑布与疵点打标', count: allDefects.length },
+              { value: 'inspect', label: '跑布与疵点打标', count: ws.allDefects.length },
               { value: 'result', label: '避疵试排预览', count: solvedResult?.layout?.placements?.length }
             ]}
           />
@@ -566,130 +441,62 @@ export const ShowcaseInspectionSandbox: React.FC = () => {
             auth={LOCAL_FALLBACK_SESSION}
             roll={roll}
             pending={pending}
-            allDefects={allDefects}
+            allDefects={ws.allDefects}
             historyLength={history.length}
-            pos={pos}
-            posInputText={posInputText}
-            onSetPosInputText={setPosInputText}
-            onUpdatePos={(nextPos) => setPos(nextPos)}
-            step={step}
-            onSetStep={setStep}
-            speed={speed}
-            onSetSpeed={setSpeed}
-            running={running}
-            onToggleRunning={() => {
-              if (running) {
-                setRunning(false);
-              } else {
-                setOverview(false);
-                setRunning(true);
-                inspCanvasRef.current?.followPosition(pos);
-              }
-            }}
-            tool={tool}
-            onSetTool={setTool}
-            overview={overview}
-            onSetFollowMode={() => {
-              setOverview(false);
-              setTimeout(() => inspCanvasRef.current?.followPosition(stateRef.current.pos), 0);
-            }}
-            onSetOverviewMode={() => {
-              setRunning(false);
-              setOverview(true);
-              setTimeout(() => inspCanvasRef.current?.fit(), 0);
-            }}
-            panelCollapsed={panelCollapsed}
-            onTogglePanelCollapsed={() => setPanelCollapsed((c) => !c)}
+            pos={ws.pos}
+            posInputText={ws.posInputText}
+            onSetPosInputText={ws.setPosInputText}
+            onUpdatePos={ws.handleUpdatePos}
+            step={ws.step}
+            onSetStep={ws.setStep}
+            speed={ws.speed}
+            onSetSpeed={ws.setSpeed}
+            running={ws.running}
+            onToggleRunning={ws.handleToggleRunning}
+            tool={ws.tool}
+            onSetTool={ws.setTool}
+            overview={ws.overview}
+            onSetFollowMode={ws.handleSetFollowMode}
+            onSetOverviewMode={ws.handleSetOverviewMode}
+            panelCollapsed={ws.panelCollapsed}
+            onTogglePanelCollapsed={() => ws.setPanelCollapsed((c) => !c)}
             saving={false}
-            pointerText={pointerText}
-            sel={sel}
-            onSelectIndex={setSel}
-            selectedDefect={selectedDefect}
-            editable={editable}
+            pointerText={ws.pointerText}
+            sel={ws.sel}
+            onSelectIndex={ws.setSel}
+            selectedDefect={ws.selectedDefect}
+            editable={ws.editable}
             inCutArea={false}
-            voidReason={voidReason}
-            onSetVoidReason={setVoidReason}
+            voidReason={ws.voidReason}
+            onSetVoidReason={ws.setVoidReason}
             onVoidDefect={handleVoidDefect}
-            fRight={fRight}
-            setFRight={setFRight}
-            fY={fY}
-            setFY={setFY}
-            fW={fW}
-            setFW={setFW}
-            fH={fH}
-            setFH={setFH}
-            fType={fType}
-            setFType={setFType}
-            fMargin={fMargin}
-            setFMargin={setFMargin}
-            onUndo={() => {
-              if (!history.length) return;
-              setPending(history[history.length - 1]);
-              setHistory((h) => h.slice(0, -1));
-              setSel(null);
-            }}
-            onRemoveSelected={() => {
-              if (sel == null) return;
-              const k = sel - (roll.defects || []).length;
-              if (k < 0) return;
-              setHistory([...history.slice(-49), structuredClone(pending)]);
-              setPending(pending.filter((_, idx) => idx !== k));
-              setSel(null);
-            }}
-            onApplyManualDefect={handleApplyManualDefect}
-            onJumpToDefectRow={(d, i) => {
-              setRunning(false);
-              setSel(i);
-              const nextPos = Math.min(roll.totalLength, d.y + 300);
-              setPos(nextPos);
-              setOverview(false);
-              setTimeout(() => inspCanvasRef.current?.followPosition(nextPos), 0);
-            }}
-            canvasRef={inspCanvasRef}
-            inspectionDefects={inspectionDefects}
+            fRight={ws.fRight}
+            setFRight={ws.setFRight}
+            fY={ws.fY}
+            setFY={ws.setFY}
+            fW={ws.fW}
+            setFW={ws.setFW}
+            fH={ws.fH}
+            setFH={ws.setFH}
+            fType={ws.fType}
+            setFType={ws.setFType}
+            fMargin={ws.fMargin}
+            setFMargin={ws.setFMargin}
+            onUndo={ws.handleUndo}
+            onRemoveSelected={ws.handleRemoveSelected}
+            onApplyManualDefect={ws.handleApplyManualDefect}
+            onJumpToDefectRow={ws.handleJumpToDefectRow}
+            canvasRef={ws.canvasRef}
+            inspectionDefects={ws.inspectionDefects}
             inspectionZones={inspectionZones}
-            emptyDemands={emptyDemands}
-            emptyPlaced={emptyPlaced}
-            selectedDefectKey={selectedDefectKey}
-            onCanvasInteract={() => setRunning(false)}
-            onCanvasCursor={(pt) =>
-              setPointerText(
-                pt ? `距右 ${round(roll.width - pt.x)} · 距卷头 ${round(pt.y)} mm` : '距右 / 距卷头 · mm'
-              )
-            }
-            onCanvasDefectSelect={(key) => {
-              const idx = allDefects.findIndex((d) => defectKey(d) === key);
-              setSel(idx < 0 ? null : idx);
-            }}
-            onCanvasDefectDraw={(box) => {
-              try {
-                const d = validateDefect(
-                  { x: box.v, y: box.u, w: box.dv, h: box.du, margin },
-                  roll
-                );
-                const newItem = { ...d, ...defectAttrs(defaultType), captureId: createUuid() };
-                const nextPending = [...pending, newItem];
-                setHistory([...history.slice(-49), structuredClone(pending)]);
-                setPending(nextPending);
-                setSel((roll.defects || []).length + nextPending.length - 1);
-              } catch (e: any) {
-                toast(e.message, true);
-              }
-            }}
-            onCanvasDefectEdit={(key, box) => {
-              const k = pending.findIndex((d: any) => d.captureId === key);
-              if (k < 0) return;
-              try {
-                const next = validateDefect(
-                  { ...pending[k], x: box.v, y: box.u, w: box.dv, h: box.du },
-                  roll
-                );
-                setHistory([...history.slice(-49), structuredClone(pending)]);
-                setPending(pending.map((it, idx) => (idx === k ? next : it)));
-              } catch (e: any) {
-                toast(e.message, true);
-              }
-            }}
+            emptyDemands={ws.emptyDemands}
+            emptyPlaced={ws.emptyPlaced}
+            selectedDefectKey={ws.selectedDefectKey}
+            onCanvasInteract={ws.handleCanvasInteract}
+            onCanvasCursor={ws.handleCanvasCursor}
+            onCanvasDefectSelect={ws.handleCanvasDefectSelect}
+            onCanvasDefectDraw={ws.handleCanvasDefectDraw}
+            onCanvasDefectEdit={ws.handleCanvasDefectEdit}
             footerHint="纯示例演示沙盒：支持画布框选、精确坐标录入与作废留痕，点右上角「用当前疵点真机试排」即可验证绕疵效果，绝不写入正式库存。"
           />
         ) : (

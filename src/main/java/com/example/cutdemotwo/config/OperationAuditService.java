@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.util.LinkedHashMap;
@@ -21,7 +20,6 @@ import java.util.UUID;
 @Service
 public class OperationAuditService {
     private static final Logger log = LoggerFactory.getLogger(OperationAuditService.class);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> SENSITIVE_KEYS = Set.of(
             "password", "currentpassword", "newpassword", "token", "secret", "authorization", "passwordhash"
     );
@@ -178,7 +176,7 @@ public class OperationAuditService {
         if (sanitized.isEmpty()) {
             return null;
         }
-        String json = JSON.writeValueAsString(sanitized);
+        String json = ConfigJson.MAPPER.writeValueAsString(sanitized);
         return json.length() > 8192 ? json.substring(0, 8192) : json;
     }
 

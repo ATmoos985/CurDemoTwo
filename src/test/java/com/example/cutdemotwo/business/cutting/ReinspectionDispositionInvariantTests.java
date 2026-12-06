@@ -11,11 +11,15 @@ import com.example.cutdemotwo.business.model.PieceDemand;
 import com.example.cutdemotwo.business.model.QualityDisposition;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
 import com.example.cutdemotwo.business.model.SolveRequest;
+import com.example.cutdemotwo.business.optimization.OptimizationService;
+import com.example.cutdemotwo.contracts.geometry.PlacedPiece;
+import com.example.cutdemotwo.contracts.jobs.OptimizationRequest;
 import com.example.cutdemotwo.contracts.nesting.NestingProblem;
 import com.example.cutdemotwo.contracts.nesting.NestingResult;
 import com.example.cutdemotwo.controller.NestingController;
 import com.example.cutdemotwo.controller.StudioWorkflowController;
 import com.example.cutdemotwo.persistence.FileInventoryStore;
+import com.example.cutdemotwo.persistence.FileOptimizationJobStore;
 import com.example.cutdemotwo.persistence.InventoryStore;
 import com.example.cutdemotwo.persistence.JdbcInventoryStore;
 import com.example.cutdemotwo.persistence.OptimizationTestDatabase;
@@ -236,6 +240,140 @@ class ReinspectionDispositionInvariantTests {
                     "预览求解与 validate-layout 严禁递增 InventoryStore.currentRevision()");
             assertEquals(ledgerBefore, readAllLedger(harness).size(),
                     "预览求解与 validate-layout 严禁写入任何库存账本流水");
+
+            // 3. 额外校验 validateAdjustment 与 /api/v2/problem-validations（OptimizationService.validate）也不写库存/不改 revision
+            var adjResult = solvers.validateAdjustment(problem, List.of(
+                    new PlacedPiece(1, "预览件", 0, 0, 500, 600, false, 1)));
+            assertEquals("FEASIBLE", adjResult.status());
+
+            var jobStore = new FileOptimizationJobStore(tempDir.resolve("jobs-" + (harness.jdbc() ? "jdbc" : "file")));
+            try (var optService = new OptimizationService(
+                    solvers,
+                    new com.example.cutdemotwo.algorithm.slitting.LinearSlittingSolverEngine(),
+                    jobStore, 1, 8, 16)) {
+                var check = optService.validate(new OptimizationRequest(
+                        "2.0", "NESTING_2D", "PREVIEW-CHECK-01", problem, false, true));
+                assertEquals("VALID", check.status());
+            }
+
+            assertEquals(revBefore, harness.store().currentRevision(),
+                    "validateAdjustment 与 problem-validations 严禁递增 InventoryStore.currentRevision()");
+            assertEquals(ledgerBefore, readAllLedger(harness).size(),
+                    "validateAdjustment 与 problem-validations 严禁写入任何库存账本流水");
         }
+    }
+
+    private Map<String, Object> runPartialFailScrapScenario(StoreHarness harness) {
+        RemnantService inv = harness.inventory();
+        inv.voidDefect("ROLL-2026-0920", 3, "跳过工位内预设疵点以聚焦部分报工复检");
+        inv.voidDefect("ROLL-2026-0920", 4, "跳过工位内预设疵点以聚焦部分报工复检");
+
+        CuttingTask task = inv.saveTask(new CuttingTask(
+                null, "部分报工混合判废", "TC涤棉-B2026", "", 0,
+                List.of(new CuttingTask.Line(1, "裁片", 2000, 1000, 10, false))
+        ));
+
+        var req = new SolveRequest();
+        req.setTaskId(task.id());
+        req.setTaskRevision(task.revision());
+        req.setAllowLongitudinal(false);
+        req.setRollL(10000);
+        req.setWindowStartY(5000);
+        req.setDemands(List.of(new PieceDemand(1, "裁片", 2000, 1000, 10, false)));
+
+        var workflow = new CuttingWorkflowService(
+                new SolverFactory(List.of(new CrossCutSolverService())),
+                inv,
+                new ToolpathOptimizerService()
+        );
+        var solveResult = workflow.solve(req);
+        String planId = solveResult.getPlanId();
+
+        // 仅部分实切 6000mm（6 片），其中第 1 片出厂即 REJECTED，第 2..6 片为 QUALIFIED，第 7..10 片为 UNCUT
+        List<CutReport.PieceResult> partialRows = List.of(
+                new CutReport.PieceResult(1, "REJECTED", "来料边部污损"),
+                new CutReport.PieceResult(2, "QUALIFIED", ""),
+                new CutReport.PieceResult(3, "QUALIFIED", ""),
+                new CutReport.PieceResult(4, "QUALIFIED", ""),
+                new CutReport.PieceResult(5, "QUALIFIED", ""),
+                new CutReport.PieceResult(6, "QUALIFIED", ""),
+                new CutReport.PieceResult(7, "UNCUT", ""),
+                new CutReport.PieceResult(8, "UNCUT", ""),
+                new CutReport.PieceResult(9, "UNCUT", ""),
+                new CutReport.PieceResult(10, "UNCUT", "")
+        );
+        workflow.confirm(new CutReport(planId, 6000, 5, List.of(), "A", partialRows));
+
+        double rollUsedBefore = inv.getMotherRoll("ROLL-2026-0920").getUsedLength();
+        double rollRemBefore = inv.getMotherRoll("ROLL-2026-0920").getCurrentRemainingLength();
+        int ledgerBefore = readAllLedger(harness).size();
+
+        // 部分复检判废：第 2 片 QUALIFIED -> SCRAP；第 3 片 QUALIFIED -> REMNANT；第 1 片已 REJECTED -> SCRAP
+        QualityDisposition scrapGood = inv.disposeQuality(planId, new QualityDisposition.Command(
+                "op-p-scrap-" + UUID.randomUUID(), 0, 2, "SCRAP", "复检判废", "质检甲", null
+        ));
+        inv.disposeQuality(planId, new QualityDisposition.Command(
+                "op-p-rem-" + UUID.randomUUID(), 1, 3, "REMNANT", "局部回收", "质检甲",
+                new QualityDisposition.Recovery(100, 100, 500, 500, "B-02", "RECOVERABLE")
+        ));
+        inv.disposeQuality(planId, new QualityDisposition.Command(
+                "op-p-rej-" + UUID.randomUUID(), 2, 1, "SCRAP", "确认原不良品报废", "质检甲", null
+        ));
+
+        // 已消耗母卷绝不恢复
+        assertEquals(rollUsedBefore, inv.getMotherRoll("ROLL-2026-0920").getUsedLength(), 1e-6);
+        assertEquals(rollRemBefore, inv.getMotherRoll("ROLL-2026-0920").getCurrentRemainingLength(), 1e-6);
+
+        // 5 合格片中 2 片改判废/料头 -> 净合格 3 片（第 1 片原已 REJECTED，绝不可重复扣减）
+        assertEquals(3, inv.completedQuantities(task.id()).get("1"));
+        var receipt = inv.getReceipt(planId);
+        assertEquals(3, receipt.get("netFinishedPieceCount"));
+        assertEquals(6.0, ((Number) receipt.get("netPieceArea")).doubleValue(), 1e-6);
+        assertEquals(0.25, ((Number) receipt.get("netRemArea")).doubleValue(), 1e-6);
+        assertEquals(5.75, ((Number) receipt.get("netWasteArea")).doubleValue(), 1e-6);
+
+        Map<String, Object> recon = harness.jdbc()
+                ? InventoryJournal.reconcileStreaming(harness.store(), harness.store().currentRevision())
+                : InventoryJournal.reconcile(harness.store().load());
+        assertEquals("BALANCED", recon.get("status"), () -> "部分判废对账异常: " + recon);
+        assertEquals(List.of(), recon.get("issues"));
+
+        List<InventoryLedgerEntry> postEntries = readAllLedger(harness).subList(ledgerBefore, readAllLedger(harness).size());
+        assertTrue(postEntries.stream().noneMatch(e -> "ROLL".equals(e.aggregateType())),
+                "部分复检判废严禁触动 ROLL 台账");
+
+        // 撤销第 2 片的 SCRAP 处置后净合格恢复为 4，ROLL 依然不变且账本持续 BALANCED
+        inv.revokeQualityDisposition(planId, scrapGood.id(),
+                new RemnantService.RevokeDispositionCommand("op-p-rev-" + UUID.randomUUID(), "主管乙", "复判合格"));
+        assertEquals(4, inv.completedQuantities(task.id()).get("1"));
+        assertEquals(rollUsedBefore, inv.getMotherRoll("ROLL-2026-0920").getUsedLength(), 1e-6);
+        assertEquals(rollRemBefore, inv.getMotherRoll("ROLL-2026-0920").getCurrentRemainingLength(), 1e-6);
+
+        Map<String, Object> reconAfterRevoke = inv.reconcileInventory();
+        assertEquals("BALANCED", reconAfterRevoke.get("status"));
+        assertEquals(List.of(), reconAfterRevoke.get("issues"));
+
+        List<InventoryLedgerEntry> allLedger = readAllLedger(harness);
+        for (int i = 0; i < allLedger.size(); i++) {
+            assertEquals(i + 1L, allLedger.get(i).sequence());
+        }
+
+        return Map.of(
+                "netFinishedAfterRevoke", inv.getReceipt(planId).get("netFinishedPieceCount"),
+                "completedQtyAfterRevoke", inv.completedQuantities(task.id()).get("1"),
+                "rollUsed", inv.getMotherRoll("ROLL-2026-0920").getUsedLength(),
+                "rollRem", inv.getMotherRoll("ROLL-2026-0920").getCurrentRemainingLength(),
+                "reconcileStatus", reconAfterRevoke.get("status")
+        );
+    }
+
+    @Test
+    void partialFailScrapPreservesConsumedRollAndLedgerConservationAcrossFileAndJdbc() {
+        Map<String, Object> fileOutcome = runPartialFailScrapScenario(createFileHarness());
+        Map<String, Object> jdbcOutcome = runPartialFailScrapScenario(createJdbcHarness());
+        assertEquals(fileOutcome, jdbcOutcome, "部分判废在 File 与 JDBC(H2 MySQL模式) 下必须完全一致");
+        assertEquals(4, jdbcOutcome.get("netFinishedAfterRevoke"));
+        assertEquals(4, jdbcOutcome.get("completedQtyAfterRevoke"));
+        assertEquals("BALANCED", jdbcOutcome.get("reconcileStatus"));
     }
 }

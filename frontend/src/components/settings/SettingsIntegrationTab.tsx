@@ -147,77 +147,28 @@ export const SettingsIntegrationTab: React.FC<SettingsIntegrationTabProps> = ({
                   </button>
                 }
               >
-                <SettingsRow
-                  htmlFor="cfg-cnc-cut-feed"
-                  label="切割进给 cutFeed (mm/min)"
-                  description="G01 切削进给率 F 值（默认 4000 mm/min）"
-                >
-                  <NumberInput
-                    id="cfg-cnc-cut-feed"
-                    min={100}
-                    max={60000}
-                    step={100}
-                    integer
-                    className="field num"
-                    style={{ width: 110 }}
-                    value={draft.cncCutFeed}
-                    onValueChange={(v) => patchDraft({ cncCutFeed: v })}
-                  />
-                </SettingsRow>
-
-                <SettingsRow
-                  htmlFor="cfg-cnc-rapid-feed"
-                  label="空程进给 rapidFeed (mm/min)"
-                  description="G00 提刀空程速度 F 值（默认 15000 mm/min）"
-                >
-                  <NumberInput
-                    id="cfg-cnc-rapid-feed"
-                    min={500}
-                    max={100000}
-                    step={500}
-                    integer
-                    className="field num"
-                    style={{ width: 110 }}
-                    value={draft.cncRapidFeed}
-                    onValueChange={(v) => patchDraft({ cncRapidFeed: v })}
-                  />
-                </SettingsRow>
-
-                <SettingsRow
-                  htmlFor="cfg-cnc-plunge-delay"
-                  label="下刀延时 plungeDelay (ms)"
-                  description="M03 落刀 / 开光后的 G04 稳定延时（默认 200 ms）"
-                >
-                  <NumberInput
-                    id="cfg-cnc-plunge-delay"
-                    min={0}
-                    max={10000}
-                    step={50}
-                    integer
-                    className="field num"
-                    style={{ width: 110 }}
-                    value={draft.cncPlungeDelay}
-                    onValueChange={(v) => patchDraft({ cncPlungeDelay: v })}
-                  />
-                </SettingsRow>
-
-                <SettingsRow
-                  htmlFor="cfg-cnc-retract-delay"
-                  label="抬刀延时 retractDelay (ms)"
-                  description="M05 抬刀 / 关光后的 G04 复位延时（默认 100 ms）"
-                >
-                  <NumberInput
-                    id="cfg-cnc-retract-delay"
-                    min={0}
-                    max={10000}
-                    step={50}
-                    integer
-                    className="field num"
-                    style={{ width: 110 }}
-                    value={draft.cncRetractDelay}
-                    onValueChange={(v) => patchDraft({ cncRetractDelay: v })}
-                  />
-                </SettingsRow>
+                {(
+                  [
+                    ['cfg-cnc-cut-feed', 'cncCutFeed', '切割进给 cutFeed (mm/min)', 'G01 切削进给率 F 值（默认 4000 mm/min）', 100, 60000, 100],
+                    ['cfg-cnc-rapid-feed', 'cncRapidFeed', '空程进给 rapidFeed (mm/min)', 'G00 提刀空程速度 F 值（默认 15000 mm/min）', 500, 100000, 500],
+                    ['cfg-cnc-plunge-delay', 'cncPlungeDelay', '下刀延时 plungeDelay (ms)', 'M03 落刀 / 开光后的 G04 稳定延时（默认 200 ms）', 0, 10000, 50],
+                    ['cfg-cnc-retract-delay', 'cncRetractDelay', '抬刀延时 retractDelay (ms)', 'M05 抬刀 / 关光后的 G04 复位延时（默认 100 ms）', 0, 10000, 50]
+                  ] as const
+                ).map(([id, key, label, description, min, max, step]) => (
+                  <SettingsRow key={id} htmlFor={id} label={label} description={description}>
+                    <NumberInput
+                      id={id}
+                      min={min}
+                      max={max}
+                      step={step}
+                      integer
+                      className="field num"
+                      style={{ width: 110 }}
+                      value={draft[key]}
+                      onValueChange={(v) => patchDraft({ [key]: v })}
+                    />
+                  </SettingsRow>
+                ))}
               </SettingsGroupCard>
 
               <SettingsGroupCard

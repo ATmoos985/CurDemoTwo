@@ -122,6 +122,11 @@ final class SlittingInternalJson {
 
     static byte[] writeResult(SlittingResult r) {
         StringBuilder sb = new StringBuilder(2048);
+        appendResultJson(sb, r);
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void appendResultJson(StringBuilder sb, SlittingResult r) {
         sb.append('{');
         field(sb, "schemaVersion", r.schemaVersion(), true);
         field(sb, "unit", r.unit(), false);
@@ -249,11 +254,13 @@ final class SlittingInternalJson {
             sb.append('}');
         }
         sb.append('}');
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     static SlittingResult readResult(byte[] utf8) {
-        Map<String, Object> m = asObj(parse(utf8));
+        return readResultMap(asObj(parse(utf8)));
+    }
+
+    private static SlittingResult readResultMap(Map<String, Object> m) {
         List<SlittingResult.Pattern> patterns = new ArrayList<>();
         for (Object item : asList(m.get("patterns"))) {
             Map<String, Object> p = asObj(item);
@@ -344,6 +351,11 @@ final class SlittingInternalJson {
 
     static byte[] writeDiagnostics(OrToolsSlittingDiagnostics d) {
         StringBuilder sb = new StringBuilder(256);
+        appendDiagnosticsJson(sb, d);
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void appendDiagnosticsJson(StringBuilder sb, OrToolsSlittingDiagnostics d) {
         sb.append("{\"rollsLowerBound\":").append(d.rollsLowerBound());
         fieldBool(sb, "l1RollsOptimalProven", d.l1RollsOptimalProven());
         fieldInt(sb, "patternsLowerBound", d.patternsLowerBound());
@@ -354,11 +366,41 @@ final class SlittingInternalJson {
         fieldBool(sb, "fullSpaceComplete", d.fullSpaceComplete());
         fieldLong(sb, "elapsedMs", d.elapsedMs());
         sb.append('}');
+    }
+
+    static byte[] writeInlineWorkerSuccess(SlittingResult r, OrToolsSlittingDiagnostics d) {
+        StringBuilder sb = new StringBuilder(2304);
+        sb.append("{\"status\":\"OK\",\"result\":");
+        appendResultJson(sb, r);
+        sb.append(",\"diagnostics\":");
+        appendDiagnosticsJson(sb, d);
+        sb.append('}');
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    record InlineWorkerPayload(String status, SlittingResult result, OrToolsSlittingDiagnostics diagnostics) {}
+
+    static InlineWorkerPayload readInlineWorkerPayload(String line) {
+        if (line == null || line.isBlank()) {
+            return new InlineWorkerPayload("ERROR", null, null);
+        }
+        Map<String, Object> m = asObj(parse(line.getBytes(StandardCharsets.UTF_8)));
+        String status = asStr(m.get("status"));
+        if (!"OK".equals(status)) {
+            return new InlineWorkerPayload(status == null ? "ERROR" : status, null, null);
+        }
+        SlittingResult res = readResultMap(asObj(m.get("result")));
+        OrToolsSlittingDiagnostics diag = m.get("diagnostics") == null
+                ? null
+                : readDiagnosticsMap(asObj(m.get("diagnostics")));
+        return new InlineWorkerPayload("OK", res, diag);
+    }
+
     static OrToolsSlittingDiagnostics readDiagnostics(byte[] utf8) {
-        Map<String, Object> m = asObj(parse(utf8));
+        return readDiagnosticsMap(asObj(parse(utf8)));
+    }
+
+    private static OrToolsSlittingDiagnostics readDiagnosticsMap(Map<String, Object> m) {
         return new OrToolsSlittingDiagnostics(
                 asInt(m.get("rollsLowerBound")), asBool(m.get("l1RollsOptimalProven")),
                 asInt(m.get("patternsLowerBound")), asBool(m.get("l2PatternsOptimalProven")),
@@ -431,8 +473,63 @@ final class SlittingInternalJson {
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    static HighsProcessBridge.NativeSolution readGenericHighsResponse(byte[] utf8, int numVars) {
+    static byte[] writeGenericHighsBatchLpRequest(
+            HighsProcessBridge.GenericSolveRequest template,
+            List<HighsProcessBridge.GenericSolveRequest> items,
+            double totalTimeLimitSec
+    ) {
+        int approx = 512 + (template.rowVal() == null ? 0 : template.rowVal().length * 10)
+                + items.size() * Math.max(64, template.numVars() * 8);
+        StringBuilder sb = new StringBuilder(approx);
+        sb.append("{\"op\":\"batch_lp\"");
+        fieldInt(sb, "numVars", template.numVars());
+        fieldInt(sb, "numRows", template.numRows());
+        fieldDoubleArrayNullableInf(sb, "lb", template.lb());
+        fieldDoubleArrayNullableInf(sb, "ub", template.ub());
+        sb.append(",\"rowSense\":[");
+        for (int i = 0; i < template.rowSense().length; i++) {
+            if (i > 0) sb.append(',');
+            appendString(sb, template.rowSense()[i].code);
+        }
+        sb.append(']');
+        fieldDoubleArray(sb, "rhs", template.rhs());
+        fieldIntArray(sb, "colPtr", template.colPtr(), false);
+        fieldIntArray(sb, "rowIdx", template.rowIdx(), false);
+        fieldDoubleArray(sb, "rowVal", template.rowVal());
+        sb.append(",\"totalTimeLimitSec\":").append(totalTimeLimitSec);
+        sb.append(",\"items\":[");
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            HighsProcessBridge.GenericSolveRequest it = items.get(i);
+            sb.append("{\"timeLimitSec\":").append(it.timeLimitSec());
+            fieldDoubleArray(sb, "obj", it.obj());
+            if (!java.util.Arrays.equals(it.lb(), template.lb())) {
+                fieldDoubleArrayNullableInf(sb, "lb", it.lb());
+            }
+            if (!java.util.Arrays.equals(it.ub(), template.ub())) {
+                fieldDoubleArrayNullableInf(sb, "ub", it.ub());
+            }
+            sb.append('}');
+        }
+        sb.append("]}");
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    static List<HighsProcessBridge.NativeSolution> readGenericHighsBatchLpResponse(byte[] utf8, int numVars) {
         Map<String, Object> m = asObj(parse(utf8));
+        List<Object> raw = asList(m.get("results"));
+        List<HighsProcessBridge.NativeSolution> out = new ArrayList<>(raw.size());
+        for (Object item : raw) {
+            out.add(readGenericHighsResponseMap(asObj(item), numVars));
+        }
+        return out;
+    }
+
+    static HighsProcessBridge.NativeSolution readGenericHighsResponse(byte[] utf8, int numVars) {
+        return readGenericHighsResponseMap(asObj(parse(utf8)), numVars);
+    }
+
+    private static HighsProcessBridge.NativeSolution readGenericHighsResponseMap(Map<String, Object> m, int numVars) {
         String status = asStr(m.get("status"));
         boolean optimal = asBool(m.get("optimal"));
         boolean feasible = asBool(m.get("feasible"));

@@ -33,16 +33,6 @@ final class HsSprHalfSpaceLeanHighs {
             HsSprSubSolver subSolver,
             long deadlineNanos
     ) {
-        List<Integer> activeW = new ArrayList<>();
-        int[] wiToRow = new int[m];
-        Arrays.fill(wiToRow, -1);
-        for (int i = 0; i < m; i++) {
-            if (halfDemByW[i] > 0) {
-                wiToRow[i] = activeW.size();
-                activeW.add(i);
-            }
-        }
-        int ma = activeW.size();
         int maxPatW = maxWidthMm;
         for (HsSprModel.PhysPat p : halfPhys) {
             if (p.totalWidth() > maxPatW) maxPatW = p.totalWidth();
@@ -50,55 +40,22 @@ final class HsSprHalfSpaceLeanHighs {
         long sHalf = (long) halfCars * maxPatW - totalHalfWidthArea;
         if (sHalf < 0L) return List.of();
 
-        List<HsSprModel.PhysPat> validPhys = new ArrayList<>(halfPhys.size());
-        int[] rawCaps = new int[halfPhys.size()];
-        int validNnz = 0;
-        for (HsSprModel.PhysPat p : halfPhys) {
-            int cap = halfCars;
-            for (int k = 0; k < p.wIdx().length; k++) {
-                cap = Math.min(cap, halfDemByW[p.wIdx()[k]] / p.cnts()[k]);
-            }
-            int sp = maxPatW - p.totalWidth();
-            if (sp > 0) {
-                long uSlk = sHalf / sp;
-                if (uSlk < cap) cap = (int) uSlk;
-            }
-            if (cap >= 1) {
-                rawCaps[validPhys.size()] = cap;
-                validPhys.add(p);
-                validNnz += p.wIdx().length + 1;
-            }
-        }
+        HsSprModel.ActiveWidthCscMatrix csc = HsSprModel.buildActiveWidthCscMatrix(
+                halfPhys, halfDemByW, halfCars, m, maxPatW, sHalf, true);
+        int[] wiToRow = csc.wiToRow();
+        int ma = csc.ma();
+        List<HsSprModel.PhysPat> validPhys = csc.patterns();
         int nValid = validPhys.size();
         if (nValid == 0) return List.of();
-        int[] caps = Arrays.copyOf(rawCaps, nValid);
-
-        int[] colPtr = new int[nValid + 1];
-        int[] rowIdx = new int[validNnz];
-        double[] rowVal = new double[validNnz];
-        int ptr = 0;
-        for (int j = 0; j < nValid; j++) {
-            colPtr[j] = ptr;
-            HsSprModel.PhysPat p = validPhys.get(j);
-            for (int k = 0; k < p.wIdx().length; k++) {
-                rowIdx[ptr] = wiToRow[p.wIdx()[k]];
-                rowVal[ptr] = p.cnts()[k];
-                ptr++;
-            }
-            rowIdx[ptr] = ma;
-            rowVal[ptr] = 1.0;
-            ptr++;
-        }
-        colPtr[nValid] = ptr;
-
+        int[] caps = csc.caps();
+        int[] colPtr = csc.colPtr();
+        int[] rowIdx = csc.rowIdx();
+        double[] rowVal = csc.rowVal();
         int lpRows = ma + 1;
-        HsSprSubSolver.RowSense[] lpSense = new HsSprSubSolver.RowSense[lpRows];
-        Arrays.fill(lpSense, HsSprSubSolver.RowSense.EQ);
-        double[] lpRhs = new double[lpRows];
-        for (int r = 0; r < ma; r++) lpRhs[r] = halfDemByW[activeW.get(r)];
-        lpRhs[ma] = halfCars;
-        double[] lb = new double[nValid];
-        double[] ub = new double[nValid];
+        HsSprSubSolver.RowSense[] lpSense = csc.lpSense();
+        double[] lpRhs = csc.lpRhs();
+        double[] lb = csc.lb();
+        double[] ub = csc.ub();
         double[] invU = new double[nValid];
         double[] slackPen = new double[nValid];
         double[] distinct = new double[nValid];
@@ -142,53 +99,52 @@ final class HsSprHalfSpaceLeanHighs {
                 }
             }
             SplittableRandom rng = new SplittableRandom(20260417L);
-            {
-                double[] w = new double[nValid];
-                for (int j = 0; j < nValid; j++) w[j] = (1.0 / (x0[j] + 0.3)) / (caps[j] + 1.0);
-                HsSprSubSolver.LpResult rl = subSolver.solveLp(
-                        new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
-                        deadlineNanos);
-                if (rl.feasible()) {
-                    double[] x = rl.values();
-                    for (int j = 0; j < nValid; j++) {
-                        if (x[j] > 1e-6) {
-                            allSupp.add(j);
-                            finalSupp.add(j);
-                            colHits[j]++;
-                            colScore[j] += 3.0 + 2.0 * (x[j] / caps[j]);
-                        }
+            double[] w1 = new double[nValid];
+            double[] w2 = new double[nValid];
+            for (int j = 0; j < nValid; j++) {
+                w1[j] = (1.0 / (x0[j] + 0.3)) / (caps[j] + 1.0);
+                w2[j] = slackPen[j] / (caps[j] * (1.0 + 0.45 * distinct[j]));
+            }
+            List<HsSprSubSolver.LpResult> batchRes = subSolver.solveLpBatch(List.of(
+                    new HsSprSubSolver.LpModel(nValid, lpRows, w1, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                    new HsSprSubSolver.LpModel(nValid, lpRows, w2, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal)),
+                    deadlineNanos);
+            HsSprSubSolver.LpResult rl = batchRes.get(0);
+            if (rl.feasible()) {
+                double[] x = rl.values();
+                for (int j = 0; j < nValid; j++) {
+                    if (x[j] > 1e-6) {
+                        allSupp.add(j);
+                        finalSupp.add(j);
+                        colHits[j]++;
+                        colScore[j] += 3.0 + 2.0 * (x[j] / caps[j]);
                     }
                 }
             }
-            {
-                double[] w = new double[nValid];
-                for (int j = 0; j < nValid; j++) w[j] = slackPen[j] / (caps[j] * (1.0 + 0.45 * distinct[j]));
-                HsSprSubSolver.LpResult rl2 = subSolver.solveLp(
-                        new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
-                        deadlineNanos);
-                if (rl2.feasible()) {
-                    double[] x2 = rl2.values();
-                    for (int j = 0; j < nValid; j++) {
-                        if (x2[j] > 1e-6) {
-                            allSupp.add(j);
-                            colHits[j]++;
-                            colScore[j] += 1.5 + 2.0 * (x2[j] / caps[j]);
-                        }
+            HsSprSubSolver.LpResult rl2 = batchRes.get(1);
+            if (rl2.feasible()) {
+                double[] x2 = rl2.values();
+                for (int j = 0; j < nValid; j++) {
+                    if (x2[j] > 1e-6) {
+                        allSupp.add(j);
+                        colHits[j]++;
+                        colScore[j] += 1.5 + 2.0 * (x2[j] / caps[j]);
                     }
-                    if (!tightBudget) {
-                        for (int j = 0; j < nValid; j++) w[j] = 1.0 / (x2[j] + 0.08);
-                        HsSprSubSolver.LpResult rl3 = subSolver.solveLp(
-                                new HsSprSubSolver.LpModel(nValid, lpRows, w, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
-                                deadlineNanos);
-                        if (rl3.feasible()) {
-                            double[] x3 = rl3.values();
-                            for (int j = 0; j < nValid; j++) {
-                                if (x3[j] > 1e-6) {
-                                    allSupp.add(j);
-                                    finalSupp.add(j);
-                                    colHits[j]++;
-                                    colScore[j] += 3.0 + 2.0 * (x3[j] / caps[j]);
-                                }
+                }
+                if (!tightBudget) {
+                    double[] w3 = new double[nValid];
+                    for (int j = 0; j < nValid; j++) w3[j] = 1.0 / (x2[j] + 0.08);
+                    HsSprSubSolver.LpResult rl3 = subSolver.solveLp(
+                            new HsSprSubSolver.LpModel(nValid, lpRows, w3, lb, ub, lpSense, lpRhs, colPtr, rowIdx, rowVal),
+                            deadlineNanos);
+                    if (rl3.feasible()) {
+                        double[] x3 = rl3.values();
+                        for (int j = 0; j < nValid; j++) {
+                            if (x3[j] > 1e-6) {
+                                allSupp.add(j);
+                                finalSupp.add(j);
+                                colHits[j]++;
+                                colScore[j] += 3.0 + 2.0 * (x3[j] / caps[j]);
                             }
                         }
                     }

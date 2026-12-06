@@ -510,4 +510,96 @@ final class HsSprModel {
         if (deadlineNanos <= 0L) return 30_000L;
         return Math.max(0L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
     }
+
+    record ActiveWidthCscMatrix(
+            List<Integer> activeW,
+            int[] wiToRow,
+            int ma,
+            List<PhysPat> patterns,
+            int[] caps,
+            int[] colPtr,
+            int[] rowIdx,
+            double[] rowVal,
+            HsSprSubSolver.RowSense[] lpSense,
+            double[] lpRhs,
+            double[] lb,
+            double[] ub
+    ) {}
+
+    static ActiveWidthCscMatrix buildActiveWidthCscMatrix(
+            List<PhysPat> halfPhys,
+            int[] halfDemByW,
+            int halfCars,
+            int m,
+            int maxPatW,
+            long sHalf,
+            boolean filterAndAppendRollRow
+    ) {
+        List<Integer> activeW = new ArrayList<>();
+        int[] wiToRow = new int[m];
+        Arrays.fill(wiToRow, -1);
+        for (int i = 0; i < m; i++) {
+            if (halfDemByW[i] > 0) {
+                wiToRow[i] = activeW.size();
+                activeW.add(i);
+            }
+        }
+        int ma = activeW.size();
+        List<PhysPat> chosen = filterAndAppendRollRow ? new ArrayList<>(halfPhys.size()) : halfPhys;
+        int[] rawCaps = new int[halfPhys.size()];
+        int nnz = 0;
+        for (int j = 0; j < halfPhys.size(); j++) {
+            PhysPat p = halfPhys.get(j);
+            int cap = halfCars;
+            for (int k = 0; k < p.wIdx().length; k++) {
+                cap = Math.min(cap, halfDemByW[p.wIdx()[k]] / p.cnts()[k]);
+            }
+            if (filterAndAppendRollRow) {
+                int sp = maxPatW - p.totalWidth();
+                if (sp > 0) {
+                    long uSlk = sHalf / sp;
+                    if (uSlk < cap) cap = (int) uSlk;
+                }
+                if (cap < 1) continue;
+                rawCaps[chosen.size()] = cap;
+                chosen.add(p);
+                nnz += p.wIdx().length + 1;
+            } else {
+                rawCaps[j] = cap;
+                nnz += p.wIdx().length;
+            }
+        }
+        int nCols = chosen.size();
+        int[] caps = filterAndAppendRollRow ? Arrays.copyOf(rawCaps, nCols) : rawCaps;
+        int[] colPtr = new int[nCols + 1];
+        int[] rowIdx = new int[nnz];
+        double[] rowVal = new double[nnz];
+        int ptr = 0;
+        for (int j = 0; j < nCols; j++) {
+            colPtr[j] = ptr;
+            PhysPat p = chosen.get(j);
+            for (int k = 0; k < p.wIdx().length; k++) {
+                rowIdx[ptr] = wiToRow[p.wIdx()[k]];
+                rowVal[ptr] = p.cnts()[k];
+                ptr++;
+            }
+            if (filterAndAppendRollRow) {
+                rowIdx[ptr] = ma;
+                rowVal[ptr] = 1.0;
+                ptr++;
+            }
+        }
+        colPtr[nCols] = ptr;
+
+        int lpRows = filterAndAppendRollRow ? (ma + 1) : ma;
+        HsSprSubSolver.RowSense[] lpSense = new HsSprSubSolver.RowSense[lpRows];
+        Arrays.fill(lpSense, HsSprSubSolver.RowSense.EQ);
+        double[] lpRhs = new double[lpRows];
+        for (int r = 0; r < ma; r++) lpRhs[r] = halfDemByW[activeW.get(r)];
+        if (filterAndAppendRollRow) lpRhs[ma] = halfCars;
+        double[] lb = new double[nCols];
+        double[] ub = new double[nCols];
+        for (int j = 0; j < nCols; j++) ub[j] = caps[j];
+        return new ActiveWidthCscMatrix(activeW, wiToRow, ma, chosen, caps, colPtr, rowIdx, rowVal, lpSense, lpRhs, lb, ub);
+    }
 }

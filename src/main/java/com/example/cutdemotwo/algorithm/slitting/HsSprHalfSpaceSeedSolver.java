@@ -25,52 +25,20 @@ final class HsSprHalfSpaceSeedSolver {
             long deadlineNanos
     ) {
         int nFull = halfPhys.size();
-        // Compact LP matrix on active widths
-        List<Integer> activeW = new ArrayList<>();
-        int[] wiToRow = new int[m];
-        Arrays.fill(wiToRow, -1);
-        for (int i = 0; i < m; i++) {
-            if (halfDemByW[i] > 0) {
-                wiToRow[i] = activeW.size();
-                activeW.add(i);
-            }
-        }
-        int ma = activeW.size();
-        int[] caps = new int[nFull];
-        int nnz = 0;
-        for (int j = 0; j < nFull; j++) {
-            HsSprModel.PhysPat p = halfPhys.get(j);
-            int cap = halfCars;
-            for (int k = 0; k < p.wIdx().length; k++) {
-                cap = Math.min(cap, halfDemByW[p.wIdx()[k]] / p.cnts()[k]);
-                nnz++;
-            }
-            caps[j] = cap;
-        }
-        int[] colPtr = new int[nFull + 1];
-        int[] rowIdx = new int[nnz];
-        double[] rowVal = new double[nnz];
-        int ptr = 0;
-        for (int j = 0; j < nFull; j++) {
-            colPtr[j] = ptr;
-            HsSprModel.PhysPat p = halfPhys.get(j);
-            for (int k = 0; k < p.wIdx().length; k++) {
-                rowIdx[ptr] = wiToRow[p.wIdx()[k]];
-                rowVal[ptr] = p.cnts()[k];
-                ptr++;
-            }
-        }
-        colPtr[nFull] = ptr;
-
-        HsSprSubSolver.RowSense[] lpSense = new HsSprSubSolver.RowSense[ma];
-        Arrays.fill(lpSense, HsSprSubSolver.RowSense.EQ);
-        double[] lpRhs = new double[ma];
-        for (int r = 0; r < ma; r++) lpRhs[r] = halfDemByW[activeW.get(r)];
+        HsSprModel.ActiveWidthCscMatrix csc = HsSprModel.buildActiveWidthCscMatrix(
+                halfPhys, halfDemByW, halfCars, m, 0, 0L, false);
+        int[] wiToRow = csc.wiToRow();
+        int ma = csc.ma();
+        int[] caps = csc.caps();
+        int[] colPtr = csc.colPtr();
+        int[] rowIdx = csc.rowIdx();
+        double[] rowVal = csc.rowVal();
+        HsSprSubSolver.RowSense[] lpSense = csc.lpSense();
+        double[] lpRhs = csc.lpRhs();
+        double[] lb = csc.lb();
+        double[] ub = csc.ub();
         double[] ones = new double[nFull];
         Arrays.fill(ones, 1.0);
-        double[] lb = new double[nFull];
-        double[] ub = new double[nFull];
-        for (int j = 0; j < nFull; j++) ub[j] = caps[j];
 
         long tIrl1 = System.nanoTime();
         HsSprSubSolver.LpResult lp0 = subSolver.solveLp(

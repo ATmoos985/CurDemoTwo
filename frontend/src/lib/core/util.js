@@ -1,5 +1,6 @@
 // 宿主层公共工具：API 请求、UUID、数值/时间格式化、轻提示、幂等写入队列与 SheetJS 按需加载。
-export {requestJSON, ApiError} from './api-request.js';
+import {requestJSON, ApiError} from './api-request.js';
+export {requestJSON, ApiError};
 import {createUuid} from './uuid.js';
 export {createUuid};
 
@@ -122,10 +123,9 @@ export function dropWrite(slot) {
     if (typeof localStorage !== 'undefined') localStorage.removeItem(pendingStorageKey(slot));
 }
 async function sendIntent(key, intent) {
-    const {requestJSON: send} = await import('./api-request.js');
     const storage = typeof localStorage !== 'undefined' ? localStorage : null;
     try {
-        const result = await send(intent.url, intent.body, {'Idempotency-Key': intent.idempotencyKey});
+        const result = await requestJSON(intent.url, intent.body, {'Idempotency-Key': intent.idempotencyKey});
         if (storage) storage.removeItem(key);
         return result;
     } catch (e) {

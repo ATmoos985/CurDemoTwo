@@ -332,79 +332,12 @@ json makeErrorResponse(const std::string& message) {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string inputPath;
-    std::string outputPath;
-    bool daemonMode = false;
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        if ((arg == "--input" || arg == "-i") && i + 1 < argc) {
-            inputPath = argv[++i];
-        } else if ((arg == "--output" || arg == "-o") && i + 1 < argc) {
-            outputPath = argv[++i];
-        } else if (arg == "--daemon") {
-            daemonMode = true;
-        } else if (arg == "--version") {
-            std::cout << "cutkernel_irregular 1.0.0\n";
-            return 0;
-        }
-    }
-
-    if (daemonMode) {
-        return cutkernel::runDaemonLoop(
-            parseUnifiedRequest,
-            solveUnified,
-            serializeUnifiedResponse,
-            makeErrorResponse
-        );
-    }
-
-    try {
-        std::string rawInput;
-        if (!inputPath.empty()) {
-            std::ifstream ifs(inputPath, std::ios::binary);
-            if (!ifs) {
-                std::cerr << "Cannot open input file: " << inputPath << "\n";
-                return 2;
-            }
-            std::ostringstream oss;
-            oss << ifs.rdbuf();
-            rawInput = oss.str();
-        } else {
-            std::ostringstream oss;
-            oss << std::cin.rdbuf();
-            rawInput = oss.str();
-        }
-
-        auto jReq = json::parse(rawInput);
-        auto req = parseUnifiedRequest(jReq);
-        std::mutex outMtx;
-        auto cb = (req.streamIncumbents && outputPath.empty())
-            ? cutkernel::makeStdoutIncumbentEmitter(outMtx)
-            : cutkernel::IncumbentCallback{};
-        auto res = solveUnified(req, cb);
-        auto respJson = serializeUnifiedResponse(res);
-
-        if (!outputPath.empty()) {
-            std::ofstream ofs(outputPath, std::ios::binary | std::ios::trunc);
-            if (!ofs) {
-                std::cerr << "Cannot write output file: " << outputPath << "\n";
-                return 3;
-            }
-            ofs << respJson.dump() << "\n";
-        } else if (req.streamIncumbents) {
-            cutkernel::writeNdjsonLine(outMtx, {{"event", "final"}, {"response", std::move(respJson)}});
-        } else {
-            cutkernel::writeNdjsonLine(outMtx, respJson);
-        }
-        return 0;
-    } catch (const std::exception& ex) {
-        json err = makeErrorResponse(std::string("Protocol error: ") + ex.what());
-        if (!outputPath.empty()) {
-            std::ofstream ofs(outputPath, std::ios::binary | std::ios::trunc);
-            if (ofs) ofs << err.dump() << "\n";
-        } else {
-            std::cout << err.dump() << "\n" << std::flush;
-        }
-        return 1;
-    }
+    return cutkernel::runSolverCli(
+        argc, argv,
+        "cutkernel_irregular 1.0.0",
+        parseUnifiedRequest,
+        solveUnified,
+        serializeUnifiedResponse,
+        makeErrorResponse
+    );
 }

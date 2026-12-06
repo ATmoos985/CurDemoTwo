@@ -1,7 +1,7 @@
 import React from 'react';
 import { fmtN } from '../../lib/core/util.js';
 import { DISPOSITIONS, reviewablePieces } from '../../lib/model/quality.js';
-import { ModalDialog } from '../../components/ModalDialog';
+import { ActionModal } from '../../components/ui/PagePrimitives';
 import { MAX_REVERSAL_REASON_LENGTH } from '../results/reportReversalUtils';
 import type { ReverseReportDraft, RevokeDraft } from './ReconciliationQualityTab';
 
@@ -32,108 +32,102 @@ export const ReconciliationModals: React.FC<ReconciliationModalsProps> = ({
 }) => {
   return (
     <>
-      <ModalDialog
+      <ActionModal
         open={qualityDraft !== null}
         title="裁后质量复检重分类（保持原母卷耗用不变，扣回良品完成量）"
-        onClose={() => {
-          if (!busy) setQualityDraft(null);
-        }}
+        onClose={() => setQualityDraft(null)}
+        onSubmit={onSubmitQuality}
         maxWidth={560}
+        busy={busy}
+        submitLabel="确认复检处置"
+        busyLabel="过账中…"
       >
         {qualityDraft && (
-          <form onSubmit={onSubmitQuality}>
-            <div className="form" style={{ gridTemplateColumns: '110px 1fr', padding: '4px 0 12px' }}>
-              <label>选择复检裁片</label>
-              <select
-                className="field"
-                value={qualityDraft.pieceId}
-                onChange={(e) => setQualityDraft({ ...qualityDraft, pieceId: Number(e.target.value) })}
-              >
-                {reviewablePieces(qualityDraft.report).map((p: any) => (
-                  <option key={p.pieceId} value={p.pieceId}>
-                    #{p.pieceId} {p.name} ({fmtN(p.w)}×{fmtN(p.l)} mm)
-                  </option>
-                ))}
-              </select>
-              <label>处置方式</label>
-              <select
-                className="field"
-                value={qualityDraft.disposition}
-                onChange={(e) => setQualityDraft({ ...qualityDraft, disposition: e.target.value })}
-              >
-                {Object.entries(DISPOSITIONS as Record<string, string>).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-              <label>检验人</label>
-              <input
-                className="field"
-                required
-                value={qualityDraft.inspector}
-                placeholder="如：质检员王工"
-                onChange={(e) => setQualityDraft({ ...qualityDraft, inspector: e.target.value })}
-              />
-              <label>判定原因</label>
-              <input
-                className="field"
-                required
-                value={qualityDraft.reason}
-                placeholder="如：缝制前发现局部暗伤"
-                onChange={(e) => setQualityDraft({ ...qualityDraft, reason: e.target.value })}
-              />
-              {qualityDraft.disposition === 'REMNANT' && (
-                <>
-                  <label>回收宽×长 mm</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input
-                      type="number"
-                      className="field num"
-                      placeholder="宽"
-                      value={qualityDraft.width}
-                      onChange={(e) => setQualityDraft({ ...qualityDraft, width: e.target.value })}
-                    />
-                    <input
-                      type="number"
-                      className="field num"
-                      placeholder="长"
-                      value={qualityDraft.length}
-                      onChange={(e) => setQualityDraft({ ...qualityDraft, length: e.target.value })}
-                    />
-                  </div>
-                  <label>入库位置</label>
+          <div className="form" style={{ gridTemplateColumns: '110px 1fr', padding: '4px 0 4px' }}>
+            <label>选择复检裁片</label>
+            <select
+              className="field"
+              value={qualityDraft.pieceId}
+              onChange={(e) => setQualityDraft({ ...qualityDraft, pieceId: Number(e.target.value) })}
+            >
+              {reviewablePieces(qualityDraft.report).map((p: any) => (
+                <option key={p.pieceId} value={p.pieceId}>
+                  #{p.pieceId} {p.name} ({fmtN(p.w)}×{fmtN(p.l)} mm)
+                </option>
+              ))}
+            </select>
+            <label>处置方式</label>
+            <select
+              className="field"
+              value={qualityDraft.disposition}
+              onChange={(e) => setQualityDraft({ ...qualityDraft, disposition: e.target.value })}
+            >
+              {Object.entries(DISPOSITIONS as Record<string, string>).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <label>检验人</label>
+            <input
+              className="field"
+              required
+              value={qualityDraft.inspector}
+              placeholder="如：质检员王工"
+              onChange={(e) => setQualityDraft({ ...qualityDraft, inspector: e.target.value })}
+            />
+            <label>判定原因</label>
+            <input
+              className="field"
+              required
+              value={qualityDraft.reason}
+              placeholder="如：缝制前发现局部暗伤"
+              onChange={(e) => setQualityDraft({ ...qualityDraft, reason: e.target.value })}
+            />
+            {qualityDraft.disposition === 'REMNANT' && (
+              <>
+                <label>回收宽×长 mm</label>
+                <div style={{ display: 'flex', gap: 6 }}>
                   <input
-                    className="field"
-                    value={qualityDraft.location}
-                    placeholder="如：复检回收架 Q-01"
-                    onChange={(e) => setQualityDraft({ ...qualityDraft, location: e.target.value })}
+                    type="number"
+                    className="field num"
+                    placeholder="宽"
+                    value={qualityDraft.width}
+                    onChange={(e) => setQualityDraft({ ...qualityDraft, width: e.target.value })}
                   />
-                </>
-              )}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={() => setQualityDraft(null)}>
-                取消
-              </button>
-              <button type="submit" className="btn pri" disabled={busy}>
-                {busy ? '过账中…' : '确认复检处置'}
-              </button>
-            </div>
-          </form>
+                  <input
+                    type="number"
+                    className="field num"
+                    placeholder="长"
+                    value={qualityDraft.length}
+                    onChange={(e) => setQualityDraft({ ...qualityDraft, length: e.target.value })}
+                  />
+                </div>
+                <label>入库位置</label>
+                <input
+                  className="field"
+                  value={qualityDraft.location}
+                  placeholder="如：复检回收架 Q-01"
+                  onChange={(e) => setQualityDraft({ ...qualityDraft, location: e.target.value })}
+                />
+              </>
+            )}
+          </div>
         )}
-      </ModalDialog>
+      </ActionModal>
 
-      <ModalDialog
+      <ActionModal
         open={revokeDraft !== null}
         title="受控撤销复检处置（保留审计留痕，恢复良品量）"
-        onClose={() => {
-          if (!busy) setRevokeDraft(null);
-        }}
+        onClose={() => setRevokeDraft(null)}
+        onSubmit={onSubmitRevoke}
         maxWidth={540}
+        busy={busy}
+        submitLabel="确认受控撤销"
+        busyLabel="正在撤销…"
       >
         {revokeDraft && (
-          <form onSubmit={onSubmitRevoke}>
+          <>
             <div
               role="alert"
               style={{
@@ -161,7 +155,7 @@ export const ReconciliationModals: React.FC<ReconciliationModalsProps> = ({
                 {revokeDraft.inspector || '—'} · {revokeDraft.origReason || '—'}
               </div>
             </div>
-            <div className="form" style={{ gridTemplateColumns: '90px 1fr', padding: '4px 0 14px' }}>
+            <div className="form" style={{ gridTemplateColumns: '90px 1fr', padding: '4px 0 4px' }}>
               <label htmlFor="rev-operator">撤销经办人</label>
               <input
                 id="rev-operator"
@@ -182,28 +176,22 @@ export const ReconciliationModals: React.FC<ReconciliationModalsProps> = ({
                 onChange={(e) => setRevokeDraft({ ...revokeDraft, reason: e.target.value })}
               />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={() => setRevokeDraft(null)}>
-                取消
-              </button>
-              <button type="submit" className="btn pri" disabled={busy}>
-                {busy ? '正在撤销…' : '确认受控撤销'}
-              </button>
-            </div>
-          </form>
+          </>
         )}
-      </ModalDialog>
+      </ActionModal>
 
-      <ModalDialog
+      <ActionModal
         open={reverseDraft !== null}
         title="冲销报工回执（恢复母卷/料头消耗与订单完成量）"
-        onClose={() => {
-          if (!busy) setReverseDraft(null);
-        }}
+        onClose={() => setReverseDraft(null)}
+        onSubmit={onSubmitReverseReport}
         maxWidth={540}
+        busy={busy}
+        submitLabel="确认冲销报工"
+        busyLabel="正在冲销…"
       >
         {reverseDraft && (
-          <form onSubmit={onSubmitReverseReport}>
+          <>
             <div
               role="alert"
               style={{
@@ -262,7 +250,7 @@ export const ReconciliationModals: React.FC<ReconciliationModalsProps> = ({
               <div
                 role="alert"
                 style={{
-                  marginBottom: 10,
+                  marginBottom: 4,
                   padding: '6px 10px',
                   borderRadius: 4,
                   fontSize: 12,
@@ -273,17 +261,9 @@ export const ReconciliationModals: React.FC<ReconciliationModalsProps> = ({
                 {reverseDraft.error}
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={() => setReverseDraft(null)}>
-                取消
-              </button>
-              <button type="submit" className="btn pri" disabled={busy}>
-                {busy ? '正在冲销…' : '确认冲销报工'}
-              </button>
-            </div>
-          </form>
+          </>
         )}
-      </ModalDialog>
+      </ActionModal>
     </>
   );
 };

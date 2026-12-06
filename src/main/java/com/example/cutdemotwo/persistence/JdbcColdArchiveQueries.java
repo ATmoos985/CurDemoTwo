@@ -15,11 +15,10 @@ import com.example.cutdemotwo.business.model.QualityDisposition;
 import com.example.cutdemotwo.business.model.QualityReleaseDocument;
 import com.example.cutdemotwo.business.model.RemnantStock;
 import com.example.cutdemotwo.business.model.SchedulingScheme;
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -40,18 +39,14 @@ import java.util.function.Consumer;
  * 全部 SQL 查询与关联索引写入严格按 {@code tenant_id = TenantContext.currentTenantId()} 隔离。
  */
 final class JdbcColdArchiveQueries {
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
-
     private final JdbcTemplate jdbc;
     private final TransactionTemplate readOnlyTransaction;
-    private final ObjectMapper json;
     private final JdbcSchemeIndexSupport schemeIndexes;
 
-    JdbcColdArchiveQueries(JdbcTemplate jdbc, TransactionTemplate readOnlyTransaction, ObjectMapper json) {
+    JdbcColdArchiveQueries(JdbcTemplate jdbc, TransactionTemplate readOnlyTransaction) {
         this.jdbc = jdbc;
         this.readOnlyTransaction = readOnlyTransaction;
-        this.json = json;
-        this.schemeIndexes = new JdbcSchemeIndexSupport(jdbc, readOnlyTransaction, json);
+        this.schemeIndexes = new JdbcSchemeIndexSupport(jdbc, readOnlyTransaction);
     }
 
     void maintainSchemeLinks(String schemeId, SchedulingScheme scheme) {
@@ -177,7 +172,7 @@ final class JdbcColdArchiveQueries {
         while (true) {
             List<HotColdModels.OrderedEntry<CuttingTask>> page = jdbc.query(
                     "SELECT id, sort_order, data_json FROM cutting_task WHERE tenant_id = ? ORDER BY sort_order LIMIT ? OFFSET ?",
-                    (rs, i) -> new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), json.readValue(rs.getString(3), CuttingTask.class)),
+                    (rs, i) -> new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), JsonMapperSupport.DEFAULT.readValue(rs.getString(3), CuttingTask.class)),
                     tenantId, batch, offset
             );
             if (page.isEmpty()) break;
@@ -225,7 +220,7 @@ final class JdbcColdArchiveQueries {
                     "SELECT data_json FROM cut_report WHERE tenant_id = ? AND status <> 'REVERSED' AND (task_id IN (" + placeholders
                             + ") OR id IN (SELECT report_id FROM cut_report_task_link WHERE tenant_id = ? AND task_id IN (" + placeholders + ")))",
                     rs -> {
-                        Map<String, Object> receipt = json.readValue(rs.getString(1), MAP_TYPE);
+                        Map<String, Object> receipt = JsonMapperSupport.DEFAULT.readValue(rs.getString(1), JsonMapperSupport.MAP_TYPE);
                         for (String tid : extractReceiptTaskIds(receipt)) {
                             if (taskIdSet.contains(tid)) {
                                 accumulateReceiptCompletion(receipt, tid, completedByTask.computeIfAbsent(tid, k -> new HashMap<>()));
@@ -254,7 +249,7 @@ final class JdbcColdArchiveQueries {
     }
 
     private void accumulateReceiptCompletion(Map<String, Object> receipt, String taskId, Map<String, Integer> target) {
-        CutReportCompletionProjection.accumulateCompletedForTask(receipt, taskId, target, json);
+        CutReportCompletionProjection.accumulateCompletedForTask(receipt, taskId, target, JsonMapperSupport.DEFAULT);
     }
 
     private Map<String, Long> loadActiveCountRevisions(
@@ -369,7 +364,7 @@ final class JdbcColdArchiveQueries {
                 tenantId, aggregateType, aggregateId
         );
         if (rows.isEmpty()) return Optional.empty();
-        InventoryLedgerEntry entry = json.readValue(rows.get(0), InventoryLedgerEntry.class);
+        InventoryLedgerEntry entry = JsonMapperSupport.DEFAULT.readValue(rows.get(0), InventoryLedgerEntry.class);
         return Optional.ofNullable(entry.afterJson());
     }
 
@@ -382,7 +377,7 @@ final class JdbcColdArchiveQueries {
         );
         List<String> ids = new ArrayList<>();
         for (String raw : rows) {
-            InventoryLedgerEntry e = json.readValue(raw, InventoryLedgerEntry.class);
+            InventoryLedgerEntry e = JsonMapperSupport.DEFAULT.readValue(raw, InventoryLedgerEntry.class);
             if (dispositionRevoke) {
                 if ("QUALITY_DISPOSITION".equals(e.eventType())
                         && (e.sourceReportIds().contains(businessId) || Objects.equals(e.businessId(), businessId))) {
@@ -414,7 +409,7 @@ final class JdbcColdArchiveQueries {
             sql.append(" ORDER BY entry_sequence ASC LIMIT ?");
             args.add(limit + 1);
             List<InventoryLedgerEntry> fetched = jdbc.query(sql.toString(),
-                    (rs, i) -> json.readValue(rs.getString(2), InventoryLedgerEntry.class), args.toArray());
+                    (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(2), InventoryLedgerEntry.class), args.toArray());
             boolean hasMore = fetched.size() > limit;
             List<InventoryLedgerEntry> items = hasMore ? fetched.subList(0, limit) : fetched;
             long nextCursor = items.isEmpty() ? after : items.get(items.size() - 1).sequence();
@@ -427,7 +422,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         streamBySequence(
                 "SELECT entry_sequence, data_json FROM inventory_ledger WHERE tenant_id = ? AND entry_sequence > ? ORDER BY entry_sequence ASC LIMIT ?",
-                tenantId, batchSize, raw -> json.readValue(raw, InventoryLedgerEntry.class), consumer);
+                tenantId, batchSize, raw -> JsonMapperSupport.DEFAULT.readValue(raw, InventoryLedgerEntry.class), consumer);
     }
 
     long countOutboxEvents() {
@@ -449,7 +444,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         List<InventoryEvent> rows = jdbc.query(
                 "SELECT data_json FROM inventory_outbox WHERE tenant_id = ? AND event_sequence = ?",
-                (rs, i) -> json.readValue(rs.getString(1), InventoryEvent.class), tenantId, sequence);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), InventoryEvent.class), tenantId, sequence);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
@@ -469,7 +464,7 @@ final class JdbcColdArchiveQueries {
             jdbc.query(
                     "SELECT event_sequence, data_json FROM inventory_outbox WHERE tenant_id = ? AND event_sequence IN ("
                             + placeholders + ")",
-                    rs -> { result.put(rs.getLong(1), json.readValue(rs.getString(2), InventoryEvent.class)); },
+                    rs -> { result.put(rs.getLong(1), JsonMapperSupport.DEFAULT.readValue(rs.getString(2), InventoryEvent.class)); },
                     args.toArray()
             );
         }
@@ -480,7 +475,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query(
                 "SELECT data_json FROM inventory_outbox WHERE tenant_id = ? AND event_sequence > ? ORDER BY event_sequence ASC LIMIT ?",
-                (rs, i) -> json.readValue(rs.getString(1), InventoryEvent.class), tenantId, after, limit);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), InventoryEvent.class), tenantId, after, limit);
     }
 
     // ==================== 5 类只增单据分页 / 幂等 / 存在性 / 流式 ====================
@@ -489,14 +484,14 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query(
                 "SELECT data_json FROM " + table + " WHERE tenant_id = ? ORDER BY inventory_revision DESC, id ASC LIMIT ? OFFSET ?",
-                (rs, i) -> json.readValue(rs.getString(1), type), tenantId, limit, offset);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), type), tenantId, limit, offset);
     }
 
     <T> Optional<T> findByIdempotencyKey(String table, Class<T> type, String key) {
         String tenantId = TenantContext.currentTenantId();
         List<T> rows = jdbc.query(
                 "SELECT data_json FROM " + table + " WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1",
-                (rs, i) -> json.readValue(rs.getString(1), type), tenantId, key);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), type), tenantId, key);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
@@ -508,7 +503,7 @@ final class JdbcColdArchiveQueries {
         if (cnt != null && cnt > 0) return true;
         List<InventoryTransfer> rows = jdbc.query(
                 "SELECT data_json FROM inventory_transfer WHERE tenant_id = ? AND data_json LIKE ? ESCAPE '!' LIMIT 20",
-                (rs, i) -> json.readValue(rs.getString(1), InventoryTransfer.class), tenantId, escapeLikePattern(id));
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), InventoryTransfer.class), tenantId, escapeLikePattern(id));
         return rows.stream().flatMap(t -> t.lines().stream())
                 .anyMatch(l -> type.equals(l.type()) && id.equals(l.id()));
     }
@@ -521,7 +516,7 @@ final class JdbcColdArchiveQueries {
         if (maxRev != null && maxRev > 0) return maxRev;
         List<InventoryCount> rows = jdbc.query(
                 "SELECT data_json FROM inventory_count WHERE tenant_id = ? AND data_json LIKE ? ESCAPE '!' ORDER BY inventory_revision DESC LIMIT 20",
-                (rs, i) -> json.readValue(rs.getString(1), InventoryCount.class), tenantId, escapeLikePattern(id));
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), InventoryCount.class), tenantId, escapeLikePattern(id));
         return rows.stream().filter(c -> c.lines().stream().anyMatch(l -> type.equals(l.type()) && id.equals(l.id())))
                 .mapToLong(InventoryCount::inventoryRevision).max().orElse(0L);
     }
@@ -542,7 +537,7 @@ final class JdbcColdArchiveQueries {
         if (cnt != null && cnt > 0) return true;
         List<InventoryReceiptDocument> rows = jdbc.query(
                 "SELECT data_json FROM inventory_receipt_document WHERE tenant_id = ? AND data_json LIKE ? ESCAPE '!' LIMIT 20",
-                (rs, i) -> json.readValue(rs.getString(1), InventoryReceiptDocument.class), tenantId, escapeLikePattern(rollId));
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), InventoryReceiptDocument.class), tenantId, escapeLikePattern(rollId));
         return rows.stream().flatMap(r -> r.lines().stream()).anyMatch(l -> rollId.equals(l.rollId()));
     }
 
@@ -555,17 +550,9 @@ final class JdbcColdArchiveQueries {
     }
 
     <T> void streamOrderedTable(String table, String orderColumn, Class<T> type, int batchSize, Consumer<List<T>> consumer) {
-        String tenantId = TenantContext.currentTenantId();
-        int offset = 0;
-        while (true) {
-            List<T> page = jdbc.query(
-                    "SELECT data_json FROM " + table + " WHERE tenant_id = ? ORDER BY " + orderColumn + ", id ASC LIMIT ? OFFSET ?",
-                    (rs, i) -> json.readValue(rs.getString(1), type), tenantId, batchSize, offset);
-            if (page.isEmpty()) break;
-            consumer.accept(page);
-            if (page.size() < batchSize) break;
-            offset += batchSize;
-        }
+        JdbcStoreSupport.streamPaged(jdbc,
+                "SELECT data_json FROM " + table + " WHERE tenant_id = ? ORDER BY " + orderColumn + ", id ASC LIMIT ? OFFSET ?",
+                TenantContext.currentTenantId(), type, batchSize, consumer);
     }
 
     // ==================== cut_report 与 4 张混合表 + 冷库存点查 ====================
@@ -574,7 +561,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         List<HotColdModels.OrderedEntry<Map<String, Object>>> rows = jdbc.query(
                 "SELECT id, sort_order, data_json FROM cut_report WHERE tenant_id = ? AND id = ?",
-                (rs, i) -> new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), json.readValue(rs.getString(3), MAP_TYPE)),
+                (rs, i) -> new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), JsonMapperSupport.DEFAULT.readValue(rs.getString(3), JsonMapperSupport.MAP_TYPE)),
                 tenantId, planId
         );
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
@@ -583,14 +570,14 @@ final class JdbcColdArchiveQueries {
     List<Map<String, Object>> findCutReportsByRollId(String rollId) {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query("SELECT data_json FROM cut_report WHERE tenant_id = ? AND roll_id = ? ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), MAP_TYPE), tenantId, rollId);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), JsonMapperSupport.MAP_TYPE), tenantId, rollId);
     }
 
     List<Map<String, Object>> findCutReportsByTaskId(String taskId) {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query(
                 "SELECT data_json FROM cut_report WHERE tenant_id = ? AND (task_id = ? OR id IN (SELECT report_id FROM cut_report_task_link WHERE tenant_id = ? AND task_id = ?)) ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), MAP_TYPE), tenantId, taskId, tenantId, taskId);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), JsonMapperSupport.MAP_TYPE), tenantId, taskId, tenantId, taskId);
     }
 
     Map<String, List<Map<String, Object>>> findCutReportsByTaskIds(Collection<String> taskIds) {
@@ -621,7 +608,7 @@ final class JdbcColdArchiveQueries {
                             + placeholders + "))) ORDER BY sort_order ASC",
                     rs -> {
                         if (seenPlanIds.add(rs.getString(1))) {
-                            orderedReceipts.add(json.readValue(rs.getString(2), MAP_TYPE));
+                            orderedReceipts.add(JsonMapperSupport.DEFAULT.readValue(rs.getString(2), JsonMapperSupport.MAP_TYPE));
                         }
                     },
                     args.toArray()
@@ -657,7 +644,7 @@ final class JdbcColdArchiveQueries {
             args.addAll(chunk);
             jdbc.query(
                     "SELECT id, data_json FROM cut_report WHERE tenant_id = ? AND id IN (" + placeholders + ")",
-                    rs -> { result.put(rs.getString(1), json.readValue(rs.getString(2), MAP_TYPE)); },
+                    rs -> { result.put(rs.getString(1), JsonMapperSupport.DEFAULT.readValue(rs.getString(2), JsonMapperSupport.MAP_TYPE)); },
                     args.toArray()
             );
         }
@@ -687,7 +674,7 @@ final class JdbcColdArchiveQueries {
             pageArgs.add(offset);
             List<Map<String, Object>> items = jdbc.query(
                     "SELECT data_json FROM cut_report" + where + " ORDER BY sort_order DESC LIMIT ? OFFSET ?",
-                    (rs, i) -> json.readValue(rs.getString(1), MAP_TYPE),
+                    (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), JsonMapperSupport.MAP_TYPE),
                     pageArgs.toArray()
             );
             return new HotColdModels.PagedSlice<>(items, total, limit, offset, offset + items.size() < total);
@@ -702,7 +689,7 @@ final class JdbcColdArchiveQueries {
                     ? "SELECT sort_order, data_json FROM cut_report WHERE tenant_id = ? AND status <> 'REVERSED' AND sort_order > ? ORDER BY sort_order ASC LIMIT ?"
                     : "SELECT sort_order, data_json FROM cut_report WHERE tenant_id = ? AND sort_order > ? ORDER BY sort_order ASC LIMIT ?";
             List<Map.Entry<Long, Map<String, Object>>> batch = jdbc.query(sql,
-                    (rs, i) -> Map.entry(rs.getLong(1), json.readValue(rs.getString(2), MAP_TYPE)),
+                    (rs, i) -> Map.entry(rs.getLong(1), JsonMapperSupport.DEFAULT.readValue(rs.getString(2), JsonMapperSupport.MAP_TYPE)),
                     tenantId, lastSort, batchSize);
             if (batch.isEmpty()) break;
             consumer.accept(batch.stream().map(Map.Entry::getValue).toList());
@@ -715,7 +702,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         List<Map<String, Object>> rows = jdbc.query(
                 "SELECT data_json FROM cut_report WHERE tenant_id = ? AND roll_id = ? AND status <> 'REVERSED' ORDER BY sort_order DESC LIMIT 1",
-                (rs, i) -> json.readValue(rs.getString(1), MAP_TYPE), tenantId, rollId);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), JsonMapperSupport.MAP_TYPE), tenantId, rollId);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
@@ -731,7 +718,7 @@ final class JdbcColdArchiveQueries {
         for (Map<String, Object> receipt : findCutReportsLike(idempotencyKey)) {
             if (receipt.get("qualityDispositions") instanceof List<?> list) {
                 for (Object raw : list) {
-                    var ev = json.convertValue(raw, QualityDisposition.class);
+                    var ev = JsonMapperSupport.DEFAULT.convertValue(raw, QualityDisposition.class);
                     if (ev.hasRevocation() && idempotencyKey.equals(ev.revocation().idempotencyKey())) {
                         return Optional.of(receipt);
                     }
@@ -745,7 +732,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         List<HotColdModels.OrderedEntry<T>> rows = jdbc.query(
                 "SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ? AND id = ?",
-                (rs, i) -> new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), json.readValue(rs.getString(3), type)),
+                (rs, i) -> new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), JsonMapperSupport.DEFAULT.readValue(rs.getString(3), type)),
                 tenantId, id
         );
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
@@ -754,44 +741,17 @@ final class JdbcColdArchiveQueries {
     <T> List<T> listAllOrdered(String table, Class<T> type) {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query("SELECT data_json FROM " + table + " WHERE tenant_id = ? ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), type), tenantId);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), type), tenantId);
     }
 
     <T> List<T> findByColumn(String table, String column, String value, Class<T> type) {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query("SELECT data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " = ? ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), type), tenantId, value);
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), type), tenantId, value);
     }
 
     <T> Map<String, List<T>> findByColumnIn(String table, String column, Collection<String> keys, Class<T> type) {
-        if (keys == null || keys.isEmpty()) return Map.of();
-        String tenantId = TenantContext.currentTenantId();
-        Map<String, List<T>> grouped = new LinkedHashMap<>();
-        List<String> distinct = new ArrayList<>();
-        for (String key : keys) {
-            if (key != null && !key.isBlank() && !grouped.containsKey(key)) {
-                grouped.put(key, new ArrayList<>());
-                distinct.add(key);
-            }
-        }
-        if (distinct.isEmpty()) return Map.of();
-        for (int i = 0; i < distinct.size(); i += 200) {
-            List<String> chunk = distinct.subList(i, Math.min(distinct.size(), i + 200));
-            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
-            List<Object> args = new ArrayList<>(chunk.size() + 1);
-            args.add(tenantId);
-            args.addAll(chunk);
-            jdbc.query(
-                    "SELECT " + column + ", data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " IN ("
-                            + placeholders + ") ORDER BY sort_order ASC",
-                    rs -> {
-                        List<T> list = grouped.get(rs.getString(1));
-                        if (list != null) list.add(json.readValue(rs.getString(2), type));
-                    },
-                    args.toArray()
-            );
-        }
-        return grouped;
+        return JdbcStoreSupport.findByColumnIn(jdbc, TenantContext.currentTenantId(), table, column, keys, type);
     }
 
     <T> Optional<HotColdModels.OrderedEntry<T>> findFirstByIndexedColumnOrFallback(
@@ -799,69 +759,30 @@ final class JdbcColdArchiveQueries {
     ) {
         if (value == null || value.isBlank()) return Optional.empty();
         String tenantId = TenantContext.currentTenantId();
-        Optional<HotColdModels.OrderedEntry<T>> indexed = jdbc.query(
-                "SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " = ? ORDER BY sort_order ASC",
-                (org.springframework.jdbc.core.ResultSetExtractor<Optional<HotColdModels.OrderedEntry<T>>>) rs -> {
-                    while (rs.next()) {
-                        T val = json.readValue(rs.getString(3), type);
-                        if (predicate.test(val)) {
-                            return Optional.of(new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), val));
-                        }
-                    }
-                    return Optional.empty();
-                },
-                tenantId, value
-        );
+        Optional<HotColdModels.OrderedEntry<T>> indexed = JdbcStoreSupport.queryFirstMatching(
+                jdbc, "SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " = ? ORDER BY sort_order ASC",
+                type, predicate, tenantId, value);
         if (indexed != null && indexed.isPresent()) {
             return indexed;
         }
-        return jdbc.query(
-                "SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " IS NULL AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
-                (org.springframework.jdbc.core.ResultSetExtractor<Optional<HotColdModels.OrderedEntry<T>>>) rs -> {
-                    while (rs.next()) {
-                        T val = json.readValue(rs.getString(3), type);
-                        if (predicate.test(val)) {
-                            return Optional.of(new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), val));
-                        }
-                    }
-                    return Optional.empty();
-                },
-                tenantId, escapeLikePattern(value)
-        );
+        return JdbcStoreSupport.queryFirstMatching(
+                jdbc, "SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ? AND " + column + " IS NULL AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
+                type, predicate, tenantId, escapeLikePattern(value));
     }
 
     <T> Optional<HotColdModels.OrderedEntry<T>> findFirstMatching(
             String table, String needle, Class<T> type, java.util.function.Predicate<T> predicate
     ) {
         if (needle == null || needle.isBlank()) return Optional.empty();
-        String tenantId = TenantContext.currentTenantId();
-        return jdbc.query(
-                "SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ? AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
-                (org.springframework.jdbc.core.ResultSetExtractor<Optional<HotColdModels.OrderedEntry<T>>>) rs -> {
-                    while (rs.next()) {
-                        T val = json.readValue(rs.getString(3), type);
-                        if (predicate.test(val)) {
-                            return Optional.of(new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), val));
-                        }
-                    }
-                    return Optional.empty();
-                },
-                tenantId, escapeLikePattern(needle)
-        );
+        return JdbcStoreSupport.queryFirstMatching(
+                jdbc, "SELECT id, sort_order, data_json FROM " + table + " WHERE tenant_id = ? AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order ASC",
+                type, predicate, TenantContext.currentTenantId(), escapeLikePattern(needle));
     }
 
     <T> void streamBySortOrder(String table, Class<T> type, int batchSize, Consumer<List<T>> consumer) {
-        String tenantId = TenantContext.currentTenantId();
-        int offset = 0;
-        while (true) {
-            List<T> batch = jdbc.query(
-                    "SELECT data_json FROM " + table + " WHERE tenant_id = ? ORDER BY sort_order ASC, id ASC LIMIT ? OFFSET ?",
-                    (rs, i) -> json.readValue(rs.getString(1), type), tenantId, batchSize, offset);
-            if (batch.isEmpty()) break;
-            consumer.accept(batch);
-            if (batch.size() < batchSize) break;
-            offset += batchSize;
-        }
+        JdbcStoreSupport.streamPaged(jdbc,
+                "SELECT data_json FROM " + table + " WHERE tenant_id = ? ORDER BY sort_order ASC, id ASC LIMIT ? OFFSET ?",
+                TenantContext.currentTenantId(), type, batchSize, consumer);
     }
 
     List<Map<String, Object>> findCutReportsLike(String needle) {
@@ -869,7 +790,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query(
                 "SELECT data_json FROM cut_report WHERE tenant_id = ? AND data_json LIKE ? ESCAPE '!' ORDER BY sort_order DESC",
-                (rs, i) -> json.readValue(rs.getString(1), MAP_TYPE),
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), JsonMapperSupport.MAP_TYPE),
                 tenantId, escapeLikePattern(needle)
         );
     }
@@ -887,7 +808,7 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query(
                 "SELECT data_json FROM scheduling_scheme WHERE tenant_id = ? AND roll_id = ? ORDER BY sort_order ASC",
-                (rs, i) -> json.readValue(rs.getString(1), SchedulingScheme.class),
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), SchedulingScheme.class),
                 tenantId, rollId
         );
     }
@@ -904,53 +825,25 @@ final class JdbcColdArchiveQueries {
         String tenantId = TenantContext.currentTenantId();
         return jdbc.query(
                 "SELECT data_json FROM mother_roll WHERE tenant_id = ? ORDER BY sort_order ASC LIMIT ? OFFSET ?",
-                (rs, i) -> json.readValue(rs.getString(1), MotherRollInfo.class),
+                (rs, i) -> JsonMapperSupport.DEFAULT.readValue(rs.getString(1), MotherRollInfo.class),
                 tenantId, limit, offset
         );
     }
 
     static String escapeLikePattern(String needle) {
-        if (needle == null || needle.isEmpty()) return "%%";
-        return "%" + escapeLikeBody(needle) + "%";
+        return JdbcStoreSupport.escapeLikePattern(needle);
     }
 
     static String escapeLikeJsonQuoted(String literal) {
-        return "%\"" + escapeLikeBody(literal) + "\"%";
-    }
-
-    private static String escapeLikeBody(String value) {
-        StringBuilder sb = new StringBuilder(value.length() + 8);
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '!' || c == '%' || c == '_') {
-                sb.append('!');
-            }
-            sb.append(c);
-        }
-        return sb.toString();
+        return JdbcStoreSupport.escapeLikeJsonQuoted(literal);
     }
 
     private <T> List<HotColdModels.OrderedEntry<T>> orderedRows(String sql, Class<T> type, Object... args) {
-        return jdbc.query(sql, (rs, i) ->
-                new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), json.readValue(rs.getString(3), type)), args);
+        return JdbcStoreSupport.orderedRows(jdbc, sql, type, args);
     }
 
     private <T> List<HotColdModels.OrderedEntry<T>> loadOrderedByIds(String table, Set<String> ids, Class<T> type, String tenantId) {
-        List<HotColdModels.OrderedEntry<T>> out = new ArrayList<>();
-        List<String> list = new ArrayList<>(ids);
-        for (int i = 0; i < list.size(); i += 100) {
-            List<String> chunk = list.subList(i, Math.min(list.size(), i + 100));
-            String placeholders = String.join(",", Collections.nCopies(chunk.size(), "?"));
-            List<Object> args = new ArrayList<>(chunk.size() + 1);
-            args.addAll(chunk);
-            args.add(tenantId);
-            out.addAll(jdbc.query(
-                    "SELECT id, sort_order, data_json FROM " + table + " WHERE id IN (" + placeholders + ") AND tenant_id = ? ORDER BY sort_order",
-                    (rs, idx) -> new HotColdModels.OrderedEntry<>(rs.getString(1), rs.getLong(2), json.readValue(rs.getString(3), type)),
-                    args.toArray()
-            ));
-        }
-        return out;
+        return JdbcStoreSupport.loadOrderedByIds(jdbc, table, ids, type, tenantId);
     }
 
     private long nextSortOrder(String table, String tenantId) {
@@ -963,15 +856,6 @@ final class JdbcColdArchiveQueries {
             String sql, String tenantId, int batchSize,
             java.util.function.Function<String, T> mapper, Consumer<List<T>> consumer
     ) {
-        long cursor = 0L;
-        while (true) {
-            List<Map.Entry<Long, T>> batch = jdbc.query(sql,
-                    (rs, i) -> Map.entry(rs.getLong(1), mapper.apply(rs.getString(2))),
-                    tenantId, cursor, batchSize);
-            if (batch.isEmpty()) break;
-            consumer.accept(batch.stream().map(Map.Entry::getValue).toList());
-            cursor = batch.get(batch.size() - 1).getKey();
-            if (batch.size() < batchSize) break;
-        }
+        JdbcStoreSupport.streamBySequence(jdbc, sql, tenantId, batchSize, mapper, consumer);
     }
 }

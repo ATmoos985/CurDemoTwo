@@ -481,12 +481,9 @@ final class HighsSciPyScript {
                     selectedRepetitions=orig_rep
                 ), lp_calls
 
-            def solve_generic(req):
-                t_start = time.perf_counter()
-                tl = max(0.05, float(req.get('timeLimitSec', 10.0)))
+            def _parse_base_matrix(req):
                 n = int(req['numVars'])
                 m = int(req['numRows'])
-                c = np.array(req['obj'], dtype=np.float64)
                 lb = np.array([-np.inf if v is None else float(v) for v in req['lb']], dtype=np.float64)
                 ub = np.array([np.inf if v is None else float(v) for v in req['ub']], dtype=np.float64)
                 col_ptr = np.array(req['colPtr'], dtype=np.int64)
@@ -495,48 +492,29 @@ final class HighsSciPyScript {
                 A = csc_matrix((row_val, row_idx, col_ptr), shape=(m, n))
                 senses = req['rowSense']
                 rhs = np.array(req['rhs'], dtype=np.float64)
-                is_mip = bool(req.get('mip', False))
+                return n, m, A, senses, rhs, lb, ub
 
-                if is_mip:
-                    integ = np.array([1 if b else 0 for b in req['integerVar']], dtype=np.int64)
-                    bl = np.empty(m, dtype=np.float64)
-                    bu = np.empty(m, dtype=np.float64)
-                    for r, s in enumerate(senses):
-                        if s == 'E':
-                            bl[r] = rhs[r]
-                            bu[r] = rhs[r]
-                        elif s == 'L':
-                            bl[r] = -np.inf
-                            bu[r] = rhs[r]
-                        else:
-                            bl[r] = rhs[r]
-                            bu[r] = np.inf
-                    opts = {'time_limit': tl, 'mip_rel_gap': 0.0, 'presolve': True}
-                    nl = int(req.get('nodeLimit', 0))
-                    if nl > 0:
-                        opts['node_limit'] = nl
-                    res = milp(c=c, integrality=integ, bounds=Bounds(lb, ub),
-                               constraints=LinearConstraint(A, bl, bu), options=opts)
-                else:
-                    eq_rows = [r for r, s in enumerate(senses) if s == 'E']
-                    le_rows = [r for r, s in enumerate(senses) if s == 'L']
-                    ge_rows = [r for r, s in enumerate(senses) if s == 'G']
-                    A_eq = A[eq_rows, :] if eq_rows else None
-                    b_eq = rhs[eq_rows] if eq_rows else None
-                    ub_mats, ub_rhs = [], []
-                    if le_rows:
-                        ub_mats.append(A[le_rows, :])
-                        ub_rhs.append(rhs[le_rows])
-                    if ge_rows:
-                        ub_mats.append(-A[ge_rows, :])
-                        ub_rhs.append(-rhs[ge_rows])
-                    A_ub = vstack(ub_mats, format='csc') if ub_mats else None
-                    b_ub = np.concatenate(ub_rhs) if ub_rhs else None
-                    bnds = [(None if np.isinf(lb[j]) and lb[j] < 0 else float(lb[j]),
-                             None if np.isinf(ub[j]) and ub[j] > 0 else float(ub[j])) for j in range(n)]
-                    res = linprog(c=c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=bnds,
-                                  method='highs', options={'time_limit': tl, 'presolve': True})
+            def _build_lp_constraints(req):
+                n, m, A, senses, rhs, lb, ub = _parse_base_matrix(req)
+                eq_rows = [r for r, s in enumerate(senses) if s == 'E']
+                le_rows = [r for r, s in enumerate(senses) if s == 'L']
+                ge_rows = [r for r, s in enumerate(senses) if s == 'G']
+                A_eq = A[eq_rows, :] if eq_rows else None
+                b_eq = rhs[eq_rows] if eq_rows else None
+                ub_mats, ub_rhs = [], []
+                if le_rows:
+                    ub_mats.append(A[le_rows, :])
+                    ub_rhs.append(rhs[le_rows])
+                if ge_rows:
+                    ub_mats.append(-A[ge_rows, :])
+                    ub_rhs.append(-rhs[ge_rows])
+                A_ub = vstack(ub_mats, format='csc') if ub_mats else None
+                b_ub = np.concatenate(ub_rhs) if ub_rhs else None
+                bnds = [(None if np.isinf(lb[j]) and lb[j] < 0 else float(lb[j]),
+                         None if np.isinf(ub[j]) and ub[j] > 0 else float(ub[j])) for j in range(n)]
+                return n, m, A, senses, rhs, lb, ub, A_eq, b_eq, A_ub, b_ub, bnds
 
+            def _linprog_to_dict(res, n):
                 opt = bool(res.status == 0)
                 feas = bool(res.x is not None and len(res.x) == n)
                 status = 'OPTIMAL' if opt else ('FEASIBLE' if feas else ('INFEASIBLE' if res.status == 2 else 'UNKNOWN'))
@@ -544,9 +522,60 @@ final class HighsSciPyScript {
                 vals = [float(v) for v in res.x] if feas else [0.0] * n
                 return dict(status=status, optimal=opt, feasible=feas, objective=obj_val, values=vals)
 
+            def solve_generic(req):
+                tl = max(0.05, float(req.get('timeLimitSec', 10.0)))
+                c = np.array(req['obj'], dtype=np.float64)
+                is_mip = bool(req.get('mip', False))
+
+                if is_mip:
+                    n, m, A, senses, rhs, lb, ub = _parse_base_matrix(req)
+                    integ = np.array([1 if b else 0 for b in req['integerVar']], dtype=np.int64)
+                    s_arr = np.array(senses)
+                    bl = np.where(s_arr == 'L', -np.inf, rhs)
+                    bu = np.where(s_arr == 'G', np.inf, rhs)
+                    opts = {'time_limit': tl, 'mip_rel_gap': 0.0, 'presolve': True}
+                    nl = int(req.get('nodeLimit', 0))
+                    if nl > 0:
+                        opts['node_limit'] = nl
+                    res = milp(c=c, integrality=integ, bounds=Bounds(lb, ub),
+                               constraints=LinearConstraint(A, bl, bu), options=opts)
+                else:
+                    n, _, _, _, _, _, _, A_eq, b_eq, A_ub, b_ub, bnds = _build_lp_constraints(req)
+                    res = linprog(c=c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=bnds,
+                                  method='highs', options={'time_limit': tl, 'presolve': True})
+                return _linprog_to_dict(res, n)
+
+            def solve_batch_lp(req):
+                n, _, _, _, _, _, _, A_eq, b_eq, A_ub, b_ub, default_bnds = _build_lp_constraints(req)
+                total_tl = max(0.05, float(req.get('totalTimeLimitSec', 10.0)))
+                deadline = time.perf_counter() + total_tl
+                items = req.get('items', [])
+                results = []
+                for idx, item in enumerate(items):
+                    rem = deadline - time.perf_counter()
+                    if rem <= 0.005:
+                        for _ in range(idx, len(items)):
+                            results.append(dict(status='TIME_LIMIT', optimal=False, feasible=False, objective=0.0, values=[0.0] * n))
+                        break
+                    c_i = np.array(item['obj'], dtype=np.float64)
+                    item_tl = max(0.02, float(item.get('timeLimitSec', rem)))
+                    bnds_i = default_bnds
+                    if 'lb' in item or 'ub' in item:
+                        lb_i = item.get('lb', req['lb'])
+                        ub_i = item.get('ub', req['ub'])
+                        bnds_i = [(None if v_lo is None else float(v_lo), None if v_hi is None else float(v_hi))
+                                  for v_lo, v_hi in zip(lb_i, ub_i)]
+                    res = linprog(c=c_i, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=bnds_i,
+                                  method='highs', options={'time_limit': min(item_tl, rem), 'presolve': True})
+                    results.append(_linprog_to_dict(res, n))
+                return dict(status='OK', results=results)
+
             def solve_one(req):
-                if req.get('op') == 'generic_solve':
+                op = req.get('op')
+                if op == 'generic_solve':
                     return solve_generic(req)
+                if op == 'batch_lp':
+                    return solve_batch_lp(req)
                 t_start = time.perf_counter()
                 deadline = t_start + max(0.5, float(req['timeLimitSec']))
 
@@ -652,6 +681,19 @@ final class HighsSciPyScript {
                             z_star = int(np.sum(x_z))
                             z_cap = resolve_z_cap(z_star)
                             l1_proven = (z_star == z_lb) or (res_z.status == 0)
+                            nz_z0 = np.where(x_z > 0)[0]
+                            max_dist_c = max(1, int(np.max(distinct_c))) if len(distinct_c) > 0 else 1
+                            l2_lb = max(1, (m + max_dist_c - 1) // max_dist_c)
+                            if min_reps == 1 and l1_proven and z_star == z_lb and len(nz_z0) <= l2_lb:
+                                return dict(
+                                    status='OPTIMAL', channel='CHANNEL_A',
+                                    rollsLowerBound=z_lb, l1RollsOptimalProven=True,
+                                    patternsLowerBound=int(len(nz_z0)), l2PatternsOptimalProven=True,
+                                    totalRolls=z_star, totalOverproduced=0,
+                                    lpCalls=lp_calls, poolSize=int(n0),
+                                    selectedIndices=[int(i) for i in nz_z0],
+                                    selectedRepetitions=[int(x_z[i]) for i in nz_z0]
+                                )
                             for z_try in range(z_star, z_cap + 1):
                                 if time.perf_counter() >= deadline - 0.3:
                                     break
@@ -880,6 +922,19 @@ final class HighsSciPyScript {
                             continue
                         if cmd == '__QUIT__':
                             break
+                        if cmd.startswith('INLINE '):
+                            try:
+                                req = json.loads(cmd[7:])
+                                out = solve_one(req)
+                                resp_str = json.dumps(out, separators=(',', ':'))
+                                if len(resp_str.encode('utf-8')) <= 8388608:
+                                    print('INLINE_OK ' + resp_str, flush=True)
+                                else:
+                                    print('INLINE_TOO_LARGE', flush=True)
+                            except Exception:
+                                traceback.print_exc()
+                                print('ERR', flush=True)
+                            continue
                         parts = cmd.split('\\t')
                         if len(parts) != 2:
                             print('ERR', flush=True)

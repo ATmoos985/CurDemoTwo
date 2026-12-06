@@ -10,12 +10,9 @@ const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_SRC_DIR = path.resolve(THIS_DIR, '../..');
 
 /**
- * 存量历史遗留白名单（M1 冻结，严禁新增；M3 清理 studio.css:645 后应归零）：
- * 仅允许 studio.css .wb-pin-bar 最多 1 处既有声明，其余任意 CSS 文件零容忍。
+ * 存量历史遗留白名单已清零（M3 已移除 studio.css:645，严禁任何 CSS 文件使用 backdrop-filter）：
  */
-const LEGACY_BACKDROP_FILTER_MAX_BY_FILE: Record<string, number> = {
-  'styles/studio.css': 1
-};
+const LEGACY_BACKDROP_FILTER_MAX_BY_FILE: Record<string, number> = {};
 
 function walkFiles(dir: string, exts: string[], out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -79,7 +76,8 @@ export function findInlineBackdropFilterInTsx(tsxSource: string, relFile: string
 }
 
 describe('工业工作台 UI 与 Design Token 机械门禁 (industrial-workbench-ui)', () => {
-  it('全仓 CSS 严禁新增 backdrop-filter 模糊特效（仅限 M1 冻结 1 处 studio.css 存量待 M3 清零）', () => {
+  it('全仓 CSS 严禁新增 backdrop-filter 模糊特效（存量已清零，不得回流）', () => {
+    expect(LEGACY_BACKDROP_FILTER_MAX_BY_FILE).toEqual({});
     const cssFiles = walkFiles(FRONTEND_SRC_DIR, ['.css']);
     expect(cssFiles.length).toBeGreaterThanOrEqual(10);
 
@@ -102,6 +100,48 @@ describe('工业工作台 UI 与 Design Token 机械门禁 (industrial-workbench
     for (const [rel, maxAllowed] of Object.entries(LEGACY_BACKDROP_FILTER_MAX_BY_FILE)) {
       expect(perFileCounts.get(rel) ?? 0).toBeLessThanOrEqual(maxAllowed);
     }
+  });
+
+  it('全仓生产 CSS 单文件行数不超过 1000 行，且严禁静默丢失 M3 关键布局与基础组件选择器', () => {
+    const cssFiles = walkFiles(FRONTEND_SRC_DIR, ['.css']);
+    expect(cssFiles.length).toBeGreaterThanOrEqual(10);
+
+    const oversizedCss: Array<{ file: string; lines: number }> = [];
+    const cleanCssByRel = new Map<string, string>();
+    for (const fullPath of cssFiles) {
+      const rel = path.relative(FRONTEND_SRC_DIR, fullPath).replace(/\\/g, '/');
+      const raw = readFileSync(fullPath, 'utf8');
+      const lines = raw.replace(/\r\n/g, '\n').split('\n').length;
+      if (lines > 1000) {
+        oversizedCss.push({ file: rel, lines });
+      }
+      cleanCssByRel.set(rel, stripCssComments(raw));
+    }
+    expect(oversizedCss).toEqual([]);
+
+    const allCss = Array.from(cleanCssByRel.values()).join('\n');
+    const studioCss = cleanCssByRel.get('styles/studio.css') ?? '';
+    const motionCss = cleanCssByRel.get('styles/motion-system.css') ?? '';
+
+    // 1. Konva 画布宿主定位与撑满尺寸（防 0x0 塌陷）
+    expect(studioCss).toMatch(/\.wb-board-konva-host[^{]*\{[^}]*height\s*:\s*100%[^}]*width\s*:\s*100%/s);
+    expect(studioCss).toMatch(/\.wb-board-konva-host\s*\{[^}]*position\s*:\s*absolute[^}]*inset\s*:\s*0/s);
+
+    // 2. 基础控件与容器选择器契约
+    expect(allCss).toMatch(/input\.ux-switch\s*\{/);
+    expect(allCss).toMatch(/input\.ux-switch::after\s*\{/);
+    expect(allCss).toMatch(/input\.ux-switch:checked\s*\{/);
+    expect(allCss).toMatch(/dialog\.native-modal-dialog\s*\{/);
+    expect(allCss).toMatch(/dialog\.native-modal-dialog\[open\]\s*\{/);
+    expect(allCss).toMatch(/\.btn\s*\{/);
+    expect(allCss).toMatch(/\.btn\.pri\s*\{/);
+    expect(allCss).toMatch(/\.btn\.sm\s*\{/);
+    expect(allCss).toMatch(/table\.t\s*\{/);
+    expect(allCss).toMatch(/\.tag\s*\{/);
+    expect(allCss).toMatch(/\.tag\.ok\s*\{/);
+    expect(allCss).toMatch(/\.tag\.err\s*\{/);
+    expect(allCss).toMatch(/#garment-sizes\s*\{[^}]*display\s*:\s*contents/s);
+    expect(motionCss).toMatch(/\.cp-tab-indicator\s*\{[^}]*position\s*:\s*absolute[^}]*transform\s*:/s);
   });
 
   it('全仓生产 TSX 严禁内联 style={{ backdropFilter: ... }}', () => {

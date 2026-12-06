@@ -1,10 +1,9 @@
 package com.example.cutdemotwo.persistence;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
-import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -17,22 +16,14 @@ public class FileInventoryStore implements InventoryStore {
     private record FileSnapshotCache(InventorySnapshot snapshot, long lastModified, long size) {}
 
     private final Path file;
-    private final ObjectMapper json = new ObjectMapper();
     private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
     private final ConcurrentHashMap<String, FileRevisionCache> revisionCaches = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, FileSnapshotCache> snapshotCaches = new ConcurrentHashMap<>();
 
-    public FileInventoryStore(String path) { file = Path.of(path); }
+    public FileInventoryStore(String path) { this.file = Path.of(path); }
 
     private Path resolveFile(String tenantId) {
-        if (TenantContext.DEFAULT_TENANT_ID.equals(tenantId)) {
-            return file;
-        }
-        Path abs = file.toAbsolutePath();
-        Path parent = abs.getParent();
-        Path fileName = abs.getFileName();
-        Path tenantsRoot = parent == null ? Path.of("tenants") : parent.resolve("tenants");
-        return tenantsRoot.resolve(tenantId).resolve(fileName);
+        return FileStoreSupport.resolveTenantFile(file, tenantId);
     }
 
     @Override public Long currentRevision() {
@@ -56,7 +47,7 @@ public class FileInventoryStore implements InventoryStore {
                 if (cached != null && mtime == cached.lastModified() && size == cached.size()) {
                     return cached.revision();
                 }
-                var document = json.readTree(target.toFile());
+                var document = JsonMapperSupport.DEFAULT.readTree(target.toFile());
                 long rev = document != null && document.has("revision") ? document.get("revision").asLong(0L) : 0L;
                 revisionCaches.put(tenantId, new FileRevisionCache(rev, mtime, size));
                 return rev;
@@ -70,8 +61,7 @@ public class FileInventoryStore implements InventoryStore {
 
     @Override public String healthCheckError() {
         try {
-            String tenantId = TenantContext.currentTenantId();
-            Path abs = resolveFile(tenantId).toAbsolutePath();
+            Path abs = resolveFile(TenantContext.currentTenantId()).toAbsolutePath();
             if (Files.exists(abs)) {
                 if (!Files.isRegularFile(abs) || !Files.isReadable(abs)) {
                     return "库存文件不可读: " + abs;
@@ -110,9 +100,8 @@ public class FileInventoryStore implements InventoryStore {
         try {
             long mtime = Files.getLastModifiedTime(target).toMillis();
             long size = Files.size(target);
-            var document = (tools.jackson.databind.node.ObjectNode) json.readTree(target.toFile());
-            if (!document.has("revision")) document.put("revision", 0L);
-            InventorySnapshot snapshot = json.treeToValue(document, InventorySnapshot.class);
+            // 单遍反序列化：依赖 JsonMapperSupport.DEFAULT（FAIL_ON_NULL_FOR_PRIMITIVES=false）兼容缺失 revision 的旧文件（默认 0L）
+            InventorySnapshot snapshot = JsonMapperSupport.DEFAULT.readValue(target.toFile(), InventorySnapshot.class);
             revisionCaches.put(tenantId, new FileRevisionCache(snapshot.revision(), mtime, size));
             snapshotCaches.put(tenantId, new FileSnapshotCache(snapshot, mtime, size));
             return snapshot;
@@ -149,22 +138,7 @@ public class FileInventoryStore implements InventoryStore {
                     previous = loadFromDisk(tenantId, target);
                 }
             }
-            com.example.cutdemotwo.business.model.InventoryLedgerEntry.requireAppendOnly(
-                    previous == null ? java.util.List.of() : previous.ledger(), snapshot.ledger());
-            com.example.cutdemotwo.business.model.InventoryTransfer.requireAppendOnly(
-                    previous == null ? java.util.Map.of() : previous.transfers(), snapshot.transfers());
-            com.example.cutdemotwo.business.model.InventoryEvent.requireAppendOnly(
-                    previous == null ? java.util.List.of() : previous.outbox(), snapshot.outbox());
-            com.example.cutdemotwo.business.model.InventoryCount.requireAppendOnly(
-                    previous == null ? java.util.Map.of() : previous.counts(), snapshot.counts());
-            com.example.cutdemotwo.business.model.QualityReleaseDocument.requireAppendOnly(
-                    previous == null ? java.util.Map.of() : previous.qualityReleases(), snapshot.qualityReleases());
-            com.example.cutdemotwo.business.model.InventoryReceiptDocument.requireAppendOnly(
-                    previous == null ? java.util.Map.of() : previous.inventoryReceipts(), snapshot.inventoryReceipts());
-            com.example.cutdemotwo.business.model.MaterialIssueDocument.requireAppendOnly(
-                    previous == null ? java.util.Map.of() : previous.materialIssues(), snapshot.materialIssues());
-            com.example.cutdemotwo.business.model.InventoryBatchImportDocument.requireAppendOnly(
-                    previous == null ? java.util.Map.of() : previous.batchImports(), snapshot.batchImports());
+            requireAppendOnlyCollections(previous, snapshot);
             try {
                 Path parent = target.toAbsolutePath().getParent();
                 Files.createDirectories(parent);
@@ -172,9 +146,12 @@ public class FileInventoryStore implements InventoryStore {
                 long nextRevision = snapshot.revision() + 1;
                 InventorySnapshot persisted = snapshot.withRevision(nextRevision);
                 try {
-                    json.writeValue(temporary.toFile(), persisted);
-                    try { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
-                    catch (AtomicMoveNotSupportedException e) { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING); }
+                    JsonMapperSupport.DEFAULT.writeValue(temporary.toFile(), persisted);
+                    FileStoreSupport.moveAtomically(temporary, target, false,
+                            (src, dst) -> {
+                                try { Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+                                catch (java.nio.file.AtomicMoveNotSupportedException e) { Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING); }
+                            });
                 } finally { Files.deleteIfExists(temporary); }
                 long newMtime = Files.getLastModifiedTime(target).toMillis();
                 long newSize = Files.size(target);
@@ -190,5 +167,24 @@ public class FileInventoryStore implements InventoryStore {
         } finally {
             rwLock.writeLock().unlock();
         }
+    }
+
+    private static void requireAppendOnlyCollections(InventorySnapshot previous, InventorySnapshot next) {
+        com.example.cutdemotwo.business.model.InventoryLedgerEntry.requireAppendOnly(
+                previous == null ? java.util.List.of() : previous.ledger(), next.ledger());
+        com.example.cutdemotwo.business.model.InventoryTransfer.requireAppendOnly(
+                previous == null ? java.util.Map.of() : previous.transfers(), next.transfers());
+        com.example.cutdemotwo.business.model.InventoryEvent.requireAppendOnly(
+                previous == null ? java.util.List.of() : previous.outbox(), next.outbox());
+        com.example.cutdemotwo.business.model.InventoryCount.requireAppendOnly(
+                previous == null ? java.util.Map.of() : previous.counts(), next.counts());
+        com.example.cutdemotwo.business.model.QualityReleaseDocument.requireAppendOnly(
+                previous == null ? java.util.Map.of() : previous.qualityReleases(), next.qualityReleases());
+        com.example.cutdemotwo.business.model.InventoryReceiptDocument.requireAppendOnly(
+                previous == null ? java.util.Map.of() : previous.inventoryReceipts(), next.inventoryReceipts());
+        com.example.cutdemotwo.business.model.MaterialIssueDocument.requireAppendOnly(
+                previous == null ? java.util.Map.of() : previous.materialIssues(), next.materialIssues());
+        com.example.cutdemotwo.business.model.InventoryBatchImportDocument.requireAppendOnly(
+                previous == null ? java.util.Map.of() : previous.batchImports(), next.batchImports());
     }
 }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { CodeBadge } from '../../components/ui/MagpiePrimitives';
+import { DataTable } from '../../components/ui/PagePrimitives';
 import { RoleGuardedButton } from '../../components/RoleGuardedAction';
 import { fmtN } from '../../lib/core/util.js';
 import type { AuthSession } from '../../utils/authClient';
@@ -134,43 +135,26 @@ export const GarmentCutPlanResultSection: React.FC<GarmentCutPlanResultSectionPr
               : `存在短缺 -${auditSummary?.shortageTotal ?? 0} 件，请适当放宽单床层数或单唛件数后重算`}
           </span>
         </div>
-        <div className="mp-table-scroll">
-          <table className="t">
-            <thead>
-              <tr>
-                <th>尺码</th>
-                <th>订单需求（件）</th>
-                <th>分床计划（件）</th>
-                <th>偏差（件）</th>
-                <th>守恒核对结论</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.sizeAudit.map((row) => {
+        <DataTable
+          wrapClassName="mp-table-scroll"
+          rows={result.sizeAudit}
+          rowKey={(row) => row.size}
+          columns={[
+            { key: 'sz', header: '尺码', render: (row) => <CodeBadge>{row.size}</CodeBadge> },
+            { key: 'ord', header: '订单需求（件）', className: 'num', render: (row) => `${fmtN(row.ordered)} 件` },
+            { key: 'pln', header: '分床计划（件）', className: 'num', render: (row) => `${fmtN(row.planned)} 件` },
+            { key: 'del', header: '偏差（件）', className: 'num', render: (row) => (row.delta > 0 ? `+${row.delta}` : row.delta) },
+            {
+              key: 'res',
+              header: '守恒核对结论',
+              render: (row) => {
                 const cls = row.delta === 0 ? 'ok' : row.delta > 0 ? 'warn' : 'err';
-                const label =
-                  row.delta === 0
-                    ? '精准守恒'
-                    : row.delta > 0
-                    ? `允许超裁 (+${row.delta} 件)`
-                    : `存在短缺 (${row.delta} 件)`;
-                return (
-                  <tr key={row.size}>
-                    <td>
-                      <CodeBadge>{row.size}</CodeBadge>
-                    </td>
-                    <td className="num">{fmtN(row.ordered)} 件</td>
-                    <td className="num">{fmtN(row.planned)} 件</td>
-                    <td className="num">{row.delta > 0 ? `+${row.delta}` : row.delta}</td>
-                    <td>
-                      <span className={`tag ${cls}`}>{label}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                const label = row.delta === 0 ? '精准守恒' : row.delta > 0 ? `允许超裁 (+${row.delta} 件)` : `存在短缺 (${row.delta} 件)`;
+                return <span className={`tag ${cls}`}>{label}</span>;
+              }
+            }
+          ]}
+        />
       </section>
     </>
   );

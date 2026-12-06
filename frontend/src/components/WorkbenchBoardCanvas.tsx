@@ -218,6 +218,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = React.m
   const lastFitSigRef = useRef<string>('');
   const rafCamIdRef = useRef<number | null>(null);
   const rafRulerIdRef = useRef<number | null>(null);
+  const rafDragMoveIdRef = useRef<number | null>(null);
   const hatchCacheRef = useRef<HatchCache>({});
   const measureLineRef = useRef<{ p1: BoardPoint; p2: BoardPoint } | null>(null);
   const defectDraftRef = useRef<{ p1: BoardPoint; p2: BoardPoint } | null>(null);
@@ -262,6 +263,7 @@ export const WorkbenchBoardCanvas: React.FC<WorkbenchBoardCanvasProps> = React.m
     lastFitSigRef,
     rafCamIdRef,
     rafRulerIdRef,
+    rafDragMoveIdRef,
     hatchCacheRef,
     measureLineRef,
     defectDraftRef,

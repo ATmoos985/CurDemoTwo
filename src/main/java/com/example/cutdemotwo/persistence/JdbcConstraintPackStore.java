@@ -1,13 +1,11 @@
 package com.example.cutdemotwo.persistence;
 
+import com.example.cutdemotwo.contracts.common.JsonMapperSupport;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPack;
 import com.example.cutdemotwo.contracts.nesting.ConstraintPackDescriptor;
 import com.example.cutdemotwo.contracts.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
 import java.sql.ResultSet;
@@ -21,23 +19,15 @@ import java.util.Optional;
  * 仅读写 {@code custom_constraint_pack} 独立表，绝不读写库存表或递增库存 revision。
  */
 public final class JdbcConstraintPackStore implements ConstraintPackStore {
-    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
-
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
-    private final JsonMapper json = JsonMapper.builder().build();
 
     public JdbcConstraintPackStore(DataSource source) {
-        Objects.requireNonNull(source, "数据源不能为空");
-        this.jdbc = new JdbcTemplate(source);
-        String product = jdbc.execute(
-                (org.springframework.jdbc.core.ConnectionCallback<String>) conn -> conn.getMetaData().getDatabaseProductName()
+        JdbcStoreSupport.DbHandle db = JdbcStoreSupport.init(
+                source, "自定义契约包数据库存储仅支持 MySQL 与兼容测试 H2，当前驱动：", 5
         );
-        if (!"MySQL".equals(product) && !"H2".equals(product)) {
-            throw new IllegalArgumentException("自定义契约包数据库存储仅支持 MySQL 与兼容测试 H2，当前驱动：" + product);
-        }
-        this.transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
-        this.transaction.setTimeout(5);
+        this.jdbc = db.jdbc();
+        this.transaction = db.tx();
     }
 
     @Override
@@ -81,8 +71,8 @@ public final class JdbcConstraintPackStore implements ConstraintPackStore {
         );
         String cleanActor = (actor == null || actor.isBlank()) ? "LOCAL" : actor.trim();
         long now = System.currentTimeMillis();
-        String modesJson = json.writeValueAsString(normalized.supportedModes());
-        String packJson = json.writeValueAsString(normalized.pack());
+        String modesJson = JdbcStoreSupport.writeJson(normalized.supportedModes());
+        String packJson = JdbcStoreSupport.writeJson(normalized.pack());
 
         return transaction.execute(status -> {
             int updated = jdbc.update(
@@ -115,12 +105,14 @@ public final class JdbcConstraintPackStore implements ConstraintPackStore {
         return deleted != null && deleted > 0;
     }
 
-    private ConstraintPackDescriptor mapRow(ResultSet rs) throws SQLException {
-        String packId = rs.getString("pack_id");
-        String name = rs.getString("name");
-        String description = rs.getString("description");
-        List<String> modes = json.readValue(rs.getString("supported_modes_json"), STRING_LIST_TYPE);
-        ConstraintPack pack = json.readValue(rs.getString("pack_json"), ConstraintPack.class);
-        return new ConstraintPackDescriptor(packId, name, description, modes, pack, Boolean.FALSE);
+    private static ConstraintPackDescriptor mapRow(ResultSet rs) throws SQLException {
+        return new ConstraintPackDescriptor(
+                rs.getString("pack_id"),
+                rs.getString("name"),
+                rs.getString("description"),
+                JsonMapperSupport.DEFAULT.readValue(rs.getString("supported_modes_json"), JsonMapperSupport.STRING_LIST_TYPE),
+                JdbcStoreSupport.readJson(rs.getString("pack_json"), ConstraintPack.class),
+                Boolean.FALSE
+        );
     }
 }

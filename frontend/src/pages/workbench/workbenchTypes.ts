@@ -21,9 +21,6 @@ export interface ConstraintPackDef {
   microJointMinEdgeMm: number;
 }
 
-export const WORKBENCH_CONSTRAINT_PACKS: ConstraintPackDef[] =
-  listConstraintPacks() as ConstraintPackDef[];
-
 export { CONSTRAINT_PACKS };
 
 export interface SolverStrategyDef {

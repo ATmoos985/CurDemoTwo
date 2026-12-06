@@ -1,5 +1,6 @@
 import React from 'react';
 import { fmtM, fmtN } from '../../lib/core/util.js';
+import { DataTable, SearchInput } from '../../components/ui/PagePrimitives';
 import { ROLL_STATUS_LABEL, RollFilterScope } from './inspectionTypes';
 
 export interface InspectionRollBoardProps {
@@ -84,99 +85,83 @@ export const InspectionRollBoard: React.FC<InspectionRollBoardProps> = ({
                 疵点按距卷头的绝对物理坐标（mm）记录；本机草稿自动暂存，点右上角「保存到母卷」才正式入档。
               </p>
             </div>
-            <div className="mp-search-wrap">
-              <span className="mp-search-ico" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="14" height="14">
-                  <circle cx="7.2" cy="7.2" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                  <path d="m10.8 10.8 2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                </svg>
-              </span>
-              <input
-                type="search"
-                className="mp-search-input"
-                aria-label="搜索母卷"
-                placeholder="搜卷号、品号、批次、库位"
-                value={rollQuery}
-                onChange={(e) => onSetRollQuery(e.target.value)}
-              />
-            </div>
+            <SearchInput
+              ariaLabel="搜索母卷"
+              placeholder="搜卷号、品号、批次、库位"
+              value={rollQuery}
+              onChange={onSetRollQuery}
+            />
           </div>
-          {boardRolls.length > 0 ? (
-            <div className="mp-table-scroll">
-              <table className="t mp-insp-board-table">
-                <thead>
-                  <tr>
-                    <th>卷号</th>
-                    <th>验布状态</th>
-                    <th>品号 / 材料</th>
-                    <th>批次</th>
-                    <th className="r">幅宽 mm</th>
-                    <th className="r">总长 m</th>
-                    <th className="r">已切 m</th>
-                    <th className="r">余长 m</th>
-                    <th className="r">疵点</th>
-                    <th>库位</th>
-                    <th>验布记录</th>
-                    <th className="r">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {boardRolls.map((x) => {
-                    const [stTxt, stCls] = ROLL_STATUS_LABEL[x.inspectionStatus] || [
-                      x.inspectionStatus || '待检',
-                      'warn'
-                    ];
-                    const used = x.usedLength || 0;
-                    const remain = x.currentRemainingLength ?? Math.max(0, (x.totalLength || 0) - used);
-                    const dc = x.defectsCount ?? (x.defects || []).length;
-                    const href = `#/inspection/${encodeURIComponent(x.rollId)}`;
-                    return (
-                      <tr
-                        key={x.rollId}
-                        className="mp-row-link"
-                        onClick={() => {
-                          location.hash = href;
-                        }}
-                      >
-                        <td>
-                          <strong className="num">{x.rollId}</strong>
-                        </td>
-                        <td>
-                          <span className={`tag ${stCls}`}>{stTxt}</span>
-                        </td>
-                        <td>{x.rollModel || x.materialName || '未分类品号'}</td>
-                        <td className="num muted">{x.batchNo || '—'}</td>
-                        <td className="r num">{fmtN(x.width)}</td>
-                        <td className="r num">{fmtM(x.totalLength)}</td>
-                        <td className="r num">{used > 0 ? fmtM(used) : '—'}</td>
-                        <td className="r num">{fmtM(remain)}</td>
-                        <td className="r num">
-                          {dc > 0 ? <span className="tag warn">{dc} 处</span> : <span className="muted">0</span>}
-                        </td>
-                        <td className="muted">{x.storageLocation || '—'}</td>
-                        <td className="muted num">
-                          {x.inspectionDate ? `${x.inspectionDate} · ${x.inspector || '—'}` : '未验布'}
-                        </td>
-                        <td className="r">
-                          <a
-                            className={x.inspectionStatus === 'PASSED' ? 'mp-ghost-btn' : 'mp-ghost-btn mp-ghost-strong'}
-                            href={href}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {x.inspectionStatus === 'PASSED' ? '复验' : '开始验布'}
-                          </a>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="mp-empty-inline" style={{ padding: 36 }}>
-              当前条件下暂无母卷，可清空搜索词、切换上方筛选器或先登记新母卷。
-            </div>
-          )}
+          <DataTable
+            wrapClassName="mp-table-scroll"
+            className="t mp-insp-board-table"
+            rows={boardRolls}
+            rowKey={(x) => x.rollId}
+            rowClassName={() => 'mp-row-link'}
+            onRowClick={(x) => {
+              location.hash = `#/inspection/${encodeURIComponent(x.rollId)}`;
+            }}
+            empty={
+              <div className="mp-empty-inline" style={{ padding: 36 }}>
+                当前条件下暂无母卷，可清空搜索词、切换上方筛选器或先登记新母卷。
+              </div>
+            }
+            columns={[
+              { key: 'id', header: '卷号', render: (x) => <strong className="num">{x.rollId}</strong> },
+              {
+                key: 'status',
+                header: '验布状态',
+                render: (x) => {
+                  const [stTxt, stCls] = ROLL_STATUS_LABEL[x.inspectionStatus] || [x.inspectionStatus || '待检', 'warn'];
+                  return <span className={`tag ${stCls}`}>{stTxt}</span>;
+                }
+              },
+              { key: 'model', header: '品号 / 材料', render: (x) => x.rollModel || x.materialName || '未分类品号' },
+              { key: 'batch', header: '批次', className: 'num muted', render: (x) => x.batchNo || '—' },
+              { key: 'w', header: '幅宽 mm', headerClassName: 'r', className: 'r num', render: (x) => fmtN(x.width) },
+              { key: 'tot', header: '总长 m', headerClassName: 'r', className: 'r num', render: (x) => fmtM(x.totalLength) },
+              { key: 'used', header: '已切 m', headerClassName: 'r', className: 'r num', render: (x) => (x.usedLength > 0 ? fmtM(x.usedLength) : '—') },
+              {
+                key: 'rem',
+                header: '余长 m',
+                headerClassName: 'r',
+                className: 'r num',
+                render: (x) => fmtM(x.currentRemainingLength ?? Math.max(0, (x.totalLength || 0) - (x.usedLength || 0)))
+              },
+              {
+                key: 'def',
+                header: '疵点',
+                headerClassName: 'r',
+                className: 'r num',
+                render: (x) => {
+                  const dc = x.defectsCount ?? (x.defects || []).length;
+                  return dc > 0 ? <span className="tag warn">{dc} 处</span> : <span className="muted">0</span>;
+                }
+              },
+              { key: 'loc', header: '库位', className: 'muted', render: (x) => x.storageLocation || '—' },
+              {
+                key: 'rec',
+                header: '验布记录',
+                className: 'muted num',
+                render: (x) => (x.inspectionDate ? `${x.inspectionDate} · ${x.inspector || '—'}` : '未验布')
+              },
+              {
+                key: 'op',
+                header: '操作',
+                headerClassName: 'r',
+                className: 'r',
+                render: (x) => (
+                  <a
+                    className={x.inspectionStatus === 'PASSED' ? 'mp-ghost-btn' : 'mp-ghost-btn mp-ghost-strong'}
+                    href={`#/inspection/${encodeURIComponent(x.rollId)}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {x.inspectionStatus === 'PASSED' ? '复验' : '开始验布'}
+                  </a>
+                )
+              }
+            ]}
+          />
           <div className="mp-doc-foot">
             <span className="num">
               显示 {boardRolls.length} / 共 {totalRollsCount} 卷 · 未通过验布的母卷排在最前

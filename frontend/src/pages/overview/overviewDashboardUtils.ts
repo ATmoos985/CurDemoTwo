@@ -1,3 +1,4 @@
+import { round1, round2, toFiniteNum as toNum } from '../../utils/format';
 import { requestJSON } from '../../lib/core/util.js';
 import { fetchWorkbenchDrafts, WorkbenchDraftDto } from '../workbench/draftInboxApi';
 
@@ -100,19 +101,6 @@ const PRIORITY_RANK: Record<string, number> = {
   HIGH: 2,
   NORMAL: 1
 };
-
-function toNum(v: unknown, fallback = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function round1(v: number): number {
-  return Math.round(v * 10) / 10;
-}
-
-function round2(v: number): number {
-  return Math.round(v * 100) / 100;
-}
 
 export function normalizeReconciliationState(rawStatus?: string): 'BALANCED' | 'MISMATCH' | 'UNPOSTED' {
   const s = String(rawStatus || '').trim().toUpperCase();
