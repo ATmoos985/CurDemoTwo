@@ -32,6 +32,17 @@ export const INFRA_HEALTH_PROBE_ENDPOINTS = Object.freeze(['GET /api/health']);
 /** 存量 >1000 行生产源码文件基线（M4-3B/M4-4 已全部拆解清零，M4-5 正式归 0 锁定，严禁新增超千行生产源码文件）。 */
 export const LARGE_SOURCE_FILES_BASELINE = Object.freeze([]);
 
+/** M1 根指令字节上限（M2 盲评消融裁剪后将收紧至 <= 1500 B）。 */
+export const DEFAULT_AGENTS_MD_MAX_BYTES = 2500;
+
+/** M1 历史日志上限（M2 清理归档出上下文后将收紧至 0）。 */
+export const DEFAULT_DOCS_LOGS_MAX_COUNT = 173;
+
+/** M1 存量 CSS backdrop-filter 冻结白名单（仅 studio.css .wb-pin-bar 1 处，M3 清理后归零）。 */
+const LEGACY_BACKDROP_FILTER_MAX_BY_FILE = Object.freeze({
+  'frontend/src/styles/studio.css': 1
+});
+
 function readUtf8NoBom(filePath) {
   return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
 }
@@ -1204,6 +1215,114 @@ export function checkVerifyMapClosure(rootDir) {
 }
 
 /**
+ * 可选维度 E：面向代理文档膨胀与工业工作台 UI/CSS 规则校验（兼容最小测试沙盒：缺失可选目录/文件时优雅跳过）。
+ */
+export function checkDocAndUiClosure(rootDir, options = {}) {
+  const maxAgentsBytes = Number.isFinite(options.agentsMdMaxBytes)
+    ? options.agentsMdMaxBytes
+    : DEFAULT_AGENTS_MD_MAX_BYTES;
+  const maxDocsLogsCount = Number.isFinite(options.docsLogsMaxCount)
+    ? options.docsLogsMaxCount
+    : DEFAULT_DOCS_LOGS_MAX_COUNT;
+  const violations = [];
+
+  // 1. 可选：根 AGENTS.md 字节上限守卫
+  const agentsMdAbs = path.join(rootDir, 'AGENTS.md');
+  let agentsMdChecked = false;
+  let agentsMdBytes = null;
+  if (fs.existsSync(agentsMdAbs)) {
+    agentsMdChecked = true;
+    agentsMdBytes = fs.statSync(agentsMdAbs).size;
+    if (agentsMdBytes > maxAgentsBytes) {
+      violations.push({
+        rule: 'agents-md-size-exceeded',
+        file: 'AGENTS.md',
+        message: `根 AGENTS.md 字节数（${agentsMdBytes} B）超过上限 ${maxAgentsBytes} B，禁止向根指令堆砌可机械化或复述代码的散文`
+      });
+    }
+  }
+
+  // 2. 可选：docs/logs/*.md 禁增守卫
+  const docsLogsDir = path.join(rootDir, 'docs', 'logs');
+  let docsLogsChecked = false;
+  let docsLogsCount = null;
+  if (fs.existsSync(docsLogsDir)) {
+    docsLogsChecked = true;
+    const logFiles = walkFilesSync(docsLogsDir, (name) => name.endsWith('.md'));
+    docsLogsCount = logFiles.length;
+    if (docsLogsCount > maxDocsLogsCount) {
+      violations.push({
+        rule: 'unauthorized-docs-logs-growth',
+        file: 'docs/logs',
+        message: `docs/logs/*.md 数量（${docsLogsCount}）超过基线上限 ${maxDocsLogsCount}，禁止继续新增过程日志到代理上下文`
+      });
+    }
+  }
+
+  // 3. 可选：frontend/src/styles 存在时检查 tokens.css 核心变量与禁用 backdrop-filter
+  const stylesDir = path.join(rootDir, 'frontend', 'src', 'styles');
+  const frontendSrcDir = path.join(rootDir, 'frontend', 'src');
+  let stylesChecked = false;
+  let scannedCssFiles = 0;
+  if (fs.existsSync(stylesDir)) {
+    stylesChecked = true;
+    const tokensAbs = path.join(stylesDir, 'tokens.css');
+    if (fs.existsSync(tokensAbs)) {
+      const tokensRaw = readUtf8NoBom(tokensAbs);
+      for (const reqToken of ['--cp-bg:', '--cp-surface:', '--cp-ink:', '--cp-accent:']) {
+        if (!tokensRaw.includes(reqToken)) {
+          violations.push({
+            rule: 'tokens-css-missing-required-token',
+            file: 'frontend/src/styles/tokens.css',
+            message: `tokens.css 缺少工业工作台核心变量 ${reqToken.slice(0, -1)}`
+          });
+        }
+      }
+    }
+
+    const cssFiles = walkFilesSync(frontendSrcDir, (name, fullPath) => {
+      if (!name.endsWith('.css')) return false;
+      const rel = toPosixPath(path.relative(frontendSrcDir, fullPath));
+      return !rel.split('/').some((seg) => seg === 'node_modules' || seg === 'vendor' || seg === '__tests__');
+    });
+    scannedCssFiles = cssFiles.length;
+    for (const fullPath of cssFiles) {
+      const relFile = toPosixPath(path.relative(rootDir, fullPath));
+      const cleanCss = readUtf8NoBom(fullPath).replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+      const regex = /(?:^|[;\s{])((?:-webkit-)?backdrop-filter\s*:\s*([^;}{]+))/gi;
+      let match;
+      let hitCount = 0;
+      while ((match = regex.exec(cleanCss)) !== null) {
+        const normalized = match[2].trim().toLowerCase().replace(/\s*!important\s*$/, '').trim();
+        if (normalized === 'none' || normalized === 'initial' || normalized === 'unset') continue;
+        hitCount += 1;
+      }
+      const allowedMax = LEGACY_BACKDROP_FILTER_MAX_BY_FILE[relFile] ?? 0;
+      if (hitCount > allowedMax) {
+        violations.push({
+          rule: 'css-backdrop-filter-forbidden',
+          file: relFile,
+          message: `检测到 ${hitCount} 处禁用属性 backdrop-filter（允许上限 ${allowedMax}），工控机大画布严禁引入背景模糊特效`
+        });
+      }
+    }
+  }
+
+  return {
+    passed: violations.length === 0,
+    agentsMdChecked,
+    agentsMdBytes,
+    maxAgentsBytes,
+    docsLogsChecked,
+    docsLogsCount,
+    maxDocsLogsCount,
+    stylesChecked,
+    scannedCssFiles,
+    violations
+  };
+}
+
+/**
  * 执行完整 4 维度防遗漏工作流闭环门禁校验（只读）。
  */
 export function auditWorkflowClosure(rootDir, options = {}) {
@@ -1212,12 +1331,14 @@ export function auditWorkflowClosure(rootDir, options = {}) {
   const apiContract = checkApiContractClosure(resolvedRoot, options);
   const archAndLargeFiles = checkArchAndLargeFilesClosure(resolvedRoot, options);
   const verifyMap = checkVerifyMapClosure(resolvedRoot);
+  const docAndUiHygiene = checkDocAndUiClosure(resolvedRoot, options);
 
   const allViolations = [
     ...testCoverage.violations.map((v) => ({ dimension: 'A-测试覆盖同步', ...v })),
     ...apiContract.violations.map((v) => ({ dimension: 'B-接口契约同步', ...v })),
     ...archAndLargeFiles.violations.map((v) => ({ dimension: 'C-架构与巨石文件同步', ...v })),
-    ...verifyMap.violations.map((v) => ({ dimension: 'D-验收地图同步', ...v }))
+    ...verifyMap.violations.map((v) => ({ dimension: 'D-验收地图同步', ...v })),
+    ...docAndUiHygiene.violations.map((v) => ({ dimension: 'E-文档与工业UI门禁', ...v }))
   ];
 
   return {
@@ -1233,14 +1354,16 @@ export function auditWorkflowClosure(rootDir, options = {}) {
         testCoverage: testCoverage.passed,
         apiContract: apiContract.passed,
         archAndLargeFiles: archAndLargeFiles.passed,
-        verifyMap: verifyMap.passed
+        verifyMap: verifyMap.passed,
+        docAndUiHygiene: docAndUiHygiene.passed
       }
     },
     dimensions: {
       testCoverage,
       apiContract,
       archAndLargeFiles,
-      verifyMap
+      verifyMap,
+      docAndUiHygiene
     },
     violations: allViolations
   };
@@ -1280,6 +1403,15 @@ export function formatMarkdownReport(report) {
   lines.push(
     `| D. 验收地图同步 | ${d.verifyMap.passed ? 'PASS' : 'FAIL'} | 现代路由 ${d.verifyMap.knownModernRouteCount} 个；特征地图 ${d.verifyMap.featureFileCount} 份；SKILL 路径核查 ${d.verifyMap.checkedSkillPaths} 项 |`
   );
+  if (d.docAndUiHygiene) {
+    const docUi = d.docAndUiHygiene;
+    const agentsPart = docUi.agentsMdChecked ? `AGENTS=${docUi.agentsMdBytes}/${docUi.maxAgentsBytes}B` : 'AGENTS=跳过';
+    const logsPart = docUi.docsLogsChecked ? `logs=${docUi.docsLogsCount}/${docUi.maxDocsLogsCount}` : 'logs=跳过';
+    const cssPart = docUi.stylesChecked ? `CSS=${docUi.scannedCssFiles}份` : 'CSS=跳过';
+    lines.push(
+      `| E. 文档与工业 UI 门禁（可选） | ${docUi.passed ? 'PASS' : 'FAIL'} | ${agentsPart}；${logsPart}；${cssPart} |`
+    );
+  }
   lines.push('');
 
   if (report.violations.length > 0) {

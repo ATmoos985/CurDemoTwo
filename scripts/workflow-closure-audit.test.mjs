@@ -517,7 +517,7 @@ test('CLI 参数校验、JSON/MD 输出写文件与真实仓库全量闭环门�
     assert.equal(res.status, 0, res.stdout + res.stderr);
     const parsed = JSON.parse(fs.readFileSync(jsonOut, 'utf8'));
     assert.equal(parsed.summary.passed, true, JSON.stringify(parsed.violations));
-    assert.equal(parsed.dimensions.testCoverage.taggedTestClassCount, 29);
+    assert.equal(parsed.dimensions.testCoverage.taggedTestClassCount, 30);
     assert.equal(parsed.dimensions.apiContract.v2EndpointCount, 142);
     assert.equal(parsed.dimensions.apiContract.infraEndpointCount, 1);
     assert.equal(parsed.dimensions.apiContract.legacyEndpointCount, 0);
@@ -527,8 +527,61 @@ test('CLI 参数校验、JSON/MD 输出写文件与真实仓库全量闭环门�
     assert.equal(parsed.dimensions.archAndLargeFiles.largeFileBaselineCount, 0);
     assert.equal(parsed.dimensions.archAndLargeFiles.resolvedBaselineLargeFiles.length, 0);
     assert.equal(parsed.dimensions.verifyMap.knownModernRouteCount, 20);
+    assert.equal(parsed.dimensions.docAndUiHygiene.passed, true);
+    assert.equal(parsed.dimensions.docAndUiHygiene.agentsMdChecked, true);
+    assert.equal(parsed.dimensions.docAndUiHygiene.docsLogsChecked, true);
+    assert.equal(parsed.dimensions.docAndUiHygiene.stylesChecked, true);
     assert.match(formatMarkdownReport(parsed), /四大防遗漏工作流闭环维度全部通过/);
   } finally {
     fs.rmSync(outTmp, { recursive: true, force: true });
   }
+});
+
+test('维度 E（可选）正反向：最小沙盒缺失可选目录时优雅跳过；存在且违规时精准拦截', () => {
+  // 1. 最小沙盒省略 AGENTS.md / docs/logs / frontend/src/styles -> 优雅跳过并通过
+  withTempFixture(createHealthyFixtureFiles(), (tmpDir) => {
+    const report = auditWorkflowClosure(tmpDir);
+    assert.equal(report.summary.passed, true);
+    assert.equal(report.dimensions.docAndUiHygiene.passed, true);
+    assert.equal(report.dimensions.docAndUiHygiene.agentsMdChecked, false);
+    assert.equal(report.dimensions.docAndUiHygiene.docsLogsChecked, false);
+    assert.equal(report.dimensions.docAndUiHygiene.stylesChecked, false);
+  });
+
+  // 2. 合规 AGENTS.md + tokens.css + 无 backdrop-filter 的 CSS -> 通过
+  withTempFixture(
+    createHealthyFixtureFiles({
+      'AGENTS.md': '# Minimal\n- Keep boundaries.\n',
+      'docs/logs/2026-12-01_sample.md': '# log\n',
+      'frontend/src/styles/tokens.css': ':root { --cp-bg: #fff; --cp-surface: #fff; --cp-ink: #111; --cp-accent: #0284c7; }\n',
+      'frontend/src/styles/clean.css': '.card { backdrop-filter: none; }\n'
+    }),
+    (tmpDir) => {
+      const report = auditWorkflowClosure(tmpDir, { agentsMdMaxBytes: 2500, docsLogsMaxCount: 1 });
+      assert.equal(report.summary.passed, true, JSON.stringify(report.violations));
+      assert.equal(report.dimensions.docAndUiHygiene.agentsMdChecked, true);
+      assert.equal(report.dimensions.docAndUiHygiene.docsLogsChecked, true);
+      assert.equal(report.dimensions.docAndUiHygiene.stylesChecked, true);
+    }
+  );
+
+  // 3. 负向：AGENTS.md 超限、docs/logs 超限、tokens.css 缺变量、CSS 含 backdrop-filter: blur(...) -> 全拦截
+  withTempFixture(
+    createHealthyFixtureFiles({
+      'AGENTS.md': 'x'.repeat(2600),
+      'docs/logs/a.md': '1',
+      'docs/logs/b.md': '2',
+      'frontend/src/styles/tokens.css': ':root { --cp-bg: #fff; }\n',
+      'frontend/src/styles/bad.css': '.glass { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }\n'
+    }),
+    (tmpDir) => {
+      const report = auditWorkflowClosure(tmpDir, { agentsMdMaxBytes: 2500, docsLogsMaxCount: 1 });
+      assert.equal(report.summary.passed, false);
+      const rules = new Set(report.violations.map((v) => v.rule));
+      assert.ok(rules.has('agents-md-size-exceeded'));
+      assert.ok(rules.has('unauthorized-docs-logs-growth'));
+      assert.ok(rules.has('tokens-css-missing-required-token'));
+      assert.ok(rules.has('css-backdrop-filter-forbidden'));
+    }
+  );
 });

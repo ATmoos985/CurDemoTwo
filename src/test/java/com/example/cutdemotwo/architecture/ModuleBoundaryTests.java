@@ -2,6 +2,13 @@ package com.example.cutdemotwo.architecture;
 
 import org.junit.jupiter.api.Test;
 import java.io.IOException;
+import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -75,6 +82,111 @@ class ModuleBoundaryTests {
             }
         }
         assertTrue(errors.isEmpty(), "控制器禁止直接依赖持久化实现类（仅允许捕获 InventoryConflictException）：\n" + String.join("\n", errors));
+    }
+
+    @Test void controllerPublicMethodsNeverAcceptOrReturnPersistenceTypes() throws Exception {
+        String persistencePkg = "com.example.cutdemotwo.persistence";
+        int restControllerCount = 0;
+        var errors = new ArrayList<String>();
+
+        for (var file : javaFiles(ROOT.resolve("controller"))) {
+            String className = file.getFileName().toString().replaceFirst("\\.java$", "");
+            Class<?> cls = Class.forName("com.example.cutdemotwo.controller." + className);
+            if (!cls.isAnnotationPresent(org.springframework.web.bind.annotation.RestController.class)) {
+                continue;
+            }
+            restControllerCount++;
+            errors.addAll(findControllerPersistenceSignatureViolations(cls, persistencePkg));
+        }
+
+        assertTrue(restControllerCount >= 15, "扫描到的 @RestController 数量异常偏少：" + restControllerCount);
+        assertTrue(errors.isEmpty(),
+                "RestController 公共方法签名严禁直接接收或返回 persistence.* 类型（@ExceptionHandler 仅豁免捕获 InventoryConflictException）：\n"
+                        + String.join("\n", errors));
+
+        // 负向自检：验证泛型返回值与参数中的 persistence 类型可被递归捕获，且 @ExceptionHandler 仅豁免 InventoryConflictException 参数
+        List<String> probeErrors = findControllerPersistenceSignatureViolations(LeakyProbeController.class, persistencePkg);
+        assertEquals(3, probeErrors.size(), "负向探针应精准捕获 3 处持久化类型泄漏：" + probeErrors);
+    }
+
+    @SuppressWarnings("unused")
+    private static final class LeakyProbeController {
+        public org.springframework.http.ResponseEntity<com.example.cutdemotwo.persistence.InventorySnapshot> leakReturn() {
+            return null;
+        }
+
+        public void leakParam(List<com.example.cutdemotwo.persistence.InventoryDelta> deltas) {}
+
+        @org.springframework.web.bind.annotation.ExceptionHandler(com.example.cutdemotwo.persistence.InventoryConflictException.class)
+        public void allowedExceptionHandler(com.example.cutdemotwo.persistence.InventoryConflictException ex) {}
+
+        @org.springframework.web.bind.annotation.ExceptionHandler(com.example.cutdemotwo.persistence.InventoryConflictException.class)
+        public com.example.cutdemotwo.persistence.InventorySnapshot leakyExceptionHandler(
+                com.example.cutdemotwo.persistence.InventoryConflictException ex) {
+            return null;
+        }
+    }
+
+    private static List<String> findControllerPersistenceSignatureViolations(Class<?> cls, String persistencePkg) {
+        var errors = new ArrayList<String>();
+        for (Method method : cls.getMethods()) {
+            if (method.getDeclaringClass() == Object.class || !Modifier.isPublic(method.getModifiers())) {
+                continue;
+            }
+            boolean isExceptionHandler = method.isAnnotationPresent(
+                    org.springframework.web.bind.annotation.ExceptionHandler.class);
+            var retTypes = new ArrayList<Class<?>>();
+            collectRawTypes(method.getGenericReturnType(), retTypes, new HashSet<>());
+            for (Class<?> t : retTypes) {
+                if (isInPackage(t, persistencePkg)) {
+                    errors.add(cls.getSimpleName() + "#" + method.getName() + " 返回类型泄漏 " + t.getName());
+                }
+            }
+            for (Type paramType : method.getGenericParameterTypes()) {
+                var paramTypes = new ArrayList<Class<?>>();
+                collectRawTypes(paramType, paramTypes, new HashSet<>());
+                for (Class<?> t : paramTypes) {
+                    if (isInPackage(t, persistencePkg)) {
+                        if (isExceptionHandler && "com.example.cutdemotwo.persistence.InventoryConflictException".equals(t.getName())) {
+                            continue;
+                        }
+                        errors.add(cls.getSimpleName() + "#" + method.getName() + " 参数类型泄漏 " + t.getName());
+                    }
+                }
+            }
+        }
+        return errors;
+    }
+
+    private static boolean isInPackage(Class<?> type, String pkgPrefix) {
+        Package pkg = type.getPackage();
+        if (pkg == null) return false;
+        String name = pkg.getName();
+        return name.equals(pkgPrefix) || name.startsWith(pkgPrefix + ".");
+    }
+
+    private static void collectRawTypes(Type type, List<Class<?>> out, Set<Type> visited) {
+        if (type == null || !visited.add(type)) return;
+        if (type instanceof Class<?> cls) {
+            if (cls.isArray()) {
+                collectRawTypes(cls.getComponentType(), out, visited);
+            } else {
+                out.add(cls);
+            }
+        } else if (type instanceof ParameterizedType pt) {
+            collectRawTypes(pt.getRawType(), out, visited);
+            collectRawTypes(pt.getOwnerType(), out, visited);
+            for (Type arg : pt.getActualTypeArguments()) {
+                collectRawTypes(arg, out, visited);
+            }
+        } else if (type instanceof GenericArrayType gat) {
+            collectRawTypes(gat.getGenericComponentType(), out, visited);
+        } else if (type instanceof WildcardType wt) {
+            for (Type upper : wt.getUpperBounds()) collectRawTypes(upper, out, visited);
+            for (Type lower : wt.getLowerBounds()) collectRawTypes(lower, out, visited);
+        } else if (type instanceof TypeVariable<?> tv) {
+            for (Type bound : tv.getBounds()) collectRawTypes(bound, out, visited);
+        }
     }
 
     @Test void persistenceDoesNotDependOnControllersAlgorithmsOrBusinessServices() throws IOException {

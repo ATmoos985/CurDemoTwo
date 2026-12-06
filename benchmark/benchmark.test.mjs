@@ -786,3 +786,101 @@ test('NK-B10: compare 脚本兼容相对路径与大小写差异的入口判断�
     assert.equal(measured.ok, true);
     assert.equal(measured.usedLengthMm, 120);
 });
+
+const FROZEN_THRESHOLD_FLOORS = Object.freeze({
+    guillotine: { minUtilization: 50.0, maxElapsedMs: 5000, minPlacedRatio: 1.0 },
+    'guillotine-java': { minUtilization: 50.0, maxElapsedMs: 5000, minPlacedRatio: 1.0 },
+    contour14: { minUtilization: 75.0, maxElapsedMs: 6000, minPlacedRatio: 1.0 },
+    'contour14-native': { minUtilization: 40.0, maxElapsedMs: 6000, minPlacedRatio: 1.0 },
+    'contour-holes-16': { minUtilization: 40.0, maxElapsedMs: 12000, minPlacedRatio: 1.0 },
+    'nesting-2d-job': { minUtilization: 50.0, maxElapsedMs: 6000, minPlacedRatio: 1.0 },
+    'slitting-basic': { minUtilization: 88.0, maxElapsedMs: 9000, minPlacedRatio: 1.0, maxOverproduced: 6 },
+    'multi-material-relay': { minUtilization: 74.0, maxElapsedMs: 16000, minPlacedRatio: 1.0, minRemnantPlaced: 5, minRelayRolls: 2 },
+    contour200: { minUtilization: 45.0, maxElapsedMs: 25000 },
+    scenario1: { minUtilization: 68.0, maxElapsedMs: 6000, minPlacedRatio: 0.1 },
+    scenario2: { minUtilization: 85.0, maxElapsedMs: 6000, minPlacedRatio: 0.3 },
+    scenario3: { minUtilization: 52.0, maxElapsedMs: 6000, minPlacedRatio: 1.0 },
+    scenario4: { minUtilization: 65.0, maxElapsedMs: 6000, minPlacedRatio: 0.25 },
+    'scenario4-java': { minUtilization: 75.0, maxElapsedMs: 6000, minPlacedRatio: 0.25 },
+    scenario5: { minUtilization: 84.0, maxElapsedMs: 6000, minPlacedRatio: 0.5 },
+    scenario6: { minUtilization: 85.0, maxElapsedMs: 6000, minPlacedRatio: 0.2 },
+    scenario7: { minUtilization: 80.0, maxElapsedMs: 6000, minPlacedRatio: 0.35 },
+    scenario8: { minUtilization: 15.0, maxElapsedMs: 6000, minPlacedRatio: 0.7 },
+    synthetic2000: { minUtilization: 75.0, maxElapsedMs: 25000 },
+    synthetic10000: { minUtilization: 70.0, maxElapsedMs: 25000 },
+});
+
+function assertThresholdFloorsNotWeakened(config, floors = FROZEN_THRESHOLD_FLOORS) {
+    assert.ok(config && typeof config.problems === 'object', 'thresholds.json 缺少 problems');
+    for (const [name, floor] of Object.entries(floors)) {
+        const rule = config.problems[name];
+        assert.ok(rule, `thresholds.json 严禁删除冻结基线题目：${name}`);
+        assert.ok(
+            typeof rule.minUtilization === 'number' && rule.minUtilization >= floor.minUtilization,
+            `${name}.minUtilization (${rule.minUtilization}) 严禁低于冻结基线 ${floor.minUtilization}`
+        );
+        assert.ok(
+            typeof rule.maxElapsedMs === 'number' && rule.maxElapsedMs <= floor.maxElapsedMs,
+            `${name}.maxElapsedMs (${rule.maxElapsedMs}) 严禁放宽超过冻结基线 ${floor.maxElapsedMs}`
+        );
+        if (floor.minPlacedRatio != null) {
+            assert.ok(
+                typeof rule.minPlacedRatio === 'number' && rule.minPlacedRatio >= floor.minPlacedRatio,
+                `${name}.minPlacedRatio (${rule.minPlacedRatio}) 严禁低于冻结基线 ${floor.minPlacedRatio}`
+            );
+        }
+        if (floor.minRemnantPlaced != null) {
+            assert.ok(
+                typeof rule.minRemnantPlaced === 'number' && rule.minRemnantPlaced >= floor.minRemnantPlaced,
+                `${name}.minRemnantPlaced (${rule.minRemnantPlaced}) 严禁低于冻结基线 ${floor.minRemnantPlaced}`
+            );
+        }
+        if (floor.minRelayRolls != null) {
+            assert.ok(
+                typeof rule.minRelayRolls === 'number' && rule.minRelayRolls >= floor.minRelayRolls,
+                `${name}.minRelayRolls (${rule.minRelayRolls}) 严禁低于冻结基线 ${floor.minRelayRolls}`
+            );
+        }
+        if (floor.maxOverproduced != null) {
+            assert.ok(
+                typeof rule.maxOverproduced === 'number' && rule.maxOverproduced <= floor.maxOverproduced,
+                `${name}.maxOverproduced (${rule.maxOverproduced}) 严禁放宽超过冻结基线 ${floor.maxOverproduced}`
+            );
+        }
+    }
+}
+
+test('thresholds.json 冻结质量与耗时基线严禁静默弱化', () => {
+    const config = JSON.parse(readFileSync(new URL('./thresholds.json', import.meta.url), 'utf8'));
+    assertThresholdFloorsNotWeakened(config);
+
+    // 负向防作弊探针：任一关键下限被压低或耗时/超产上限被放宽均须拦截
+    const clone = () => structuredClone(config);
+    const loweredUtil = clone();
+    loweredUtil.problems['slitting-basic'].minUtilization = 87.9;
+    assert.throws(() => assertThresholdFloorsNotWeakened(loweredUtil), /minUtilization/);
+
+    const loweredPlaced = clone();
+    loweredPlaced.problems.guillotine.minPlacedRatio = 0.99;
+    assert.throws(() => assertThresholdFloorsNotWeakened(loweredPlaced), /minPlacedRatio/);
+
+    const loweredRemnant = clone();
+    loweredRemnant.problems['multi-material-relay'].minRemnantPlaced = 4;
+    assert.throws(() => assertThresholdFloorsNotWeakened(loweredRemnant), /minRemnantPlaced/);
+
+    const loweredRelay = clone();
+    loweredRelay.problems['multi-material-relay'].minRelayRolls = 1;
+    assert.throws(() => assertThresholdFloorsNotWeakened(loweredRelay), /minRelayRolls/);
+
+    const raisedElapsed = clone();
+    raisedElapsed.problems.contour14.maxElapsedMs = 6001;
+    assert.throws(() => assertThresholdFloorsNotWeakened(raisedElapsed), /maxElapsedMs/);
+
+    const raisedOver = clone();
+    raisedOver.problems['slitting-basic'].maxOverproduced = 7;
+    assert.throws(() => assertThresholdFloorsNotWeakened(raisedOver), /maxOverproduced/);
+
+    const deletedProblem = clone();
+    delete deletedProblem.problems.scenario8;
+    assert.throws(() => assertThresholdFloorsNotWeakened(deletedProblem), /scenario8/);
+});
