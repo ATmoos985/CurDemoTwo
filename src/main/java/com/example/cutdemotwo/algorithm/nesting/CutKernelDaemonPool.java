@@ -431,7 +431,9 @@ public class CutKernelDaemonPool implements AutoCloseable {
 
     /** 获取某类内核当前处于空闲队列中的槽位数量。 */
     public int idleSlotCount(KernelKind kind) {
-        return poolFor(kind).idleSlots.size();
+        KindPool pool = poolFor(kind);
+        evictExpiredIdleSlots(pool);
+        return pool.idleSlots.size();
     }
 
     /** 获取某类内核累计复用次数。 */

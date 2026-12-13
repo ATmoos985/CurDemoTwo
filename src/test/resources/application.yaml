@@ -1,0 +1,7 @@
+# 仅补充测试期关闭后台子进程预热，使用独立文件名避免遮蔽主工程 src/main/resources/application.properties
+cutdemo:
+  slitting:
+    prewarm: false
+cutkernel:
+  daemon:
+    prewarm: false

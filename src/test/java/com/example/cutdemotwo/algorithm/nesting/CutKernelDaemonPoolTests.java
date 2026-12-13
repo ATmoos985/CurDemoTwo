@@ -465,6 +465,8 @@ class CutKernelDaemonPoolTests {
             assertEquals(1, pool.liveSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE));
 
             Thread.sleep(200L);
+            assertEquals(0, pool.idleSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE),
+                    "超过 idleTtlNanos 的空闲槽位查询 idleSlotCount 时也应一致触发回收");
             assertEquals(0, pool.liveSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE),
                     "超过 idleTtlNanos 的空闲槽位应被自动回收销毁");
             assertFalse(ProcessHandle.of(firstPid).map(ProcessHandle::isAlive).orElse(false),
@@ -475,6 +477,51 @@ class CutKernelDaemonPoolTests {
             long secondPid = pool.lastSlotPid(CutKernelDaemonPool.KernelKind.GUILLOTINE);
             assertNotEquals(firstPid, secondPid, "回收后再次求解应重建新子进程");
             assertEquals(2L, pool.createdCount(CutKernelDaemonPool.KernelKind.GUILLOTINE));
+        }
+    }
+
+    @Test
+    void idleSlotCountEvictsExpiredMockSlotConsistentlyWithLiveSlotCount() throws Exception {
+        String winScript = """
+                @echo off
+                :loop
+                set "req="
+                set /p req=
+                if not defined req exit /b 0
+                echo {"schemaVersion":"1","status":"FEASIBLE","elapsedMs":1,"pieces":[],"cuts":[],"remnants":[]}
+                goto loop
+                """;
+        String posixScript = """
+                #!/bin/sh
+                while IFS= read -r req; do
+                  [ -n "$req" ] || exit 0
+                  printf '{"schemaVersion":"1","status":"FEASIBLE","elapsedMs":1,"pieces":[],"cuts":[],"remnants":[]}\\n'
+                done
+                """;
+        Path script = createExecutableScript("mock-ttl-daemon", winScript, posixScript);
+
+        long shortTtlNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(120L);
+        try (CutKernelDaemonPool pool = new CutKernelDaemonPool(
+                com.example.cutdemotwo.algorithm.api.SolverTelemetryRecorder.NOOP, 4_000L, shortTtlNanos)) {
+            String resp = pool.execute(new CutKernelDaemonPool.DaemonRequest(
+                    CutKernelDaemonPool.KernelKind.GUILLOTINE,
+                    script.toString(),
+                    128,
+                    1,
+                    2_000L,
+                    "{\"cmd\":\"PING\"}",
+                    1_000L,
+                    500L,
+                    false
+            ), null);
+            assertEquals("FEASIBLE", JSON.readTree(resp).path("status").asText());
+            long firstPid = pool.lastSlotPid(CutKernelDaemonPool.KernelKind.GUILLOTINE);
+            assertEquals(1, pool.idleSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE));
+
+            Thread.sleep(200L);
+            assertEquals(0, pool.idleSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE));
+            assertEquals(0, pool.liveSlotCount(CutKernelDaemonPool.KernelKind.GUILLOTINE));
+            assertFalse(ProcessHandle.of(firstPid).map(ProcessHandle::isAlive).orElse(false));
         }
     }
 }

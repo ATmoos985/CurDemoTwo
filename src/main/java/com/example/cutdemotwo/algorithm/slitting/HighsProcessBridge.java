@@ -9,8 +9,6 @@ import org.slf4j.LoggerFactory;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,19 +17,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
 /**
@@ -63,7 +51,6 @@ final class HighsProcessBridge implements AutoCloseable {
 
     private static final long PROBE_TIMEOUT_MS = 8_000L;
     private static final long KILL_GRACE_MS = 2_000L;
-    private static final long WARM_READY_TIMEOUT_MS = 12_000L;
     private static final long WARM_IDLE_TTL_NANOS = TimeUnit.SECONDS.toNanos(120L);
     static final int INLINE_IPC_LIMIT_BYTES = 8_388_608;
 
@@ -670,6 +657,8 @@ final class HighsProcessBridge implements AutoCloseable {
         if (canUseInProcessLpWithoutPythonProbe(mode) && HighsInProcessSolver.canHandleGeneric(request)) {
             try {
                 return HighsInProcessSolver.solveGeneric(request, deadlineNanos);
+            } catch (CancellationException | ComputationTimeout ex) {
+                throw ex;
             } catch (RuntimeException ex) {
                 log.debug("In-process LP fast path fell back to HiGHS bridge: {}", ex.getMessage());
             }
@@ -702,6 +691,8 @@ final class HighsProcessBridge implements AutoCloseable {
                 && requests.stream().noneMatch(GenericSolveRequest::mip)) {
             try {
                 return HighsInProcessSolver.solveLpBatch(requests, deadlineNanos);
+            } catch (CancellationException | ComputationTimeout ex) {
+                throw ex;
             } catch (RuntimeException ex) {
                 log.debug("In-process batch LP fast path fell back to HiGHS bridge: {}", ex.getMessage());
             }

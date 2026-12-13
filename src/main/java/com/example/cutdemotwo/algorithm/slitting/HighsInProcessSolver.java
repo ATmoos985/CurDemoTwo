@@ -8,6 +8,7 @@ import com.google.ortools.linearsolver.MPSolver;
 import com.google.ortools.linearsolver.MPVariable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -152,11 +153,16 @@ final class HighsInProcessSolver {
                 long remMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
                 if (remMs <= 5L) {
                     for (int k = idx; k < requests.size(); k++) {
-                        results.add(new HighsProcessBridge.NativeSolution("TIME_LIMIT", false, false, 0.0, new double[n]));
+                        results.add(new HighsProcessBridge.NativeSolution(
+                                "TIME_LIMIT", false, false, 0.0, new double[requests.get(k).numVars()]));
                     }
                     break;
                 }
                 HighsProcessBridge.GenericSolveRequest item = requests.get(idx);
+                if (idx > 0 && !isIsomorphicConstraintSystem(template, item)) {
+                    results.add(solveLp(item, deadlineNanos));
+                    continue;
+                }
                 double[] obj = item.obj();
                 double[] lb = item.lb();
                 double[] ub = item.ub();
@@ -181,6 +187,28 @@ final class HighsInProcessSolver {
         } finally {
             solver.delete();
         }
+    }
+
+    private static boolean isIsomorphicConstraintSystem(
+            HighsProcessBridge.GenericSolveRequest template,
+            HighsProcessBridge.GenericSolveRequest candidate
+    ) {
+        if (template.numVars() != candidate.numVars() || template.numRows() != candidate.numRows()) {
+            return false;
+        }
+        if (template.rowSense() != candidate.rowSense() && !Arrays.equals(template.rowSense(), candidate.rowSense())) {
+            return false;
+        }
+        if (template.rhs() != candidate.rhs() && !Arrays.equals(template.rhs(), candidate.rhs())) {
+            return false;
+        }
+        if (template.colPtr() != candidate.colPtr() && !Arrays.equals(template.colPtr(), candidate.colPtr())) {
+            return false;
+        }
+        if (template.rowIdx() != candidate.rowIdx() && !Arrays.equals(template.rowIdx(), candidate.rowIdx())) {
+            return false;
+        }
+        return template.rowVal() == candidate.rowVal() || Arrays.equals(template.rowVal(), candidate.rowVal());
     }
 
     private static void trySetSingleThread(MPSolver solver) {
