@@ -57,15 +57,35 @@ class SlittingRangeProbeAndSoftFloorTests {
             byte[] replay = SlittingInternalJson.writeResult(engine.solve(p));
             System.out.printf("M1 replay %d %s %s%n", size, key,
                     Arrays.equals(bytes, replay) ? "MATCH" : "DRIFT");
-            // Full serialized results from a clean build of 3a85419 on this machine.
+            // Full serialized results from clean 3a85419 builds; snapshots are runtime-specific.
             var golden = new Properties();
             try (var input = Files.newBufferedReader(Path.of("src/test/resources/fixtures/slitting/baseline-3a85419.properties"))) {
                 golden.load(input);
             }
+            String osName = System.getProperty("os.name", "");
+            String osArch = System.getProperty("os.arch", "");
+            String expectedHash = expectedBaselineHash(golden, size, key, result.engineVersion(), osName, osArch);
             assertAll(() -> assertEquals(expectedRolls, cars), () -> assertEquals(expectedYield, yield, 0.005),
-                    () -> assertEquals(golden.getProperty(size + "." + key), hash, "Changed from 3a85419"),
+                    () -> assertEquals(expectedHash, hash, "Changed from 3a85419: "
+                            + osName + "/" + osArch + "/" + result.engineVersion()),
                     () -> assertArrayEquals(bytes, replay));
         }
+    }
+
+    static String expectedBaselineHash(Properties golden, int size, String engine, String engineVersion,
+                                       String osName, String osArch) {
+        String key = size + "." + engine;
+        String os = osName.toLowerCase(Locale.ROOT);
+        boolean macArm = (os.startsWith("mac") || os.equals("darwin"))
+                && (osArch.equalsIgnoreCase("aarch64") || osArch.equalsIgnoreCase("arm64"));
+        if (macArm) {
+            // Select by the actual result backend, not availability, environment variables or the hash itself.
+            key = "macos-aarch64." + engineVersion + "." + key;
+        }
+        String expected = golden.getProperty(key);
+        assertNotNull(expected, "Missing 3a85419 snapshot: " + key
+                + "; reproduce the reference commit in this runtime before adding a baseline");
+        return expected;
     }
 
     @Test void validatesSoftBandAndCountsTailRepetitionsIndependently() {
